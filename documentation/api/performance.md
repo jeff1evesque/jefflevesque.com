@@ -10,7 +10,8 @@ trailing window: one ending now, or one ending at an earlier [`End`](#an-earlier
 
 | Parameter | Values | The application sends |
 |---|---|---|
-| `Stream` | `bls`, `sec`, `stock-market`, `stock-split`, `stock-tickers`, `us-national-weather` | each stream in turn, one request per row, and one for the SEC's two rows -- see [The sec stream's two feeds](#the-sec-streams-two-feeds) |
+| `Stream` | `bls`, `sec`, `stock-market`, `stock-split`, `stock-tickers`, `housing`, `rates`, `us-national-weather` | each stream in turn, one request per row, and one for the SEC's two rows -- see [The sec stream's two feeds](#the-sec-streams-two-feeds) |
+| `Group` | `host`, `feed`; `host` when omitted | `feed` for `housing` and `rates`, and nothing for the rest -- see [One series per feed](#one-series-per-feed) |
 | `Interval` | `minute`, `hour`, `day`, `month`; `minute` when omitted | the rate chosen over the rows |
 | `Timezone` | an IANA time zone, such as `America/New_York`; `UTC` when omitted | the reader's own, from the browser |
 | `End` | an ISO 8601 date-time with a UTC offset or `Z`, such as `2026-09-17T23:00:00-04:00`; now when omitted | the start of the last bar on screen, once a reader opens a bar or pages back; nothing for the window ending now |
@@ -61,6 +62,66 @@ one request: each row reads its own series, and the company facts' row is graded
 own schedule. On the filings' five minutes, each daily run would read as one run among
 hundreds missed.
 
+## One series per feed
+
+`Group` says what each series in the answer counts:
+
+- **`host`, the default,** answers one series per source, as every stream always has.
+- **`feed`** answers one series per feed instead, named `<source>/<feed>`, such as
+  `housing/home_value`, `fed/prime_rate` or `ncua/rates`.
+
+Summed over a stream's feeds, each bucket's totals equal the `host` answer's. So one
+`Group=feed` request gives both a stream's total and each feed's share of it.
+
+`Group=feed` is accepted only for `bls`, `housing` and `rates`. Its values are read
+without regard to case. Each mistake is a `400`, with one of these messages:
+
+| Sent | Message |
+|---|---|
+| `Group=feed` with another stream | `Group=feed NOT supported for Stream=<id>, expected one of bls, housing, rates` |
+| `Group` without `Stream` | `Group is only accepted with Stream` |
+| `Group` with any other value | `Group=<x> NOT recognized, expected one of host, feed` |
+
+The application sends `Group=feed` for `housing` and `rates` only.
+
+## The housing stream's feeds
+
+The `housing` stream reads a housing market's prices and listings, in 12 feeds. With
+`Group=host` it answers one series, `housing`. With `Group=feed` it answers one per feed:
+
+| Posts | Series | Runs |
+|---|---|---|
+| monthly | `housing/home_value`, `housing/home_value_forecast`, `housing/for_sale`, `housing/asking_price`, `housing/price_cuts`, `housing/new_listings`, `housing/rent`, `housing/sale_price`, `housing/days_to_pending` | once a day at 18:00 Eastern |
+| weekly | `housing/for_sale_weekly`, `housing/asking_price_weekly`, `housing/price_cuts_weekly` | once a day at 18:00 Eastern |
+
+Every feed runs every day, though its source posts new figures only monthly or weekly.
+
+## The rates stream's feeds
+
+The `rates` stream reads consumer rates from five sources, in 7 feeds. With `Group=host`
+it answers one series per source. With `Group=feed` it answers one per feed:
+
+| Source | Series | Runs |
+|---|---|---|
+| `fed`, a central bank | `fed/prime_rate` | 17:30 Eastern, Monday to Friday |
+| | `fed/consumer_credit_terms` | once a day at 18:00 Eastern |
+| `fdic`, a deposit insurer | `fdic/national_rates` | once a day at 18:00 Eastern |
+| `cfpb`, a consumer finance regulator | `cfpb/apor_fixed`, `cfpb/apor_adjustable` | once a day at 18:00 Eastern |
+| `fhfa`, a housing finance agency | `fhfa/nmdb_rate` | 18:00 Eastern, Mondays |
+| `ncua`, a credit union regulator | `ncua/rates` | once a day at 18:00 Eastern |
+
+For both streams, a bar counts runs, not data. Each run writes `total_success` and
+`total_fail`, whether or not its source posted anything new. A tall bar is a day the
+feeds ran, not a day with new figures. What the feeds stored is in the
+[datalake](datalake.md#how-housing-and-rates-count).
+
+`/stream` draws each stream as one row, Housing Market and Consumer Rates, from its one
+`Group=feed` request. The row's bar sums every feed. A button after its name, "12 feeds"
+or "7 feeds", opens a sub-row per feed, each graded on its own feed's schedule, so a
+weekday or Monday feed is not marked missed on a day it does not run. Rates' sub-rows sit
+under a heading per source. `?open=` keeps which rows are open, such as
+`/stream?open=rates,housing`.
+
 ## An earlier window
 
 `End` moves the window back from now. The window is the one the api would give if
@@ -105,7 +166,7 @@ than a `304`, and it counts toward the [rate limit](index.md#what-they-share).
 
 | Column | |
 |---|---|
-| `group_by` | the source within the stream that the row counts: for `sec`, `sec` for its filings and `companyfacts` for its company facts |
+| `group_by` | the source within the stream that the row counts: for `sec`, `sec` for its filings and `companyfacts` for its company facts. With `Group=feed`, the feed, named `<source>/<feed>` |
 | `window_start` | the start of the bucket, with its UTC offset |
 | `total_success` | records ingested successfully in the bucket |
 | `total_fail` | records that failed in the bucket |
@@ -154,7 +215,8 @@ served from:
 | `archives[].bytes` | its size |
 | `archives[].modified` | when it was last written |
 
-A stream in `streams` with no entries in `archives` has published nothing. A
+A stream in `streams` with no entries in `archives` has published nothing, as `housing`
+and `rates` have not yet. A
 file's name says which period it is for, not how much of that period it holds;
 `modified` says how recent it is.
 
@@ -189,7 +251,7 @@ what it answers.
 
 | Status | `report` |
 |---|---|
-| 400 | a message naming what was not accepted, such as a `Stream` it does not recognize, or an `End` that names no instant |
+| 400 | a message naming what was not accepted, such as a `Stream` it does not recognize, an `End` that names no instant, or a `Group` it does not take (see [One series per feed](#one-series-per-feed)) |
 | 500 | `null`, when no data could be read for the stream |
 
 ## In the application
@@ -203,6 +265,8 @@ what it answers.
   The SEC's two rows ask for the same url at once, and get-data.js sends one request
   for both: a url asked for again while its answer is on its way shares that answer.
   `performanceStream`, in `api-url.js`, says which stream a row asks for.
+- The feeds a `Group=feed` row opens into, and their source headings, are listed in
+  [`jsx/import/general/stream-feeds.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/general/stream-feeds.js).
 - Read in a web worker,
   [`jsx/import/worker/stream/performance.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/worker/stream/performance.js).
 - The archive listing is built by `performanceArchiveUrl`, in the same
