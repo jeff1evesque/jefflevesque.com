@@ -45,9 +45,12 @@ import {
     BLS,
     SEC,
     SEC_COMPANYFACTS,
+    HOUSING,
+    RATES,
     US_NATIONAL_WEATHER,
     STREAMS,
 } from '../../general/stream-id.js';
+import { STREAM_FEEDS, SOURCE_LABELS } from '../../general/stream-feeds.js';
 import { themeColors, translucent } from '../../general/colors.js';
 import { readChart, writeChart, readOrder, writeOrder } from '../../general/listing-preference.js';
 import { readLayout, writeLayout } from '../../general/layout-preference.js';
@@ -78,6 +81,10 @@ const DATA_STREAMS = STREAMS.filter((stream) => Boolean(DATASETS[stream]));
         raw/source=bls/feed=*                         triples   (not in source_bls)
         stock_split.stock_split_jefflevesque_com      (none -- processed, never scraped)
 
+    the housing market and consumer rates (#344) are None until their stored
+    rows are known to carry one: the api answers only their counts, and a
+    listing that claimed a graph nobody had read would be the wrong way round
+
     kept as a constant because it is a property of the stored data, not of the
     query the api runs, so nothing in the response reports it
 
@@ -88,6 +95,8 @@ const RDF_ENABLED = {
     [BLS]: true,
     [SEC]: true,
     [SEC_COMPANYFACTS]: true,
+    [HOUSING]: false,
+    [RATES]: false,
     [US_NATIONAL_WEATHER]: true
 };
 
@@ -145,7 +154,7 @@ export const BLS_PUBLICATION_LAG_LABEL = '1-2 months';
     so its row would otherwise read 'Records 0' with nothing to say the month is
     unpublished rather than the stream unpopulated. a stream absent from this map
     renders no 'Lag' row rather than an empty one -- renderDetail prunes null,
-    which is the same mechanism that keeps 'Coverage' on two of the six rows
+    which is the same mechanism that keeps 'Coverage' on two of the eight rows
 
 */}
 const STREAM_LAG = {
@@ -232,6 +241,12 @@ const DISTRIBUTION_NAMES = {
     [BLS]: { group: ['series', 'series'], member: ['category', 'categories'], unit: ['record', 'records'] },
     [SEC]: { group: ['form', 'forms'], member: ['category', 'categories'], unit: ['filing', 'filings'] },
     [SEC_COMPANYFACTS]: { group: ['form', 'forms'], member: ['status', 'statuses'], unit: ['fact', 'facts'] },
+    //
+    // the housing market is charted a bar per feed, each its one source's, and
+    // the consumer rates a bar per source, stacked by its feeds (#344)
+    //
+    [HOUSING]: { group: ['feed', 'feeds'], member: ['source', 'sources'], unit: ['record', 'records'] },
+    [RATES]: { group: ['source', 'sources'], member: ['feed', 'feeds'], unit: ['record', 'records'] },
     [US_NATIONAL_WEATHER]: {
         group: ['severity', 'severities'],
         member: ['event type', 'event types'],
@@ -260,6 +275,12 @@ export function distributionNames(stream, aggregate_key) {
 */}
 const MEMBER_ORDER = {
     [SEC_COMPANYFACTS]: ['new', 'repeated', 'changed'],
+    //
+    // and the consumer rates' feeds, in the order /stream lists them, so a feed
+    // wears one color in its source's bar whichever month it is, and a phone's
+    // legend names each once (#344). Seven feeds, within the chart's eight colors
+    //
+    [RATES]: STREAM_FEEDS[RATES].map((each) => each.feed),
 };
 
 {/*
@@ -272,7 +293,53 @@ const MEMBER_ORDER = {
 */}
 const MEMBER_NAMES = {
     [SEC_COMPANYFACTS]: { new: 'New', repeated: 'Repeated', changed: 'Changed' },
+    //
+    // the housing market's one source and the consumer rates' feeds, which the
+    // api names by code: 'housing', 'prime_rate'. The page names them as
+    // /stream does -- see stream-feeds.js (#344)
+    //
+    [HOUSING]: { housing: SOURCE_LABELS.housing },
+    [RATES]: Object.fromEntries(STREAM_FEEDS[RATES].map((each) => [each.feed, each.label])),
 };
+
+
+{/*
+
+    and the names the charts give groups, where the api's are codes rather than
+    words (#344): the housing market's bars are its feeds, 'home_value' read
+    'Home value', and the consumer rates' its sources, named by their role,
+    'fed' read 'Central bank' -- see SOURCE_LABELS in stream-feeds.js. A group
+    takes its name, and its key, the bar's and an address's '?group=', from the
+    rows, so the rows are named before the tree is built from them -- see
+    namedGroups. A stream absent from this map keeps the api's names
+
+*/}
+const GROUP_NAMES = {
+    [HOUSING]: Object.fromEntries(STREAM_FEEDS[HOUSING].map((each) => [each.feed, each.label])),
+    [RATES]: Object.fromEntries(
+        Array.from(new Set(STREAM_FEEDS[RATES].map((each) => each.source)))
+            .map((source) => [source, SOURCE_LABELS[source] || source])
+    ),
+};
+
+{/*
+
+    `rows` with each row's `key` named as `names` names it: a copy of each row
+    the names hold, and the rest as they came. Looked up as the names' own, so
+    a group named 'constructor' is not named by the object's
+
+*/}
+export function namedGroups(rows, key, names) {
+    if (!Array.isArray(rows) || !names) {
+        return rows;
+    }
+
+    return rows.map((row) => (
+        row && typeof row === 'object' && Object.prototype.hasOwnProperty.call(names, row[key])
+            ? { ...row, [key]: names[row[key]] }
+            : row
+    ));
+}
 
 
 {/*
@@ -726,6 +793,8 @@ class DataLayout extends Component {
             promise_get_data_bls: false,
             promise_get_data_sec: false,
             'promise_get_data_sec-companyfacts': false,
+            promise_get_data_housing: false,
+            promise_get_data_rates: false,
             'promise_get_data_us-national-weather': false,
             //
             // whether each stream's partitions have come in for the month it
@@ -800,18 +869,24 @@ class DataLayout extends Component {
             records_bls: 'n/a',
             records_sec: 'n/a',
             'records_sec-companyfacts': 'n/a',
+            records_housing: 'n/a',
+            records_rates: 'n/a',
             'records_us-national-weather': 'n/a',
             'partitions_stock-market': 'n/a',
             'partitions_stock-split': 'n/a',
             partitions_bls: 'n/a',
             partitions_sec: 'n/a',
             'partitions_sec-companyfacts': 'n/a',
+            partitions_housing: 'n/a',
+            partitions_rates: 'n/a',
             'partitions_us-national-weather': 'n/a',
             'data_distribution_stock-market': [],
             'data_distribution_stock-split': [],
             data_distribution_bls: [],
             data_distribution_sec: [],
             'data_distribution_sec-companyfacts': [],
+            data_distribution_housing: [],
+            data_distribution_rates: [],
             'data_distribution_us-national-weather': [],
             listing_graphic_title: opening,
             //
@@ -1218,7 +1293,12 @@ class DataLayout extends Component {
                         type,
                         type
                     );
-                } else if (type === BLS) {
+                } else if ([BLS, HOUSING, RATES].includes(type)) {
+                    //
+                    // the housing market and the consumer rates answer in the bls
+                    // dataset's shape, so its loader reads them, each served its
+                    // own sample off the network (#344)
+                    //
                     getBlsDistribution(
                         'data-distribution',
                         this.state.local ? null : url,
@@ -1262,7 +1342,11 @@ class DataLayout extends Component {
                 var worker = new WorkerBuilder(workerStockMarket);
             } else if (item.stream === US_NATIONAL_WEATHER) {
                 var worker = new WorkerBuilder(workerUSWeatherAlert);
-            } else if (item.stream === BLS) {
+            } else if ([BLS, HOUSING, RATES].includes(item.stream)) {
+                //
+                // and its worker charts them: housing a bar per feed, rates a
+                // bar per source (#344)
+                //
                 var worker = new WorkerBuilder(workerBls);
             } else if (item.stream === SEC || item.stream === SEC_COMPANYFACTS) {
                 //
@@ -1412,7 +1496,13 @@ class DataLayout extends Component {
             return held.tree;
         }
 
-        const tree = distributionTree(rows, key, theme, MEMBER_ORDER[stream] || [], MEMBER_NAMES[stream] || {});
+        const tree = distributionTree(
+            namedGroups(rows, key, GROUP_NAMES[stream]),
+            key,
+            theme,
+            MEMBER_ORDER[stream] || [],
+            MEMBER_NAMES[stream] || {}
+        );
         this.trees[stream] = { rows: rows, key: key, theme: theme, tree: tree };
 
         return tree;
