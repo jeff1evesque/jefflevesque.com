@@ -34,7 +34,7 @@ jest.mock('../../../import/worker/web-worker.js', () => ({
     },
 }));
 
-import DataLayout, { distributionNames } from '../../../import/layout/data/data.jsx';
+import DataLayout, { distributionNames, namedGroups } from '../../../import/layout/data/data.jsx';
 import { KEY, VERSION } from '../../../import/general/layout-preference.js';
 
 function setup() {
@@ -70,6 +70,8 @@ describe('choosing a worker', () => {
         ['us-national-weather'],
         ['bls'],
         ['sec'],
+        ['housing'],
+        ['rates'],
     ])('builds a worker for %s', (stream) => {
         const page = setup();
 
@@ -90,6 +92,17 @@ describe('choosing a worker', () => {
         page.callbackGetData({ stream: 'stock-split' });
 
         expect(global.__workers[0].script).toBe(global.__workers[1].script);
+    });
+
+    it('gives the housing market and consumer rates the bls worker, whose shape they answer in (#344)', () => {
+        const page = setup();
+
+        page.callbackGetData({ stream: 'bls' });
+        page.callbackGetData({ stream: 'housing' });
+        page.callbackGetData({ stream: 'rates' });
+
+        expect(global.__workers[1].script).toBe(global.__workers[0].script);
+        expect(global.__workers[2].script).toBe(global.__workers[0].script);
     });
 
     it('gives a different stream a different worker script', () => {
@@ -410,12 +423,140 @@ describe('a wide screen\'s month (#230)', () => {
     });
 });
 
+describe('the housing market and consumer rates on the chart (#344)', () => {
+    //
+    // the rows as the bls worker answers them: housing a row per feed, keyed by
+    // 'series', each its one source's; rates a row per source, keyed by
+    // 'category', each holding its feeds
+    //
+    const HOUSING_ROWS = [
+        { series: 'home_value', housing: 29820 },
+        { series: 'home_value_forecast', housing: 70176 },
+        { series: 'for_sale', housing: 21564 },
+        { series: 'asking_price', housing: 13604 },
+        { series: 'price_cuts', housing: 13606 },
+        { series: 'new_listings', housing: 13322 },
+        { series: 'rent', housing: 8355 },
+        { series: 'sale_price', housing: 4673 },
+        { series: 'days_to_pending', housing: 3579 },
+        { series: 'for_sale_weekly', housing: 80160 },
+        { series: 'asking_price_weekly', housing: 47632 },
+        { series: 'price_cuts_weekly', housing: 47632 },
+    ];
+
+    const RATES_ROWS = [
+        { category: 'fed', prime_rate: 20, consumer_credit_terms: 3 },
+        { category: 'fdic', national_rates: 11 },
+        { category: 'cfpb', apor_fixed: 200, apor_adjustable: 200 },
+        { category: 'fhfa', nmdb_rate: 6 },
+        { category: 'ncua', rates: 9 },
+    ];
+
+    function landed(stream, aggregate_key, rows) {
+        const page = setup();
+        page.callbackGetData({ stream: stream });
+
+        deliver(global.__workers[0], {
+            selected_stream: stream,
+            aggregate_key: aggregate_key,
+            records: 1,
+            data_distribution: rows,
+        });
+
+        return page.treeFor(stream, 'light');
+    }
+
+    it('charts housing a bar per feed, each named as /stream names it, all in one color', () => {
+        const tree = landed('housing', 'series', HOUSING_ROWS);
+        const names = tree.groups.map((group) => group.name);
+
+        expect(names).toHaveLength(12);
+        expect(names).toEqual(expect.arrayContaining(['Home value', 'Price cuts, weekly', 'Days to pending']));
+        expect(names.join(' ')).not.toMatch(/_/);
+        expect(tree.nested).toBe(false);
+        expect(new Set(tree.groups.map((group) => group.members[0].shade)).size).toBe(1);
+        expect(tree.groups[0].members.map((member) => member.name)).toEqual(['Housing market']);
+    });
+
+    it('charts rates a bar per source, named by its role, stacked by its feeds\' names', () => {
+        const tree = landed('rates', 'category', RATES_ROWS);
+        const by_name = Object.fromEntries(tree.groups.map((group) => [group.name, group]));
+
+        expect(Object.keys(by_name).sort()).toEqual([
+            'Central bank',
+            'Consumer finance regulator',
+            'Credit union regulator',
+            'Deposit insurer',
+            'Housing finance agency',
+        ]);
+        expect(by_name['Central bank'].members.map((member) => member.name))
+            .toEqual(['Prime rate', 'Consumer credit terms']);
+        expect(by_name['Credit union regulator'].members.map((member) => member.name))
+            .toEqual(['Credit union rates']);
+        expect(tree.nested).toBe(true);
+    });
+
+    it('keeps each rates feed in one color whichever source holds the most', () => {
+        const tree = landed('rates', 'category', RATES_ROWS);
+        const shades = tree.groups.flatMap((group) => group.members.map((member) => member.shade));
+
+        expect(new Set(shades).size).toBe(7);
+        expect(tree.ordered.map((member) => member.name)).toEqual([
+            'Prime rate',
+            'Consumer credit terms',
+            'National deposit rates',
+            'Average prime offer rate, fixed',
+            'Average prime offer rate, adjustable',
+            'Mortgage rates',
+            'Credit union rates',
+        ]);
+    });
+
+    it('keeps the rows the worker answered under their codes', () => {
+        const page = setup();
+        page.callbackGetData({ stream: 'rates' });
+        deliver(global.__workers[0], {
+            selected_stream: 'rates', aggregate_key: 'category', records: 1, data_distribution: RATES_ROWS,
+        });
+
+        expect(page.state.data_distribution_rates).toBe(RATES_ROWS);
+        expect(page.state.records_rates).toBe(1);
+    });
+});
+
+describe('namedGroups', () => {
+    it('names each row the names hold, as a copy, and leaves the rest as they came', () => {
+        const rows = [{ series: 'rent', housing: 2 }, { series: 'other', housing: 1 }];
+        const named = namedGroups(rows, 'series', { rent: 'Rent' });
+
+        expect(named).toEqual([{ series: 'Rent', housing: 2 }, { series: 'other', housing: 1 }]);
+        expect(rows[0].series).toBe('rent');
+        expect(named[1]).toBe(rows[1]);
+    });
+
+    it('does not name a row by the names object\'s own properties', () => {
+        const rows = [{ series: 'constructor', housing: 1 }];
+
+        expect(namedGroups(rows, 'series', {})[0]).toBe(rows[0]);
+    });
+
+    it('passes rows through where there are no names, or no rows', () => {
+        const rows = [{ series: 'CPI', Reports: 1 }];
+
+        expect(namedGroups(rows, 'series', undefined)).toBe(rows);
+        expect(namedGroups(null, 'series', { a: 'A' })).toBeNull();
+        expect(namedGroups([null], 'series', { a: 'A' })).toEqual([null]);
+    });
+});
+
 describe('the names the ring uses', () => {
     it.each([
         ['stock-market', 'sectors', 'industries', 'records'],
         ['stock-split', 'days', 'tickers', 'splits'],
         ['bls', 'series', 'categories', 'records'],
         ['sec', 'forms', 'categories', 'filings'],
+        ['housing', 'feeds', 'sources', 'records'],
+        ['rates', 'sources', 'feeds', 'records'],
         ['us-national-weather', 'severities', 'event types', 'events'],
     ])('names %s\'s groups, members and counts', (stream, groups, members, unit) => {
         const named = distributionNames(stream, 'ignored');
