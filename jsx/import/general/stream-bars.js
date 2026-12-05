@@ -56,15 +56,18 @@
  */
 
 import THROUGHPUT_KEY from './throughput-key.js';
-import { INGEST_SCHEDULE, coverageBucket, firstRun, intervalExpected, intervalHoliday } from './ingest-schedule.js';
+import { coverageBucket, firstRun, intervalExpected, intervalHoliday, scheduleFor } from './ingest-schedule.js';
 import { missingIntervals } from './ingest-gaps.js';
 import { stepInterval, windowStart } from './rolling-window.js';
-import { canonicalStream } from './stream-id.js';
 
 //
 // a row's records and throughput, summed over the stream's series
 //
-function rowTotals(item, stream_source) {
+// Note: a stream read one series per feed (#344) lists every feed's series
+//       here, so its row's bar is all of them. A feed's sub-row hands its one
+//       series instead, and its bar is that feed's alone
+//
+export function rowTotals(item, stream_source) {
     return (stream_source || []).reduce((totals, source) => {
         const records = item[source];
         const throughput = item[`${source}${THROUGHPUT_KEY}`];
@@ -209,15 +212,32 @@ export function barSummary(bar) {
 }
 
 //
+// the days a schedule naming one day runs on, as the label says it (#344)
+//
+const EVERY_DAY = {
+    Mon: 'Mondays',
+    Tue: 'Tuesdays',
+    Wed: 'Wednesdays',
+    Thu: 'Thursdays',
+    Fri: 'Fridays',
+    Sat: 'Saturdays',
+    Sun: 'Sundays',
+};
+
+//
 // how often a stream runs, in a few words, from its schedule -- 'weekdays, every
 // 20 min'. Empty for a stream with no schedule.
+//
+// Note: a feed's series ('fed/prime_rate') reads its own schedule (#344), as
+//       every schedule call does -- see scheduleFor in ingest-schedule.js. One
+//       that runs on a single day says the day: 'Mondays, once a day'
 //
 // Note: a stream that runs on days of its own names the first and the last of
 //       them -- 'Mon-Sat, once a day' -- which reads right for a run of days in
 //       a row, as the only such schedule is (#211)
 //
 export function scheduleLabel(stream) {
-    const schedule = INGEST_SCHEDULE[canonicalStream(stream)];
+    const schedule = scheduleFor(stream);
 
     if (!schedule) {
         return '';
@@ -227,6 +247,10 @@ export function scheduleLabel(stream) {
         const every = schedule.every === 1 ? 'every minute' : `every ${schedule.every} min`;
 
         return `${schedule.weekdays ? 'weekdays' : 'daily'}, ${every}`;
+    }
+
+    if (schedule.days && schedule.days.length === 1) {
+        return `${EVERY_DAY[schedule.days[0]] || schedule.days[0]}, once a day`;
     }
 
     if (schedule.days) {
