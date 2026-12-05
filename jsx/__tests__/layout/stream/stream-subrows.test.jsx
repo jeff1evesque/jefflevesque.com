@@ -85,6 +85,23 @@ function ratesData() {
     return rows;
 }
 
+//
+// the rates response with one feed's series taken out of the days before
+// 'from' -- every day, by default: the feed wrote nothing in the window while
+// its siblings ran
+//
+function without(series, from = 31) {
+    return ratesData().map((row) => {
+        if (row[FIELD].getDate() >= from) {
+            return row;
+        }
+
+        const { [series]: records, [`${series}${THROUGHPUT_KEY}`]: throughput, ...rest } = row;
+
+        return rest;
+    });
+}
+
 function housingData() {
     const rows = [];
 
@@ -121,7 +138,7 @@ describe('a feed\'s sub-row, as feedRows reads it', () => {
             schedule: 'weekdays, once a day',
             status: 'done',
         });
-        expect(at(rates, 'fhfa/nmdb_rate').schedule).toBe('Mondays, once a day');
+        expect(at(rates, 'fhfa/nmdb_rate').schedule).toBe('Mondays');
     });
 
     it('draws its own series, not the row\'s sum', () => {
@@ -149,6 +166,56 @@ describe('a feed\'s sub-row, as feedRows reads it', () => {
 
         expect(prime.bars.filter((b) => b.kind === 'missed')).toEqual([]);
         expect(bar(prime, 27).kind).toBe('off');
+    });
+
+    describe('a feed that wrote nothing while its siblings ran', () => {
+        const dead = feedRows('rates', without('ncua/rates'), 'day', FIELD, NOW);
+        const ncua = at(dead, 'ncua/rates');
+
+        it('is missed on each day it was due, from its stream\'s first run', () => {
+            expect(ncua.bars.filter((b) => b.kind === 'missed')).toHaveLength(19);
+            expect(bar(ncua, 11).kind).toBe('missed');
+            expect(bar(ncua, 29).kind).toBe('missed');
+            expect(bar(ncua, 30).kind).toBe('pending');
+            expect(ncua.bars.filter((b) => b.kind === 'off')).toEqual([]);
+        });
+
+        it('states its coverage as none, not n/a, and its health n/a', () => {
+            expect(ncua.figures.coverage).toBe('0.00%');
+            expect(ncua.figures.health).toBe('n/a');
+            expect(ncua.figures.total).toBe('n/a');
+        });
+
+        it('leaves its siblings as they were', () => {
+            ['fed/prime_rate', 'fhfa/nmdb_rate', 'fdic/national_rates'].forEach((series) => {
+                expect(at(dead, series)).toEqual(at(rates, series));
+            });
+        });
+
+        it('still does not mark a monday feed missed on another day, nor a weekday one on a weekend', () => {
+            const nmdb = at(feedRows('rates', without('fhfa/nmdb_rate'), 'day', FIELD, NOW), 'fhfa/nmdb_rate');
+            const prime = at(feedRows('rates', without('fed/prime_rate'), 'day', FIELD, NOW), 'fed/prime_rate');
+
+            expect(nmdb.bars.filter((b) => b.kind === 'missed').map((b) => b.start)).toEqual([day(14), day(21), day(28)]);
+            expect(bar(nmdb, 22).kind).toBe('off');
+            expect(bar(prime, 26).kind).toBe('off');
+            expect(bar(prime, 27).kind).toBe('off');
+            expect(bar(prime, 25).kind).toBe('missed');
+        });
+    });
+
+    it('is missed before its own first row, from its stream\'s, and its coverage counts it', () => {
+        const late = at(feedRows('rates', without('cfpb/apor_fixed', 20), 'day', FIELD, NOW), 'cfpb/apor_fixed');
+
+        expect(bar(late, 11).kind).toBe('missed');
+        expect(bar(late, 19).kind).toBe('missed');
+        expect(bar(late, 20).kind).toBe('reported');
+        //
+        // 10 of the 20 days due, the 30th among them, as the row's own
+        // coverage counts the day still filling
+        //
+        expect(late.figures.coverage).toBe('50.00%');
+        expect(late.figures.health).toBe('100.00%');
     });
 
     it('reads n/a for each figure before the report is in', () => {
@@ -259,6 +326,24 @@ describe('the sub-rows in the list', () => {
         expect(screen.getByRole('img', { name: /^Prime rate, .*Sep 29: 18 records, 2 failed/ })).toBeInTheDocument();
     });
 
+    it('states no figure on a sub-row while its row is loading, as the row does not', () => {
+        const loading = {
+            ...row('rates', 'Consumer Rates', feedRows('rates', [], 'day', FIELD, NOW, NOW, 'loading'), true),
+            status: 'loading',
+        };
+
+        render(<StreamRows rows={[loading]} rate='day' />);
+
+        const subrows = [...document.querySelectorAll('.stream-subrow')];
+
+        expect(subrows).toHaveLength(7);
+        subrows.forEach((subrow) => {
+            expect([...subrow.querySelectorAll('.stream-row-figure')].map((cell) => cell.textContent))
+                .toEqual(['', '', '']);
+            expect(subrow.querySelector('.stream-row-pick-value').textContent).toBe('');
+        });
+    });
+
     it('keeps the count of rows the same, open or closed', () => {
         render(<StreamRows rows={ROWS(['housing', 'rates'])} rate='day' />);
 
@@ -297,6 +382,25 @@ describe('the rows open, in the address', () => {
         expect(screen.getByRole('button', { name: '7 feeds' })).toHaveAttribute('aria-expanded', 'true');
         expect(document.querySelectorAll('.stream-subrow')).toHaveLength(19);
         expect(document.querySelectorAll('.stream-subrow-heading')).toHaveLength(5);
+    });
+
+    it('opens a row by any name its stream has gone by, in any case, and from each open=', () => {
+        window.history.replaceState({}, '', '/stream?open=RATES&open=Housing');
+
+        setup();
+
+        expect(screen.getByRole('button', { name: '12 feeds' })).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('button', { name: '7 feeds' })).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('writes the ids back lower case, in one open=', () => {
+        window.history.replaceState({}, '', '/stream?open=RATES&open=Housing');
+
+        setup();
+        fireEvent.click(screen.getByRole('button', { name: '12 feeds' }));
+        fireEvent.click(screen.getByRole('button', { name: '12 feeds' }));
+
+        expect(new URLSearchParams(window.location.search).getAll('open')).toEqual(['housing,rates']);
     });
 
     it('writes what is opened and closed into the address, replacing it rather than pushing', () => {
