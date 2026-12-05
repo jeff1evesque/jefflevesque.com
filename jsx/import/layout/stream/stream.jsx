@@ -51,7 +51,8 @@ import {
     SEC_COMPANYFACTS,
     HOUSING,
     RATES as CONSUMER_RATES,
-    STREAMS
+    STREAMS,
+    canonicalStream
 } from '../../general/stream-id.js';
 import { streamBars, scheduleLabel } from '../../general/stream-bars.js';
 import { SOURCE_LABELS, feedSeries, hasFeeds, streamFeeds } from '../../general/stream-feeds.js';
@@ -217,9 +218,17 @@ function query(params) {
     in the order the page lists them. A name that is not a stream, or names a
     stream with no feeds, is ignored, as linkedItem ignores one
 
+    Note: each name is read through canonicalStream, so any name a stream has
+          gone by, in any casing, opens it ('?open=Rates'), and so does each of
+          several 'open=' ('?open=housing&open=rates'). writeOpen still writes
+          the ids, lower case, in one 'open='
+
 */}
 function linkedOpen(search) {
-    const asked = String(new URLSearchParams(search).get('open') || '').split(',').map((name) => name.trim());
+    const asked = new URLSearchParams(search).getAll('open')
+        .flatMap((value) => String(value).split(','))
+        .map((name) => canonicalStream(name.trim()))
+        .filter(Boolean);
 
     return STREAMS.filter((stream) => hasFeeds(stream) && asked.includes(stream));
 }
@@ -350,13 +359,21 @@ function axisLabel(date, rate) {
     carry (see 'ingest-schedule.js')
 
 */}
-function streamCoverage(chart_data, stream, rate, field_datetime, stream_source, now = new Date()) {
+function streamCoverage(chart_data, stream, rate, field_datetime, stream_source, now = new Date(), first_run = undefined) {
     //
     // Note: a schedule that begins with its first run (#314) is due from the
     //       first row that reports, and before any reports it, nothing is: its
     //       coverage is n/a -- see FIRST_RUN in ingest-schedule.js
     //
-    const expected = expectedIntervals(stream, rate, now, firstRun(chart_data, field_datetime, stream_source));
+    // Note: unless the caller hands that first run in, as a feed's sub-row
+    //       hands its stream's (#344) -- see feedRows
+    //
+    const expected = expectedIntervals(
+        stream,
+        rate,
+        now,
+        first_run === undefined ? firstRun(chart_data, field_datetime, stream_source) : first_run
+    );
 
     if (!expected.length) {
         return 'n/a';
@@ -476,9 +493,24 @@ function figure_share(part, whole) {
           and its missing intervals zeroed. A zeroed row reports nothing, so it
           is no feed's run
 
+    Note: a feed is due from its STREAM's first run, not its own. Every feed's
+          schedule begins with its first run (FIRST_RUN), and graded from its
+          own, a feed that wrote nothing in the window was never due -- every
+          bar 'Not scheduled', its figures n/a -- and one that began late was
+          not missed before it began. Its stream's first run is the earliest
+          any feed ran, so each feed is missed on a day it was due from then and
+          wrote nothing, and its coverage counts it. A Monday feed is still due
+          only on Mondays, and a weekday one only on weekdays
+
+    Note: a coverage of none is stated, '0.00%', where the row would say n/a:
+          the feed was due, and nothing of it arrived. It is n/a only where
+          nothing was due. Its health stays n/a, since a feed that wrote no row
+          succeeded and failed at nothing
+
 */}
 export function feedRows(stream, chart_data, rate, field_datetime, now = new Date(), clock = now, status = 'done') {
     const data = chart_data || [];
+    const first_run = firstRun(data, field_datetime, feedSeries(stream));
 
     return streamFeeds(stream).map((feed) => {
         const series = feed.series;
@@ -493,8 +525,9 @@ export function feedRows(stream, chart_data, rate, field_datetime, now = new Dat
         }, { records: 0, throughput: 0 });
 
         const coverage = data.length
-            ? streamCoverage(data, series, rate, field_datetime, [series], now)
+            ? streamCoverage(data, series, rate, field_datetime, [series], now, first_run)
             : 'n/a';
+        const share = parseFloat(coverage);
 
         return {
             series: series,
@@ -507,10 +540,10 @@ export function feedRows(stream, chart_data, rate, field_datetime, now = new Dat
             sourceLabel: SOURCE_LABELS[feed.source] || '',
             schedule: scheduleLabel(series),
             status: status,
-            bars: streamBars(data, series, rate, field_datetime, [series], now, clock),
+            bars: streamBars(data, series, rate, field_datetime, [series], now, clock, first_run),
             figures: {
                 health: format_percent(figure_share(sums.records, sums.throughput)),
-                coverage: format_percent(parseFloat(coverage) > 100 ? 100 : parseFloat(coverage) > 0 ? coverage : 'n/a'),
+                coverage: Number.isFinite(share) ? `${share > 100 ? 100 : coverage}%` : 'n/a',
                 total: format_count(sums.records || 'n/a'),
             },
         };
