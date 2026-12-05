@@ -1,0 +1,158 @@
+//
+// _stream-feeds.scss: a stream's feeds, under its graph when it is shown on its
+// own (#344) -- see layout/stream/stream-feed-list.jsx.
+//
+// Each feed is one compact row: its name, its cadence, its schedule, a thin
+// strip of its own bars and its Health. A group's heading -- a source, or a
+// cadence -- is a label over its feeds, with no bars of its own. Health takes
+// the color the figures over the graph take, from their classes -- see
+// '.stream-focus-figure-good' in '_figure-boxes.scss'.
+//
+// Note: this partial, is ignored by the scss compiler, and can be imported
+//       into another scss file.
+//
+// Note: '//' comment(s), will not appear in the corresponding compiled css,
+//       whereas, '/* */' comment(s), will be preserved in the compiled output.
+//
+
+.stream-feeds {
+  margin-top: 2rem;
+}
+
+.stream-feeds-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 0 0 0.25rem;
+}
+
+.stream-feeds-count,
+.stream-feeds-group-count {
+  color: $gray-6;
+  font-weight: 400;
+}
+
+.stream-feeds-note {
+  color: $gray-6;
+  font-size: 0.85rem;
+  margin: 0 0 0.75rem;
+}
+
+.stream-feeds-table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+
+  th,
+  td {
+    padding: 0.3rem 0.5rem 0.3rem 0;
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  thead th {
+    border-bottom: 1px solid $gray-3;
+    color: $gray-6;
+    font-size: 0.8rem;
+    font-weight: 400;
+  }
+}
+
+.stream-feeds-col-feed {
+  width: 22%;
+}
+
+.stream-feeds-col-cadence {
+  width: 16%;
+}
+
+.stream-feeds-col-schedule {
+  width: 16%;
+}
+
+.stream-feeds-col-health {
+  width: 5.5rem;
+}
+
+.stream-feeds-table .stream-feeds-group-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding-top: 0.9rem;
+}
+
+.stream-feed {
+  border-bottom: 1px solid $gray-2;
+  font-size: 0.85rem;
+}
+
+.stream-feed-label {
+  font-weight: 400;
+}
+
+.stream-feed-cadence,
+.stream-feed-schedule {
+  color: $gray-6;
+}
+
+.stream-feeds-table .stream-feed-health {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+//
+// a feed's bars as a thin strip, a third of a row's height, so twelve of them
+// read as one list rather than twelve graphs
+//
+.stream-feed-bars .stream-row-bars {
+  gap: 1px;
+  height: 1.5rem;
+}
+
+//
+// a phone has no room for five columns: the name and Health share the first
+// line, the cadence and schedule the second, and the strip runs the width under
+// them. The column headings go, since each value says what it is
+//
+@media (max-width: 767.98px) {
+  .stream-feeds-table {
+    thead {
+      display: none;
+    }
+
+    tbody,
+    th,
+    td {
+      display: block;
+    }
+  }
+
+  .stream-feed {
+    display: grid;
+    grid-template-areas:
+      'label health'
+      'cadence schedule'
+      'runs runs';
+    grid-template-columns: 1fr auto;
+    padding: 0.4rem 0;
+  }
+
+  .stream-feed-label {
+    grid-area: label;
+  }
+
+  .stream-feed-cadence {
+    grid-area: cadence;
+  }
+
+  .stream-feeds-table .stream-feed-schedule {
+    grid-area: schedule;
+    text-align: right;
+  }
+
+  .stream-feed-runs {
+    grid-area: runs;
+  }
+
+  .stream-feed-health {
+    grid-area: health;
+  }
+}
