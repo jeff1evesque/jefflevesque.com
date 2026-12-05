@@ -37,7 +37,34 @@ export default () => {
             const selected_stream = 'stream' in item && item.stream ? item.stream : null;
             const selected_source = 'source' in item && item.source ? item.source : null;
 
-            if (selected_stream === 'bls') {
+            {/*
+
+                the datasets that answer in this shape, a row per 'category' and
+                'series' with its 'total_records': bls, and the housing market and
+                consumer rates (#344), which answer as bls does. Named here rather
+                than imported, since a worker is handed its source as text and
+                cannot reach the page's modules
+
+            */}
+            const shaped = ['bls', 'housing', 'rates'];
+
+            {/*
+
+                aggregate on 'series' (x-axis) and stack/color by 'category'; a single
+                month often returns just one category, so keying the x-axis on category
+                collapsed the whole chart into one fat rainbow-striped bar. placing the
+                varying 'series' on the x-axis yields one readable bar per series instead.
+
+                rates is the other way round: a bar per source, its 'category', stacked
+                by feed, its 'series' -- five bars rather than seven, each a source's
+                feeds together (#344). Housing keeps bls's: its category is always
+                'housing', so every bar is one feed in one color
+
+            */}
+            const aggregate_key = selected_stream === 'rates' ? 'category' : 'series';
+            const stack_key = aggregate_key === 'series' ? 'category' : 'series';
+
+            if (shaped.includes(selected_stream)) {
                 // Result intentionally discarded: the callback below populates
                 // data_reformat by side effect, so the call must still run.
                 item['data-distribution'].map(v => {
@@ -48,52 +75,43 @@ export default () => {
                         total_records += parseInt(v.total_records);
                     }
 
-                    {/*
-
-                        aggregate on 'series' (x-axis) and stack/color by 'category'; a single
-                        month often returns just one category, so keying the x-axis on category
-                        collapsed the whole chart into one fat rainbow-striped bar. placing the
-                        varying 'series' on the x-axis yields one readable bar per series instead
-
-                    */}
-
                     if (
-                        'series' in v
-                        && trim(v.series) in data_reformat
-                        && checkValidString(v.series)
-                        && 'category' in v
-                        && checkValidString(v.category)
+                        aggregate_key in v
+                        && trim(v[aggregate_key]) in data_reformat
+                        && checkValidString(v[aggregate_key])
+                        && stack_key in v
+                        && checkValidString(v[stack_key])
                         && 'total_records' in v
                         && checkValidInt(v.total_records)
                     ) {
                         {/*
 
-                            merge objects from array of objects having common 'series' field
+                            merge objects from array of objects having common aggregate field
 
                               - https://stackoverflow.com/a/33850667
                               - https://stackoverflow.com/a/73835290
 
                         */}
 
-                        let record = {'series': trim(v.series)};
-                        record[trim(v.category)] = parseInt(v.total_records);
-                        data_reformat[trim(v.series)] = Object.assign(
-                            data_reformat[trim(v.series)],
+                        let record = {[aggregate_key]: trim(v[aggregate_key])};
+                        record[trim(v[stack_key])] = parseInt(v.total_records);
+                        data_reformat[trim(v[aggregate_key])] = Object.assign(
+                            data_reformat[trim(v[aggregate_key])],
                             record
                         );
                     } else if (
-                        'series' in v
-                        && checkValidString(v.series)
-                        && 'category' in v
-                        && checkValidString(v.category)
+                        aggregate_key in v
+                        && checkValidString(v[aggregate_key])
+                        && stack_key in v
+                        && checkValidString(v[stack_key])
                         && 'total_records' in v
                         && checkValidInt(v.total_records)
                     ) {
-                        let record = {'series': trim(v.series)};
-                        record[trim(v.category)] = parseInt(v.total_records);
-                        data_reformat[trim(v.series)] = record;
+                        let record = {[aggregate_key]: trim(v[aggregate_key])};
+                        record[trim(v[stack_key])] = parseInt(v.total_records);
+                        data_reformat[trim(v[aggregate_key])] = record;
                     } else {
-                        console.log(`Error: bls-distribution ${JSON.stringify(v)} not correct format`);
+                        console.log(`Error: ${selected_stream}-distribution ${JSON.stringify(v)} not correct format`);
                     }
                 });
 
@@ -103,7 +121,7 @@ export default () => {
                 );
 
                 var detail = {
-                    'aggregate_key': 'series',
+                    'aggregate_key': aggregate_key,
                     'records': total_records,
                     'data_distribution': data_distribution,
                     'selected_source': selected_source,
