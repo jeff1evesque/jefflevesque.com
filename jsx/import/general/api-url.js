@@ -2,7 +2,8 @@
  * api-url.js: the requests this application makes to its four public apis and to
  *             the account api, and where each api is documented.
  *
- *     performance       read by /stream                        Stream, Interval, Timezone
+ *     performance       read by /stream                        Stream, Interval, Timezone,
+ *                                                              Group (#344)
  *                       its archive, the published files       (none)
  *     datalake          read by /data                          Data, Scale
  *     knowledge-graph   read by /graph and /                   (the id, in the path)
@@ -49,9 +50,12 @@ import {
     BLS,
     SEC,
     SEC_COMPANYFACTS,
+    HOUSING,
+    RATES,
     US_NATIONAL_WEATHER,
     canonicalStream,
 } from './stream-id.js';
+import { hasFeeds } from './stream-feeds.js';
 import { localInstant } from './rolling-window.js';
 
 const API = 'https://api.jefflevesque.com/v1/public';
@@ -121,12 +125,18 @@ const TERMS = `${DOCUMENTATION}/terms/`;
 // Note: the stock tickers have no dataset yet (#314), so /data does not list
 //       them, and /stream does
 //
+// Note: the housing market and consumer rates datasets (#344) are named as their
+//       streams are. Both answer in the bls dataset's shape, a row per category
+//       and series, counted by the day each row was stored
+//
 const DATASETS = {
     [STOCK_MARKET]: 'stock-market',
     [STOCK_SPLIT]: 'stock-split',
     [BLS]: 'bls',
     [SEC]: 'sec',
     [SEC_COMPANYFACTS]: 'sec-companyfacts',
+    [HOUSING]: 'housing',
+    [RATES]: 'rates',
     [US_NATIONAL_WEATHER]: 'us-weather-alert',
 };
 
@@ -140,8 +150,15 @@ const DATASETS = {
 //       the api takes for 'stocktickers' (#314). The hyphenated id is the one
 //       its migration to hyphenated ids keeps, so it is not mapped here
 //
+// Note: the housing market and consumer rates rows (#344) are asked for by
+//       their own ids, the same strings as the api's. They are mapped anyway,
+//       so a rename on either side is a change to this one table, as the
+//       company facts' would be
+//
 const PERFORMANCE_STREAMS = {
     [SEC_COMPANYFACTS]: SEC,
+    [HOUSING]: 'housing',
+    [RATES]: 'rates',
 };
 
 /**
@@ -182,6 +199,14 @@ function withParams(base, params) {
  *       `End` (#159). A Date is sent with the viewer's own offset, so it names the
  *       wall-clock time the page drew it at; see localInstant. Without one, the
  *       request is exactly what it always was.
+ *
+ * Note: a row that opens into its feeds -- see stream-feeds.js -- asks for one
+ *       series per feed, 'Group=feed', each named '<source>/<feed>' (#344). The
+ *       row's bar sums them, which is what the default 'Group=host' would have
+ *       answered, so one request serves the row and its sub-rows. Every other
+ *       row's request is exactly what it always was: the api answers 'Group=feed'
+ *       on a stream without feeds with a 400, so it is never sent to one. The
+ *       'This request' menu is built here too, so it shows the Group it sent.
  */
 export function performanceUrl(stream, interval, timezone, end = null, base = ENDPOINTS.performance) {
     return withParams(base, {
@@ -189,6 +214,7 @@ export function performanceUrl(stream, interval, timezone, end = null, base = EN
         Interval: String(interval).toLowerCase(),
         Timezone: timezone,
         ...(end ? { End: end instanceof Date ? localInstant(end) : String(end) } : {}),
+        ...(hasFeeds(canonicalStream(stream)) ? { Group: 'feed' } : {}),
     });
 }
 
@@ -209,7 +235,8 @@ export function performanceArchiveUrl(base = ENDPOINTS.performanceArchive) {
  * one dataset's record distribution, and its partition count, for a month.
  *
  * Note: `data` is a DATASET name -- 'stock-market', 'stock-split', 'bls', 'sec',
- *       'sec-companyfacts', 'us-weather-alert' -- not a stream id. Read it from
+ *       'sec-companyfacts', 'housing', 'rates', 'us-weather-alert' -- not a
+ *       stream id. Read it from
  *       DATASETS: the two differ for the weather stream, and the api answers a
  *       name it does not know with a 400.
  */
