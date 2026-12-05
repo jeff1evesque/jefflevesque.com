@@ -10,6 +10,18 @@
 
 import { readString } from 'react-papaparse';
 import { noteResponse } from '../../rate-limit.js';
+import housingSample from './housing-sample.js';
+import ratesSample from './rates-sample.js';
+
+//
+// the datasets that answer in the bls dataset's shape, a row per category and
+// series, and are read by this loader (#344): each with its own sample, served
+// off the network in place of the bls one below
+//
+const SAMPLES = {
+    housing: housingSample,
+    rates: ratesSample,
+};
 
 function isValidUrl(string) {
     try {
@@ -123,6 +135,11 @@ function get(type, url, callback, worker, source, stream) {
     if (type === 'data-distribution') {
         if (url) {
             return get_promise(url, callback, source, stream);
+        } else if (Object.prototype.hasOwnProperty.call(SAMPLES, stream)) {
+            return get_promise({
+                'data-distribution': SAMPLES[stream].distribution,
+                'count': SAMPLES[stream].count
+            }, callback, source, stream);
         } else {
             {/*
 

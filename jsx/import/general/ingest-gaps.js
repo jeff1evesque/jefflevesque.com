@@ -106,10 +106,11 @@ function presentIntervals(chart_data, stream, rate, field_datetime) {
           reported yet' -- see intervalBegun in ingest-schedule.js
 
 */}
-export function missingIntervals(chart_data, stream, rate, field_datetime, now = new Date(), clock = now) {
+export function missingIntervals(chart_data, stream, rate, field_datetime, now = new Date(), clock = now, first_run = undefined) {
     const present = presentIntervals(chart_data, stream, rate, field_datetime);
+    const given = first_run !== undefined;
 
-    if (!present.size) {
+    if (!present.size && !(given && first_run)) {
         return [];
     }
 
@@ -117,8 +118,13 @@ export function missingIntervals(chart_data, stream, rate, field_datetime, now =
     // Note: the first row is also where a schedule that begins with its first
     //       run begins (#314) -- see FIRST_RUN in ingest-schedule.js
     //
-    const first = Math.min(...present);
-    const expected = expectedIntervals(stream, rate, now, new Date(first));
+    // Note: unless the caller hands that first run in. A feed's sub-row (#344)
+    //       hands its stream's, so the feed is due from the stream's first
+    //       run, and is missed on a day it was due and wrote nothing, even
+    //       before its own first row, or with no row at all
+    //
+    const first = given && first_run ? first_run.valueOf() : Math.min(...present);
+    const expected = expectedIntervals(stream, rate, now, given ? first_run : new Date(first));
 
     if (!expected.length) {
         return [];

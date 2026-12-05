@@ -1754,3 +1754,140 @@ $stream-held: rgba($green-2, 0.32);
     width: 2.75rem;
   }
 }
+
+//
+// a stream read one series per feed (#344): the button after its name that
+// opens it into its feeds, and the feeds' sub-rows, under the row and inside
+// it, so they travel with it. A sub-row takes the row's own columns, so its
+// bars line up with the row's bar for bar, and is indented by its name and
+// half a row's height. A source's heading is a label over its feeds, with no
+// bars.
+//
+// Note: the sub-rows' box spans every column of the row's grid, which puts it
+//       on a line of its own under the row's cells. '[hidden]' is said again,
+//       since a display set here would show the closed box.
+//
+.stream-row-title {
+  flex-wrap: wrap;
+}
+
+.stream-row-feeds {
+  align-items: center;
+  background: none;
+  border: 1px solid $gray-3;
+  border-radius: 999px;
+  color: $gray-7;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 400;
+  gap: 0.1rem;
+  line-height: 1.2;
+  padding: 0.1rem 0.35rem 0.1rem 0.55rem;
+  white-space: nowrap;
+
+  &:hover,
+  &:focus-visible {
+    border-color: $gray-7;
+    color: $gray-8;
+  }
+
+  &[aria-expanded='true'] {
+    background-color: rgba(var(--ink-rgb), 0.06);
+  }
+}
+
+.stream-row-feeds-mark {
+  font-size: 1rem;
+}
+
+.stream-subrows {
+  display: flex;
+  flex-direction: column;
+  grid-column: 1 / -1;
+  margin-top: 0.5rem;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.stream-subrow {
+  align-items: center;
+  border-top: 1px dashed $gray-1;
+  column-gap: 1rem;
+  display: grid;
+  grid-template-columns: 1.75rem 14rem 5.5rem minmax(0, 1fr) 0 var(--stream-figures-at);
+  padding: 0.35rem 0;
+}
+
+.stream-subrow-name {
+  padding-left: 1rem;
+}
+
+.stream-subrow-title {
+  font-size: 0.9rem;
+}
+
+.stream-subrow .stream-row-bars {
+  height: 2.25rem;
+}
+
+.stream-subrow .stream-row-figure {
+  color: $gray-7;
+  font-size: 0.9rem;
+}
+
+.stream-subrow-heading {
+  color: $gray-6;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 0.6rem 0 0.15rem calc(1.75rem + 1rem + 1rem);
+  text-transform: uppercase;
+}
+
+.stream-rows-folded .stream-subrow {
+  grid-template-columns: 1.75rem 14rem 5.5rem minmax(0, 1fr);
+}
+
+//
+// a phone draws a sub-row as it draws a row (#161, #218): the name, its
+// schedule and the one figure the rows show, the bars hidden with the row's.
+// The button stands above the row's stretched link, as Retry does, so a tap on
+// it opens the feeds rather than the stream
+//
+@media (max-width: 767.98px) {
+  .stream-row-feeds {
+    min-height: 2rem;
+    position: relative;
+    z-index: 1;
+  }
+
+  .stream-subrow,
+  .stream-rows-folded .stream-subrow {
+    grid-template-areas: 'grip name pick chevron';
+    grid-template-columns: 1.75rem minmax(0, 1fr) auto auto;
+    padding: 0.5rem 0;
+  }
+
+  .stream-subrow .stream-row-name { grid-area: name; }
+
+  //
+  // Note: the row's rule gives its bars the area 'bars', which a sub-row has
+  //       none of, so the sub-row's go whole rather than leave an empty box
+  //
+  .stream-subrow .stream-row-bars-wrap {
+    display: none;
+  }
+
+  .stream-subrow .stream-row-pick {
+    display: flex;
+    grid-area: pick;
+  }
+
+  .stream-subrow-heading {
+    padding-left: calc(1.75rem + 1rem + 1rem);
+  }
+}

@@ -33,12 +33,18 @@
  *       'Records' for 'Total Records', and the count itself, '137M' for
  *       '136,963,495'. This hands the boxes both forms, and they draw both for
  *       the stylesheet to show the one that fits.
+ *
+ * Note: a stream read one series per feed -- housing and rates (#344) -- lists
+ *       its feeds under the graph, each with its own strip of bars and its own
+ *       Health. See stream-feed-list.jsx. Every other stream is handed no
+ *       'feeds', and draws nothing more.
  */
 
 import React, { useState } from 'react';
 import PropTypes from 'prop-types';
 import FigureBoxes, { shortCount } from '../../general/figure-boxes.jsx';
 import { COLUMNS, StreamBars, StreamLegend, StreamReadout } from './stream-rows.jsx';
+import StreamFeedList from './stream-feed-list.jsx';
 
 //
 // a count in a few characters, as the boxes draw one on a phone -- see
@@ -124,7 +130,7 @@ export function figureTone(key, figure) {
     return key === 'health' ? 'bad' : null;
 }
 
-function StreamFocus({ row, rate, first, last, onOpen = null }) {
+function StreamFocus({ row, rate, first, last, onOpen = null, feeds = null }) {
     const [pointed, setPointed] = useState(null);
     const every = Math.max(1, Math.ceil(row.bars.length / TICKS));
 
@@ -168,6 +174,17 @@ function StreamFocus({ row, rate, first, last, onOpen = null }) {
                     <StreamLegend />
                 </div>
             </div>
+
+            {feeds && feeds.length > 0
+                ? (
+                    <StreamFeedList
+                        id={`stream-focus-${row.stream}`}
+                        feeds={feeds}
+                        rate={rate}
+                        onOpen={onOpen}
+                        tone={(figure) => figureTone('health', figure)}
+                    />
+                ) : null}
         </div>
     );
 }
@@ -195,6 +212,12 @@ StreamFocus.propTypes = {
     // what a bar opens, as for a row
     //
     onOpen: PropTypes.func,
+    //
+    // the stream's feeds, for a stream read one series per feed (#344): each
+    // its name, cadence, source, schedule, bars and Health -- see
+    // stream-feed-list.jsx. None for every other stream
+    //
+    feeds: PropTypes.arrayOf(PropTypes.object),
 };
 
 export default StreamFocus;

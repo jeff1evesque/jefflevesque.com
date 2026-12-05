@@ -113,6 +113,88 @@ function get_promise(url, callback, source, stream, on_error = null) {
         });
 }
 
+//
+// the local day 'back' days before 'today', as the fixtures write one:
+// 'YYYY-MM-DD'. Built from a Date rather than by taking one from the day of the
+// month, so the first of a month steps back into the month before it
+//
+function daysBack(today, back) {
+    const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() - back);
+
+    return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+}
+
+//
+// a fixture's rows, one line per feed's run: [series, day back, time, success,
+// failed]
+//
+function feedCsv(runs, today) {
+    const lines = runs.map(([series, back, time, success, failed]) => (
+        `${series},${daysBack(today, back)} ${time},${success},${failed},1.days`
+    ));
+
+    return ['group_by,window_start,total_success,total_fail,window_every', ...lines, ',,,'].join('\n');
+}
+
+//
+// the housing stream's local fixture (#344): each of its 12 feeds runs at 18:00
+// eastern, every day. The figures are a month's rows, in the shape the report
+// answers them
+//
+const HOUSING_SAMPLE = [
+    ['housing/home_value', 29820],
+    ['housing/home_value_forecast', 70176],
+    ['housing/for_sale', 21564],
+    ['housing/asking_price', 13604],
+    ['housing/price_cuts', 13606],
+    ['housing/new_listings', 13322],
+    ['housing/rent', 8355],
+    ['housing/sale_price', 4673],
+    ['housing/days_to_pending', 3579],
+    ['housing/for_sale_weekly', 80160],
+    ['housing/asking_price_weekly', 47632],
+    ['housing/price_cuts_weekly', 47632],
+];
+
+function housingSample(today) {
+    return feedCsv(
+        [2, 1, 0].flatMap((back) => HOUSING_SAMPLE.map(([series, records]) => (
+            [series, back, '18:00:00', records, series === 'housing/rent' && back === 1 ? 12 : 0]
+        ))),
+        today
+    );
+}
+
+//
+// the rates stream's local fixture (#344): its 7 feeds under 5 sources. The
+// prime rate runs at 17:30 on weekdays alone, the mortgage rate at 18:00 on
+// mondays alone, and the rest at 18:00 every day
+//
+function ratesSample(today) {
+    const runs = [];
+
+    [6, 5, 4, 3, 2, 1, 0].forEach((back) => {
+        const weekday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - back).getDay();
+
+        if (weekday !== 0 && weekday !== 6) {
+            runs.push(['fed/prime_rate', back, '17:30:00', 20, 0]);
+        }
+
+        runs.push(['fed/consumer_credit_terms', back, '18:00:00', 4, 0]);
+        runs.push(['fdic/national_rates', back, '18:00:00', 11, 0]);
+        runs.push(['cfpb/apor_fixed', back, '18:00:00', 200, back === 3 ? 4 : 0]);
+        runs.push(['cfpb/apor_adjustable', back, '18:00:00', 200, 0]);
+
+        if (weekday === 1) {
+            runs.push(['fhfa/nmdb_rate', back, '18:00:00', 8, 0]);
+        }
+
+        runs.push(['ncua/rates', back, '18:00:00', 36, 0]);
+    });
+
+    return feedCsv(runs, today);
+}
+
 function get(type, url, callback, worker, source, stream, on_error) {
     const today = new Date();
     const dd = String(today.getDate()).padStart(2, '0');
@@ -341,6 +423,21 @@ function get(type, url, callback, worker, source, stream, on_error) {
                 Alpha,${yyyy}-${mm}-${dd} 13:24:00,1,1,10.minutes,1.minutes
                 Gamma,${yyyy}-${mm}-${dd} 13:24:00,1,0,10.minutes,1.minutes
             ,,,`;
+            var promise = papaParseCsv(csv, callback, worker, false, true, source, stream);
+        }
+
+        return promise;
+
+    } else if (type === 'housing-ingest' || type === 'rates-ingest') {
+        //
+        // a stream read one series per feed ('Group=feed', #344): a row per
+        // feed's run, its series named '<source>/<feed>' as the api names it --
+        // see STREAM_FEEDS in stream-feeds.js
+        //
+        if (url) {
+            var promise = get_promise(url, callback, source, stream, on_error);
+        } else {
+            const csv = type === 'housing-ingest' ? housingSample(today) : ratesSample(today);
             var promise = papaParseCsv(csv, callback, worker, false, true, source, stream);
         }
 

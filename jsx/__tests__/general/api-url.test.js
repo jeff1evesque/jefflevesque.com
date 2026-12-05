@@ -44,7 +44,8 @@ import {
     TICKER,
     performanceStream,
 } from '../../import/general/api-url.js';
-import { STREAMS } from '../../import/general/stream-id.js';
+import { STREAMS, HOUSING, RATES } from '../../import/general/stream-id.js';
+import { hasFeeds } from '../../import/general/stream-feeds.js';
 
 //
 // every stream the /stream page asks the performance api for: one per row, where
@@ -185,6 +186,67 @@ describe('performanceUrl', () => {
     it('can be pointed elsewhere', () => {
         expect(String(performanceUrl('bls', 'day', 'UTC', null, 'https://example.com/p')))
             .toMatch(/^https:\/\/example\.com\/p\?Stream=bls/);
+    });
+});
+
+describe('the housing market and consumer rates streams (#344)', () => {
+    it('are datasets of their own, named as their streams are', () => {
+        expect(DATASETS[HOUSING]).toBe('housing');
+        expect(DATASETS[RATES]).toBe('rates');
+        expect(datalakeUrl(DATASETS[RATES], 2026, 12).searchParams.get('Data')).toBe('rates');
+    });
+
+    it('are asked of the performance api by their own ids', () => {
+        expect(performanceStream('housing')).toBe('housing');
+        expect(performanceStream('rates')).toBe('rates');
+        expect(performanceStream('Housing')).toBe('housing');
+    });
+
+    it.each([HOUSING, RATES])('asks for %s one series per feed, with Group=feed', (stream) => {
+        //
+        // the row's bar sums the feeds, which is what Group=host would have
+        // answered, so one request serves the row and its sub-rows
+        //
+        expect(String(performanceUrl(stream, 'day', 'America/New_York'))).toBe(
+            'https://api.jefflevesque.com/v1/public/performance'
+            + `?Stream=${stream}&Interval=day&Timezone=America%2FNew_York&Group=feed`
+        );
+    });
+
+    it('sends Group=feed with an End too, and in the \'This request\' link', () => {
+        //
+        // the menu over the rows links performanceUrl itself, so the link a
+        // reader opens is the request the row made, Group and all
+        //
+        const url = performanceUrl(RATES, 'hour', 'America/New_York', new Date(2026, 8, 17, 23));
+
+        expect(url.searchParams.get('Group')).toBe('feed');
+        expect(url.searchParams.get('End')).toBe('2026-09-17T23:00:00-04:00');
+    });
+
+    it('sends no Group for any stream without feeds, whose request is as it always was', () => {
+        //
+        // the api answers Group=feed on such a stream with a 400 -- bls takes
+        // it, but its row does not open into feeds, so it is not sent there
+        // either
+        //
+        STREAMS.filter((stream) => !hasFeeds(stream)).forEach((stream) => {
+            expect(performanceUrl(stream, 'day', 'UTC').searchParams.has('Group')).toBe(false);
+        });
+        expect(String(performanceUrl('bls', 'day', 'UTC')))
+            .toBe('https://api.jefflevesque.com/v1/public/performance?Stream=bls&Interval=day&Timezone=UTC');
+        expect(performanceUrl('Nope', 'day', 'UTC').searchParams.has('Group')).toBe(false);
+    });
+
+    it('sends Group only with a value the document enumerates, to a stream the document says takes it', () => {
+        const group = parameterOf(documentOf('performance'), 'Group');
+
+        expect(group.schema.enum).toEqual(['host', 'feed']);
+        expect(group.schema.default).toBe('host');
+        [HOUSING, RATES].forEach((stream) => {
+            expect(group.description).toContain(stream);
+            expect(group.schema.enum).toContain(performanceUrl(stream, 'day', 'UTC').searchParams.get('Group'));
+        });
     });
 });
 
@@ -631,10 +693,17 @@ describe('what is sent is what is documented', () => {
         // Note: End is sent for a window that has ended (#159), and the window
         //       ending now leaves it off, which is what the api reads as now.
         //
+        // Note: Group is sent only for a stream that opens into its feeds
+        //       (#344), and every other stream's request leaves it off, which
+        //       the api reads as Group=host.
+        //
         const declared = declaredFor(documentOf('performance'), '/performance');
 
-        expect(sent(performanceUrl('bls', 'day', 'UTC', new Date(2026, 8, 17)))).toEqual(declared);
-        expect(sent(performanceUrl('bls', 'day', 'UTC'))).toEqual(declared.filter((name) => name !== 'End'));
+        expect(sent(performanceUrl(HOUSING, 'day', 'UTC', new Date(2026, 8, 17)))).toEqual(declared);
+        expect(sent(performanceUrl('bls', 'day', 'UTC', new Date(2026, 8, 17))))
+            .toEqual(declared.filter((name) => name !== 'Group'));
+        expect(sent(performanceUrl('bls', 'day', 'UTC')))
+            .toEqual(declared.filter((name) => !['End', 'Group'].includes(name)));
     });
 
     it('performance archive: sends no query parameter, because its routes declare none', () => {

@@ -352,8 +352,8 @@ describe('the distribution transformation', () => {
 
     it('posts null for a stream it does not handle', () => {
         //
-        // each worker handles exactly one stream, so a mismatched payload posts null
-        // rather than transforming it wrongly.
+        // each worker handles the streams of its one shape, so a mismatched payload
+        // posts null rather than transforming it wrongly.
         //
         send({
             'data-distribution': [{ series: 'CPI', category: 'Reports', total_records: '5' }],
@@ -368,6 +368,102 @@ describe('the distribution transformation', () => {
         send({ stream: 'bls' });
 
         expect(posted).toHaveLength(0);
+    });
+});
+
+describe('the housing market and consumer rates, in the bls shape (#344)', () => {
+    //
+    // a housing month and a rates month as the datalake api answers them, parsed
+    // the way the loader parses them: every value text, the category the source
+    // and the series the feed
+    //
+    const HOUSING = [
+        ['home_value', 29820],
+        ['home_value_forecast', 70176],
+        ['for_sale', 21564],
+        ['asking_price', 13604],
+        ['price_cuts', 13606],
+        ['new_listings', 13322],
+        ['rent', 8355],
+        ['sale_price', 4673],
+        ['days_to_pending', 3579],
+        ['for_sale_weekly', 80160],
+        ['asking_price_weekly', 47632],
+        ['price_cuts_weekly', 47632],
+    ].map(([series, total]) => ({ category: 'housing', series: series, total_records: String(total) }));
+
+    const RATES = [
+        ['fed', 'prime_rate', 20],
+        ['fed', 'consumer_credit_terms', 3],
+        ['fdic', 'national_rates', 11],
+        ['cfpb', 'apor_fixed', 200],
+        ['cfpb', 'apor_adjustable', 200],
+        ['fhfa', 'nmdb_rate', 6],
+        ['ncua', 'rates', 9],
+    ].map(([category, series, total]) => ({ category: category, series: series, total_records: String(total) }));
+
+    it('charts housing a bar per feed, each its one source\'s: twelve bars in one color', () => {
+        send({ 'data-distribution': HOUSING, stream: 'housing', source: 'housing' });
+
+        const answer = posted[0];
+
+        expect(answer.selected_stream).toBe('housing');
+        expect(answer.aggregate_key).toBe('series');
+        expect(answer.data_distribution).toHaveLength(12);
+        expect(answer.records).toBe(354123);
+        expect(answer.data_distribution[0]).toEqual({ series: 'home_value', housing: 29820 });
+
+        //
+        // one member, 'housing', on every bar: one color
+        //
+        const members = new Set(answer.data_distribution.flatMap((row) => Object.keys(row).filter((key) => key !== 'series')));
+        expect([...members]).toEqual(['housing']);
+    });
+
+    it('charts rates a bar per source, stacked by its feeds: five bars, not seven', () => {
+        send({ 'data-distribution': RATES, stream: 'rates', source: 'rates' });
+
+        const answer = posted[0];
+
+        expect(answer.selected_stream).toBe('rates');
+        expect(answer.aggregate_key).toBe('category');
+        expect(answer.records).toBe(449);
+        expect(answer.data_distribution).toEqual([
+            { category: 'fed', prime_rate: 20, consumer_credit_terms: 3 },
+            { category: 'fdic', national_rates: 11 },
+            { category: 'cfpb', apor_fixed: 200, apor_adjustable: 200 },
+            { category: 'fhfa', nmdb_rate: 6 },
+            { category: 'ncua', rates: 9 },
+        ]);
+    });
+
+    it('keeps bls on its own axis, a bar per series stacked by category', () => {
+        send({
+            'data-distribution': [
+                { series: 'CPI', category: 'Reports', total_records: '1' },
+                { series: 'PPI', category: 'Reports', total_records: '1' },
+            ],
+            stream: 'bls',
+        });
+
+        expect(posted[0].aggregate_key).toBe('series');
+        expect(posted[0].data_distribution).toEqual([{ series: 'CPI', Reports: 1 }, { series: 'PPI', Reports: 1 }]);
+    });
+
+    it('skips a rates row with no source, keeping the rest, and names its stream in the report', () => {
+        send({
+            'data-distribution': [RATES[0], { series: 'apor_fixed', total_records: '4' }],
+            stream: 'rates',
+        });
+
+        expect(posted[0].data_distribution).toEqual([{ category: 'fed', prime_rate: 20 }]);
+        expect(quiet.mock.calls.flat().join(' ')).toContain('rates-distribution');
+    });
+
+    it('counts the feeds with rows as the partitions, as the api answers them', () => {
+        send({ partition: [{ count: '12' }], stream: 'housing' });
+
+        expect(posted).toEqual([{ count: 12, selected_stream: 'housing' }]);
     });
 });
 

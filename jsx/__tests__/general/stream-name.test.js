@@ -9,6 +9,7 @@
  */
 
 import streamName, { streamCoverage } from '../../import/general/stream-name.js';
+import { STREAMS } from '../../import/general/stream-id.js';
 
 describe('streamName', () => {
     it('labels every stream it knows, by its id', () => {
@@ -18,6 +19,25 @@ describe('streamName', () => {
         expect(streamName('us-national-weather')).toBe('US Weather Alerts');
         expect(streamName('bls')).toBe('Bureau of Labor Statistics');
         expect(streamName('sec')).toBe('SEC Filings');
+        expect(streamName('sec-companyfacts')).toBe('SEC Company Facts');
+        expect(streamName('housing')).toBe('Housing Market');
+        expect(streamName('rates')).toBe('Consumer Rates');
+    });
+
+    it('labels every stream in the listing, so none is drawn by its bare id', () => {
+        STREAMS.forEach((id) => {
+            expect(streamName(id)).not.toBe(id);
+        });
+    });
+
+    it('labels the housing market and consumer rates for what they hold (#344)', () => {
+        //
+        // under any casing, like every other stream; and a feed's series is not
+        // a stream, so it passes through as any unknown name does
+        //
+        expect(streamName('Housing')).toBe('Housing Market');
+        expect(streamName('RATES')).toBe('Consumer Rates');
+        expect(streamName('ncua/rates')).toBe('ncua/rates');
     });
 
     it('finds the label under any name the stream has gone by', () => {
@@ -101,6 +121,11 @@ describe('streamCoverage', () => {
         expect(streamCoverage('sec')).toBeNull();
         expect(streamCoverage('us-national-weather')).toBeNull();
         expect(streamCoverage('unknown')).toBeNull();
+    });
+
+    it('states none for the housing market or consumer rates, whose feeds are a count, not a universe (#344)', () => {
+        expect(streamCoverage('housing')).toBeNull();
+        expect(streamCoverage('rates')).toBeNull();
     });
 
     it('returns null for a non-string', () => {

@@ -439,7 +439,7 @@ describe('a phone\'s month', () => {
         fireEvent.click(screen.getByRole('button', { name: /^Earlier month/ }));
 
         expect(monthMenu().selectedIndex).toBe(4);
-        expect(spy).toHaveBeenCalledTimes(6);
+        expect(spy).toHaveBeenCalledTimes(8);
         spy.mockRestore();
     });
 
@@ -461,7 +461,7 @@ describe('a phone\'s month', () => {
         chooseMonth(5);
 
         expect(monthShown()).toBe(chosen);
-        expect(spy).toHaveBeenCalledTimes(6);
+        expect(spy).toHaveBeenCalledTimes(8);
         spy.mockRestore();
     });
 

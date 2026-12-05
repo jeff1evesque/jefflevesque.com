@@ -44,6 +44,8 @@ import {
     BLS,
     SEC,
     SEC_COMPANYFACTS,
+    HOUSING,
+    RATES,
     US_NATIONAL_WEATHER,
     STREAMS,
 } from '../../general/stream-id.js';
@@ -498,6 +500,65 @@ class StreamAlarm extends Component {
                     The above figure shows a window per day, each holding the records of
                     that night's run: one per company it fetched. A weekday's window holds
                     a handful, and a Saturday's all 500`;
+                var late_arrival = false;
+                var x_unit = 'day';
+                var x_increment = 1;
+            } else if (stream === HOUSING) {
+                {/*
+
+                    a window a day, holding that evening's runs: a record per
+                    feed, counting the run, not the rows it stored (#344). The
+                    else below left the summary reading 'runs null. null.'
+
+                    Note: the feeds are named by what they measure, never by
+                          who publishes them. See stream-feeds.js.
+
+                */}
+
+                var ingest_interval = 'daily at 6pm ET (everyday)';
+                var ingest_content_1 = `
+                    Twelve feeds of the housing market are read every evening: home
+                    values and their forecast, homes for sale, asking prices, price
+                    cuts, new listings, rents, sale prices and days to pending, nine
+                    of them monthly and three weekly. Each run writes one record,
+                    counting its successes and failures. It counts the run, not new
+                    data: most days a monthly feed has nothing new to store`;
+                var ingest_content_2_mobile = `
+                    A window per day, a record per feed its runs read`;
+                var ingest_content_2 = `
+                    The above figure shows a window per day, each holding the records of
+                    that evening's runs: one per feed, twelve in all`;
+                var late_arrival = false;
+                var x_unit = 'day';
+                var x_increment = 1;
+            } else if (stream === RATES) {
+                {/*
+
+                    a window a day, as for the housing market, but its seven
+                    feeds do not all run every day: the prime rate on weekdays,
+                    the mortgage rate on Mondays (#344). A window holds the
+                    runs that day was due, so it holds five to seven records.
+
+                    Note: sources are named by their role, never by who they
+                          are. See SOURCE_LABELS in stream-feeds.js.
+
+                */}
+
+                var ingest_interval = 'daily at 6pm ET (everyday)';
+                var ingest_content_1 = `
+                    Seven feeds of consumer rates are read from five public sources:
+                    a central bank, a deposit insurer, a consumer finance regulator, a
+                    housing finance agency and a credit union regulator. Most run every
+                    evening. The prime rate runs on weekdays at 5:30pm, and the mortgage
+                    rate on Mondays. Each run writes one record, counting its successes
+                    and failures. It counts the run, not new data: most of the rates
+                    change weekly, monthly or quarterly`;
+                var ingest_content_2_mobile = `
+                    A window per day, a record per feed due to run that day`;
+                var ingest_content_2 = `
+                    The above figure shows a window per day, each holding the records of
+                    that day's runs: one per feed due to run, so a weekend's window holds
+                    fewer than a Monday's`;
                 var late_arrival = false;
                 var x_unit = 'day';
                 var x_increment = 1;

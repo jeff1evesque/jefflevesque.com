@@ -2,8 +2,8 @@
  * alarm.test.jsx: the per-stream ingest alarm page ('/stream/:stream/alarm').
  *
  * The page is reached by a stream's id -- 'stock-market', 'stock-split', 'bls',
- * 'sec', 'sec-companyfacts', 'us-national-weather' -- and compares it as it is. It used to rename
- * three streams for itself, and labeled two of its pages with the new name:
+ * 'sec', 'sec-companyfacts', 'housing', 'rates', 'us-national-weather' -- and
+ * compares it as it is. It used to rename three streams for itself, and labeled two of its pages with the new name:
  * 'Download raw stock-market ingest performance metrics'. A url naming a stream
  * by a name it used to go by is replaced before this page mounts, so the cases
  * that go through the route do so the way main-route.jsx wires it.
@@ -251,6 +251,8 @@ describe('the page body', () => {
         ['bls', /every 1 hour \(everyday\)/],
         ['sec', /every 1 hour \(everyday\)/],
         ['sec-companyfacts', /daily at 11:15pm ET \(M-Sat\)/],
+        ['housing', /daily at 6pm ET \(everyday\)/],
+        ['rates', /daily at 6pm ET \(everyday\)/],
     ])('%s states its own ingest interval', (stream, interval) => {
         renderAlarm(stream);
 
@@ -271,6 +273,45 @@ describe('the page body', () => {
         expect(screen.getByText(/XBRL numbers the S&P 500 companies filed/)).toBeInTheDocument();
         expect(screen.getByText(/its alarm is a day without one/)).toBeInTheDocument();
         expect(screen.getByText(/one per company it fetched/)).toBeInTheDocument();
+    });
+
+    it('says what the housing feeds are, and that a run is counted, not new data (#344)', () => {
+        //
+        // the page fell to its else, and the summary read 'runs null. null.'
+        //
+        renderAlarm('housing');
+
+        expect(screen.getByText(/Twelve feeds of the housing market/)).toBeInTheDocument();
+        expect(screen.getByText(/nine\s+of them monthly and three weekly/)).toBeInTheDocument();
+        expect(screen.getByText(/It counts the run, not new\s+data/)).toBeInTheDocument();
+        expect(screen.getByText(/one per feed, twelve in all/)).toBeInTheDocument();
+        expect(document.body.textContent).not.toContain('null');
+    });
+
+    it('says which rates feeds do not run every day, naming sources by their role (#344)', () => {
+        renderAlarm('rates');
+
+        expect(screen.getByText(/Seven feeds of consumer rates are read from five public sources/))
+            .toBeInTheDocument();
+        expect(screen.getByText(/prime rate runs on weekdays at 5:30pm/)).toBeInTheDocument();
+        expect(screen.getByText(/mortgage\s+rate on Mondays/)).toBeInTheDocument();
+        expect(screen.getByText(/a weekend's window holds\s+fewer than a Monday's/)).toBeInTheDocument();
+        expect(document.body.textContent).not.toContain('null');
+    });
+
+    it.each(['housing', 'rates'])('%s names no source by its api code', (stream) => {
+        //
+        // the api's codes are values, never display text, and the trail is the
+        // one place the url shows -- see stream-feeds.js
+        //
+        renderAlarm(stream);
+
+        const trail = screen.getByRole('navigation', { name: 'breadcrumb' }).textContent;
+        const text = document.body.textContent.replace(trail, '');
+
+        ['fed', 'fdic', 'cfpb', 'fhfa', 'ncua'].forEach((code) => {
+            expect(text).not.toMatch(new RegExp(`\\b${code}\\b`, 'i'));
+        });
     });
 
     it('offers both workflow explanations', () => {
@@ -336,6 +377,8 @@ describe('naming the stream', () => {
         ['bls', 'Bureau of Labor Statistics'],
         ['sec', 'SEC Filings'],
         ['sec-companyfacts', 'SEC Company Facts'],
+        ['housing', 'Housing Market'],
+        ['rates', 'Consumer Rates'],
         ['us-national-weather', 'US Weather Alerts'],
     ];
 

@@ -17,6 +17,8 @@ import {
     BLS,
     SEC,
     SEC_COMPANYFACTS,
+    HOUSING,
+    RATES,
     US_NATIONAL_WEATHER,
     STREAMS,
     canonicalStream,
@@ -36,13 +38,20 @@ describe('the ids', () => {
         expect(SEC_COMPANYFACTS).toBe('sec-companyfacts');
     });
 
+    it('and the housing market and consumer rates, by the names both apis answer to (#344)', () => {
+        expect(HOUSING).toBe('housing');
+        expect(RATES).toBe('rates');
+    });
+
     it('are listed in the order the /stream and /data listings draw them', () => {
         //
         // the minute poll right after the 20-minute run, the two S&P 500 streams
-        // side by side (#314)
+        // side by side (#314), and the housing market and consumer rates after
+        // the filings, before the weather (#344)
         //
         expect(STREAMS).toEqual([
-            'stock-market', 'stock-tickers', 'stock-split', 'bls', 'sec', 'sec-companyfacts', 'us-national-weather',
+            'stock-market', 'stock-tickers', 'stock-split', 'bls', 'sec', 'sec-companyfacts',
+            'housing', 'rates', 'us-national-weather',
         ]);
     });
 
@@ -79,6 +88,10 @@ describe('canonicalStream', () => {
         ['stocktickers', 'stock-tickers'],
         ['StockTickers', 'stock-tickers'],
         ['Stock-Tickers', 'stock-tickers'],
+        ['Housing', 'housing'],
+        ['HOUSING', 'housing'],
+        ['Rates', 'rates'],
+        ['RATES', 'rates'],
     ])('finds %s, a name the stream went by, as %s', (name, id) => {
         //
         // 'StockSplit' and 'stocksplit' too: the trigger page matched on
@@ -99,14 +112,19 @@ describe('canonicalStream', () => {
         expect(canonicalStream('stockmarketstock')).toBeNull();
     });
 
-    it.each(['no-such-stream', '', 'us-weather-alert', 'weather', 'market', 'companyfacts'])(
+    it.each([
+        'no-such-stream', '', 'us-weather-alert', 'weather', 'market', 'companyfacts',
+        'housing/home_value', 'ncua/rates', 'fed', 'rate',
+    ])(
         'finds no stream for %p',
         (name) => {
             //
             // 'us-weather-alert' is the weather stream's DATASET, which is the
             // datalake's name for its data and not a name the stream went by.
             // 'companyfacts' is the series the performance api answers the
-            // company facts under, and not a name either (#211).
+            // company facts under, and not a name either (#211). Nor is a
+            // feed's series, nor its source (#344): 'ncua/rates' is a feed of
+            // the rates stream, not the stream
             //
             expect(canonicalStream(name)).toBeNull();
         }

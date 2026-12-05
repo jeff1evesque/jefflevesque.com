@@ -372,6 +372,46 @@ describe('the fallback path, given no url', () => {
     });
 });
 
+describe('the housing market and consumer rates, through the bls loader (#344)', () => {
+    //
+    // both answer in the bls dataset's shape, so they are read by its loader, each
+    // served its own sample off the network in place of the bls one
+    //
+    it.each([
+        ['housing', 'housing,home_value,29820', 'count\n12'],
+        ['rates', 'cfpb,apor_fixed,200', 'count\n4'],
+    ])('serves %s its own sample, not bls\'s', async (stream, row, count) => {
+        const callback = jest.fn();
+        global.fetch = jest.fn();
+
+        await getBls('data-distribution', null, callback, true, stream, stream);
+
+        const [distribution, partition] = readString.mock.calls.map((call) => call[0]);
+
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(distribution).toContain(row);
+        expect(distribution).not.toContain('Reports');
+        expect(partition).toMatch(new RegExp(`^${count}`));
+        expect(callback).toHaveBeenCalledWith(expect.objectContaining({ partition: ROWS, source: stream, stream: stream }));
+    });
+
+    it('still serves bls its own', async () => {
+        await getBls('data-distribution', null, jest.fn(), true, 'bls', 'bls');
+
+        expect(readString.mock.calls[0][0]).toContain('Reports,CPI');
+    });
+
+    it('fetches housing from its url, as bls is fetched', async () => {
+        const callback = jest.fn();
+        global.fetch = jest.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(REPORT) });
+
+        await getBls('data-distribution', URL, callback, true, 'housing', 'housing');
+
+        expect(global.fetch).toHaveBeenCalledWith(URL, { method: 'GET' });
+        expect(callback).toHaveBeenCalledWith({ 'data-distribution': ROWS, source: 'housing', stream: 'housing' });
+    });
+});
+
 describe('the argument defaults', () => {
     it.each(LOADERS)('%s defaults its url, and so takes the sample path', async (name, loader) => {
         //

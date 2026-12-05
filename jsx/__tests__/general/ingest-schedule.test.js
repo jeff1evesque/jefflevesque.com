@@ -14,6 +14,7 @@
  */
 
 import {
+    FEED_SCHEDULE,
     FIRST_RUN,
     INGEST_SCHEDULE,
     coverageBucket,
@@ -23,9 +24,13 @@ import {
     intervalBegun,
     intervalExpected,
     intervalHoliday,
+    feedSchedule,
     runsContinuously,
-    scheduleDay
+    scheduleDay,
+    scheduleFor
 } from '../../import/general/ingest-schedule.js';
+import { missingIntervals } from '../../import/general/ingest-gaps.js';
+import { feedSeries } from '../../import/general/stream-feeds.js';
 import THROUGHPUT_KEY from '../../import/general/throughput-key.js';
 import { STREAMS } from '../../import/general/stream-id.js';
 
@@ -939,5 +944,207 @@ describe('intervalBegun (#341)', () => {
 
     it('is not for a stream it does not know', () => {
         expect(intervalBegun('no-such-stream', 'hour', at(11, 23, 9), MONDAY)).toBe(false);
+    });
+});
+
+
+describe('the housing market and consumer rates (#344)', () => {
+    //
+    // every housing feed at 18:00 eastern daily. Of the rates feeds, the prime
+    // rate at 17:30 on weekdays, the mortgage rate at 18:00 on mondays, the
+    // rest at 18:00 daily. Each is due from its first run, here Monday
+    // 2026-11-02, dated to the start of its interval at each rate. The fixtures
+    // are local times, which jest.config.js pins to New York
+    //
+    const at = (month, d, h = 0, m = 0) => new Date(2026, month - 1, d, h, m);
+    const FIRST = { hour: at(11, 2, 17), day: at(11, 2), month: at(11, 1) };
+    const due = (name, rate, date) => intervalExpected(name, rate, date, FIRST[rate]);
+
+    const MON = at(11, 16);
+    const TUE = at(11, 17);
+    const FRI = at(11, 20);
+    const SAT = at(11, 21);
+    const SUN = at(11, 22);
+
+    describe('the streams', () => {
+        it('are each the union of their feeds, due once a day at 18:00', () => {
+            [INGEST_SCHEDULE.housing, INGEST_SCHEDULE.rates].forEach((s) => {
+                expect(s).toMatchObject({
+                    hours: [18],
+                    weekdays: false,
+                    since: FIRST_RUN,
+                    every: null,
+                    minutes_named: false,
+                    partition: 'year',
+                });
+                expect(s.days).toBeUndefined();
+            });
+        });
+
+        it('owe a run on every day of the week, the weekend included', () => {
+            [MON, TUE, FRI, SAT, SUN].forEach((day) => {
+                expect(due('housing', 'day', day)).toBe(true);
+                expect(due('rates', 'day', day)).toBe(true);
+            });
+        });
+
+        it('owe it in the 18:00 hour, and not a weekend\'s 17:00, which only the prime rate runs in on weekdays', () => {
+            expect(due('rates', 'hour', at(11, 21, 18))).toBe(true);
+            expect(due('rates', 'hour', at(11, 21, 17))).toBe(false);
+            expect(due('housing', 'hour', at(11, 16, 18))).toBe(true);
+            expect(due('housing', 'hour', at(11, 16, 17))).toBe(false);
+        });
+
+        it('owe nothing before a first run', () => {
+            expect(intervalExpected('rates', 'day', SAT)).toBe(false);
+            expect(intervalExpected('housing', 'day', SAT)).toBe(false);
+        });
+
+        it('are graded at every rate but the minute', () => {
+            ['housing', 'rates'].forEach((stream) => {
+                expect(coverageSupported(stream, 'minute')).toBe(false);
+                expect(coverageSupported(stream, 'hour')).toBe(true);
+                expect(coverageSupported(stream, 'day')).toBe(true);
+                expect(coverageSupported(stream, 'month')).toBe(true);
+                expect(runsContinuously(stream)).toBe(false);
+            });
+        });
+    });
+
+    describe('FEED_SCHEDULE', () => {
+        it('has one entry per feed of each stream, and no other', () => {
+            expect(Object.keys(FEED_SCHEDULE).sort())
+                .toEqual([...feedSeries('housing'), ...feedSeries('rates')].sort());
+            expect(Object.keys(FEED_SCHEDULE)).toHaveLength(19);
+        });
+
+        it('gives every feed INGEST_SCHEDULE\'s five fields, partitioned by year and due from its first run', () => {
+            Object.values(FEED_SCHEDULE).forEach((s) => {
+                expect(s).toHaveProperty('hours');
+                expect(s).toHaveProperty('weekdays');
+                expect(s).toHaveProperty('every', null);
+                expect(s).toHaveProperty('minutes_named', false);
+                expect(s).toHaveProperty('partition', 'year');
+                expect(s.since).toBe(FIRST_RUN);
+            });
+        });
+
+        it('runs every housing feed at 18:00 daily', () => {
+            feedSeries('housing').forEach((series) => {
+                expect(FEED_SCHEDULE[series]).toMatchObject({ hours: [18], weekdays: false });
+                expect(FEED_SCHEDULE[series].days).toBeUndefined();
+            });
+        });
+
+        it('runs the prime rate at 17:30 on weekdays, and the mortgage rate at 18:00 on mondays', () => {
+            expect(FEED_SCHEDULE['fed/prime_rate']).toMatchObject({ hours: [17], opens: [17, 30], weekdays: true });
+            expect(FEED_SCHEDULE['fhfa/nmdb_rate']).toMatchObject({ hours: [18], weekdays: false, days: ['Mon'] });
+        });
+
+        it('runs the other five rates feeds at 18:00 daily', () => {
+            [
+                'fed/consumer_credit_terms', 'fdic/national_rates', 'cfpb/apor_fixed',
+                'cfpb/apor_adjustable', 'ncua/rates',
+            ].forEach((series) => {
+                expect(FEED_SCHEDULE[series]).toMatchObject({ hours: [18], weekdays: false });
+                expect(FEED_SCHEDULE[series].days).toBeUndefined();
+            });
+        });
+
+        it('gives each feed an entry of its own, so changing one changes no other', () => {
+            const entries = Object.values(FEED_SCHEDULE);
+
+            expect(new Set(entries).size).toBe(entries.length);
+        });
+    });
+
+    describe('feedSchedule and scheduleFor', () => {
+        it('find a feed\'s entry by its series', () => {
+            expect(feedSchedule('fed/prime_rate')).toBe(FEED_SCHEDULE['fed/prime_rate']);
+            expect(scheduleFor('fhfa/nmdb_rate')).toBe(FEED_SCHEDULE['fhfa/nmdb_rate']);
+        });
+
+        it('keep a feed apart from a stream of a like name', () => {
+            //
+            // 'ncua/rates' is a feed of the rates stream, not the stream
+            //
+            expect(scheduleFor('ncua/rates')).toBe(FEED_SCHEDULE['ncua/rates']);
+            expect(scheduleFor('rates')).toBe(INGEST_SCHEDULE.rates);
+            expect(scheduleFor('Rates')).toBe(INGEST_SCHEDULE.rates);
+            expect(feedSchedule('rates')).toBeNull();
+        });
+
+        it('find nothing for a name that is neither', () => {
+            ['housing/nothing', 'fed', '', 'constructor', '__proto__'].forEach((name) => {
+                expect(feedSchedule(name)).toBeNull();
+                expect(scheduleFor(name)).toBeNull();
+            });
+            [null, undefined, 42, {}].forEach((name) => {
+                expect(feedSchedule(name)).toBeNull();
+                expect(scheduleFor(name)).toBeNull();
+            });
+        });
+    });
+
+    describe('a feed graded on its own schedule', () => {
+        it('owes the prime rate on weekdays alone, in its 17:00 hour', () => {
+            expect(due('fed/prime_rate', 'day', MON)).toBe(true);
+            expect(due('fed/prime_rate', 'day', FRI)).toBe(true);
+            expect(due('fed/prime_rate', 'day', SAT)).toBe(false);
+            expect(due('fed/prime_rate', 'day', SUN)).toBe(false);
+            expect(due('fed/prime_rate', 'hour', at(11, 16, 17))).toBe(true);
+            expect(due('fed/prime_rate', 'hour', at(11, 16, 18))).toBe(false);
+            expect(coverageSupported('fed/prime_rate', 'minute')).toBe(false);
+        });
+
+        it('owes the mortgage rate on mondays alone', () => {
+            expect(due('fhfa/nmdb_rate', 'day', MON)).toBe(true);
+            [TUE, FRI, SAT, SUN].forEach((day) => {
+                expect(due('fhfa/nmdb_rate', 'day', day)).toBe(false);
+            });
+            expect(due('fhfa/nmdb_rate', 'month', at(11, 1))).toBe(true);
+        });
+
+        it('owes a daily feed every day', () => {
+            [MON, SAT, SUN].forEach((day) => {
+                expect(due('ncua/rates', 'day', day)).toBe(true);
+                expect(due('housing/home_value', 'day', day)).toBe(true);
+            });
+        });
+
+        it('expects the mortgage rate\'s mondays, and only them, across a window', () => {
+            expect(expectedIntervals('fhfa/nmdb_rate', 'day', at(11, 21, 12), FIRST.day))
+                .toEqual([at(11, 2), at(11, 9), at(11, 16)]);
+        });
+
+        describe('draws no miss on a day the feed does not run', () => {
+            const NOW = at(11, 21, 12);    // Sat
+            const rows = (days) => days.map((d) => ({ date: at(11, d) }));
+            const WEEKDAYS = [2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 16, 17, 18, 19, 20];
+
+            it('for the prime rate, run every weekday', () => {
+                expect(missingIntervals(rows(WEEKDAYS), 'fed/prime_rate', 'day', 'date', NOW)).toEqual([]);
+            });
+
+            it('for the mortgage rate, run every monday', () => {
+                expect(missingIntervals(rows([2, 9, 16]), 'fhfa/nmdb_rate', 'day', 'date', NOW)).toEqual([]);
+            });
+
+            it('though the stream\'s daily schedule would have', () => {
+                //
+                // the same rows read against the rates stream's union, which is
+                // why a sub-row is graded on its feed's schedule
+                //
+                expect(missingIntervals(rows(WEEKDAYS), 'rates', 'day', 'date', NOW))
+                    .toEqual([at(11, 7), at(11, 8), at(11, 14), at(11, 15)]);
+                expect(missingIntervals(rows([2, 9, 16]), 'rates', 'day', 'date', NOW)).toHaveLength(16);
+            });
+
+            it('and still draws one where a run went missing', () => {
+                expect(missingIntervals(rows([2, 16]), 'fhfa/nmdb_rate', 'day', 'date', NOW)).toEqual([at(11, 9)]);
+                expect(missingIntervals(rows(WEEKDAYS.filter((d) => d !== 11)), 'fed/prime_rate', 'day', 'date', NOW))
+                    .toEqual([at(11, 11)]);
+            });
+        });
     });
 });

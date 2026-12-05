@@ -70,10 +70,10 @@ describe('the listing', () => {
         expect(document.querySelector('.listing-table-title .listing-table-actions .data-month')).not.toBeNull();
     });
 
-    it('lists all six streams', () => {
+    it('lists all eight streams, the housing market and consumer rates among them (#344)', () => {
         setup();
 
-        expect(screen.getByText('6')).toBeInTheDocument();
+        expect(screen.getByText('8')).toBeInTheDocument();
     });
 
     it('renders each stream under its display label', () => {
@@ -89,6 +89,8 @@ describe('the listing', () => {
         expect(screen.getByText('SEC Filings')).toBeInTheDocument();
         expect(screen.getByText('SEC Company Facts')).toBeInTheDocument();
         expect(screen.getByText('US Weather Alerts')).toBeInTheDocument();
+        expect(screen.getByText('Housing Market')).toBeInTheDocument();
+        expect(screen.getByText('Consumer Rates')).toBeInTheDocument();
     });
 
     it('lists no stream without a dataset, such as the stock tickers (#314)', () => {
@@ -146,8 +148,10 @@ describe('the coverage row', () => {
         // on 'Records 0' against a populated table. The lag is what separates an
         // unpublished month from an unpopulated stream.
         //
-        // On bls's row alone: stream_lag() returns null for the other five, and a
+        // On bls's row alone: stream_lag() returns null for the other seven, and a
         // lag on every row would read as a page-level note rather than bls's own.
+        // The housing market and consumer rates count rows by the day they were
+        // stored, so their current month is not empty and they carry none (#344).
         //
         setup();
 
@@ -155,7 +159,15 @@ describe('the coverage row', () => {
 
         expect(lag['Bureau of Labor Statistics']).toHaveTextContent('1-2 months');
 
-        ['S&P 500 Options', 'Stock Splits', 'SEC Filings', 'SEC Company Facts', 'US Weather Alerts'].forEach((name) => {
+        [
+            'S&P 500 Options',
+            'Stock Splits',
+            'SEC Filings',
+            'SEC Company Facts',
+            'Housing Market',
+            'Consumer Rates',
+            'US Weather Alerts',
+        ].forEach((name) => {
             expect(lag[name]).toHaveClass('listing-table-blank');
         });
     });
@@ -171,26 +183,27 @@ describe('each row before data arrives', () => {
 
         expect(bodyText()).toContain('Records');
         expect(bodyText()).toContain('Partitions');
-        expect(screen.getAllByText('n/a').length).toBeGreaterThanOrEqual(6);
+        expect(screen.getAllByText('n/a').length).toBeGreaterThanOrEqual(8);
     });
 
     it('describes every stream as a hive type', () => {
         setup();
 
-        expect(screen.getAllByText('Hive').length).toBe(6);
+        expect(screen.getAllByText('Hive').length).toBe(8);
     });
 
     it('states RDF availability per stream, not globally', () => {
         //
         // five streams publish RDF -- the company facts' daily snapshot carries it
         // too (#211) -- and stock-split does not, so this is a per-stream flag
-        // rather than a page-level one. Rendering 'Available' for all six would
-        // advertise triples that are not there.
+        // rather than a page-level one. Rendering 'Available' for all eight would
+        // advertise triples that are not there. The housing market and consumer
+        // rates read None until their stored rows are known to carry it (#344)
         //
         setup();
 
         expect(screen.getAllByText('Available').length).toBe(5);
-        expect(screen.getAllByText('None').length).toBe(1);
+        expect(screen.getAllByText('None').length).toBe(3);
     });
 });
 
@@ -216,7 +229,7 @@ describe('the scale controls', () => {
         fireEvent.click(screen.getByRole('button', { name: /^Earlier month/ }));
 
         expect(document.querySelector('.data-month select').selectedIndex).toBe(1);
-        expect(spy).toHaveBeenCalledTimes(6);
+        expect(spy).toHaveBeenCalledTimes(8);
         spy.mockRestore();
     });
 
@@ -260,7 +273,9 @@ describe('the reader\'s order', () => {
 
         const kept = JSON.parse(window.localStorage.getItem(KEY));
 
-        expect(kept.data.order).toEqual(['bls', 'stock-market', 'sec', 'stock-split', 'sec-companyfacts', 'us-national-weather']);
+        expect(kept.data.order).toEqual([
+            'bls', 'stock-market', 'sec', 'stock-split', 'sec-companyfacts', 'housing', 'rates', 'us-national-weather',
+        ]);
         expect(kept.stream.order).toEqual(['us-national-weather']);
     });
 });
@@ -282,7 +297,7 @@ describe('resilience', () => {
         setup();
 
         expect(screen.getByText('S&P 500 Options')).toBeInTheDocument();
-        expect(screen.getAllByText('Hive').length).toBe(6);
+        expect(screen.getAllByText('Hive').length).toBe(8);
         expect(screen.getAllByText('n/a').length).toBeGreaterThan(0);
     });
 

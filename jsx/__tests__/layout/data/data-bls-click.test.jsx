@@ -110,6 +110,25 @@ describe('selecting a stream', () => {
         expect(selectedMonth()).toBe(monthsBack(null, 0));
     });
 
+    it.each([
+        ['Housing Market'],
+        ['Consumer Rates'],
+    ])('leaves %s on the current month, and goes back to it from bls\'s step (#344)', (label) => {
+        /*
+         * both count rows by the day they were stored, so the current month is
+         * not empty, and neither takes bls's step back
+         */
+        setup();
+        selectStream(label);
+
+        expect(selectedMonth()).toBe(monthsBack(null, 0));
+
+        selectStream('Bureau of Labor');
+        selectStream(label);
+
+        expect(selectedMonth()).toBe(monthsBack(null, 0));
+    });
+
     it('does not step twice when bls is selected again', () => {
         /*
          * the rule only fires from the current month, so a second click is a
@@ -164,11 +183,11 @@ describe('selecting a stream', () => {
 
         spy.mockClear();
         selectStream('Bureau of Labor');
-        expect(streams().size).toBe(6);
+        expect(streams().size).toBe(8);
 
         spy.mockClear();
         selectStream('SEC Filings');
-        expect(streams().size).toBe(6);
+        expect(streams().size).toBe(8);
 
         spy.mockClear();
         selectStream('S&P 500 Options');

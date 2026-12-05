@@ -40,10 +40,20 @@ export const SEC_COMPANYFACTS = 'sec-companyfacts';
 export const STOCK_TICKERS = 'stock-tickers';
 
 //
+// the housing market and national consumer rates (#344): one row each, which
+// opens into its feeds -- see stream-feeds.js. The performance and datalake
+// apis both answer to these ids as they are
+//
+export const HOUSING = 'housing';
+export const RATES = 'rates';
+
+//
 // in the order the /stream and /data listings draw them. /data lists only the
 // streams with a dataset -- see DATASETS in api-url.js
 //
-export const STREAMS = [STOCK_MARKET, STOCK_TICKERS, STOCK_SPLIT, BLS, SEC, SEC_COMPANYFACTS, US_NATIONAL_WEATHER];
+export const STREAMS = [
+    STOCK_MARKET, STOCK_TICKERS, STOCK_SPLIT, BLS, SEC, SEC_COMPANYFACTS, HOUSING, RATES, US_NATIONAL_WEATHER
+];
 
 //
 // every name a stream has gone by, with its case and its hyphens taken off, and
@@ -65,6 +75,8 @@ const NAMES = new Map([
     ['bls', BLS],
     ['sec', SEC],
     ['seccompanyfacts', SEC_COMPANYFACTS],
+    ['housing', HOUSING],
+    ['rates', RATES],
     ['usnationalweather', US_NATIONAL_WEATHER],
 ]);
 

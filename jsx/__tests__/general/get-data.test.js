@@ -31,6 +31,7 @@ import { papaParseCsv, parseCsv } from '../../import/general/parse-csv.js';
 import getData from '../../import/general/get-data.js';
 import { limitedUntil, resetRateLimit } from '../../import/general/rate-limit.js';
 import { performanceUrl } from '../../import/general/api-url.js';
+import { feedSeries } from '../../import/general/stream-feeds.js';
 import { blockedAnswer } from '../../test-support/blocked-answer.js';
 
 const URL = 'https://example.com/report.csv';
@@ -291,6 +292,8 @@ describe('every remaining type falls back to sample data', () => {
         ['stock-market-ingest', 'papaParseCsv', 'group_by,window_start,total_success'],
         ['stock-tickers-ingest', 'papaParseCsv', 'group_by,window_start,total_success'],
         ['stock-split-ingest', 'papaParseCsv', 'group_by,window_start,total_success'],
+        ['housing-ingest', 'papaParseCsv', 'group_by,window_start,total_success'],
+        ['rates-ingest', 'papaParseCsv', 'group_by,window_start,total_success'],
         ['stock-market-candlestick-triggers', 'parseCsv', 'group_by,window_start,total_detected'],
     ])('%s builds its own csv when no url is given', (type, loader, header) => {
         getData(type, null, () => {});
@@ -314,6 +317,63 @@ describe('every remaining type falls back to sample data', () => {
         expect(quiet).toHaveBeenCalledWith('Error: not-a-type not a valid choice.');
 
         quiet.mockRestore();
+    });
+});
+
+describe('the feed streams\' sample data (#344)', () => {
+    //
+    // a row per feed's run, each series named '<source>/<feed>' as the api
+    // names it under 'Group=feed'. A name the row does not list would be
+    // dropped from its bar, so every one is held to stream-feeds.js
+    //
+    const series = (type) => {
+        getData(type, null, () => {});
+
+        return [...new Set(papaParseCsv.mock.calls[0][0].split('\n').slice(1)
+            .map((line) => line.split(',')[0].trim())
+            .filter(Boolean))];
+    };
+
+    it.each([
+        ['housing-ingest', 'housing'],
+        ['rates-ingest', 'rates'],
+    ])('%s answers only the feeds its stream lists', (type, stream) => {
+        const named = series(type);
+
+        expect(named.every((name) => feedSeries(stream).includes(name))).toBe(true);
+    });
+
+    it('housing answers every one of its 12 feeds', () => {
+        expect(series('housing-ingest').sort()).toEqual([...feedSeries('housing')].sort());
+    });
+
+    it('rates answers its daily feeds every day of the week it covers', () => {
+        const named = series('rates-ingest');
+
+        feedSeries('rates')
+            .filter((name) => name !== 'fhfa/nmdb_rate' && name !== 'fed/prime_rate')
+            .forEach((name) => expect(named).toContain(name));
+    });
+
+    it('dates every run to a real day, across a month\'s start', () => {
+        jest.useFakeTimers().setSystemTime(new Date(2026, 11, 1, 12, 0, 0));
+        getData('rates-ingest', null, () => {});
+        jest.useRealTimers();
+
+        const days = papaParseCsv.mock.calls[0][0].split('\n').slice(1, -1).map((line) => line.split(',')[1].split(' ')[0]);
+
+        expect(days).toContain('2026-11-30');
+        expect(days.every((d) => !isNaN(new Date(`${d}T00:00:00`)))).toBe(true);
+        expect(days.filter((d) => d === '2026-11-30').length).toBeGreaterThan(0);
+    });
+
+    it('asks the network instead, given a url', () => {
+        mockFetch({ report: 'x' });
+
+        getData('rates-ingest', URL, () => {});
+
+        expect(global.fetch).toHaveBeenCalled();
+        expect(papaParseCsv).not.toHaveBeenCalled();
     });
 });
 

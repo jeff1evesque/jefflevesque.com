@@ -80,6 +80,21 @@
  *       a row scrolls the page, and a tap opens the stream. The grip is a
  *       button, and the arrow keys on it move its row.
  *
+ * Note: a stream read one series per feed (#344) -- housing and rates, see
+ *       stream-feeds.js -- has a button after its name saying how many feeds it
+ *       has, '12 feeds'. It opens the row into a sub-row per feed, in the list
+ *       itself, under the row: indented, half as tall, each with its own bars
+ *       and its own figures, graded on its feed's own schedule. A stream whose
+ *       feeds come from more than one source files them under a heading per
+ *       source, named by its role; a heading is a label, and has no bars. The
+ *       row's own bar still sums every feed. The sub-rows travel with their
+ *       row, sorted or dragged, since they are drawn inside it -- and so they
+ *       are not '.stream-row's, and the rows count the same open or closed.
+ *       Which rows are open is the page's to keep, in the address -- see
+ *       'onToggleFeeds'. A phone draws a sub-row as it draws a row: the name,
+ *       its schedule and the one figure, the bars left to the stream's own
+ *       view.
+ *
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -101,6 +116,7 @@ import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import SwapVertIcon from '@mui/icons-material/SwapVert';
 import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
 import { barSummary, barWhen } from '../../general/stream-bars.js';
+import { feedsBySource } from '../../general/stream-feeds.js';
 
 //
 // the figures, as they head their columns and as a row is sorted by them
@@ -562,9 +578,124 @@ export function StreamLegend() {
     );
 }
 
-function StreamRow({ row, rate, onPoint, pointed = null, onOpen = null, onFocus = null, pick, reorder = null }) {
+/**
+ * one feed's sub-row, under its stream's row (#344): its name and schedule, a
+ * strip of its own bars half a row's height, and its figures -- or on a phone,
+ * the one the rows show. It takes the row's columns, so its bars line up with
+ * the row's, bar for bar.
+ *
+ * Note: it says nothing over its bars while the row's report is not in. The
+ *       row says it, once, over its own.
+ *
+ * Note: nor are its figures stated until then. Each would read 'n/a', a feed
+ *       with no figure rather than one still loading, so each is blank, as the
+ *       row's own figure is on a phone. The feed carries the row's status --
+ *       see feedRows in stream.jsx
+ */
+function StreamSubRow({ feed, rate, onPoint, pointed = null, onOpen = null, pick }) {
+    const picked = COLUMNS.find((column) => column.key === pick);
+    const figure = (key) => (feed.status in STATUS ? '' : feed.figures[key]);
+
+    return (
+        <div className='stream-subrow' data-series={feed.series}>
+            <span className='stream-row-grip' />
+            <div className='stream-row-name stream-subrow-name'>
+                <span className='stream-subrow-title'>{feed.label}</span>
+                <span className='stream-row-schedule'>{feed.schedule}</span>
+            </div>
+            <div className='stream-row-controls' />
+            <StreamBars
+                row={{ ...feed, status: 'done' }}
+                rate={rate}
+                onPoint={onPoint}
+                pointed={pointed}
+                onOpen={onOpen}
+                className='stream-subrow-bars'
+            />
+            <div className='stream-row-figures'>
+                {COLUMNS.map((column) => (
+                    <div key={column.key} className='stream-row-figure'>{figure(column.key)}</div>
+                ))}
+            </div>
+            <div className='stream-row-pick'>
+                <span className='stream-row-pick-value'>{figure(picked.key)}</span>
+                <span className='stream-row-pick-name visually-hidden'>{picked.label}</span>
+            </div>
+        </div>
+    );
+}
+
+StreamSubRow.propTypes = {
+    feed: PropTypes.shape({
+        series: PropTypes.string.isRequired,
+        stream: PropTypes.string.isRequired,
+        name: PropTypes.string.isRequired,
+        label: PropTypes.string.isRequired,
+        schedule: PropTypes.string,
+        status: PropTypes.oneOf(['loading', 'slow', 'failed', 'done']),
+        bars: PropTypes.array.isRequired,
+        figures: PropTypes.object.isRequired,
+    }).isRequired,
+    rate: PropTypes.string.isRequired,
+    onPoint: PropTypes.func.isRequired,
+    pointed: PropTypes.string,
+    onOpen: PropTypes.func,
+    pick: PropTypes.oneOf(COLUMNS.map((column) => column.key)).isRequired,
+};
+
+/**
+ * a row's feeds, open (#344): a sub-row each, under a heading per source where
+ * they come from more than one. The box is drawn closed too, empty and hidden,
+ * so the button's 'aria-controls' always names something.
+ */
+function StreamSubRows({ row, id, rate, onPoint, pointed = null, onOpen = null, pick }) {
+    const groups = feedsBySource(row.stream);
+    const bySeries = new Map((row.feeds || []).map((feed) => [feed.series, feed]));
+    const headed = groups.length > 1;
+
+    return (
+        <div id={id} className='stream-subrows' role='group' aria-label={`${row.name} feeds`} hidden={!row.open}>
+            {row.open
+                ? groups.map((group) => (
+                    <React.Fragment key={group.source}>
+                        {headed
+                            ? <div className='stream-subrow-heading'>{group.label}</div>
+                            : null}
+                        {group.feeds
+                            .filter((feed) => bySeries.has(feed.series))
+                            .map((feed) => (
+                                <StreamSubRow
+                                    key={feed.series}
+                                    feed={bySeries.get(feed.series)}
+                                    rate={rate}
+                                    onPoint={onPoint}
+                                    pointed={pointed}
+                                    onOpen={onOpen}
+                                    pick={pick}
+                                />
+                            ))}
+                    </React.Fragment>
+                ))
+                : null}
+        </div>
+    );
+}
+
+StreamSubRows.propTypes = {
+    row: PropTypes.object.isRequired,
+    id: PropTypes.string.isRequired,
+    rate: PropTypes.string.isRequired,
+    onPoint: PropTypes.func.isRequired,
+    pointed: PropTypes.string,
+    onOpen: PropTypes.func,
+    pick: PropTypes.oneOf(COLUMNS.map((column) => column.key)).isRequired,
+};
+
+function StreamRow({ row, rate, onPoint, pointed = null, onOpen = null, onFocus = null, pick, reorder = null, onToggleFeeds = null }) {
     const picked = COLUMNS.find((column) => column.key === pick);
     const draggable = Boolean(reorder);
+    const feeds = Array.isArray(row.feeds) && row.feeds.length > 0 ? row.feeds : null;
+    const feeds_id = `stream-feeds-${row.stream}`;
 
     const cells = (
         <>
@@ -617,6 +748,28 @@ function StreamRow({ row, rate, onPoint, pointed = null, onOpen = null, onFocus 
                                 aria-label={`Loading ${row.name}`}
                             />
                         ) : null}
+                    {/*
+
+                        the button that opens the row into its feeds (#344). Its
+                        text is the count, so a screen reader hears '12 feeds,
+                        collapsed'
+
+                    */}
+                    {feeds
+                        ? (
+                            <button
+                                type='button'
+                                className='stream-row-feeds'
+                                aria-expanded={Boolean(row.open)}
+                                aria-controls={feeds_id}
+                                onClick={() => onToggleFeeds && onToggleFeeds(row.stream)}
+                            >
+                                {`${feeds.length} feeds`}
+                                {row.open
+                                    ? <ExpandLessIcon className='stream-row-feeds-mark' fontSize='inherit' aria-hidden='true' />
+                                    : <ExpandMoreIcon className='stream-row-feeds-mark' fontSize='inherit' aria-hidden='true' />}
+                            </button>
+                        ) : null}
                 </span>
                 <span className='stream-row-schedule'>{row.schedule}</span>
             </div>
@@ -646,6 +799,18 @@ function StreamRow({ row, rate, onPoint, pointed = null, onOpen = null, onFocus 
             <span className='stream-row-chevron' aria-hidden='true'>
                 <ChevronRightIcon fontSize='inherit' />
             </span>
+            {feeds
+                ? (
+                    <StreamSubRows
+                        row={row}
+                        id={feeds_id}
+                        rate={rate}
+                        onPoint={onPoint}
+                        pointed={pointed}
+                        onOpen={onOpen}
+                        pick={pick}
+                    />
+                ) : null}
         </>
     );
 
@@ -700,6 +865,10 @@ StreamRow.propTypes = {
         onDragEnd: PropTypes.func.isRequired,
         onKeyDown: PropTypes.func.isRequired,
     }),
+    //
+    // a row opened into its feeds, or closed, by its stream (#344)
+    //
+    onToggleFeeds: PropTypes.func,
 };
 
 //
@@ -727,6 +896,7 @@ function StreamRows({
     onResize = () => {},
     order = null,
     onReorder = null,
+    onToggleFeeds = null,
 }) {
     const [pointed, setPointed] = useState(null);
     const box = useRef(null);
@@ -952,6 +1122,7 @@ function StreamRows({
             onFocus={onFocus}
             pick={pick}
             reorder={reorderOf(row.stream)}
+            onToggleFeeds={onToggleFeeds}
         />
     ));
 
@@ -1087,6 +1258,12 @@ StreamRows.propTypes = {
             total: PropTypes.node,
         }).isRequired,
         controls: PropTypes.node,
+        //
+        // a stream's feeds, for one read a series per feed, and whether they
+        // are open (#344) -- see feedRows in stream.jsx
+        //
+        feeds: PropTypes.arrayOf(PropTypes.object),
+        open: PropTypes.bool,
     })).isRequired,
     rate: PropTypes.string.isRequired,
     first: PropTypes.string,
@@ -1121,6 +1298,11 @@ StreamRows.propTypes = {
     order: PropTypes.arrayOf(PropTypes.string),
     onReorder: PropTypes.func,
     onResize: PropTypes.func,
+    //
+    // a row opened into its feeds, or closed, by its stream (#344). The page
+    // keeps which are open, and hands them back as each row's 'open'
+    //
+    onToggleFeeds: PropTypes.func,
 };
 
 export default StreamRows;

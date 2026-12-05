@@ -15,7 +15,7 @@
       "get": {
         "operationId": "getDatalake",
         "summary": "One dataset's distribution and partition count for a month",
-        "description": "Data names a dataset, not a stream: the stream id 'us-national-weather' is answered with a 400, where the dataset is 'us-weather-alert'. The sec stream has two datasets: 'sec', its filings, and 'sec-companyfacts', the XBRL numbers the S&P 500 companies filed.",
+        "description": "Data names a dataset, not a stream: the stream id 'us-national-weather' is answered with a 400, where the dataset is 'us-weather-alert'. The sec stream has two datasets: 'sec', its filings, and 'sec-companyfacts', the XBRL numbers the S&P 500 companies filed. housing and rates count each row by the day it was stored, so a month holds what was collected in it, and a feed's first month holds its whole history.",
         "parameters": [
           {
             "name": "Data",
@@ -30,6 +30,8 @@
                 "bls",
                 "sec",
                 "sec-companyfacts",
+                "housing",
+                "rates",
                 "us-weather-alert"
               ]
             },
@@ -82,11 +84,11 @@
                       "properties": {
                         "data-distribution": {
                           "type": "string",
-                          "description": "CSV with a header row. The grouping columns differ by dataset: bls has category and series; sec, category and form; sec-companyfacts, category and form as well, its category each fact's status, new, repeated or changed; stock-market, sector, industry and total_tickers; us-weather-alert, severity and event; stock-split, split_date, sector, industry, total_tickers and tickers."
+                          "description": "CSV with a header row. The grouping columns differ by dataset: bls has category and series; housing, category and series, its category always housing and its series a feed; rates, category and series, its category a source code (fed, fdic, cfpb, fhfa or ncua) and its series that source's feed; sec, category and form; sec-companyfacts, category and form as well, its category each fact's status, new, repeated or changed; stock-market, sector, industry and total_tickers; us-weather-alert, severity and event; stock-split, split_date, sector, industry, total_tickers and tickers."
                         },
                         "partition": {
                           "type": "string",
-                          "description": "CSV with a single count column: the partitions the period occupies. For sec-companyfacts, the days with facts filed."
+                          "description": "CSV with a single count column: the partitions the period occupies. For sec-companyfacts, the days with facts filed. For housing and rates, the feeds with rows that month."
                         }
                       }
                     }
@@ -99,6 +101,24 @@
                       "report": {
                         "data-distribution": "category,series,total_records\nReports,EMPSIT,626\nReports,REALER,36\nReports,XIMPIM,1752\n",
                         "partition": "count\n5\n"
+                      }
+                    }
+                  },
+                  "housing": {
+                    "summary": "housing, a month: 12 feeds, one row each",
+                    "value": {
+                      "report": {
+                        "data-distribution": "category,series,total_records\nhousing,home_value,29820\nhousing,home_value_forecast,70176\nhousing,for_sale,21564\nhousing,asking_price,13604\nhousing,price_cuts,13606\nhousing,new_listings,13322\nhousing,rent,8355\nhousing,sale_price,4673\nhousing,days_to_pending,3579\nhousing,for_sale_weekly,80160\nhousing,asking_price_weekly,47632\nhousing,price_cuts_weekly,47632\n",
+                        "partition": "count\n12\n"
+                      }
+                    }
+                  },
+                  "rates": {
+                    "summary": "rates, a month: 4 feeds from 3 sources",
+                    "value": {
+                      "report": {
+                        "data-distribution": "category,series,total_records\nfed,prime_rate,20\nfdic,national_rates,11\ncfpb,apor_fixed,200\ncfpb,apor_adjustable,200\n",
+                        "partition": "count\n4\n"
                       }
                     }
                   },

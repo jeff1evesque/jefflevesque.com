@@ -56,15 +56,18 @@
  */
 
 import THROUGHPUT_KEY from './throughput-key.js';
-import { INGEST_SCHEDULE, coverageBucket, firstRun, intervalExpected, intervalHoliday } from './ingest-schedule.js';
+import { coverageBucket, firstRun, intervalExpected, intervalHoliday, scheduleFor } from './ingest-schedule.js';
 import { missingIntervals } from './ingest-gaps.js';
 import { stepInterval, windowStart } from './rolling-window.js';
-import { canonicalStream } from './stream-id.js';
 
 //
 // a row's records and throughput, summed over the stream's series
 //
-function rowTotals(item, stream_source) {
+// Note: a stream read one series per feed (#344) lists every feed's series
+//       here, so its row's bar is all of them. A feed's sub-row hands its one
+//       series instead, and its bar is that feed's alone
+//
+export function rowTotals(item, stream_source) {
     return (stream_source || []).reduce((totals, source) => {
         const records = item[source];
         const throughput = item[`${source}${THROUGHPUT_KEY}`];
@@ -80,7 +83,14 @@ function rowTotals(item, stream_source) {
 // every interval of the window, oldest first, as a bar -- see the top of this
 // file for what each kind means
 //
-export function streamBars(chart_data, stream, rate, field_datetime, stream_source, now = new Date(), clock = now) {
+// Note: 'first_run' is where a schedule that begins with its first run begins
+//       (#314), when the caller knows it better than these rows can. A feed's
+//       sub-row (#344) hands its stream's: the feed is due from the stream's
+//       first run, so a feed that has not run since, or not until later, is
+//       missed on the days it was due rather than drawn as never scheduled.
+//       Left out, it is the first run in these rows -- see firstRun
+//
+export function streamBars(chart_data, stream, rate, field_datetime, stream_source, now = new Date(), clock = now, first_run = undefined) {
     const r = String(rate || '').toLowerCase();
     const start = windowStart(r, now);
 
@@ -115,7 +125,7 @@ export function streamBars(chart_data, stream, rate, field_datetime, stream_sour
     //
     const rows = [...reported.values()].map((row) => ({ [field_datetime]: row.when }));
     const missing = new Set(
-        missingIntervals(rows, stream, r, field_datetime, now, clock).map((when) => when.valueOf())
+        missingIntervals(rows, stream, r, field_datetime, now, clock, first_run).map((when) => when.valueOf())
     );
     const covered = new Set(
         rows.map((row) => coverageBucket(stream, r, row[field_datetime]).valueOf())
@@ -125,7 +135,7 @@ export function streamBars(chart_data, stream, rate, field_datetime, stream_sour
     // where a schedule that begins with its first run begins (#314): before
     // it, or before any run at all, nothing was due -- see FIRST_RUN
     //
-    const first_run = firstRun(chart_data, field_datetime, stream_source);
+    const first = first_run === undefined ? firstRun(chart_data, field_datetime, stream_source) : first_run;
 
     const bars = [];
 
@@ -145,7 +155,7 @@ export function streamBars(chart_data, stream, rate, field_datetime, stream_sour
             bars.push({ start: new Date(key), kind: 'failed', records: 0, failed: row.throughput, health: 0 });
         } else if (missing.has(key)) {
             bars.push({ start: new Date(key), kind: 'missed' });
-        } else if (!intervalExpected(stream, r, cursor, first_run)) {
+        } else if (!intervalExpected(stream, r, cursor, first)) {
             const holiday = intervalHoliday(stream, r, cursor);
 
             bars.push({ start: new Date(key), kind: 'off', ...(holiday ? { holiday } : {}) });
@@ -209,15 +219,33 @@ export function barSummary(bar) {
 }
 
 //
+// the days a schedule naming one day runs on, as the label says it (#344)
+//
+const EVERY_DAY = {
+    Mon: 'Mondays',
+    Tue: 'Tuesdays',
+    Wed: 'Wednesdays',
+    Thu: 'Thursdays',
+    Fri: 'Fridays',
+    Sat: 'Saturdays',
+    Sun: 'Sundays',
+};
+
+//
 // how often a stream runs, in a few words, from its schedule -- 'weekdays, every
 // 20 min'. Empty for a stream with no schedule.
+//
+// Note: a feed's series ('fed/prime_rate') reads its own schedule (#344), as
+//       every schedule call does -- see scheduleFor in ingest-schedule.js. One
+//       that runs on a single day says the day, and only the day: 'Mondays'.
+//       Once a day is all a day can hold, so it goes without saying
 //
 // Note: a stream that runs on days of its own names the first and the last of
 //       them -- 'Mon-Sat, once a day' -- which reads right for a run of days in
 //       a row, as the only such schedule is (#211)
 //
 export function scheduleLabel(stream) {
-    const schedule = INGEST_SCHEDULE[canonicalStream(stream)];
+    const schedule = scheduleFor(stream);
 
     if (!schedule) {
         return '';
@@ -227,6 +255,10 @@ export function scheduleLabel(stream) {
         const every = schedule.every === 1 ? 'every minute' : `every ${schedule.every} min`;
 
         return `${schedule.weekdays ? 'weekdays' : 'daily'}, ${every}`;
+    }
+
+    if (schedule.days && schedule.days.length === 1) {
+        return EVERY_DAY[schedule.days[0]] || schedule.days[0];
     }
 
     if (schedule.days) {

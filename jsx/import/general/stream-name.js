@@ -21,6 +21,13 @@
  * S&P 500', and imply a scope the data does not have. The listing carries a
  * 'Coverage' detail so the two streams state their universe side by side rather
  * than leaving it to the title.
+ *
+ * 'housing' and 'rates' (#344) are labeled for what they hold rather than for
+ * who publishes it: the page names no data provider, and its rates sources go
+ * by their role -- see SOURCE_LABELS in stream-feeds.js. Neither takes a
+ * 'Coverage': that note states a universe where two titles side by side would
+ * leave it ambiguous, and a count of feeds is not a universe. The count is the
+ * row's own disclosure button's to say
  */
 
 import {
@@ -30,6 +37,8 @@ import {
     BLS,
     SEC,
     SEC_COMPANYFACTS,
+    HOUSING,
+    RATES,
     US_NATIONAL_WEATHER,
     canonicalStream,
 } from './stream-id.js';
@@ -41,7 +50,9 @@ const STREAM_LABELS = {
     [US_NATIONAL_WEATHER]: 'US Weather Alerts',
     [BLS]: 'Bureau of Labor Statistics',
     [SEC]: 'SEC Filings',
-    [SEC_COMPANYFACTS]: 'SEC Company Facts'
+    [SEC_COMPANYFACTS]: 'SEC Company Facts',
+    [HOUSING]: 'Housing Market',
+    [RATES]: 'Consumer Rates'
 };
 
 {/*
