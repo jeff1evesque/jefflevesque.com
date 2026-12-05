@@ -622,3 +622,36 @@ describe('a run lost before the first row (#341)', () => {
             .toEqual([new Date(2026, 10, 2, 10, 33)]);
     });
 });
+
+
+describe('a first run handed in (#344)', () => {
+    //
+    // a feed's sub-row hands its stream's first run in: every feed's schedule
+    // begins with its first run, and graded from its own, a feed that wrote
+    // nothing was never due. From its stream's, it is missed on each day it
+    // was due and wrote nothing, before its own first row too
+    //
+    const FEED = 'ncua/rates';
+
+    it('names each day due from the first run, with no row of the feed\'s own', () => {
+        expect(dates(missingIntervals([], FEED, 'day', FIELD, NOW, NOW, day(2026, 3, 14))))
+            .toEqual([[2026, 3, 14], [2026, 3, 15], [2026, 3, 16], [2026, 3, 17]]);
+    });
+
+    it('names the days before the feed\'s own first row', () => {
+        expect(dates(missingIntervals([row(day(2026, 3, 16))], FEED, 'day', FIELD, NOW, NOW, day(2026, 3, 14))))
+            .toEqual([[2026, 3, 14], [2026, 3, 15], [2026, 3, 17]]);
+    });
+
+    it('names nothing with no first run to hand in, as with none handed in and no row', () => {
+        expect(missingIntervals([], FEED, 'day', FIELD, NOW, NOW, null)).toEqual([]);
+        expect(missingIntervals([], FEED, 'day', FIELD, NOW)).toEqual([]);
+    });
+
+    it('is the same left out as handed the first row', () => {
+        const rows = [row(day(2026, 3, 10)), row(day(2026, 3, 12))];
+
+        expect(missingIntervals(rows, FEED, 'day', FIELD, NOW, NOW, day(2026, 3, 10)))
+            .toEqual(missingIntervals(rows, FEED, 'day', FIELD, NOW));
+    });
+});
