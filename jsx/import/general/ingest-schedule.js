@@ -36,9 +36,12 @@ import {
     BLS,
     SEC,
     SEC_COMPANYFACTS,
+    HOUSING,
+    RATES,
     US_NATIONAL_WEATHER,
     canonicalStream,
 } from './stream-id.js';
+import { feedSeries } from './stream-feeds.js';
 import { federalHoliday } from './federal-holidays.js';
 import { EARLY_CLOSE, earlyClose, marketHoliday } from './market-calendar.js';
 import THROUGHPUT_KEY from './throughput-key.js';
@@ -187,6 +190,25 @@ const SCHEDULE_TIMEZONE = 'America/New_York';
           of the window, which then goes uncounted: a date, once known, can
           take FIRST_RUN's place
 
+    Note: 'housing' and 'rates' (#344) each merge feeds that run on schedules
+          of their own -- see FEED_SCHEDULE below -- and, like 'bls', the
+          stream's entry is their union. Every housing feed runs at 18:00
+          eastern daily, and so does the housing stream. Of the rates feeds,
+          five run at 18:00 daily, the mortgage rate at 18:00 on mondays alone,
+          and the prime rate at 17:30 on weekdays alone: a run falls at 18:00
+          on every day of the week, so the stream is due daily, in that hour
+
+    Note: the 17:00 hour is left out of the rates stream's union on purpose.
+          Only weekdays run in it, so a union naming it would draw every
+          saturday's and sunday's 17:00 as a miss. A bar where the prime rate
+          did run is still drawn as reported, since a reported bar is never
+          asked whether it was due, and a prime rate run that went missing is
+          its own sub-row's to show. Note too that 'hours: [17, 18]' would not
+          name two hours but the RANGE between them -- see hourExpected
+
+    Note: their first runs were not known when they were written down, so both
+          streams, and each of their feeds, are due from FIRST_RUN
+
 */}
 export const FIRST_RUN = 'first-run';
 
@@ -215,8 +237,67 @@ export const INGEST_SCHEDULE = {
         partition: 'day'
     },
     [STOCK_SPLIT]: { hours: [0, 0], weekdays: true, every: null, minutes_named: false, partition: 'year' },
-    [BLS]: { hours: [15], weekdays: false, every: null, minutes_named: false, partition: 'year' }
+    [BLS]: { hours: [15], weekdays: false, every: null, minutes_named: false, partition: 'year' },
+    [HOUSING]: { hours: [18], weekdays: false, since: FIRST_RUN, every: null, minutes_named: false, partition: 'year' },
+    [RATES]: { hours: [18], weekdays: false, since: FIRST_RUN, every: null, minutes_named: false, partition: 'year' }
 };
+
+
+{/*
+
+    one entry per feed of a stream that opens into its feeds (#344), keyed by
+    the feed's series, '<source>/<feed>' -- see STREAM_FEEDS in stream-feeds.js.
+    The fields are INGEST_SCHEDULE's, and a feed's sub-row is graded on its own
+    entry rather than its stream's: a weekday or a monday feed is not missed on
+    a day it does not run.
+
+    Note: every function below that takes a stream takes a series as well, and
+          reads its entry here -- see scheduleFor. So a sub-row is drawn and
+          graded by the same calls as a row, given its series where the row
+          gives its stream
+
+    Note: the prime rate runs at 17:30. 'opens' records the minute, though no
+          rate reads it here: the hour and the day are graded, and the minute
+          is not, as for every feed with no spacing ('every')
+
+*/}
+const DAILY = { hours: [18], weekdays: false, since: FIRST_RUN, every: null, minutes_named: false, partition: 'year' };
+
+export const FEED_SCHEDULE = {
+    ...Object.fromEntries(feedSeries(HOUSING).map((series) => [series, { ...DAILY }])),
+    'fed/prime_rate': { ...DAILY, hours: [17], opens: [17, 30], weekdays: true },
+    'fed/consumer_credit_terms': { ...DAILY },
+    'fdic/national_rates': { ...DAILY },
+    'cfpb/apor_fixed': { ...DAILY },
+    'cfpb/apor_adjustable': { ...DAILY },
+    'fhfa/nmdb_rate': { ...DAILY, days: ['Mon'] },
+    'ncua/rates': { ...DAILY },
+};
+
+{/*
+
+    a feed's own schedule, by its series, or null for a series with none
+
+*/}
+export function feedSchedule(series) {
+    return typeof series === 'string' && Object.prototype.hasOwnProperty.call(FEED_SCHEDULE, series)
+        ? FEED_SCHEDULE[series]
+        : null;
+}
+
+{/*
+
+    the schedule a name is graded on: a stream's, under any name it has gone
+    by, or a feed's, by its series. null for neither
+
+    Note: the two cannot collide. A series always carries a '/', and no name a
+          stream goes by does -- so 'ncua/rates' is a feed, and 'rates' its
+          stream
+
+*/}
+export function scheduleFor(name) {
+    return INGEST_SCHEDULE[canonicalStream(name)] || feedSchedule(name);
+}
 
 
 {/*
@@ -272,7 +353,7 @@ function easternParts(date) {
 
 */}
 export function coverageBucket(stream, rate, date) {
-    const schedule = INGEST_SCHEDULE[canonicalStream(stream)];
+    const schedule = scheduleFor(stream);
 
     if (
         !schedule
@@ -416,7 +497,7 @@ function begunBy(rate, date, since) {
 
 */}
 export function intervalExpected(stream, rate, date, first_run = null) {
-    const schedule = INGEST_SCHEDULE[canonicalStream(stream)];
+    const schedule = scheduleFor(stream);
 
     if (!schedule) {
         return false;
@@ -487,7 +568,7 @@ export function intervalExpected(stream, rate, date, first_run = null) {
 
 */}
 export function intervalHoliday(stream, rate, date) {
-    const schedule = INGEST_SCHEDULE[canonicalStream(stream)];
+    const schedule = scheduleFor(stream);
     const r = String(rate).toLowerCase();
 
     if (!schedule || !HOLIDAYS[schedule.holidays] || r === 'month') {
@@ -523,7 +604,7 @@ export function intervalHoliday(stream, rate, date) {
 
 */}
 export function coverageSupported(stream, rate) {
-    const schedule = INGEST_SCHEDULE[canonicalStream(stream)];
+    const schedule = scheduleFor(stream);
     const r = String(rate).toLowerCase();
 
     if (!schedule || !(r in ROLLING_WINDOW)) {
@@ -549,7 +630,7 @@ export function coverageSupported(stream, rate) {
 
 */}
 export function runsContinuously(stream) {
-    const schedule = INGEST_SCHEDULE[canonicalStream(stream)];
+    const schedule = scheduleFor(stream);
 
     return Boolean(schedule) && !schedule.hours && !schedule.weekdays;
 }
@@ -676,7 +757,7 @@ export function scheduleDay(date) {
 
 */}
 export function intervalBegun(stream, rate, date, ran = new Set()) {
-    const schedule = INGEST_SCHEDULE[canonicalStream(stream)];
+    const schedule = scheduleFor(stream);
 
     if (!schedule || schedule.since === FIRST_RUN) {
         return false;
