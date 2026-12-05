@@ -21,11 +21,13 @@
             "name": "Stream",
             "in": "query",
             "required": true,
-            "description": "The stream to report on, by its id. Two quote the S&P 500: the stock-market stream, S&P 500 Options on /stream, is the 20-minute run whose main product is the option chains, though it quotes the stocks too; the stock-tickers stream, S&P 500 Tickers, is the poll that quotes its 503 stocks every minute of the trading day, a row per poll in one series, price, and this api also takes it as stocktickers. The names three of them went by before -- stockmarket, stockmarketstocksplit and usnationalweather -- are still accepted for now. The sec stream reads two feeds, and answers each as a series of its own in group_by: sec, its filings, and companyfacts, the XBRL numbers the S&P 500 companies filed.",
+            "description": "The stream to report on, by its id. Two quote the S&P 500: the stock-market stream, S&P 500 Options on /stream, is the 20-minute run whose main product is the option chains, though it quotes the stocks too; the stock-tickers stream, S&P 500 Tickers, is the poll that quotes its 503 stocks every minute of the trading day, a row per poll in one series, price, and this api also takes it as stocktickers. The names three of them went by before -- stockmarket, stockmarketstocksplit and usnationalweather -- are still accepted for now. The sec stream reads two feeds, and answers each as a series of its own in group_by: sec, its filings, and companyfacts, the XBRL numbers the S&P 500 companies filed. The housing stream answers one series, housing, for its 12 feeds; the rates stream answers one per source, fed, fdic, cfpb, fhfa and ncua, for its 7 feeds -- or one per feed with Group=feed.",
             "schema": {
               "type": "string",
               "enum": [
                 "bls",
+                "housing",
+                "rates",
                 "sec",
                 "stock-market",
                 "stock-split",
@@ -73,6 +75,21 @@
               "format": "date-time"
             },
             "example": "2026-09-17T23:00:00-04:00"
+          },
+          {
+            "name": "Group",
+            "in": "query",
+            "required": false,
+            "description": "What each series of the report is. host, the default, is one series per source, as the report has always been. feed is one series per feed, named <source>/<feed>: housing/home_value, fed/prime_rate, ncua/rates. Summed over a stream's feeds, each bucket's totals equal those of the Group=host report. feed is accepted only for bls, housing and rates. Case-insensitive. Otherwise a 400: `Group=feed NOT supported for Stream=<id>, expected one of bls, housing, rates`; `Group is only accepted with Stream`; `Group=<x> NOT recognized, expected one of host, feed`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "host",
+                "feed"
+              ],
+              "default": "host"
+            },
+            "example": "feed"
           }
         ],
         "responses": {
@@ -108,6 +125,12 @@
                       "report": "group_by,window_start,total_success,total_success_mean,total_success_max,total_fail,total_fail_mean,total_fail_max\noptions,2026-09-17 09:00:00-0400,529618,1061.3587174348697,6966,0,0.0,0\noptions,2026-09-17 10:00:00-0400,1588854,1061.3587174348697,6966,0,0.0,0\noptions,2026-09-17 11:00:00-0400,1588854,1061.3587174348697,6966,0,0.0,0\noptions,2026-09-17 12:00:00-0400,1588854,1061.3587174348697,6966,0,0.0,0\noptions,2026-09-17 13:00:00-0400,1588854,1061.3587174348697,6966,0,0.0,0\noptions,2026-09-17 14:00:00-0400,1588854,1061.3587174348697,6966,0,0.0,0\noptions,2026-09-17 15:00:00-0400,1588854,1061.3587174348697,6966,0,0.0,0\nprice,2026-09-17 09:00:00-0400,499,1.0,1,0,0.0,0\nprice,2026-09-17 10:00:00-0400,1497,1.0,1,0,0.0,0\nprice,2026-09-17 11:00:00-0400,1497,1.0,1,0,0.0,0\nprice,2026-09-17 12:00:00-0400,1497,1.0,1,0,0.0,0\nprice,2026-09-17 13:00:00-0400,1497,1.0,1,0,0.0,0\nprice,2026-09-17 14:00:00-0400,1497,1.0,1,0,0.0,0\nprice,2026-09-17 15:00:00-0400,1497,1.0,1,0,0.0,0\n"
                     }
                   },
+                  "feed": {
+                    "summary": "The rates stream by the day, one series per feed, from Stream=rates, Interval=day and Group=feed: each series is <source>/<feed>, and fhfa/nmdb_rate, which runs on Mondays only, is absent from this Friday",
+                    "value": {
+                      "report": "group_by,window_start,total_success,total_success_mean,total_success_max,total_fail,total_fail_mean,total_fail_max\ncfpb/apor_adjustable,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\ncfpb/apor_fixed,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nfdic/national_rates,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nfed/consumer_credit_terms,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nfed/prime_rate,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nncua/rates,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\n"
+                    }
+                  },
                   "companyfacts": {
                     "summary": "The sec stream by the day, from Stream=sec and Interval=day: its filings' series, sec, and its company facts', companyfacts, whose first run fetched all 500 companies",
                     "value": {
@@ -136,7 +159,22 @@
                 "examples": {
                   "unknown stream": {
                     "value": {
-                      "report": "Stream=nope NOT recognized, expected one of bls, sec, stock-market, stock-split, stock-tickers, us-national-weather"
+                      "report": "Stream=nope NOT recognized, expected one of bls, housing, rates, sec, stockmarket, stockmarketstocksplit, stocktickers, usnationalweather"
+                    }
+                  },
+                  "Group on a stream without feeds": {
+                    "value": {
+                      "report": "Group=feed NOT supported for Stream=sec, expected one of bls, housing, rates"
+                    }
+                  },
+                  "Group without Stream": {
+                    "value": {
+                      "report": "Group is only accepted with Stream"
+                    }
+                  },
+                  "unknown Group": {
+                    "value": {
+                      "report": "Group=nope NOT recognized, expected one of host, feed"
                     }
                   },
                   "missing parameters": {
@@ -204,6 +242,8 @@
                             "type": "string",
                             "enum": [
                               "bls",
+                              "housing",
+                              "rates",
                               "sec",
                               "stock-market",
                               "stock-split",
@@ -230,6 +270,8 @@
                                 "type": "string",
                                 "enum": [
                                   "bls",
+                                  "housing",
+                                  "rates",
                                   "sec",
                                   "stock-market",
                                   "stock-split",
@@ -388,6 +430,8 @@
               "type": "string",
               "enum": [
                 "bls",
+                "housing",
+                "rates",
                 "sec",
                 "stock-market",
                 "stock-split",
@@ -523,6 +567,8 @@
               "type": "string",
               "enum": [
                 "bls",
+                "housing",
+                "rates",
                 "sec",
                 "stock-market",
                 "stock-split",
