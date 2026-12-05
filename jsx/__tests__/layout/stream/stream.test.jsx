@@ -96,7 +96,8 @@ describe('the stream rows', () => {
 
         expect(bodyText()).toContain('Streams');
         expect(rowNames()).toEqual([
-            'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits', 'Bureau of Labor Statistics', 'SEC Filings', 'SEC Company Facts', 'US Weather Alerts',
+            'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits', 'Bureau of Labor Statistics', 'SEC Filings', 'SEC Company Facts',
+            'Housing Market', 'Consumer Rates', 'US Weather Alerts',
         ]);
     });
 
@@ -112,6 +113,8 @@ describe('the stream rows', () => {
             'once a day',
             'weekdays, every 5 min',
             'Mon-Sat, once a day',
+            'once a day',
+            'once a day',
             'daily, every 5 min',
         ]);
     });
@@ -180,7 +183,7 @@ describe('each row before data arrives', () => {
 
         const figures = [...document.querySelectorAll('.stream-row-figure')].map((cell) => cell.textContent);
 
-        expect(figures).toHaveLength(21);
+        expect(figures).toHaveLength(3 * STREAMS.length);
         expect(figures.every((figure) => figure === 'n/a')).toBe(true);
         document.querySelectorAll('.stream-row').forEach((row) => {
             expect(row.textContent).not.toContain('0%');
@@ -192,8 +195,8 @@ describe('each row before data arrives', () => {
 
         const lines = [...document.querySelectorAll('.stream-row-status')].map((line) => line.textContent);
 
-        expect(lines).toEqual(['Loading', 'Loading', 'Loading', 'Loading', 'Loading', 'Loading', 'Loading']);
-        expect(document.querySelectorAll('.stream-row-spinner')).toHaveLength(7);
+        expect(lines).toEqual(STREAMS.map(() => 'Loading'));
+        expect(document.querySelectorAll('.stream-row-spinner')).toHaveLength(STREAMS.length);
     });
 });
 
@@ -419,7 +422,8 @@ describe('the sort, kept for the next visit', () => {
 
         expect(pressed()).toEqual(['Stream']);
         expect(rowNames()).toEqual([
-            'Bureau of Labor Statistics', 'S&P 500 Options', 'S&P 500 Tickers', 'SEC Company Facts', 'SEC Filings', 'Stock Splits', 'US Weather Alerts',
+            'Bureau of Labor Statistics', 'Consumer Rates', 'Housing Market', 'S&P 500 Options', 'S&P 500 Tickers', 'SEC Company Facts',
+            'SEC Filings', 'Stock Splits', 'US Weather Alerts',
         ]);
     });
 
@@ -558,10 +562,12 @@ describe('the order the reader drags the rows into, kept for the next visit (#21
 
         //
         // the stock tickers, which the order kept before them does not name, go
-        // at its end (#314) -- see listing-preference.js
+        // at its end (#314), and so do housing and rates (#344) -- see
+        // listing-preference.js
         //
         expect(rowNames()).toEqual([
-            'Bureau of Labor Statistics', 'S&P 500 Options', 'Stock Splits', 'SEC Filings', 'SEC Company Facts', 'US Weather Alerts', 'S&P 500 Tickers',
+            'Bureau of Labor Statistics', 'S&P 500 Options', 'Stock Splits', 'SEC Filings', 'SEC Company Facts', 'US Weather Alerts',
+            'S&P 500 Tickers', 'Housing Market', 'Consumer Rates',
         ]);
     });
 
@@ -579,7 +585,7 @@ describe('the order the reader drags the rows into, kept for the next visit (#21
         move('S&P 500 Options', 'ArrowDown');
 
         expect(rowNames().slice(0, 2)).toEqual(['S&P 500 Tickers', 'S&P 500 Options']);
-        expect(kept()).toEqual(['stock-tickers', 'stock-market', 'stock-split', 'bls', 'sec', 'sec-companyfacts', 'us-national-weather']);
+        expect(kept()).toEqual(['stock-tickers', 'stock-market', ...STREAMS.slice(2)]);
     });
 
     it('offers Reset order only once the reader\'s order differs from the page\'s', () => {
@@ -684,7 +690,8 @@ describe('the icons over the rows', () => {
         const items = await screen.findAllByRole('menuitem');
 
         expect(items.map((item) => item.textContent)).toEqual([
-            'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits', 'Bureau of Labor Statistics', 'SEC Filings', 'SEC Company Facts', 'US Weather Alerts',
+            'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits', 'Bureau of Labor Statistics', 'SEC Filings', 'SEC Company Facts',
+            'Housing Market', 'Consumer Rates', 'US Weather Alerts',
         ]);
         items.forEach((item, index) => {
             const url = new URL(item.getAttribute('href'));
@@ -744,8 +751,8 @@ describe('resilience', () => {
 
         setup();
 
-        expect(await screen.findAllByText('Could not load this stream.')).toHaveLength(7);
-        expect(screen.getAllByRole('button', { name: /^Retry / })).toHaveLength(7);
+        expect(await screen.findAllByText('Could not load this stream.')).toHaveLength(STREAMS.length);
+        expect(screen.getAllByRole('button', { name: /^Retry / })).toHaveLength(STREAMS.length);
         expect(screen.getByText('S&P 500 Options')).toBeInTheDocument();
 
         quiet.mockRestore();
@@ -760,7 +767,7 @@ describe('resilience', () => {
         try {
             setup();
 
-            expect(await screen.findAllByText('Could not load this stream.')).toHaveLength(7);
+            expect(await screen.findAllByText('Could not load this stream.')).toHaveLength(STREAMS.length);
         } finally {
             global.fetch = original;
             quiet.mockRestore();
