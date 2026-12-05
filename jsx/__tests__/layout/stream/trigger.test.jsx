@@ -225,6 +225,22 @@ describe('choosing the content for the stream', () => {
         expect(document.querySelector('.listing-general')).toBeInTheDocument();
     });
 
+    it.each([['housing'], ['rates']])('renders the empty shell for %s, which has no triggers (#344)', async (stream) => {
+        //
+        // the /stream listing links a triggers page for the stock-market stream
+        // alone, so no reader is sent here. A typed url draws the same empty
+        // shell as the stock tickers and the company facts, rather than the
+        // article ingest content, which explains an hourly batch these daily
+        // runs are not.
+        //
+        await renderTrigger(stream);
+
+        ['candlestick', 'stock-split', 'weather', 'article-ingest'].forEach((probe) => {
+            expect(document.querySelector(`[data-probe="${probe}"]`)).not.toBeInTheDocument();
+        });
+        expect(document.querySelector('.listing-general')).toBeInTheDocument();
+    });
+
     it.each([
         ['StockMarket', 'stock-market', 'candlestick'],
         ['stockmarket', 'stock-market', 'candlestick'],
