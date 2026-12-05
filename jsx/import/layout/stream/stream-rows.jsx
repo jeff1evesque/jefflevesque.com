@@ -586,9 +586,15 @@ export function StreamLegend() {
  *
  * Note: it says nothing over its bars while the row's report is not in. The
  *       row says it, once, over its own.
+ *
+ * Note: nor are its figures stated until then. Each would read 'n/a', a feed
+ *       with no figure rather than one still loading, so each is blank, as the
+ *       row's own figure is on a phone. The feed carries the row's status --
+ *       see feedRows in stream.jsx
  */
 function StreamSubRow({ feed, rate, onPoint, pointed = null, onOpen = null, pick }) {
     const picked = COLUMNS.find((column) => column.key === pick);
+    const figure = (key) => (feed.status in STATUS ? '' : feed.figures[key]);
 
     return (
         <div className='stream-subrow' data-series={feed.series}>
@@ -608,11 +614,11 @@ function StreamSubRow({ feed, rate, onPoint, pointed = null, onOpen = null, pick
             />
             <div className='stream-row-figures'>
                 {COLUMNS.map((column) => (
-                    <div key={column.key} className='stream-row-figure'>{feed.figures[column.key]}</div>
+                    <div key={column.key} className='stream-row-figure'>{figure(column.key)}</div>
                 ))}
             </div>
             <div className='stream-row-pick'>
-                <span className='stream-row-pick-value'>{feed.figures[picked.key]}</span>
+                <span className='stream-row-pick-value'>{figure(picked.key)}</span>
                 <span className='stream-row-pick-name visually-hidden'>{picked.label}</span>
             </div>
         </div>
@@ -626,6 +632,7 @@ StreamSubRow.propTypes = {
         name: PropTypes.string.isRequired,
         label: PropTypes.string.isRequired,
         schedule: PropTypes.string,
+        status: PropTypes.oneOf(['loading', 'slow', 'failed', 'done']),
         bars: PropTypes.array.isRequired,
         figures: PropTypes.object.isRequired,
     }).isRequired,
