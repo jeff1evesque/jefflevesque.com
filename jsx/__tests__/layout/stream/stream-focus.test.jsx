@@ -183,7 +183,7 @@ describe('a stream opened from its name', () => {
         const intro = document.querySelector('.stream-rows-intro');
 
         expect(within(intro).getByRole('heading')).toHaveTextContent('Streams');
-        expect(intro.querySelector('.stream-rows-count').textContent).toBe('7');
+        expect(intro.querySelector('.stream-rows-count').textContent).toBe(String(STREAMS.length));
 
         clickName('S&P 500 Options');
 
