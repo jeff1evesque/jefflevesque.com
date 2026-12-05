@@ -44,8 +44,17 @@ import { limitedUntil } from '../../general/rate-limit.js';
 import { readOrder, readSort, writeOrder, writeSort } from '../../general/listing-preference.js';
 import { readLayout, writeLayout } from '../../general/layout-preference.js';
 import THROUGHPUT_KEY from '../../general/throughput-key.js';
-import { STOCK_MARKET, STOCK_TICKERS, STOCK_SPLIT, SEC_COMPANYFACTS, STREAMS } from '../../general/stream-id.js';
+import {
+    STOCK_MARKET,
+    STOCK_TICKERS,
+    STOCK_SPLIT,
+    SEC_COMPANYFACTS,
+    HOUSING,
+    RATES as CONSUMER_RATES,
+    STREAMS
+} from '../../general/stream-id.js';
 import { streamBars, scheduleLabel } from '../../general/stream-bars.js';
+import { SOURCE_LABELS, feedSeries, hasFeeds, streamFeeds } from '../../general/stream-feeds.js';
 import scrollMargin from '../../general/scroll-margin.js';
 {/*
 
@@ -186,7 +195,59 @@ function writeWindow(rate, end) {
         params.delete('end');
     }
 
-    window.history.replaceState(window.history.state, '', `${window.location.pathname}?${params}${window.location.hash}`);
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}?${query(params)}${window.location.hash}`);
+}
+
+
+{/*
+
+    an address's query, with the commas between '?open=''s streams left as
+    commas: URLSearchParams writes one as '%2C', which reads the same but not
+    as a list to whoever looks at the address (#344)
+
+*/}
+function query(params) {
+    return String(params).replace(/%2C/gi, ',');
+}
+
+
+{/*
+
+    the rows an address opens into their feeds ('?open=housing,rates', #344),
+    in the order the page lists them. A name that is not a stream, or names a
+    stream with no feeds, is ignored, as linkedItem ignores one
+
+*/}
+function linkedOpen(search) {
+    const asked = String(new URLSearchParams(search).get('open') || '').split(',').map((name) => name.trim());
+
+    return STREAMS.filter((stream) => hasFeeds(stream) && asked.includes(stream));
+}
+
+
+{/*
+
+    the rows open into their feeds, in the address. REPLACED, as the window
+    is, so the back button does not step through every row opened and closed.
+    Everything else the address carries is kept (#344)
+
+*/}
+function writeOpen(open) {
+    const params = new URLSearchParams(window.location.search);
+
+    if (open.length) {
+        params.set('open', open.join(','));
+    } else {
+        params.delete('open');
+    }
+
+    const search = query(params);
+
+    window.history.replaceState(
+        window.history.state,
+        '',
+        `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`
+    );
 }
 
 
@@ -235,7 +296,7 @@ function writeItem(stream) {
         params.delete('item');
     }
 
-    const search = params.toString();
+    const search = query(params);
 
     window.history.pushState(
         window.history.state,
@@ -375,6 +436,88 @@ function format_count(value) {
 }
 
 
+{/*
+
+    a share as the figures state one: whole on a phone, to two places
+    elsewhere, never over 100, and 'n/a' for none -- what updateMetrics writes
+    for a row, for a feed's sub-row (#344)
+
+*/}
+function figure_share(part, whole) {
+    const share = 100 * part / whole;
+
+    if (!(share > 0)) {
+        return 'n/a';
+    }
+
+    return share > 100 ? 100 : share.toFixed(isMobile ? 0 : 2);
+}
+
+
+{/*
+
+    the feeds a row opens into (#344), each read out of the row's own response
+    one series at a time rather than summed: its bars, and its figures, graded
+    on its feed's own schedule -- see FEED_SCHEDULE in ingest-schedule.js, which
+    every schedule call reads when it is handed a series where a row hands its
+    stream. So a weekday feed, or a monday one, is not missed on a day it does
+    not run.
+
+    One object per feed, in the order stream-feeds.js lists them. The rows'
+    sub-rows and the Feeds list of a stream on its own are both drawn from it:
+
+      { series, stream, parent, name, label, cadence, source, sourceLabel,
+        schedule, status, bars, figures: { health, coverage, total } }
+
+    'stream' and 'name' are the series and the label again, under the names
+    StreamBars reads a row by.
+
+    Note: 'chart_data' is the row's, already scaled to the rate and its window
+          and its missing intervals zeroed. A zeroed row reports nothing, so it
+          is no feed's run
+
+*/}
+export function feedRows(stream, chart_data, rate, field_datetime, now = new Date(), clock = now, status = 'done') {
+    const data = chart_data || [];
+
+    return streamFeeds(stream).map((feed) => {
+        const series = feed.series;
+        const sums = data.reduce((sum, item) => {
+            const records = item ? item[series] : null;
+            const throughput = item ? item[`${series}${THROUGHPUT_KEY}`] : null;
+
+            return {
+                records: sum.records + (Number.isFinite(records) ? records : 0),
+                throughput: sum.throughput + (Number.isFinite(throughput) ? throughput : 0),
+            };
+        }, { records: 0, throughput: 0 });
+
+        const coverage = data.length
+            ? streamCoverage(data, series, rate, field_datetime, [series], now)
+            : 'n/a';
+
+        return {
+            series: series,
+            stream: series,
+            parent: stream,
+            name: feed.label,
+            label: feed.label,
+            cadence: feed.cadence,
+            source: feed.source,
+            sourceLabel: SOURCE_LABELS[feed.source] || '',
+            schedule: scheduleLabel(series),
+            status: status,
+            bars: streamBars(data, series, rate, field_datetime, [series], now, clock),
+            figures: {
+                health: format_percent(figure_share(sums.records, sums.throughput)),
+                coverage: format_percent(parseFloat(coverage) > 100 ? 100 : parseFloat(coverage) > 0 ? coverage : 'n/a'),
+                total: format_count(sums.records || 'n/a'),
+            },
+        };
+    });
+}
+
+
 class StreamLayout extends Component {
     constructor() {
         super();
@@ -436,6 +579,8 @@ class StreamLayout extends Component {
             'chart_data_sec-companyfacts': [],
             'chart_data_sec-companyfacts_companyfacts': [],
             'chart_data_us-national-weather': [],
+            chart_data_housing: [],
+            chart_data_rates: [],
             field_datetime: 'window_start',
             'promise_get_data_stock-market': false,
             'promise_get_data_stock-tickers': false,
@@ -444,6 +589,8 @@ class StreamLayout extends Component {
             promise_get_data_sec: false,
             'promise_get_data_sec-companyfacts': false,
             'promise_get_data_us-national-weather': false,
+            promise_get_data_housing: false,
+            promise_get_data_rates: false,
             rate: rate,
             end: end,
             //
@@ -451,6 +598,11 @@ class StreamLayout extends Component {
             // or null for every stream (#161)
             //
             focus: linkedItem(document.location.search),
+            //
+            // the rows open into their feeds, as the address names them
+            // ('?open=housing,rates', #344)
+            //
+            open: linkedOpen(document.location.search),
             figures_folded: layout.fold.figures !== false,
             figures_width: kept_width >= FIGURES_MIN ? kept_width : null,
             'stream_source_stock-market': ['options', 'price'],
@@ -467,6 +619,14 @@ class StreamLayout extends Component {
             //
             'stream_source_sec-companyfacts': ['companyfacts'],
             'stream_source_us-national-weather': ['weather'],
+            //
+            // a series per feed, '<source>/<feed>', as the api answers
+            // 'Group=feed' (#344). A series left out of these is silently
+            // dropped from the row's bar, so they are read off stream-feeds.js
+            // rather than written out again
+            //
+            stream_source_housing: feedSeries(HOUSING),
+            stream_source_rates: feedSeries(CONSUMER_RATES),
             streams: streams,
             'stream_rate_stock-market': rate,
             'stream_rate_stock-tickers': rate,
@@ -475,6 +635,8 @@ class StreamLayout extends Component {
             stream_rate_sec: rate,
             'stream_rate_sec-companyfacts': rate,
             'stream_rate_us-national-weather': rate,
+            stream_rate_housing: rate,
+            stream_rate_rates: rate,
             stream_throughput: 0,
             stream_throughput_bls_bls: 0,
             stream_throughput_sec_sec: 0,
@@ -494,6 +656,10 @@ class StreamLayout extends Component {
             'stream_sec-companyfacts_health': 'n/a',
             'stream_us-national-weather_total': 'n/a',
             'stream_us-national-weather_health': 'n/a',
+            stream_housing_total: 'n/a',
+            stream_housing_health: 'n/a',
+            stream_rates_total: 'n/a',
+            stream_rates_health: 'n/a',
             'stream_stock-market_coverage': 'n/a',
             'stream_stock-tickers_coverage': 'n/a',
             'stream_stock-split_coverage': 'n/a',
@@ -501,6 +667,8 @@ class StreamLayout extends Component {
             stream_sec_coverage: 'n/a',
             'stream_sec-companyfacts_coverage': 'n/a',
             'stream_us-national-weather_coverage': 'n/a',
+            stream_housing_coverage: 'n/a',
+            stream_rates_coverage: 'n/a',
             //
             // where the 'This request' menu hangs from while it is open, or null
             //
@@ -550,6 +718,7 @@ class StreamLayout extends Component {
         this.onVisibility = this.onVisibility.bind(this);
         this.openStream = this.openStream.bind(this);
         this.showAll = this.showAll.bind(this);
+        this.toggleFeeds = this.toggleFeeds.bind(this);
         this.onAddress = this.onAddress.bind(this);
         this.foldFigures = this.foldFigures.bind(this);
         this.resizeFigures = this.resizeFigures.bind(this);
@@ -908,8 +1077,26 @@ class StreamLayout extends Component {
         const search = window.location.search;
         const rate = linkedRate(search) || 'Day';
 
-        this.setState({ focus: linkedItem(search) });
+        this.setState({ focus: linkedItem(search), open: linkedOpen(search) });
         this.chooseWindow(rate, linkedEnd(search, rate), false);
+    }
+
+    //
+    // a row opened into its feeds, or closed again, from the button after its
+    // name (#344). The address keeps which are open -- see writeOpen
+    //
+    toggleFeeds(stream) {
+        if (!hasFeeds(stream)) {
+            return;
+        }
+
+        const was = this.state.open;
+        const open = was.includes(stream)
+            ? was.filter((s) => s !== stream)
+            : STREAMS.filter((s) => s === stream || was.includes(s));
+
+        writeOpen(open);
+        this.setState({ open: open });
     }
 
     //
@@ -1165,6 +1352,23 @@ class StreamLayout extends Component {
             get_data: 'us-national-weather-ingest',
             source: 'weather',
             source_local: 'weather'
+        },
+        //
+        // a series per feed (#344): performanceUrl asks these two for
+        // 'Group=feed', and the report names each series '<source>/<feed>'.
+        // 'source' only names the answer for the worker, as it does for the
+        // two stock streams -- the row reads every series stream_source_<id>
+        // lists, and its sub-rows one each
+        //
+        [HOUSING]: {
+            get_data: 'housing-ingest',
+            source: HOUSING,
+            source_local: HOUSING
+        },
+        [CONSUMER_RATES]: {
+            get_data: 'rates-ingest',
+            source: CONSUMER_RATES,
+            source_local: CONSUMER_RATES
         }
     };
 
@@ -1666,15 +1870,28 @@ class StreamLayout extends Component {
     // its controls
     //
     rows() {
-        return this.state.streams.map((stream) => ({
+        const now = this.windowNow();
+        const clock = new Date();
+
+        return this.state.streams.map((stream) => this.row(stream, now, clock));
+    }
+
+    //
+    // one stream's row. A stream that opens into its feeds carries them too, as
+    // 'feeds' -- see feedRows -- and whether they are open (#344)
+    //
+    row(stream, now, clock) {
+        const status = this.state[`failed_${stream}`]
+            ? 'failed'
+            : this.state[`promise_get_data_${stream}`]
+            ? 'done'
+            : this.state[`slow_${stream}`] ? 'slow' : 'loading';
+
+        return {
             stream: stream,
             name: streamName(stream),
             schedule: scheduleLabel(stream),
-            status: this.state[`failed_${stream}`]
-                ? 'failed'
-                : this.state[`promise_get_data_${stream}`]
-                ? 'done'
-                : this.state[`slow_${stream}`] ? 'slow' : 'loading',
+            status: status,
             retry: () => this.retryStream(stream),
             href: this.itemHref(stream),
             bars: streamBars(
@@ -1683,16 +1900,20 @@ class StreamLayout extends Component {
                 this.state.rate,
                 this.state.field_datetime,
                 this.state[`stream_source_${stream}`],
-                this.windowNow(),
-                new Date()
+                now,
+                clock
             ),
             figures: {
                 health: format_percent(this.state[`stream_${stream}_health`]),
                 coverage: format_percent(this.state[`stream_${stream}_coverage`]),
                 total: format_count(this.state[`stream_${stream}_total`])
             },
-            controls: this.getControlTray(stream)
-        }));
+            controls: this.getControlTray(stream),
+            feeds: hasFeeds(stream)
+                ? feedRows(stream, this.state[`chart_data_${stream}`], this.state.rate, this.state.field_datetime, now, clock, status)
+                : null,
+            open: this.state.open.includes(stream)
+        };
     }
 
     render() {
@@ -1943,6 +2164,7 @@ class StreamLayout extends Component {
                                 first={first}
                                 last={last}
                                 onOpen={rate === 'Minute' ? null : this.openBar}
+                                feeds={focused.feeds}
                             />
                         ) : (
                             <StreamRows
@@ -1960,6 +2182,7 @@ class StreamLayout extends Component {
                                 last={last}
                                 order={this.state.order}
                                 onReorder={this.reorder}
+                                onToggleFeeds={this.toggleFeeds}
                             />
                         )}
                 </div>
