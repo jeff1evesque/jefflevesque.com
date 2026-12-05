@@ -44,6 +44,7 @@ import {
     trim
 } from '../../test-support/validator-source.js';
 import THROUGHPUT_KEY from '../../import/general/throughput-key.js';
+import { feedSeries } from '../../import/general/stream-feeds.js';
 
 import performanceWorker from '../../import/worker/stream/performance.js';
 
@@ -436,6 +437,39 @@ describe('the source and stream tags', () => {
 
         expect(posted[0]).not.toHaveProperty('selected_source');
         expect(posted[0]).not.toHaveProperty('selected_stream');
+    });
+});
+
+describe('a report one series per feed (#344)', () => {
+    //
+    // 'Group=feed' names each series '<source>/<feed>'. The worker keys a row
+    // by its lowercased group_by, so the name must come through whole, slash
+    // and underscore and all, to match stream_source_<id> -- a series renamed
+    // on the way is silently dropped from its row's bar
+    //
+    it('keeps every feed\'s name whole, and merges the feeds of one instant into one row', () => {
+        const series = feedSeries('rates');
+
+        send({
+            data: series.map((name, index) => row({ group_by: name, total_success: String(10 + index), total_fail: '1' })),
+            source: 'rates',
+            stream: 'rates',
+        });
+
+        const [merged] = posted[0].chart_data_original;
+
+        expect(posted[0].chart_data_original).toHaveLength(1);
+        series.forEach((name, index) => {
+            expect(merged[name]).toBe(10 + index);
+            expect(merged[`${name}${THROUGHPUT_KEY}`]).toBe(11 + index);
+        });
+        expect(posted[0].selected_stream).toBe('rates');
+    });
+
+    it('lowercases a name and trims its padding, as it does any other', () => {
+        send({ data: [row({ group_by: ' Housing/Home_Value ' })] });
+
+        expect(posted[0].chart_data_original[0]['housing/home_value']).toBe(900);
     });
 });
 
