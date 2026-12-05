@@ -663,10 +663,59 @@ describe('a stream read one series per feed (#344)', () => {
         });
     });
 
+    //
+    // a feed's sub-row hands its stream's first run in: the feed is due from
+    // it, whether or not the feed itself has run since. Left out, the first run
+    // is the feed's own, and a feed with no row was never due
+    //
+    describe('a feed graded from its stream\'s first run', () => {
+        const NCUA = 'ncua/rates';
+        const NMDB = 'fhfa/nmdb_rate';
+        const PRIME = 'fed/prime_rate';
+
+        it('is missed on each day it was due, with no row of its own', () => {
+            const bars = streamBars([], NCUA, 'day', FIELD, [NCUA], NOW, NOW, day(11));
+
+            expect(bars.filter((bar) => bar.kind === 'missed')).toHaveLength(19);
+            expect(barAt(bars, day(30)).kind).toBe('pending');
+        });
+
+        it('is missed before its own first row, from the stream\'s', () => {
+            const bars = streamBars([row(NCUA, day(25), 4)], NCUA, 'day', FIELD, [NCUA], NOW, NOW, day(11));
+
+            expect(barAt(bars, day(11)).kind).toBe('missed');
+            expect(barAt(bars, day(24)).kind).toBe('missed');
+            expect(barAt(bars, day(25)).kind).toBe('reported');
+        });
+
+        it('is still not missed on a day its own schedule does not run', () => {
+            const nmdb = streamBars([], NMDB, 'day', FIELD, [NMDB], NOW, NOW, day(11));
+            const prime = streamBars([], PRIME, 'day', FIELD, [PRIME], NOW, NOW, day(11));
+
+            expect(nmdb.filter((bar) => bar.kind === 'missed').map((bar) => bar.start))
+                .toEqual([day(14), day(21), day(28)]);
+            expect(barAt(prime, day(26)).kind).toBe('off');
+            expect(barAt(prime, day(27)).kind).toBe('off');
+            expect(barAt(prime, day(25)).kind).toBe('missed');
+        });
+
+        it('was never due with no first run handed in, or none to hand', () => {
+            expect(streamBars([], NCUA, 'day', FIELD, [NCUA], NOW).every((bar) => bar.kind === 'off')).toBe(true);
+            expect(streamBars([], NCUA, 'day', FIELD, [NCUA], NOW, NOW, null).every((bar) => bar.kind === 'off')).toBe(true);
+        });
+
+        it('draws the same bars left out as handed its own first run', () => {
+            const rows = [row(NCUA, day(20), 4), row(NCUA, day(22), 4)];
+
+            expect(streamBars(rows, NCUA, 'day', FIELD, [NCUA], NOW, NOW, day(20)))
+                .toEqual(streamBars(rows, NCUA, 'day', FIELD, [NCUA], NOW));
+        });
+    });
+
     it.each([
         ['housing/home_value', 'once a day'],
         ['fed/prime_rate', 'weekdays, once a day'],
-        ['fhfa/nmdb_rate', 'Mondays, once a day'],
+        ['fhfa/nmdb_rate', 'Mondays'],
         ['ncua/rates', 'once a day'],
         ['fed/no_such_feed', ''],
     ])('says how often the feed %s runs: %s', (series, said) => {
