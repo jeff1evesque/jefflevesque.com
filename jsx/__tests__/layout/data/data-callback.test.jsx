@@ -594,18 +594,17 @@ describe('the month label', () => {
         return { month: page.state.Month, year: page.state.Year };
     }
 
-    it('labels the month the request actually asked athena for', () => {
+    it('labels the month the request actually asked the datalake api for', () => {
         //
         // The label used to index 'list-months' at 'mm - 2', so mm=4 (April) rendered
         // 'March' -- one month behind the partition downloadData asks for, which is
         // 'month: mm' and therefore April itself.
         //
         // It was pinned rather than judged on the reading that the distribution lags a
-        // month. It does not: lambda-api-scraper writes 'month={now.month:02d}', the
-        // glue projection declares 'range: 1,12', and api-datalake seals a scale only
-        // once '(year, month) < (reference.year, reference.month)'. Every one of those
-        // is a 1-indexed month, so 'getMonth() + 1' names the month being fetched and
-        // the index is 'mm - 1'.
+        // month. It does not: the scraper files each month under its calendar number,
+        // the catalog's months run 1 to 12, and the datalake api counts months from 1
+        // as well. So 'getMonth() + 1' names the month being fetched, and the index is
+        // 'mm - 1'.
         //
         const page = setup();
 
