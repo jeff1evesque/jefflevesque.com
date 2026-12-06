@@ -6,9 +6,8 @@
  * counting the gap needs a denominator -- how many intervals SHOULD have
  * carried data -- and that is what this file supplies.
  *
- * Note: the schedules are declared by the scrapers themselves, as eventbridge
- *       expressions ('lambda-api-scraper/lambda/configs/*.json' and
- *       'scrape-rss-feed-v2/playbook/play/*.py'). they are restated here rather
+ * Note: the schedules are declared by the scrapers themselves, as schedule
+ *       expressions in each scraper's config. they are restated here rather
  *       than read, because the page has no access to that infrastructure -- so
  *       this table is a COPY, and a cron changed there has to be changed here
  *       too. every entry below was confirmed against the live performance
@@ -16,7 +15,7 @@
  *       stream starts reporting a coverage it should not
  *
  * Note: the hours are eastern for every stream. the cron expressions mostly
- *       name no timezone, and eventbridge reads a bare one as utc, so the
+ *       name no timezone, and the scheduler reads a bare one as utc, so the
  *       intent was verified against the data: stock-market lands in 9-15
  *       eastern, sec in 6-22 eastern, bls at 15 eastern. a utc reading would
  *       have put stock-market at 4-10 eastern, which is not what the report
@@ -97,10 +96,10 @@ const SCHEDULE_TIMEZONE = 'America/New_York';
           'minutes_named' records. 'stock-market' is a cron naming its minutes
           outright ('0,20,40'), so a run is due AT :00, :20, :40 and landing
           anywhere else is a real fault. 'weather' and 'sec' are
-          'rate(5 minutes)', which promises only the spacing: eventbridge counts
-          from whenever the rule was created, so a rule made at 09:02 fires at
-          :02, :07, :12 and one made at 09:00 fires at :00, :05, :10. Both are
-          the schedule working exactly as written.
+          'rate(5 minutes)', which promises only the spacing: the scheduler
+          counts from whenever the rule was created, so a rule made at 09:02
+          fires at :02, :07, :12 and one made at 09:00 fires at :00, :05, :10.
+          Both are the schedule working exactly as written.
 
     Note: so a run on a 'rate()' stream is counted against the five minute
           WINDOW it falls in rather than against an exact instant -- see
@@ -592,11 +591,11 @@ export function intervalHoliday(stream, rate, date) {
 
     Note: the monthly rate used to turn on how the report is fetched. a day
           partitioned stream named one path per day, and a trailing twelve
-          months is ~365 of them -- past both the url length a gateway carries
-          and the api's own 31 item cap -- so that rate asked only for the
+          months is ~365 of them -- past both the longest url the api accepts
+          and its own 31 item cap -- so that rate asked only for the
           current month, and the eleven months never requested would have
           counted as gaps. the page no longer names paths at all: it sends the
-          stream and the interval, and api-stream-performance resolves the whole
+          stream and the interval, and the performance api resolves the whole
           window itself. so the gate is gone
 
     Note: the minute rate is excluded for a stream whose runs sit at fixed
