@@ -1927,7 +1927,9 @@ $stream-held: rgba($green-2, 0.32);
 //
 // It is set out half a rem past the rows' content on either side, as a wide
 // screen's rows are, so the gray under the pointer does not cut its chevron,
-// and the chevron still starts where the grips do.
+// and the chevron still starts where the grips do. Its line height and its
+// padding above and under keep it about 30px tall: a quiet line over its
+// rows, rather than a row of its own.
 //
 // Note: its case, its size, its ink and where its rule is are said in this
 //       block and nowhere else, so they can be changed in one place. A phone
@@ -1948,8 +1950,9 @@ $stream-held: rgba($green-2, 0.32);
   font-size: 1rem;
   font-weight: 600;
   gap: 0.35rem;
+  line-height: 1.2;
   margin: 0 -0.5rem;
-  padding: 0.5rem;
+  padding: 0.43rem 0.5rem;
   text-align: left;
   width: calc(100% + 1rem);
 
@@ -1975,6 +1978,14 @@ $stream-held: rgba($green-2, 0.32);
 .stream-section-count {
   color: $gray-6;
   font-weight: 400;
+}
+
+//
+// the dot nearer the count than the section's name: the heading's gap, a
+// fifth of a rem more before it and a tenth of a rem less after it
+//
+.stream-section-dot {
+  margin: 0 -0.1rem 0 0.2rem;
 }
 
 //
