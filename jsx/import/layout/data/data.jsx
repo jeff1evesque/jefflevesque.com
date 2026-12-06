@@ -70,20 +70,19 @@ const DATA_STREAMS = STREAMS.filter((stream) => Boolean(DATASETS[stream]));
     whether a stream's datalake table carries an rdf column, so the listing can
     say which sources are queryable as a graph rather than only as rows.
 
-    source of truth is the stored parquet, NOT the glue table: bls writes a
-    'triples' column that its table definition does not expose, so reading the
-    catalog alone reports it as absent.
+    source of truth is the stored rows, NOT the catalog: bls writes a 'triples'
+    column that its table definition does not expose, so reading the catalog
+    alone reports it as absent.
 
-        processed_stock_market.quotes                 rdf_turtle
-        us_national_weather.alerts                    rdf_turtle
-        securities_exchange_commission.feed_filings   triples
-        the sec company facts' daily snapshot         rdf_turtle
-        raw/source=bls/feed=*                         triples   (not in source_bls)
-        stock_split.stock_split_jefflevesque_com      (none -- processed, never scraped)
+        the stock market's quotes               rdf_turtle
+        the weather alerts                      rdf_turtle
+        the sec filings                         triples
+        the sec company facts' daily snapshot   rdf_turtle
+        the bls feeds, as scraped               triples   (not in the catalog)
+        the stock splits                        (none -- processed, never scraped)
 
-    the housing market and consumer rates (#344) are None until their stored
-    rows are known to carry one: the api answers only their counts, and a
-    listing that claimed a graph nobody had read would be the wrong way round
+    the housing market and consumer rates (#344) carry one too: every stored
+    row of both holds a Turtle value, checked by reading them (#346)
 
     kept as a constant because it is a property of the stored data, not of the
     query the api runs, so nothing in the response reports it
@@ -95,8 +94,8 @@ const RDF_ENABLED = {
     [BLS]: true,
     [SEC]: true,
     [SEC_COMPANYFACTS]: true,
-    [HOUSING]: false,
-    [RATES]: false,
+    [HOUSING]: true,
+    [RATES]: true,
     [US_NATIONAL_WEATHER]: true
 };
 
@@ -116,7 +115,7 @@ function rdf_enabled(stream) {
     and the page reads 'Records 0' against a table holding 345,467 rows.
 
     the lag is not uniform across the ten feeds, so this offset is a compromise
-    rather than a rule. measured against the 2026 objects:
+    rather than a rule. measured against the stored 2026 rows:
 
         offset 1 (july)   4 of 10 feeds,  3,619 rows   cpi empsit ppi realer
         offset 2 (june)   8 of 10 feeds, 11,882 rows   + jolts laus metro ximpim
@@ -1406,15 +1405,13 @@ class DataLayout extends Component {
 
                         this.state.mm is 'getMonth() + 1', which IS the calendar month
                         and not a compensation for anything. the note that used to sit
-                        here claimed the s3 uri indexed months from 0, which the writer
-                        contradicts: lambda-api-scraper renders 'month={now.month:02d}'
-                        and the glue projection declares 'range: 1,12', so 'month=08' is
-                        august. api-datalake agrees, sealing a scale only once
-                        '(year, month) < (reference.year, reference.month)' -- a
-                        comparison against a 1-indexed python month.
+                        here claimed the storage layout indexed months from 0, which the
+                        writer contradicts: the scraper files each month under its
+                        two-digit calendar number, and the catalog's months run 1 to 12,
+                        so '08' is august. the datalake api counts months from 1 as well.
 
-                        so 'downloadData' asks athena for the month state.mm names, and
-                        this labels that same month.
+                        so 'downloadData' asks the datalake api for the month state.mm
+                        names, and this labels that same month.
 
                     */}
                     {/*
