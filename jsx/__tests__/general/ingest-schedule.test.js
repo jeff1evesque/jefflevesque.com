@@ -419,7 +419,7 @@ describe('a federal holiday (#241)', () => {
 describe('coverageBucket', () => {
     //
     // what makes a run comparable to the interval it was owed against. 'rate(5
-    // minutes)' fixes the spacing and not the offset -- eventbridge counts from
+    // minutes)' fixes the spacing and not the offset -- the scheduler counts from
     // whenever the rule was created -- so a rule firing on :02, :07, :12 is behaving
     // exactly as scheduled. Measured against the exact instants :00, :05, :10 it
     // matched nothing at all and reported 0%; measured against the window it falls
@@ -512,13 +512,13 @@ describe('coverageSupported', () => {
     it('supports the monthly rate for every stream, however it is partitioned', () => {
         //
         // FIXED: a day-partitioned stream used to be refused here. Twelve months is
-        // ~365 day partitions -- past both the url length a gateway carries and the
-        // api's own 31 item cap -- so that rate asked only for the current month, and
+        // ~365 day partitions -- past both the longest url the api accepts and its
+        // own 31 item cap -- so that rate asked only for the current month, and
         // the eleven months never requested would have been graded as gaps.
         //
         // The page now sends a stream name rather than paths, and the api resolves the
-        // the whole window arrives for a day-partitioned stream too and there is
-        // nothing left for the gate to protect against.
+        // window itself, so the whole window arrives for a day-partitioned stream too
+        // and there is nothing left for the gate to protect against.
         //
         expect(coverageSupported('bls', 'month')).toBe(true);                    // year
         expect(coverageSupported('stock-split', 'month')).toBe(true);  // year

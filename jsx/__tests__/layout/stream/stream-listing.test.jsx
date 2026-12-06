@@ -165,7 +165,7 @@ describe('the listing coverage figure', () => {
     it('grades the minute rate for a stream on a five minute spacing', () => {
         //
         // 'us-national-weather' and 'sec' are both 'rate(5 minutes)'. The expression
-        // does not fix which minute a run lands on -- eventbridge counts from
+        // does not fix which minute a run lands on -- the scheduler counts from
         // whenever the rule was created -- so the alignment was measured against the
         // live report rather than assumed, and every bucket of a trailing hour sits
         // on a multiple of five. Ungraded, these rows reported 'n/a' whatever they
@@ -186,8 +186,8 @@ describe('the listing coverage figure', () => {
     it('grades a five minute stream whatever minute its rule fires on', () => {
         //
         // THE case the windows exist for. 'rate(5 minutes)' fixes the spacing and not
-        // the offset -- eventbridge counts from whenever the rule was created -- so a
-        // rule made at 09:02 fires at :02, :07, :12 and one made at 09:00 fires at
+        // the offset -- the scheduler counts from whenever the rule was created -- so
+        // a rule made at 09:02 fires at :02, :07, :12 and one made at 09:00 fires at
         // :00, :05, :10. Both are the schedule working.
         //
         // Measured against the exact instants, the second offset matched every

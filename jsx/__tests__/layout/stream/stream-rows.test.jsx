@@ -12,7 +12,10 @@
 
 import React from 'react';
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
+import { Reorder } from 'framer-motion';
 
+import { STREAMS } from '../../../import/general/stream-id.js';
+import streamName from '../../../import/general/stream-name.js';
 import StreamRows, {
     FIGURES_FOLD,
     FIGURES_MIN,
@@ -1208,15 +1211,374 @@ describe('the reader\'s own order (#218)', () => {
         expect(said()).toBe('');
     });
 
-    it('holds the rows in a box of their own, sorted or not, so the stripes count only rows', () => {
+    it('holds a section\'s rows in a box of their own, sorted or not, so the stripes count only rows (#346)', () => {
         const { rerender } = render(<StreamRows rows={ROWS} rate='day' onReorder={jest.fn()} />);
-        const body = () => document.querySelector('.stream-rows-table > .stream-rows-body');
+        const body = () => document.querySelector('.stream-rows-table > .stream-rows-body > .stream-section > .stream-section-body');
 
+        expect(body().children).toHaveLength(3);
         expect([...body().children].every((child) => child.classList.contains('stream-row'))).toBe(true);
 
         rerender(<StreamRows rows={ROWS} rate='day' onReorder={jest.fn()} sort={{ key: 'total', dir: 'asc' }} />);
 
         expect(body().children).toHaveLength(3);
+        expect([...body().children].every((child) => child.classList.contains('stream-row'))).toBe(true);
+    });
+});
+
+describe('the sections (#346)', () => {
+    //
+    // every stream the page lists, named as the page names it, handed over in
+    // the page's order from before the sections, which mixed them
+    //
+    const BEFORE = [
+        'stock-market', 'stock-tickers', 'stock-split', 'bls', 'sec', 'sec-companyfacts', 'housing', 'rates', 'us-national-weather',
+    ];
+
+    const real = (id, overrides = {}) => stream(streamName(id), { stream: id, ...overrides });
+    const ROWS = BEFORE.map((id) => real(id));
+
+    const sections = () => [...document.querySelectorAll('.stream-rows-body > .stream-section')];
+    const heading = (id) => document.querySelector(`.stream-section[data-section="${id}"] > .stream-section-heading`);
+    const body = (id) => document.querySelector(`.stream-section[data-section="${id}"] > .stream-section-body`);
+    const named = (id) => [...body(id).querySelectorAll('.stream-row .stream-row-title')].map((title) => title.firstChild.textContent);
+
+    //
+    // the rows, holding their order and their sort the way the page does
+    //
+    function Ordered({ initial = null, told = () => {} }) {
+        const [order, setOrder] = React.useState(initial);
+        const [sort, setSort] = React.useState(null);
+        const onReorder = (next) => {
+            told(next);
+            setOrder(next);
+        };
+
+        return <StreamRows rows={ROWS} rate='day' order={order} onReorder={onReorder} sort={sort} onSort={setSort} />;
+    }
+
+    const grip = (name) => screen.getByRole('button', { name: `Move ${name}` });
+    const said = () => document.querySelector('.stream-rows > .visually-hidden[aria-live="polite"]').textContent;
+
+    it('heads the rows with the four sections, in their order, each saying how many streams it holds', () => {
+        setup(ROWS);
+
+        expect(sections().map((section) => section.dataset.section)).toEqual(['stocks', 'sec', 'economy', 'weather']);
+        expect(sections().map((section) => section.querySelector('.stream-section-heading').textContent)).toEqual([
+            'Stock market · 3 streams',
+            'SEC · 2 streams',
+            'Economy · 3 streams',
+            'Weather · 1 stream',
+        ]);
+
+        //
+        // every stream the page lists, and no other
+        //
+        expect([...BEFORE].sort()).toEqual([...STREAMS].sort());
+    });
+
+    it('draws a section as its heading, then the box of its rows, as the stylesheet expects', () => {
+        setup(ROWS);
+
+        const shape = (element) => `${element.tagName.toLowerCase()}.${element.getAttribute('class').split(' ')[0]}`;
+
+        expect([...document.querySelector('.stream-rows-body').children].map(shape)).toEqual(Array(4).fill('div.stream-section'));
+
+        sections().forEach((section) => {
+            expect([...section.children].map(shape)).toEqual(['button.stream-section-heading', 'div.stream-section-body']);
+            expect([...section.querySelector('.stream-section-body').children].every((row) => row.classList.contains('stream-row')))
+                .toBe(true);
+        });
+
+        expect([...heading('stocks').children].map((part) => part.getAttribute('class').split(' ').find((name) => name.startsWith('stream-'))))
+            .toEqual(['stream-section-mark', 'stream-section-label', 'stream-section-dot', 'stream-section-count']);
+        expect(heading('stocks').firstElementChild.tagName.toLowerCase()).toBe('svg');
+    });
+
+    it('puts each row under its own section, keeping the order it was handed', () => {
+        setup(ROWS);
+
+        expect(named('stocks')).toEqual(['S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits']);
+        expect(named('sec')).toEqual(['SEC Filings', 'SEC Company Facts']);
+        expect(named('economy')).toEqual(['Bureau of Labor Statistics', 'Housing Market', 'Consumer Rates']);
+        expect(named('weather')).toEqual(['US Weather Alerts']);
+        expect(names()).toEqual(STREAMS.map((id) => streamName(id)));
+    });
+
+    it('names each heading by its section and its count, as it reads', () => {
+        setup(ROWS);
+
+        const stocks = screen.getByRole('button', { name: 'Stock market 3 streams' });
+
+        expect(stocks).toBe(heading('stocks'));
+        expect(screen.getByRole('button', { name: 'Weather 1 stream' })).toBe(heading('weather'));
+        expect(stocks.querySelector('.stream-section-label')).toHaveTextContent('Stock market');
+        expect(stocks.querySelector('.stream-section-dot')).toHaveAttribute('aria-hidden', 'true');
+        expect(stocks.querySelector('.stream-section-count')).toHaveTextContent('3 streams');
+        expect(stocks.querySelector('.stream-section-mark')).toHaveAttribute('aria-hidden', 'true');
+        expect(stocks).toHaveAttribute('type', 'button');
+    });
+
+    it('puts a stream in no section under a last heading of its own, Other', () => {
+        setup([...ROWS, stream('Mystery Feed', { stream: 'mystery' })]);
+
+        expect(sections().map((section) => section.dataset.section)).toEqual(['stocks', 'sec', 'economy', 'weather', 'other']);
+        expect(heading('other')).toHaveTextContent('Other · 1 stream');
+        expect(named('other')).toEqual(['Mystery Feed']);
+    });
+
+    it('draws no heading for a section none of the rows belong to', () => {
+        setup([real('rates'), real('sec')]);
+
+        expect(sections().map((section) => section.querySelector('.stream-section-heading').textContent))
+            .toEqual(['SEC · 1 stream', 'Economy · 1 stream']);
+    });
+
+    it('points each heading at the box its rows are in', () => {
+        setup(ROWS);
+
+        ['stocks', 'sec', 'economy', 'weather'].forEach((id) => {
+            expect(heading(id)).toHaveAttribute('aria-controls', `stream-section-${id}`);
+            expect(document.getElementById(`stream-section-${id}`)).toBe(body(id));
+        });
+    });
+
+    it('opens every section the page has not folded, and ignores a fold naming none of them', () => {
+        setup(ROWS, { folds: ['nothing'] });
+
+        ['stocks', 'sec', 'economy', 'weather'].forEach((id) => {
+            expect(heading(id)).toHaveAttribute('aria-expanded', 'true');
+            expect(heading(id).querySelector('[data-testid="ExpandMoreIcon"]')).not.toBeNull();
+            expect(body(id)).not.toHaveAttribute('hidden');
+        });
+    });
+
+    it('folds a section the page names: its heading says so, and its box is hidden, rows and all', () => {
+        setup(ROWS, { folds: ['economy'] });
+
+        expect(heading('economy')).toHaveAttribute('aria-expanded', 'false');
+        expect(heading('economy').querySelector('[data-testid="ChevronRightIcon"]')).not.toBeNull();
+        expect(heading('economy').querySelector('[data-testid="ExpandMoreIcon"]')).toBeNull();
+        expect(body('economy')).toHaveAttribute('hidden');
+        expect(named('economy')).toEqual(['Bureau of Labor Statistics', 'Housing Market', 'Consumer Rates']);
+
+        //
+        // hidden from a screen reader as well, and every other section left open
+        //
+        expect(screen.queryByRole('button', { name: 'Alarms for Housing Market' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Alarms for SEC Filings' })).toBeInTheDocument();
+        expect(heading('sec')).toHaveAttribute('aria-expanded', 'true');
+        expect(body('sec')).not.toHaveAttribute('hidden');
+    });
+
+    it('folds a section whose rows can be dragged the same way, its box named and hidden', () => {
+        setup(ROWS, { onReorder: jest.fn(), folds: ['economy'] });
+
+        expect(body('economy').querySelectorAll('.stream-row-grip-button')).toHaveLength(3);
+        expect(body('economy')).toHaveAttribute('id', 'stream-section-economy');
+        expect(body('economy')).toHaveAttribute('hidden');
+        expect(body('stocks')).toHaveAttribute('id', 'stream-section-stocks');
+        expect(body('stocks')).not.toHaveAttribute('hidden');
+    });
+
+    it('opens every section when the page hands it no folds at all', () => {
+        setup(ROWS, { folds: null });
+
+        expect(sections().map((section) => section.querySelector('.stream-section-heading').getAttribute('aria-expanded')))
+            .toEqual(['true', 'true', 'true', 'true']);
+    });
+
+    it('keeps every row, and every heading, while every section is folded', () => {
+        setup(ROWS, { folds: ['stocks', 'sec', 'economy', 'weather'] });
+
+        expect(document.querySelectorAll('.stream-row')).toHaveLength(9);
+        expect(sections().map((section) => section.querySelector('.stream-section-heading').getAttribute('aria-expanded')))
+            .toEqual(['false', 'false', 'false', 'false']);
+        expect(sections().every((section) => section.querySelector('.stream-section-body').hidden)).toBe(true);
+    });
+
+    it('asks the page to fold a section, or open it again, by its id', () => {
+        const onToggleSection = jest.fn();
+        const { rerender } = setup(ROWS, { onToggleSection: onToggleSection });
+
+        fireEvent.click(heading('sec'));
+        expect(onToggleSection).toHaveBeenLastCalledWith('sec');
+
+        rerender(<StreamRows rows={ROWS} rate='day' folds={['sec']} onToggleSection={onToggleSection} />);
+
+        fireEvent.click(heading('sec'));
+        expect(onToggleSection).toHaveBeenLastCalledWith('sec');
+        expect(onToggleSection).toHaveBeenCalledTimes(2);
+    });
+
+    it('folds nothing itself, where the page keeps no folds', () => {
+        setup(ROWS);
+
+        fireEvent.click(heading('sec'));
+
+        expect(heading('sec')).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('sorts by name from A to Z inside each section, the sections keeping their order', () => {
+        setup([...ROWS].reverse(), { sort: { key: 'name', dir: 'asc' } });
+
+        expect(named('stocks')).toEqual(['S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits']);
+        expect(named('sec')).toEqual(['SEC Company Facts', 'SEC Filings']);
+        expect(named('economy')).toEqual(['Bureau of Labor Statistics', 'Consumer Rates', 'Housing Market']);
+        expect(named('weather')).toEqual(['US Weather Alerts']);
+        expect(sections().map((section) => section.dataset.section)).toEqual(['stocks', 'sec', 'economy', 'weather']);
+    });
+
+    it('sorts by a figure inside each section', () => {
+        const total = { 'stock-market': '5', 'stock-tickers': '9', 'stock-split': '1', bls: '2', housing: '8', rates: '4' };
+        const rows = ROWS.map((row) => ({ ...row, figures: { ...row.figures, total: total[row.stream] || 'n/a' } }));
+
+        setup(rows, { sort: { key: 'total', dir: 'desc' } });
+
+        expect(named('stocks')).toEqual(['S&P 500 Tickers', 'S&P 500 Options', 'Stock Splits']);
+        expect(named('economy')).toEqual(['Housing Market', 'Consumer Rates', 'Bureau of Labor Statistics']);
+        expect(named('sec')).toEqual(['SEC Filings', 'SEC Company Facts']);
+    });
+
+    it('reads an order kept before the sections, each section\'s rows keeping their places in it', () => {
+        render(<Ordered initial={['bls', 'stock-market', 'stock-split', 'sec', 'sec-companyfacts', 'us-national-weather', 'stock-tickers', 'housing', 'rates']} />);
+
+        expect(names()).toEqual([
+            'S&P 500 Options', 'Stock Splits', 'S&P 500 Tickers',
+            'SEC Filings', 'SEC Company Facts',
+            'Bureau of Labor Statistics', 'Housing Market', 'Consumer Rates',
+            'US Weather Alerts',
+        ]);
+    });
+
+    it('draws a grip on every row of a section of more than one, and none in a section of one', () => {
+        render(<Ordered />);
+
+        expect(screen.getAllByRole('button', { name: /^Move / })).toHaveLength(8);
+        expect(body('weather').querySelector('.stream-row-grip-button')).toBeNull();
+        expect(body('weather').querySelector('.stream-row-grip')).not.toBeNull();
+    });
+
+    it('brings back the grips, and a drag group for each section holding its rows in the order kept, once a sort is let go', () => {
+        //
+        // framer-motion's group, watched rather than stood in for (#346): its
+        // render is spied on and still called, so the real one draws each
+        // section, and each draw is kept with what the group was handed
+        //
+        const drawn = jest.spyOn(Reorder.Group, 'render');
+
+        //
+        // an order kept before the sections, and what each section of more than
+        // one row holds in it: in no section the page's order, nor Z to A, the
+        // sort the rows come back from
+        //
+        const kept = [
+            'rates', 'stock-split', 'us-national-weather', 'bls', 'stock-market', 'sec-companyfacts', 'housing', 'stock-tickers', 'sec',
+        ];
+        const KEPT = {
+            stocks: ['stock-split', 'stock-market', 'stock-tickers'],
+            sec: ['sec-companyfacts', 'sec'],
+            economy: ['rates', 'bls', 'housing'],
+        };
+
+        const grips = () => screen.queryAllByRole('button', { name: /^Move / });
+        const byName = () => fireEvent.click(screen.getByRole('button', { name: 'Sort by Stream' }));
+
+        //
+        // a group for each section of more than one row, and no other: holding
+        // the section's rows in the order kept, and drawn as the section's box
+        // with its rows in that order
+        //
+        const inKept = () => {
+            const latest = new Map(drawn.mock.calls.map(([props, ref]) => [props.id, { values: props.values, box: ref.current }]));
+
+            expect([...latest.keys()]).toEqual(Object.keys(KEPT).map((id) => `stream-section-${id}`));
+            Object.entries(KEPT).forEach(([id, streams]) => {
+                const group = latest.get(`stream-section-${id}`);
+
+                expect(group.values).toEqual(streams);
+                expect(group.box).toBe(body(id));
+                expect([...body(id).children].map((row) => row.dataset.stream)).toEqual(streams);
+            });
+        };
+
+        render(<Ordered initial={kept} />);
+
+        expect(grips()).toHaveLength(8);
+        inKept();
+
+        //
+        // sorted A to Z: no grip and no group, and each section's rows sorted
+        // inside it
+        //
+        drawn.mockClear();
+        byName();
+
+        expect(grips()).toHaveLength(0);
+        expect(drawn).not.toHaveBeenCalled();
+        expect(names()).toEqual([
+            'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits',
+            'SEC Company Facts', 'SEC Filings',
+            'Bureau of Labor Statistics', 'Consumer Rates', 'Housing Market',
+            'US Weather Alerts',
+        ]);
+
+        //
+        // Z to A, and then the order kept again
+        //
+        byName();
+        drawn.mockClear();
+        byName();
+
+        expect(grips()).toHaveLength(8);
+        expect(body('weather').querySelector('.stream-row-grip-button')).toBeNull();
+        inKept();
+
+        drawn.mockRestore();
+    });
+
+    it('moves a row with the arrow keys within its section, and says where it went, counted in it', () => {
+        const told = jest.fn();
+
+        render(<Ordered told={told} />);
+
+        fireEvent.keyDown(grip('Housing Market'), { key: 'ArrowDown' });
+
+        expect(told).toHaveBeenLastCalledWith([
+            'stock-market', 'stock-tickers', 'stock-split', 'bls', 'sec', 'sec-companyfacts', 'rates', 'housing', 'us-national-weather',
+        ]);
+        expect(named('economy')).toEqual(['Bureau of Labor Statistics', 'Consumer Rates', 'Housing Market']);
+        expect(said()).toBe('Housing Market, 3 of 3');
+    });
+
+    it('hands the page the order of every row, the other sections\' rows keeping their places', () => {
+        const told = jest.fn();
+        const kept = ['bls', 'stock-market', 'stock-split', 'sec', 'sec-companyfacts', 'us-national-weather', 'stock-tickers', 'housing', 'rates'];
+
+        render(<Ordered initial={kept} told={told} />);
+
+        fireEvent.keyDown(grip('Bureau of Labor Statistics'), { key: 'ArrowDown' });
+
+        expect(told).toHaveBeenLastCalledWith([
+            'housing', 'stock-market', 'stock-split', 'sec', 'sec-companyfacts', 'us-national-weather', 'stock-tickers', 'bls', 'rates',
+        ]);
+        expect(named('economy')).toEqual(['Housing Market', 'Bureau of Labor Statistics', 'Consumer Rates']);
+        expect(said()).toBe('Bureau of Labor Statistics, 2 of 3');
+    });
+
+    it('moves nothing past its section\'s first row or its last', () => {
+        const told = jest.fn();
+
+        render(<Ordered told={told} />);
+
+        fireEvent.keyDown(grip('S&P 500 Options'), { key: 'ArrowUp' });
+        fireEvent.keyDown(grip('SEC Filings'), { key: 'ArrowUp' });
+        fireEvent.keyDown(grip('SEC Company Facts'), { key: 'ArrowDown' });
+        fireEvent.keyDown(grip('Bureau of Labor Statistics'), { key: 'ArrowUp' });
+        fireEvent.keyDown(grip('Consumer Rates'), { key: 'ArrowDown' });
+
+        expect(told).not.toHaveBeenCalled();
+        expect(names()).toEqual(STREAMS.map((id) => streamName(id)));
+        expect(said()).toBe('');
     });
 });
 

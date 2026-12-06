@@ -48,11 +48,12 @@ export const HOUSING = 'housing';
 export const RATES = 'rates';
 
 //
-// in the order the /stream and /data listings draw them. /data lists only the
-// streams with a dataset -- see DATASETS in api-url.js
+// in the order the /stream and /data listings draw them: section by section, as
+// /stream's headings group them (#346) -- see stream-sections.js. /data lists
+// only the streams with a dataset -- see DATASETS in api-url.js
 //
 export const STREAMS = [
-    STOCK_MARKET, STOCK_TICKERS, STOCK_SPLIT, BLS, SEC, SEC_COMPANYFACTS, HOUSING, RATES, US_NATIONAL_WEATHER
+    STOCK_MARKET, STOCK_TICKERS, STOCK_SPLIT, SEC, SEC_COMPANYFACTS, BLS, HOUSING, RATES, US_NATIONAL_WEATHER
 ];
 
 //

@@ -265,8 +265,8 @@ describe('the request form error paths', () => {
 
     it('passes an unrecognised Cognito message through verbatim', async () => {
         //
-        // WORTH KNOWING: the fallback shows the raw provider message to the
-        // visitor, so the wording of an AWS error becomes user-facing copy.
+        // WORTH KNOWING: the fallback shows the raw provider message to the visitor,
+        // so the wording of the auth service's error becomes user-facing copy.
         //
         Auth.forgotPassword.mockRejectedValue(
             cognitoError('SomeOtherException', 'Password attempts exceeded')

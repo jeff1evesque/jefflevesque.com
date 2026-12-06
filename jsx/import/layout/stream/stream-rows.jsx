@@ -95,6 +95,16 @@
  *       its schedule and the one figure, the bars left to the stream's own
  *       view.
  *
+ * Note: the rows sit under a heading per section (#346): the stock market, the
+ *       SEC, the economy and the weather, in that order -- see
+ *       stream-sections.js. A sort, or the reader's own order, orders the rows
+ *       inside each section, and never takes one out of it. A heading names its
+ *       section and how many streams it holds, and folds the section away;
+ *       which are folded is the page's to keep, in the address -- see 'folds'
+ *       and 'onToggleSection'. A row is dragged, or moved by the arrow keys,
+ *       within its own section, and the page is still handed the order of
+ *       every row -- see placeSection. A section of one row has no grip.
+ *
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -117,6 +127,7 @@ import SwapVertIcon from '@mui/icons-material/SwapVert';
 import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
 import { barSummary, barWhen } from '../../general/stream-bars.js';
 import { feedsBySource } from '../../general/stream-feeds.js';
+import { placeSection, sectionsFor } from '../../general/stream-sections.js';
 
 //
 // the figures, as they head their columns and as a row is sorted by them
@@ -817,9 +828,10 @@ function StreamRow({ row, rate, onPoint, pointed = null, onOpen = null, onFocus 
     {/*
 
         a row that can be dragged is framer-motion's, as /data's are, held inside
-        the rows' own box with no give past its edges -- see listing-table.jsx,
-        whose rows a scroll box once let run past the table. It is animated into
-        its place only while a row is being dragged -- see STILL
+        its section's own box with no give past its edges (#346) -- see
+        listing-table.jsx, whose rows a scroll box once let run past the table.
+        It is animated into its place only while a row is being dragged -- see
+        STILL
 
     */}
     return draggable
@@ -897,6 +909,8 @@ function StreamRows({
     order = null,
     onReorder = null,
     onToggleFeeds = null,
+    folds = [],
+    onToggleSection = null,
 }) {
     const [pointed, setPointed] = useState(null);
     const box = useRef(null);
@@ -913,12 +927,21 @@ function StreamRows({
     const [dragging, setDragging] = useState(false);
 
     //
-    // the rows' own box, which a dragged row is held inside, and each row's drag
-    // controls by its stream, kept for the life of the rows: a row's controls
-    // must be the same object from one render to the next
+    // each section's own box, which a row dragged in it is held inside (#346),
+    // by the section, and each row's drag controls by its stream, kept for the
+    // life of the rows: a row's controls must be the same object from one
+    // render to the next
     //
-    const body = useRef(null);
+    const bodies = useRef(new Map());
     const controls = useRef(new Map());
+
+    const bodyOf = (id) => {
+        if (!bodies.current.has(id)) {
+            bodies.current.set(id, React.createRef());
+        }
+
+        return bodies.current.get(id);
+    };
 
     //
     // the drag under way, and the listeners it put on the window -- which go on
@@ -1059,18 +1082,40 @@ function StreamRows({
     const pick = sort && COLUMNS.some((column) => column.key === sort.key) ? sort.key : 'coverage';
 
     //
-    // whether the rows can be dragged: only while they are in the reader's own
-    // order, and there is more than one to move -- see the note at the top
+    // the rows under their sections' headings (#346), each section's in the
+    // order worked out above: a sort orders the rows inside each section, and
+    // the sections keep their own order. An order kept from before the sections
+    // still reads, each section's rows keeping their places in it. 'full' is
+    // the order of every row, which a section's new one is written back into
     //
-    const draggable = Boolean(onReorder) && !sort && ordered.length > 1;
+    const full = ordered.map((row) => row.stream);
+    const sections = sectionsFor(full).map((section) => ({
+        ...section,
+        rows: ordered.filter((row) => section.streams.includes(row.stream)),
+    }));
+
+    //
+    // whether a section's rows can be dragged: only while the rows are in the
+    // reader's own order, and the section has more than one to move -- see the
+    // notes at the top
+    //
+    const draggable = (section) => Boolean(onReorder) && !sort && section.rows.length > 1;
+
+    //
+    // a section's rows in a new order, handed to the page as the order of
+    // every row, with every other section's rows where they were
+    //
+    const reorderSection = (streams) => onReorder(placeSection(full, streams));
 
     /**
-     * one row, `step` places up or down, and said aloud where it went. The
-     * grips only show while every row is on screen in the reader's order, so
-     * this is always the whole of it.
+     * one row, `step` places up or down within its section, and said aloud
+     * where it went, counted within the section. It cannot leave the section,
+     * so it stops at the section's first row and its last. The grips only show
+     * while the rows are in the reader's order, so the section's rows are the
+     * whole of it.
      */
-    function move(stream, step) {
-        const streams = ordered.map((row) => row.stream);
+    function move(section, stream, step) {
+        const streams = [...section.streams];
         const from = streams.indexOf(stream);
         const to = from + step;
 
@@ -1080,15 +1125,15 @@ function StreamRows({
 
         streams.splice(to, 0, streams.splice(from, 1)[0]);
 
-        onReorder(streams);
-        setAnnouncement(`${ordered[from].name}, ${to + 1} of ${streams.length}`);
+        reorderSection(streams);
+        setAnnouncement(`${section.rows[from].name}, ${to + 1} of ${streams.length}`);
     }
 
     //
-    // what a row needs to be dragged, while it can be
+    // what a row needs to be dragged, while its section can be
     //
-    const reorderOf = (stream) => {
-        if (!draggable) {
+    const reorderOf = (section, stream) => {
+        if (!draggable(section)) {
             return null;
         }
 
@@ -1098,33 +1143,98 @@ function StreamRows({
 
         return {
             controls: controls.current.get(stream),
-            constraints: body,
+            constraints: bodyOf(section.id),
             dragging: dragging,
             onDragStart: () => setDragging(true),
             onDragEnd: () => setDragging(false),
             onKeyDown: (event) => {
                 if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
                     event.preventDefault();
-                    move(stream, event.key === 'ArrowUp' ? -1 : 1);
+                    move(section, stream, event.key === 'ArrowUp' ? -1 : 1);
                 }
             },
         };
     };
 
-    const drawn = ordered.map((row) => (
-        <StreamRow
-            key={row.stream}
-            row={row}
-            rate={rate}
-            onPoint={setPointed}
-            pointed={pointed ? pointed.key : null}
-            onOpen={onOpen}
-            onFocus={onFocus}
-            pick={pick}
-            reorder={reorderOf(row.stream)}
-            onToggleFeeds={onToggleFeeds}
-        />
-    ));
+    const shut = Array.isArray(folds) ? folds : [];
+
+    const drawn = sections.map((section) => {
+        const open = !shut.includes(section.id);
+        const id = `stream-section-${section.id}`;
+        const count = `${section.rows.length} ${section.rows.length === 1 ? 'stream' : 'streams'}`;
+
+        const rows = section.rows.map((row) => (
+            <StreamRow
+                key={row.stream}
+                row={row}
+                rate={rate}
+                onPoint={setPointed}
+                pointed={pointed ? pointed.key : null}
+                onOpen={onOpen}
+                onFocus={onFocus}
+                pick={pick}
+                reorder={reorderOf(section, row.stream)}
+                onToggleFeeds={onToggleFeeds}
+            />
+        ));
+
+        return (
+            <div key={section.id} className='stream-section' data-section={section.id}>
+                {/*
+
+                    the heading, which folds the section away and opens it
+                    again: its name, and how many streams it holds. A screen
+                    reader hears the words, 'Stock market 3 streams', and not
+                    the dot between them, which the stylesheet hides on a phone
+
+                */}
+                <button
+                    type='button'
+                    className='stream-section-heading'
+                    aria-expanded={open}
+                    aria-controls={id}
+                    onClick={() => onToggleSection && onToggleSection(section.id)}
+                >
+                    {open
+                        ? <ExpandMoreIcon className='stream-section-mark' fontSize='inherit' aria-hidden='true' />
+                        : <ChevronRightIcon className='stream-section-mark' fontSize='inherit' aria-hidden='true' />}
+                    <span className='stream-section-label'>{section.label}</span>
+                    {' '}
+                    <span className='stream-section-dot' aria-hidden='true'>·</span>
+                    {' '}
+                    <span className='stream-section-count'>{count}</span>
+                </button>
+                {/*
+
+                    the section's rows in a box of their own: framer-motion's
+                    while they can be dragged, and a plain one otherwise, so
+                    the stylesheet sees the same either way. Folded, the box is
+                    hidden rather than left out, rows and all, so the heading's
+                    'aria-controls' always names something
+
+                */}
+                {draggable(section)
+                    ? (
+                        <Reorder.Group
+                            as='div'
+                            ref={bodyOf(section.id)}
+                            axis='y'
+                            id={id}
+                            className='stream-section-body'
+                            hidden={!open}
+                            values={section.streams}
+                            onReorder={reorderSection}
+                        >
+                            {rows}
+                        </Reorder.Group>
+                    ) : (
+                        <div ref={bodyOf(section.id)} id={id} className='stream-section-body' hidden={!open}>
+                            {rows}
+                        </div>
+                    )}
+            </div>
+        );
+    });
 
     return (
         <div
@@ -1181,26 +1291,12 @@ function StreamRows({
 
                 {/*
 
-                    the rows in a box of their own (#218): framer-motion's while
-                    they can be dragged, and a plain one otherwise, so the
-                    stylesheet sees the same either way
+                    the rows in a box of their own (#218): one section after
+                    another (#346), each a heading over the box its rows are
+                    in, which is what a drag reorders -- see above
 
                 */}
-                {draggable
-                    ? (
-                        <Reorder.Group
-                            as='div'
-                            ref={body}
-                            axis='y'
-                            className='stream-rows-body'
-                            values={ordered.map((row) => row.stream)}
-                            onReorder={onReorder}
-                        >
-                            {drawn}
-                        </Reorder.Group>
-                    ) : (
-                        <div ref={body} className='stream-rows-body'>{drawn}</div>
-                    )}
+                <div className='stream-rows-body'>{drawn}</div>
 
                 {/*
 
@@ -1293,7 +1389,9 @@ StreamRows.propTypes = {
     //
     // the reader's own order of the streams, by id, or null for the page's, and
     // where a new one goes when they drag a row or move it with the keys (#218)
-    // -- see the note at the top. Without 'onReorder' no row can be dragged
+    // -- see the note at the top. Without 'onReorder' no row can be dragged. A
+    // row moves within its section only (#346), and the new order is still
+    // that of every row
     //
     order: PropTypes.arrayOf(PropTypes.string),
     onReorder: PropTypes.func,
@@ -1303,6 +1401,15 @@ StreamRows.propTypes = {
     // keeps which are open, and hands them back as each row's 'open'
     //
     onToggleFeeds: PropTypes.func,
+    //
+    // the sections folded away, by id (#346) -- see SECTION_IDS in
+    // stream-sections.js. The page keeps them, in the address
+    //
+    folds: PropTypes.arrayOf(PropTypes.string),
+    //
+    // a section folded away, or opened again, by its id, from its heading
+    //
+    onToggleSection: PropTypes.func,
 };
 
 export default StreamRows;

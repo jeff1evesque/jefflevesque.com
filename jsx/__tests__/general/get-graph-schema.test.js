@@ -126,7 +126,7 @@ describe('the happy path', () => {
 
     it('unwraps the report envelope', async () => {
         //
-        // every api-* service answers inside 'report', and the component takes the
+        // every api service answers inside 'report', and the component takes the
         // document itself -- so a caller handed the envelope would read node_types as
         // undefined.
         //

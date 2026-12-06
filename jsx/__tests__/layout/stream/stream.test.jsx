@@ -35,7 +35,7 @@ jest.mock('../../../import/general/get-data.js', () => ({
 }));
 
 import React from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { listSubscriptions } from '../../../import/general/account-api.js';
@@ -51,6 +51,24 @@ import {
     windowChoices,
 } from '../../../import/general/rolling-window.js';
 import StreamLayout from '../../../import/layout/stream/stream.jsx';
+import * as streamRows from '../../../import/layout/stream/stream-rows.jsx';
+
+//
+// each stream's name, by its id. A case that expects the rows in the page's
+// own order reads that order off STREAMS, so it follows stream-id.js wherever
+// it puts a stream (#346)
+//
+const NAMES = {
+    'stock-market': 'S&P 500 Options',
+    'stock-tickers': 'S&P 500 Tickers',
+    'stock-split': 'Stock Splits',
+    sec: 'SEC Filings',
+    'sec-companyfacts': 'SEC Company Facts',
+    bls: 'Bureau of Labor Statistics',
+    housing: 'Housing Market',
+    rates: 'Consumer Rates',
+    'us-national-weather': 'US Weather Alerts',
+};
 
 function setup(props = {}) {
     return render(
@@ -95,28 +113,27 @@ describe('the stream rows', () => {
         setup();
 
         expect(bodyText()).toContain('Streams');
-        expect(rowNames()).toEqual([
-            'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits', 'Bureau of Labor Statistics', 'SEC Filings', 'SEC Company Facts',
-            'Housing Market', 'Consumer Rates', 'US Weather Alerts',
-        ]);
+        expect(rowNames()).toEqual(STREAMS.map((stream) => NAMES[stream]));
     });
 
     it('says how often each stream runs, from its schedule', () => {
+        const SCHEDULES = {
+            'stock-market': 'weekdays, every 20 min',
+            'stock-tickers': 'weekdays, every minute',
+            'stock-split': 'weekdays, once a day',
+            sec: 'weekdays, every 5 min',
+            'sec-companyfacts': 'Mon-Sat, once a day',
+            bls: 'once a day',
+            housing: 'once a day',
+            rates: 'once a day',
+            'us-national-weather': 'daily, every 5 min',
+        };
+
         setup();
 
         const schedules = [...document.querySelectorAll('.stream-row-schedule')].map((cell) => cell.textContent);
 
-        expect(schedules).toEqual([
-            'weekdays, every 20 min',
-            'weekdays, every minute',
-            'weekdays, once a day',
-            'once a day',
-            'weekdays, every 5 min',
-            'Mon-Sat, once a day',
-            'once a day',
-            'once a day',
-            'daily, every 5 min',
-        ]);
+        expect(schedules).toEqual(STREAMS.map((stream) => SCHEDULES[stream]));
     });
 
     it('renders each stream under its display label, not its id', () => {
@@ -415,15 +432,17 @@ describe('the sort, kept for the next visit', () => {
             .toHaveAccessibleName('Sort: Total Records, fewest first');
     });
 
-    it('opens sorted by name as the reader left it, A to Z (#216)', () => {
+    it('opens sorted by name as the reader left it, A to Z inside each section (#216, #346)', () => {
         keep({ key: 'name', dir: 'asc' });
 
         setup();
 
         expect(pressed()).toEqual(['Stream']);
         expect(rowNames()).toEqual([
-            'Bureau of Labor Statistics', 'Consumer Rates', 'Housing Market', 'S&P 500 Options', 'S&P 500 Tickers', 'SEC Company Facts',
-            'SEC Filings', 'Stock Splits', 'US Weather Alerts',
+            'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits',
+            'SEC Company Facts', 'SEC Filings',
+            'Bureau of Labor Statistics', 'Consumer Rates', 'Housing Market',
+            'US Weather Alerts',
         ]);
     });
 
@@ -555,7 +574,7 @@ describe('the order the reader drags the rows into, kept for the next visit (#21
 
     const ORDER = ['bls', 'stock-market', 'stock-split', 'sec', 'sec-companyfacts', 'us-national-weather'];
 
-    it('opens in the order the reader left the rows in', () => {
+    it('opens in the order the reader left the rows in, section by section (#346)', () => {
         keep({ order: ORDER });
 
         setup();
@@ -563,20 +582,29 @@ describe('the order the reader drags the rows into, kept for the next visit (#21
         //
         // the stock tickers, which the order kept before them does not name, go
         // at its end (#314), and so do housing and rates (#344) -- see
-        // listing-preference.js
+        // listing-preference.js. Each section draws its rows in the order kept,
+        // and the sections in their own order, so bls, first in the order,
+        // heads the economy's rows (#346)
         //
         expect(rowNames()).toEqual([
-            'Bureau of Labor Statistics', 'S&P 500 Options', 'Stock Splits', 'SEC Filings', 'SEC Company Facts', 'US Weather Alerts',
-            'S&P 500 Tickers', 'Housing Market', 'Consumer Rates',
+            'S&P 500 Options', 'Stock Splits', 'S&P 500 Tickers',
+            'SEC Filings', 'SEC Company Facts',
+            'Bureau of Labor Statistics', 'Housing Market', 'Consumer Rates',
+            'US Weather Alerts',
         ]);
     });
 
     it('opens in an order kept before #152, which is the reader\'s still', () => {
-        keep({ chart: 'sec', order: ['sec', 'bls'] });
+        //
+        // two rows of one section: an order of rows from two sections, 'sec'
+        // before 'bls', draws as the page's own order does under the headings
+        // (#346)
+        //
+        keep({ chart: 'sec', order: ['stock-split', 'stock-market'] });
 
         setup();
 
-        expect(rowNames().slice(0, 3)).toEqual(['SEC Filings', 'Bureau of Labor Statistics', 'S&P 500 Options']);
+        expect(rowNames().slice(0, 3)).toEqual(['Stock Splits', 'S&P 500 Options', 'S&P 500 Tickers']);
     });
 
     it('keeps a row the reader moves', () => {
@@ -629,7 +657,7 @@ describe('the order the reader drags the rows into, kept for the next visit (#21
 
         setup();
 
-        expect(rowNames()[0]).toBe('US Weather Alerts');
+        expect(rowNames().slice(0, 3)).toEqual(['Stock Splits', 'S&P 500 Tickers', 'S&P 500 Options']);
         expect(reset()).toBeNull();
 
         fireEvent.click(screen.getByRole('button', { name: /^Sort: / }));
@@ -637,8 +665,231 @@ describe('the order the reader drags the rows into, kept for the next visit (#21
 
         fireEvent.click(screen.getByRole('menuitem', { name: 'Your order' }));
 
-        expect(rowNames()[0]).toBe('Bureau of Labor Statistics');
+        expect(rowNames().slice(0, 3)).toEqual(['S&P 500 Options', 'Stock Splits', 'S&P 500 Tickers']);
         expect(reset()).not.toBeNull();
+    });
+
+    it('offers no Reset order for a kept order that differs from the page\'s only across sections (#346)', () => {
+        //
+        // the page's own order before it had sections, the bls row before the
+        // SEC's, as a reader who dragged a row and dragged it back kept it.
+        // Under the headings it puts every row where the page's order does
+        //
+        // Note: stored as the browser holds it. An order saved before this
+        //       change was saved as version 1 (#346)
+        //
+        const before = [
+            'stock-market', 'stock-tickers', 'stock-split', 'bls', 'sec', 'sec-companyfacts',
+            'housing', 'rates', 'us-national-weather',
+        ];
+
+        window.localStorage.setItem(KEY, JSON.stringify({ v: 1, stream: { order: before } }));
+
+        setup();
+
+        expect(rowNames()).toEqual(STREAMS.map((stream) => NAMES[stream]));
+        expect(reset()).toBeNull();
+
+        //
+        // and it is still the order kept: a row moved and moved back is
+        // written back into it, the bls row still before the SEC's (#346)
+        //
+        move('S&P 500 Options', 'ArrowDown');
+        move('S&P 500 Options', 'ArrowUp');
+
+        expect(kept()).toEqual(before);
+        expect(reset()).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: /^Sort: / }));
+        expect(screen.queryByRole('menuitem', { name: 'Reset order' })).toBeNull();
+    });
+
+    it('offers Reset order for a kept order that moves rows inside a section, wherever the rest are', () => {
+        keep({ order: ['sec-companyfacts', 'bls', 'sec'] });
+
+        setup();
+
+        expect(rowNames().slice(3, 5)).toEqual(['SEC Company Facts', 'SEC Filings']);
+        expect(reset()).not.toBeNull();
+    });
+});
+
+describe('the sections folded under their headings, in the address (#346)', () => {
+    //
+    // the page itself, held to read what it keeps and to fold a section as a
+    // heading does. The headings are stream-rows.jsx's, and
+    // stream-sections.test.jsx clicks them
+    //
+    function mount(address) {
+        window.history.replaceState({}, '', address);
+
+        const held = React.createRef();
+        const view = render(
+            <MemoryRouter>
+                <StreamLayout ref={held} />
+            </MemoryRouter>
+        );
+
+        return { page: held.current, ...view };
+    }
+
+    const fold = (page, section) => act(() => page.toggleSection(section));
+    const address = () => new URLSearchParams(window.location.search);
+
+    //
+    // the browser's back or forward button, landing on `path` -- see
+    // stream-focus.test.jsx
+    //
+    function land(path) {
+        act(() => {
+            window.history.replaceState({}, '', path);
+            window.dispatchEvent(new window.PopStateEvent('popstate', { state: {} }));
+        });
+    }
+
+    beforeEach(() => {
+        window.localStorage.clear();
+    });
+
+    afterAll(() => {
+        window.localStorage.clear();
+    });
+
+    it('opens on every section when the address folds none', () => {
+        const { page } = mount('/stream');
+
+        expect(page.state.folds).toEqual([]);
+    });
+
+    it('folds the sections an address names, case aside, from one list or several fold=', () => {
+        const { page } = mount('/stream?fold=Weather&fold=sec,nope');
+
+        expect(page.state.folds).toEqual(['sec', 'weather']);
+    });
+
+    it('reads \'other\' as a section, ignores any other name, and keeps the sections\' order', () => {
+        const { page } = mount('/stream?fold=OTHER,%20Stocks%20,bls,,stock-market');
+
+        expect(page.state.folds).toEqual(['stocks', 'other']);
+    });
+
+    it('hands the rows the sections folded, and its own way to fold one', () => {
+        const rows = jest.spyOn(streamRows, 'default');
+
+        try {
+            const { page } = mount('/stream?fold=sec');
+            const handed = () => rows.mock.calls[rows.mock.calls.length - 1][0];
+
+            expect(handed().folds).toEqual(['sec']);
+            expect(handed().onToggleSection).toBe(page.toggleSection);
+
+            act(() => handed().onToggleSection('weather'));
+
+            expect(handed().folds).toEqual(['sec', 'weather']);
+        } finally {
+            rows.mockRestore();
+        }
+    });
+
+    it('writes a fold into the address, in the sections\' order, replacing it rather than pushing', () => {
+        const { page } = mount('/stream?rate=day');
+        const length = window.history.length;
+
+        fold(page, 'weather');
+        expect(window.location.search).toBe('?rate=day&fold=weather');
+
+        fold(page, 'sec');
+        expect(window.location.search).toBe('?rate=day&fold=sec,weather');
+        expect(page.state.folds).toEqual(['sec', 'weather']);
+
+        fold(page, 'weather');
+        expect(window.location.search).toBe('?rate=day&fold=sec');
+
+        expect(window.history.length).toBe(length);
+    });
+
+    it('takes fold out of the address once nothing is folded, keeping everything else it carries', () => {
+        const { page } = mount('/stream?rate=hour&end=2026-09-17T23:00:00-04:00&open=rates#rows');
+
+        fold(page, 'economy');
+
+        expect(address().get('fold')).toBe('economy');
+        expect(address().get('rate')).toBe('hour');
+        expect(address().get('end')).toBe('2026-09-17T23:00:00-04:00');
+        expect(address().get('open')).toBe('rates');
+        expect(window.location.hash).toBe('#rows');
+
+        fold(page, 'economy');
+
+        expect(address().has('fold')).toBe(false);
+        expect(address().get('rate')).toBe('hour');
+        expect(address().get('end')).toBe('2026-09-17T23:00:00-04:00');
+        expect(address().get('open')).toBe('rates');
+        expect(window.location.hash).toBe('#rows');
+    });
+
+    it('leaves no bare ? once the last fold goes from an address that carried nothing else', () => {
+        const { page } = mount('/stream');
+
+        fold(page, 'stocks');
+        expect(window.location.search).toBe('?fold=stocks');
+
+        fold(page, 'stocks');
+        expect(window.location.href).toBe(`${window.location.origin}/stream`);
+    });
+
+    it('folds nothing for an id that is no section\'s', () => {
+        const { page } = mount('/stream?fold=sec');
+
+        fold(page, 'nope');
+
+        expect(page.state.folds).toEqual(['sec']);
+        expect(window.location.search).toBe('?fold=sec');
+    });
+
+    it('leaves a row open into its feeds in a folded section, open still when the section opens', () => {
+        const { page } = mount('/stream?open=rates');
+
+        fold(page, 'economy');
+
+        expect(page.state.open).toEqual(['rates']);
+        expect(address().get('open')).toBe('rates');
+
+        fold(page, 'economy');
+
+        expect(page.state.open).toEqual(['rates']);
+        expect(screen.getByRole('button', { name: '7 feeds' })).toHaveAttribute('aria-expanded', 'true');
+        expect(document.querySelectorAll('.stream-subrow')).toHaveLength(7);
+    });
+
+    it('keeps nothing for the next visit: the address is all that holds a fold', () => {
+        const first = mount('/stream');
+
+        fold(first.page, 'sec');
+        expect(window.localStorage.length).toBe(0);
+        first.unmount();
+
+        const { page } = mount('/stream');
+
+        expect(page.state.folds).toEqual([]);
+    });
+
+    it('still counts every stream beside the title, a folded section\'s too', () => {
+        mount('/stream?fold=stocks,sec,economy,weather');
+
+        expect(document.querySelector('.stream-rows-count').textContent).toBe(String(STREAMS.length));
+        expect(document.querySelectorAll('.stream-row')).toHaveLength(STREAMS.length);
+    });
+
+    it('reads the folds again when the back or forward button lands on another address', () => {
+        const { page } = mount('/stream?fold=sec');
+
+        land('/stream?fold=weather,stocks');
+        expect(page.state.folds).toEqual(['stocks', 'weather']);
+
+        land('/stream');
+        expect(page.state.folds).toEqual([]);
+        expect(window.location.search).toBe('');
     });
 });
 
@@ -689,10 +940,7 @@ describe('the icons over the rows', () => {
 
         const items = await screen.findAllByRole('menuitem');
 
-        expect(items.map((item) => item.textContent)).toEqual([
-            'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits', 'Bureau of Labor Statistics', 'SEC Filings', 'SEC Company Facts',
-            'Housing Market', 'Consumer Rates', 'US Weather Alerts',
-        ]);
+        expect(items.map((item) => item.textContent)).toEqual(STREAMS.map((stream) => NAMES[stream]));
         items.forEach((item, index) => {
             const url = new URL(item.getAttribute('href'));
 

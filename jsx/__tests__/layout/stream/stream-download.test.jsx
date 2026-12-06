@@ -2,8 +2,8 @@
  * stream-download.test.jsx: what the /stream page actually asks the api for.
  *
  * downloadData used to be the largest method in the file: a five-way branch on the
- * stream, each assembling its own s3 keys out of a list of day partitions. It is now
- * one request builder, because api-stream-performance resolves the artifacts from the
+ * stream, each assembling its own storage keys out of a list of day partitions. It is
+ * now one request builder, because the performance api resolves the artifacts from the
  * stream name it is given. stream-scale.test.jsx covers how the answer is aggregated;
  * this covers the request.
  *
@@ -239,7 +239,7 @@ describe('the performance query', () => {
 
     it('sends no artifact keys at all', () => {
         //
-        // 'Data' accepted a caller-supplied s3 key guarded by nothing but a bucket
+        // 'Data' accepted a caller-supplied storage key guarded by nothing but a bucket
         // alias. This page no longer names one, which is what lets that parameter be
         // retired.
         //
@@ -277,7 +277,7 @@ describe('the performance query', () => {
     it('sends these three parameters and nothing else', () => {
         //
         // the reason this repo could not be public: the upstream provider appeared
-        // in an s3 prefix this page assembled. It is resolved server-side now.
+        // in a storage path this page assembled. It is resolved server-side now.
         //
         // asserted as an ALLOW LIST rather than as a search for the provider's
         // name. A test that greps for the string would have to spell it, putting

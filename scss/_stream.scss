@@ -1613,10 +1613,14 @@ $stream-held: rgba($green-2, 0.32);
   //
   // every other row a faint gray, as /graph's tables are on a phone (#145),
   // with no line between rows (#169). The rows meet the frame's edges (#218),
-  // and their own padding keeps the gray off their text
+  // and their own padding keeps the gray off their text. The stripes start
+  // again under each section's heading (#346): a section's first row is
+  // plain, its second gray, and so on
   //
-  // Note: 'even' is the second row, the fourth and on: the rows have a box of
-  //       their own, which the headings' div is not in.
+  // Note: 'even' is counted among a section's rows alone: they have a box of
+  //       their own -- framer-motion's while they can be dragged, and a plain
+  //       one otherwise -- which neither the headings' div nor the section's
+  //       heading is in, so it is a section's second row, its fourth and on.
   //
   .stream-rows-table .stream-row {
     border-top-color: transparent;
@@ -1624,7 +1628,7 @@ $stream-held: rgba($green-2, 0.32);
     padding: 0.85rem 0.75rem 0.85rem 0.35rem;
   }
 
-  .stream-rows-body > .stream-row:nth-of-type(even) {
+  .stream-section-body > .stream-row:nth-of-type(even) {
     background-color: rgba(var(--ink-rgb), 0.03);
   }
 
@@ -1889,5 +1893,169 @@ $stream-held: rgba($green-2, 0.32);
 
   .stream-subrow-heading {
     padding-left: calc(1.75rem + 1rem + 1rem);
+  }
+}
+
+//
+// the sections the rows are grouped under (#346): Stock market, SEC, Economy
+// and Weather, each under a heading that folds the whole section away, and
+// opens it again -- see stream-sections.js. A section's rows are in a box of
+// their own under its heading, and are drawn as they always were: grouped, not
+// summed, so each keeps its own bars and figures. A wide screen leaves room
+// between one section and the next; a phone runs them on, inside its table's
+// frame -- see below.
+//
+// Note: '[hidden]' is said again, as on the sub-rows' box, since a display set
+//       on the box would show a folded section's rows.
+//
+.stream-section + .stream-section {
+  margin-top: 1.25rem;
+}
+
+.stream-section-body[hidden] {
+  display: none;
+}
+
+//
+// a section's heading: a quiet line across the rows' whole width, from the
+// grip's edge rather than indented to the names, under a thin rule. Its
+// chevron, then the section's name, a row's name in size and in the muted
+// gray the column headings take, then a dot and the number of streams in it,
+// lighter in weight. It is set clearly apart from a source's heading among a
+// row's feeds -- see '.stream-subrow-heading' -- which is small, uppercase and
+// indented inside its row.
+//
+// It is set out half a rem past the rows' content on either side, as a wide
+// screen's rows are, so the gray under the pointer does not cut its chevron,
+// and the chevron still starts where the grips do. Its line height and its
+// padding above and under keep it about 30px tall: a quiet line over its
+// rows, rather than a row of its own.
+//
+// Note: its case, its size, its ink and where its rule is are said in this
+//       block and nowhere else, so they can be changed in one place. A phone
+//       draws the heading its own way -- see below.
+//
+// Note: a line across the rows' box, rather than a cell spanning a grid: the
+//       rows share no grid, since each row is a grid of its own.
+//
+.stream-section-heading {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-top: 1px solid $gray-3;
+  color: $gray-6;
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  gap: 0.35rem;
+  line-height: 1.2;
+  margin: 0 -0.5rem;
+  padding: 0.43rem 0.5rem;
+  text-align: left;
+  width: calc(100% + 1rem);
+
+  //
+  // the ring the fold arrow and the rail take, drawn inside the heading's
+  // edge, where a phone's frame cannot clip it
+  //
+  &:focus-visible {
+    outline: 2px solid $focus;
+    outline-offset: -2px;
+  }
+}
+
+//
+// Note: two classes, since mui's own icon styles are one, and arrive after this
+//       stylesheet.
+//
+.stream-section-heading .stream-section-mark {
+  font-size: 1.2rem;
+}
+
+.stream-section-dot,
+.stream-section-count {
+  color: $gray-6;
+  font-weight: 400;
+}
+
+//
+// the dot nearer the count than the section's name: the heading's gap, a
+// fifth of a rem more before it and a tenth of a rem less after it
+//
+.stream-section-dot {
+  margin: 0 -0.1rem 0 0.2rem;
+}
+
+//
+// no line between a heading and its section's first row: the heading's rule
+// is the line between one section and the next, and a row's own faint line is
+// the one between it and the row over it
+//
+.stream-section-body > .stream-row:first-child {
+  border-top-color: transparent;
+}
+
+//
+// under the pointer, a wide screen's heading takes the faint gray its rows do
+// -- see '.stream-rows-table .stream-row'
+//
+@media (min-width: 768px) {
+  .stream-section-heading:hover {
+    background-color: rgba(var(--ink-rgb), 0.03);
+  }
+}
+
+//
+// a phone's headings sit in the table's frame, between the rows, with no room
+// between one section and the next. Each is a line across the frame, 46px tall
+// -- more than the 44px a finger needs -- on the frame's own background, with a
+// rule above it and one under it in the frame's line color. Its name in the
+// rows' ink, at the header's weight, after a 16px chevron, and the count at the
+// far end, smaller and gray, with no dot before it.
+//
+// Note: never two rules at once. The first heading's rule above is the
+//       header's own line, and a folded heading, with no rows under it,
+//       leaves its rule under to the next heading's rule above, or to the
+//       frame's edge.
+//
+// Note: 3.3rem is 46px, and 0.85rem 12px, at the site's 14px rem -- see
+//       'html' in style.scss.
+//
+@media (max-width: 767.98px) {
+  .stream-section + .stream-section {
+    margin-top: 0;
+  }
+
+  .stream-section-heading {
+    border-top: 0;
+    color: inherit;
+    gap: 0.5rem;
+    margin: 0;
+    min-height: 3.3rem;
+    padding: 0 0.85rem;
+    width: 100%;
+  }
+
+  .stream-section + .stream-section .stream-section-heading {
+    border-top: 1px solid $gray-2;
+  }
+
+  .stream-section-heading[aria-expanded='true'] {
+    border-bottom: 1px solid $gray-2;
+  }
+
+  .stream-section-heading .stream-section-mark {
+    font-size: 1.15rem;
+  }
+
+  .stream-section-dot {
+    display: none;
+  }
+
+  .stream-section-count {
+    font-size: 0.85rem;
+    margin-left: auto;
   }
 }

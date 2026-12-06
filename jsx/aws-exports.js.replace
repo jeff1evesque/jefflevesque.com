@@ -1,6 +1,6 @@
 /**
  *
- * @aws_project_region, where general aws resources are provisioned
+ * @aws_project_region, where the project's general resources are provisioned
  * @cognito_region, is specific to cognito
  *
  */

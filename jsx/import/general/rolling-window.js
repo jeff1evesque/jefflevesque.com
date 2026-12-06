@@ -8,9 +8,9 @@
  * carries the previous month or the previous day forward and stays populated.
  *
  * Note: this now describes only what the CHART draws. Enumerating the artifacts
- *       a request has to cover moved to api-stream-performance, which derives
+ *       a request has to cover moved to the performance api, which derives
  *       the same window from the interval it is handed -- 'ROLLING_WINDOW' here
- *       and in its 'create/report.py' are the two halves that have to agree, and
+ *       and the api's own window map are the two halves that have to agree, and
  *       a window wider than the artifacts fetched is still the failure that
  *       matters: it reads as an outage (a chart thinning out early in the month)
  *       rather than as a short fetch.

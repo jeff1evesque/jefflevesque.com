@@ -194,16 +194,26 @@ describe('each row before data arrives', () => {
 
     it('states RDF availability per stream, not globally', () => {
         //
-        // five streams publish RDF -- the company facts' daily snapshot carries it
-        // too (#211) -- and stock-split does not, so this is a per-stream flag
-        // rather than a page-level one. Rendering 'Available' for all eight would
-        // advertise triples that are not there. The housing market and consumer
-        // rates read None until their stored rows are known to carry it (#344)
+        // seven streams publish RDF -- the company facts' daily snapshot carries
+        // it too (#211), and every stored row of the housing market and consumer
+        // rates holds a Turtle value (#346) -- but stock-split does not, so this
+        // is a per-stream flag rather than a page-level one. Rendering 'Available'
+        // for all eight would advertise triples that are not there
         //
         setup();
 
-        expect(screen.getAllByText('Available').length).toBe(5);
-        expect(screen.getAllByText('None').length).toBe(3);
+        expect(screen.getAllByText('Available').length).toBe(7);
+        expect(screen.getAllByText('None').length).toBe(1);
+
+        //
+        // and by row, so a flag set on the wrong stream fails here rather than
+        // leaving the counts as they were (#346)
+        //
+        const rdf = column('RDF');
+
+        expect(rdf['Stock Splits']).toHaveTextContent('None');
+        expect(rdf['Housing Market']).toHaveTextContent('Available');
+        expect(rdf['Consumer Rates']).toHaveTextContent('Available');
     });
 });
 

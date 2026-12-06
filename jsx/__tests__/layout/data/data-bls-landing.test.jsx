@@ -10,7 +10,7 @@
  * holding 345,467 rows.
  *
  * The offset is 2 rather than 1 because the lag is not uniform. Measured
- * against the stored 2026 objects:
+ * against the stored 2026 rows:
  *
  *     july   4 of 10 feeds,  3,619 rows   cpi empsit ppi realer
  *     june   8 of 10 feeds, 11,882 rows   + jolts laus metro ximpim

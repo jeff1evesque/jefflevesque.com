@@ -12,7 +12,7 @@
  *
  * Note: NOT built on general/get-data.js, which is the codebase's other fetch
  *       helper and looks like it should fit. It unwraps 'report' and pipes the
- *       result straight into papaparse -- every other api-* service answers with
+ *       result straight into papaparse -- every other api service answers with
  *       a csv string, and this one answers with a json object, so sharing the
  *       helper would parse a graph schema as a spreadsheet.
  *
@@ -38,7 +38,7 @@ import { noteResponse } from './rate-limit.js';
 const KNOWLEDGE_GRAPH = ENDPOINTS.knowledgeGraph;
 
 /**
- * fetch one url and unwrap the 'report' envelope every api-* service answers in.
+ * fetch one url and unwrap the 'report' envelope every api service answers in.
  *
  * A non-ok response and a body without 'report' are both rejections: the service
  * answers errors as a 4xx/5xx carrying 'report.error', so there is no success
