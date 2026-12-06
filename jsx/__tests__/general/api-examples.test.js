@@ -162,21 +162,35 @@ describe('performance, as the /stream page loads it', () => {
 describe('the performance archive, as each alarm page loads it', () => {
     const media = successOf('performance', '/performance/archive');
 
-    it('offers every stream the documented file, linked where it is served', async () => {
+    it('offers every stream the documented files, linked where they are served', async () => {
         //
-        // the example holds one file per stream, so each stream reads back
-        // exactly that one -- including the three filed under a folder that is
-        // not their stream id.
+        // the example holds one file for most streams and none for a stream with
+        // no archive, as housing and rates have none (#348), so each stream reads
+        // back exactly its own -- including the three filed under a folder that
+        // is not their stream id.
         //
         answering(media.example);
 
         const listing = await loadArchiveListing();
 
         listing.streams.forEach((stream) => {
-            const [entry] = listing.archives.filter((archive) => archive.stream === stream);
+            const urls = listing.archives
+                .filter((archive) => archive.stream === stream)
+                .map((archive) => archive.url);
 
             expect({ stream, files: archiveFiles(listing, stream).map((file) => file.href) })
-                .toEqual({ stream, files: [entry.url] });
+                .toEqual({ stream, files: urls });
+        });
+    });
+
+    it('offers no file for housing or rates, which the documented listing names with none (#348)', async () => {
+        answering(media.example);
+
+        const listing = await loadArchiveListing();
+
+        ['housing', 'rates'].forEach((stream) => {
+            expect({ stream, listed: listing.streams.includes(stream), files: archiveFiles(listing, stream) })
+                .toEqual({ stream, listed: true, files: [] });
         });
     });
 

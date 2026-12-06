@@ -25,9 +25,9 @@
             "schema": {
               "type": "string",
               "enum": [
+                "bls",
                 "stock-market",
                 "stock-split",
-                "bls",
                 "sec",
                 "sec-companyfacts",
                 "housing",
@@ -35,13 +35,26 @@
                 "us-weather-alert"
               ]
             },
-            "example": "bls"
+            "examples": {
+              "bls": {
+                "summary": "bls: labor and price statistics",
+                "value": "bls"
+              },
+              "housing": {
+                "summary": "housing: home prices and listings, data from Zillow",
+                "value": "housing"
+              },
+              "rates": {
+                "summary": "rates: consumer rates from the Federal Reserve, FDIC, CFPB, FHFA and NCUA",
+                "value": "rates"
+              }
+            }
           },
           {
             "name": "Scale",
             "in": "query",
             "required": false,
-            "description": "The period, as JSON. The year defaults to the current one. The month is two digits, as a string; without it the year is described whole.",
+            "description": "The period, as JSON. The year defaults to the current one. The month is two digits, as a string; without it the year is described whole. Housing and rates hold rows from December 2026 on: an earlier month answers 200, with only the header row and a count of 0.",
             "content": {
               "application/json": {
                 "schema": {
@@ -54,11 +67,33 @@
                       "type": "string",
                       "pattern": "^(0[1-9]|1[0-2])$"
                     }
-                  }
+                  },
+                  "examples": [
+                    {
+                      "year": 2026,
+                      "month": "08"
+                    },
+                    {
+                      "year": 2026,
+                      "month": "12"
+                    }
+                  ]
                 },
-                "example": {
-                  "year": 2026,
-                  "month": "08"
+                "examples": {
+                  "august-2026": {
+                    "summary": "August 2026",
+                    "value": {
+                      "year": 2026,
+                      "month": "08"
+                    }
+                  },
+                  "december-2026": {
+                    "summary": "December 2026, the first month with housing and rates",
+                    "value": {
+                      "year": 2026,
+                      "month": "12"
+                    }
+                  }
                 }
               }
             }
@@ -88,7 +123,7 @@
                         },
                         "partition": {
                           "type": "string",
-                          "description": "CSV with a single count column: the partitions the period occupies. For sec-companyfacts, the days with facts filed. For housing and rates, the feeds with rows that month."
+                          "description": "CSV with a single count column: the partitions the period occupies. For sec-companyfacts, the days with facts filed. For housing and rates, the feeds with rows in the period."
                         }
                       }
                     }
@@ -136,7 +171,7 @@
             }
           },
           "400": {
-            "description": "Data is not one of the datasets, or Scale names a period the datalake does not hold.",
+            "description": "Data is not one of the datasets, or Scale is outside the years answered, this one and the three before it, or names a month that hasn't come yet.",
             "content": {
               "application/json": {
                 "schema": {

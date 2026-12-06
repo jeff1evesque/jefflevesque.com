@@ -21,21 +21,34 @@
             "name": "Stream",
             "in": "query",
             "required": true,
-            "description": "The stream to report on, by its id. Two quote the S&P 500: the stock-market stream, S&P 500 Options on /stream, is the 20-minute run whose main product is the option chains, though it quotes the stocks too; the stock-tickers stream, S&P 500 Tickers, is the poll that quotes its 503 stocks every minute of the trading day, a row per poll in one series, price, and this api also takes it as stocktickers. The names three of them went by before -- stockmarket, stockmarketstocksplit and usnationalweather -- are still accepted for now. The sec stream reads two feeds, and answers each as a series of its own in group_by: sec, its filings, and companyfacts, the XBRL numbers the S&P 500 companies filed. The housing stream answers one series, housing, for its 12 feeds; the rates stream answers one per source, fed, fdic, cfpb, fhfa and ncua, for its 7 feeds -- or one per feed with Group=feed.",
+            "description": "The stream to report on, by its id. Two quote the S&P 500: the stock-market stream, S&P 500 Options on /stream, is the 20-minute run whose main product is the option chains, though it quotes the stocks too; the stock-tickers stream, S&P 500 Tickers, is the poll that quotes its 503 stocks every minute of the trading day, a row per poll in one series, price, and this api also takes it as stocktickers. The names three of them went by before -- stockmarket, stockmarketstocksplit and usnationalweather -- are still accepted for now. The sec stream reads two feeds, and answers each as a series of its own in group_by: sec, its filings, and companyfacts, the XBRL numbers the S&P 500 companies filed. The housing stream answers one series, housing, for its 12 feeds; the rates stream answers one per source, fed, fdic, cfpb, fhfa and ncua, for its 7 feeds. With Group=feed, bls, housing and rates answer one series per feed instead.",
             "schema": {
               "type": "string",
               "enum": [
+                "stock-market",
                 "bls",
                 "housing",
                 "rates",
                 "sec",
-                "stock-market",
                 "stock-split",
                 "stock-tickers",
                 "us-national-weather"
               ]
             },
-            "example": "stock-market"
+            "examples": {
+              "stock-market": {
+                "summary": "S&P 500 Options, the 20-minute run",
+                "value": "stock-market"
+              },
+              "housing": {
+                "summary": "Housing Market, 12 feeds",
+                "value": "housing"
+              },
+              "rates": {
+                "summary": "Consumer Rates, 7 feeds from 5 sources",
+                "value": "rates"
+              }
+            }
           },
           {
             "name": "Interval",
@@ -80,7 +93,7 @@
             "name": "Group",
             "in": "query",
             "required": false,
-            "description": "What each series of the report is. host, the default, is one series per source, as the report has always been. feed is one series per feed, named <source>/<feed>: housing/home_value, fed/prime_rate, ncua/rates. Summed over a stream's feeds, each bucket's totals equal those of the Group=host report. feed is accepted only for bls, housing and rates. Case-insensitive. Otherwise a 400: `Group=feed NOT supported for Stream=<id>, expected one of bls, housing, rates`; `Group is only accepted with Stream`; `Group=<x> NOT recognized, expected one of host, feed`.",
+            "description": "What each series of the report is. host, the default, is one series per source, as the report has always been. feed is one series per feed, named `<source>/<feed>`: housing/home_value, fed/prime_rate, ncua/rates. Summed over a stream's feeds, each bucket's total_success and total_fail equal those of the Group=host report. feed is accepted only for bls, housing and rates. Case-insensitive. Otherwise a 400: `Group=feed NOT supported for Stream=<id>, expected one of bls, housing, rates`; `Group is only accepted with Stream`; `Group=<x> NOT recognized, expected one of host, feed`.",
             "schema": {
               "type": "string",
               "enum": [
@@ -89,12 +102,21 @@
               ],
               "default": "host"
             },
-            "example": "feed"
+            "examples": {
+              "host": {
+                "summary": "One series per source, the default",
+                "value": "host"
+              },
+              "feed": {
+                "summary": "One series per feed: bls, housing and rates only",
+                "value": "feed"
+              }
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The report: a CSV string with one row per source and bucket, or null when the window holds no rows.",
+            "description": "The report: a CSV string with one row per series and bucket, a series being a source or, with Group=feed, a feed; or null when the window holds no rows.",
             "content": {
               "application/json": {
                 "schema": {
@@ -125,10 +147,34 @@
                       "report": "group_by,window_start,total_success,total_success_mean,total_success_max,total_fail,total_fail_mean,total_fail_max\noptions,2026-09-17 09:00:00-0400,529618,1061.3587174348697,6966,0,0.0,0\noptions,2026-09-17 10:00:00-0400,1588854,1061.3587174348697,6966,0,0.0,0\noptions,2026-09-17 11:00:00-0400,1588854,1061.3587174348697,6966,0,0.0,0\noptions,2026-09-17 12:00:00-0400,1588854,1061.3587174348697,6966,0,0.0,0\noptions,2026-09-17 13:00:00-0400,1588854,1061.3587174348697,6966,0,0.0,0\noptions,2026-09-17 14:00:00-0400,1588854,1061.3587174348697,6966,0,0.0,0\noptions,2026-09-17 15:00:00-0400,1588854,1061.3587174348697,6966,0,0.0,0\nprice,2026-09-17 09:00:00-0400,499,1.0,1,0,0.0,0\nprice,2026-09-17 10:00:00-0400,1497,1.0,1,0,0.0,0\nprice,2026-09-17 11:00:00-0400,1497,1.0,1,0,0.0,0\nprice,2026-09-17 12:00:00-0400,1497,1.0,1,0,0.0,0\nprice,2026-09-17 13:00:00-0400,1497,1.0,1,0,0.0,0\nprice,2026-09-17 14:00:00-0400,1497,1.0,1,0,0.0,0\nprice,2026-09-17 15:00:00-0400,1497,1.0,1,0,0.0,0\n"
                     }
                   },
+                  "housing-host": {
+                    "summary": "Housing by host: from Stream=housing, Interval=day and Timezone=America/New_York, shown for Friday, Dec 4: one series, housing, for all 12 feeds",
+                    "value": {
+                      "report": "group_by,window_start,total_success,total_success_mean,total_success_max,total_fail,total_fail_mean,total_fail_max\nhousing,2026-12-04 12:00:00-0500,12,1.0,1,0,0.0,0\n"
+                    }
+                  },
+                  "housing-feed": {
+                    "summary": "Housing by feed: from Stream=housing, Interval=day, Group=feed and Timezone=America/New_York, shown for Friday, Dec 4: each series is housing/<feed>, and their total_success and total_fail add up to the one series by host",
+                    "value": {
+                      "report": "group_by,window_start,total_success,total_success_mean,total_success_max,total_fail,total_fail_mean,total_fail_max\nhousing/asking_price,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nhousing/asking_price_weekly,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nhousing/days_to_pending,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nhousing/for_sale,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nhousing/for_sale_weekly,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nhousing/home_value,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nhousing/home_value_forecast,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nhousing/new_listings,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nhousing/price_cuts,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nhousing/price_cuts_weekly,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nhousing/rent,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nhousing/sale_price,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\n"
+                    }
+                  },
+                  "rates-host": {
+                    "summary": "Rates by host: from Stream=rates, Interval=day and Timezone=America/New_York, shown for Friday, Dec 4: one series per source, whose total_success and total_fail are its feeds' added up; fhfa, whose one feed runs on Mondays only, is absent from this Friday",
+                    "value": {
+                      "report": "group_by,window_start,total_success,total_success_mean,total_success_max,total_fail,total_fail_mean,total_fail_max\ncfpb,2026-12-04 12:00:00-0500,2,1.0,1,0,0.0,0\nfdic,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nfed,2026-12-04 12:00:00-0500,2,1.0,1,0,0.0,0\nncua,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\n"
+                    }
+                  },
                   "feed": {
-                    "summary": "The rates stream by the day, one series per feed, from Stream=rates, Interval=day and Group=feed: each series is <source>/<feed>, and fhfa/nmdb_rate, which runs on Mondays only, is absent from this Friday",
+                    "summary": "Rates by feed: from Stream=rates, Interval=day, Group=feed and Timezone=America/New_York, shown for Friday, Dec 4: each series is <source>/<feed>, and fhfa/nmdb_rate, which runs on Mondays only, is absent from this Friday",
                     "value": {
                       "report": "group_by,window_start,total_success,total_success_mean,total_success_max,total_fail,total_fail_mean,total_fail_max\ncfpb/apor_adjustable,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\ncfpb/apor_fixed,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nfdic/national_rates,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nfed/consumer_credit_terms,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nfed/prime_rate,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\nncua/rates,2026-12-04 12:00:00-0500,1,1.0,1,0,0.0,0\n"
+                    }
+                  },
+                  "bls-feed": {
+                    "summary": "BLS by feed: from Stream=bls, Interval=hour, Group=feed, Timezone=America/New_York and End=2026-12-01T23:00:00-05:00, shown for the 15:00 hour on Tuesday, Dec 1: each series is bls/<feed>",
+                    "value": {
+                      "report": "group_by,window_start,total_success,total_success_mean,total_success_max,total_fail,total_fail_mean,total_fail_max\nbls/cpi,2026-12-01 15:00:00-0500,1,1.0,1,0,0.0,0\nbls/eci,2026-12-01 15:00:00-0500,1,1.0,1,0,0.0,0\nbls/empsit,2026-12-01 15:00:00-0500,1,1.0,1,0,0.0,0\nbls/jolts,2026-12-01 15:00:00-0500,1,1.0,1,0,0.0,0\nbls/laus,2026-12-01 15:00:00-0500,1,1.0,1,0,0.0,0\nbls/metro,2026-12-01 15:00:00-0500,1,1.0,1,0,0.0,0\nbls/ppi,2026-12-01 15:00:00-0500,1,1.0,1,0,0.0,0\nbls/realer,2026-12-01 15:00:00-0500,1,1.0,1,0,0.0,0\nbls/wkyeng,2026-12-01 15:00:00-0500,1,1.0,1,0,0.0,0\nbls/ximpim,2026-12-01 15:00:00-0500,1,1.0,1,0,0.0,0\n"
                     }
                   },
                   "companyfacts": {
@@ -162,7 +208,7 @@
                       "report": "Stream=nope NOT recognized, expected one of bls, housing, rates, sec, stockmarket, stockmarketstocksplit, stocktickers, usnationalweather"
                     }
                   },
-                  "Group on a stream without feeds": {
+                  "Group=feed on a stream that doesn't take it": {
                     "value": {
                       "report": "Group=feed NOT supported for Stream=sec, expected one of bls, housing, rates"
                     }
@@ -315,9 +361,12 @@
                   "report": {
                     "streams": [
                       "bls",
+                      "housing",
+                      "rates",
                       "sec",
                       "stock-market",
                       "stock-split",
+                      "stock-tickers",
                       "us-national-weather"
                     ],
                     "archives": [
@@ -519,8 +568,19 @@
                     }
                   }
                 },
-                "example": {
-                  "report": "archive stock-market/2027 NOT in the listing"
+                "examples": {
+                  "stock-market": {
+                    "summary": "A year with no file: stock-market in 2027",
+                    "value": {
+                      "report": "archive stock-market/2027 NOT in the listing"
+                    }
+                  },
+                  "housing": {
+                    "summary": "A stream with no files at all: housing, and rates too",
+                    "value": {
+                      "report": "archive housing/2026 NOT in the listing"
+                    }
+                  }
                 }
               }
             }
@@ -667,8 +727,19 @@
                     }
                   }
                 },
-                "example": {
-                  "report": "archive sec/2027/01 NOT in the listing"
+                "examples": {
+                  "sec": {
+                    "summary": "A month with no file: sec in January 2027",
+                    "value": {
+                      "report": "archive sec/2027/01 NOT in the listing"
+                    }
+                  },
+                  "housing": {
+                    "summary": "A stream with no files at all: housing, and rates too",
+                    "value": {
+                      "report": "archive housing/2026/12 NOT in the listing"
+                    }
+                  }
                 }
               }
             }
