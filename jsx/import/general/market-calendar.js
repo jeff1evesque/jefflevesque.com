@@ -7,8 +7,8 @@
  * none from 13:00 Eastern, its 16:00 closing poll included. So the stock
  * tickers stream's schedule needs the same days to say which minutes were due.
  *
- * Note: a COPY of the poll's calendar, lambda-api-scraper's
- *       'lambda/shared/market_hours.py'. Its holidays come from
+ * Note: a COPY of the calendar the poll itself checks, which the scraper
+ *       keeps in its own code. Its holidays come from
  *       pandas_market_calendars' NYSE calendar and are listed here as that
  *       calendar answers them; its early closes are its own list, restated
  *       as it is. Both run from 2026, the year the poll began, to 2027, the
