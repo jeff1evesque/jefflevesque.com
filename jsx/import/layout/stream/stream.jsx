@@ -54,6 +54,7 @@ import {
     STREAMS,
     canonicalStream
 } from '../../general/stream-id.js';
+import { SECTION_IDS, sectionsFor } from '../../general/stream-sections.js';
 import { streamBars, scheduleLabel } from '../../general/stream-bars.js';
 import { SOURCE_LABELS, feedSeries, hasFeeds, streamFeeds } from '../../general/stream-feeds.js';
 import scrollMargin from '../../general/scroll-margin.js';
@@ -81,9 +82,9 @@ import { fillMissingIntervals, dropPaddedEmpties } from '../../general/ingest-ga
 
     only the two window functions the CHART needs remain. 'windowPartitions' and
     'windowYears' enumerated artifact paths for a request, and 'request-batch.js'
-    split that list to fit the api's item cap -- api-stream-performance resolves
-    the window itself now, from the interval it is given, so there is no list to
-    enumerate and nothing to batch.
+    split that list to fit the api's item cap -- the performance api resolves
+    the window itself now, from the interval it is given, so there is no list
+    to enumerate and nothing to batch.
 
 */}
 import {
@@ -202,9 +203,10 @@ function writeWindow(rate, end) {
 
 {/*
 
-    an address's query, with the commas between '?open=''s streams left as
-    commas: URLSearchParams writes one as '%2C', which reads the same but not
-    as a list to whoever looks at the address (#344)
+    an address's query, with the commas between '?open=''s streams, and
+    '?fold=''s sections (#346), left as commas: URLSearchParams writes one as
+    '%2C', which reads the same but not as a list to whoever looks at the
+    address (#344)
 
 */}
 function query(params) {
@@ -248,6 +250,55 @@ function writeOpen(open) {
         params.set('open', open.join(','));
     } else {
         params.delete('open');
+    }
+
+    const search = query(params);
+
+    window.history.replaceState(
+        window.history.state,
+        '',
+        `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`
+    );
+}
+
+
+{/*
+
+    the sections an address folds away under their headings
+    ('?fold=sec,weather', #346), in the order the page draws them. A name that
+    is not a section's id is ignored, as linkedOpen ignores one; 'other' is
+    one, for the section a stream in no other falls into -- see
+    stream-sections.js
+
+    Note: each name is read case aside, so '?fold=Weather' folds the weather,
+          and so does each of several 'fold=' ('?fold=sec&fold=weather').
+          writeFolds still writes the ids, lower case, in one 'fold='
+
+*/}
+function linkedFolds(search) {
+    const asked = new URLSearchParams(search).getAll('fold')
+        .flatMap((value) => String(value).split(','))
+        .map((name) => name.trim().toLowerCase());
+
+    return SECTION_IDS.filter((section) => asked.includes(section));
+}
+
+
+{/*
+
+    the sections folded away, in the address. REPLACED, as the rows open into
+    their feeds are, and everything else the address carries is kept: '?open='
+    among it, so a row left open in a folded section is open still when the
+    section is opened again (#346)
+
+*/}
+function writeFolds(folds) {
+    const params = new URLSearchParams(window.location.search);
+
+    if (folds.length) {
+        params.set('fold', folds.join(','));
+    } else {
+        params.delete('fold');
     }
 
     const search = query(params);
@@ -636,6 +687,13 @@ class StreamLayout extends Component {
             // ('?open=housing,rates', #344)
             //
             open: linkedOpen(document.location.search),
+            //
+            // the sections folded away under their headings, as the address
+            // names them ('?fold=sec,weather', #346) -- see stream-sections.js.
+            // Only the address keeps them, as it keeps the rows open: unlike
+            // the order and the sort, a fold is not kept for the next visit
+            //
+            folds: linkedFolds(document.location.search),
             figures_folded: layout.fold.figures !== false,
             figures_width: kept_width >= FIGURES_MIN ? kept_width : null,
             'stream_source_stock-market': ['options', 'price'],
@@ -752,6 +810,7 @@ class StreamLayout extends Component {
         this.openStream = this.openStream.bind(this);
         this.showAll = this.showAll.bind(this);
         this.toggleFeeds = this.toggleFeeds.bind(this);
+        this.toggleSection = this.toggleSection.bind(this);
         this.onAddress = this.onAddress.bind(this);
         this.foldFigures = this.foldFigures.bind(this);
         this.resizeFigures = this.resizeFigures.bind(this);
@@ -908,15 +967,28 @@ class StreamLayout extends Component {
 
     //
     // whether the rows are in an order of the reader's that differs from the
-    // page's, on screen: what Reset order is offered for (#218). Sorted, the
-    // reader's order is not what they are looking at
+    // page's: what Reset order is offered for (#218). Sorted, the reader's
+    // order is not what they are looking at
+    //
+    // Note: compared as the rows are drawn, section by section under their
+    //       headings (#346), a folded section's rows included: they show in
+    //       the reader's order once the section opens, and Reset order puts
+    //       them back too. An order that differs from the page's only in how
+    //       the sections' streams interleave -- 'bls' kept before 'sec', say,
+    //       from before there were sections -- puts every row where the page's
+    //       own order does, so there is nothing to reset
     //
     resettable() {
         const order = this.state.order;
 
-        return !this.state.sort
-            && Array.isArray(order)
-            && order.some((stream, index) => stream !== this.state.streams[index]);
+        if (this.state.sort || !Array.isArray(order)) {
+            return false;
+        }
+
+        const drawn = (streams) => sectionsFor(streams).flatMap((section) => section.streams);
+        const own = drawn(this.state.streams);
+
+        return drawn(order).some((stream, index) => stream !== own[index]);
     }
 
     //
@@ -1098,9 +1170,10 @@ class StreamLayout extends Component {
 
     //
     // the back or forward button, landing on another of this page's addresses:
-    // the stream it opens, and the window it names, which is asked for again
-    // where it is not the one on screen. An address on another page is that
-    // page's to draw (#161)
+    // the stream it opens, the rows it opens into their feeds and the sections
+    // it folds (#346), and the window it names, which is asked for again where
+    // it is not the one on screen. An address on another page is that page's
+    // to draw (#161)
     //
     onAddress() {
         if (window.location.pathname !== this.path) {
@@ -1110,7 +1183,11 @@ class StreamLayout extends Component {
         const search = window.location.search;
         const rate = linkedRate(search) || 'Day';
 
-        this.setState({ focus: linkedItem(search), open: linkedOpen(search) });
+        this.setState({
+            focus: linkedItem(search),
+            open: linkedOpen(search),
+            folds: linkedFolds(search)
+        });
         this.chooseWindow(rate, linkedEnd(search, rate), false);
     }
 
@@ -1130,6 +1207,25 @@ class StreamLayout extends Component {
 
         writeOpen(open);
         this.setState({ open: open });
+    }
+
+    //
+    // a section folded away from its heading, or opened again (#346). The
+    // address keeps which are folded -- see writeFolds. The rows open into
+    // their feeds are left as they are, so a row left open in a folded section
+    // is open still when the section is opened again
+    //
+    // Note: an id that is no section's folds nothing, since the folds are read
+    //       off SECTION_IDS
+    //
+    toggleSection(id) {
+        const was = this.state.folds;
+        const folds = was.includes(id)
+            ? was.filter((section) => section !== id)
+            : SECTION_IDS.filter((section) => section === id || was.includes(section));
+
+        writeFolds(folds);
+        this.setState({ folds: folds });
     }
 
     //
@@ -1321,18 +1417,18 @@ class StreamLayout extends Component {
 
 
     //
-    // Note: the artifact layout is no longer built here. A request names the
-    //       STREAM and the rate, and api-stream-performance resolves the bucket,
-    //       the prefix, the partition scheme and the trailing window.
+    // Note: the storage layout is no longer built here. A request names the
+    //       STREAM and the rate, and the performance api resolves where the
+    //       stream is kept, how it is partitioned and the trailing window.
     //
-    //       This used to be five branches building s3 keys per partition, which
-    //       made the storage layout -- including the upstream provider baked
-    //       into a prefix -- part of this component. It also capped the monthly
+    //       This used to be five branches building a path per partition, which
+    //       made the storage layout, the data provider's name in one of its
+    //       paths included, part of this component. It also capped the monthly
     //       rate: a trailing 12 months of day partitions is ~365 paths, and the
     //       query string could not carry them, so the chart quietly drew the
     //       current month alone.
     //
-    //       It is the same move '#2382' made for 'group_by': the report already
+    //       It is the same move the api already made for 'group_by': the report
     //       names the stream, so nothing here needs a hostname table either.
     //
     // Note: 'source' is what the ingest worker keys its series by, and it is NOT
@@ -2216,6 +2312,8 @@ class StreamLayout extends Component {
                                 order={this.state.order}
                                 onReorder={this.reorder}
                                 onToggleFeeds={this.toggleFeeds}
+                                folds={this.state.folds}
+                                onToggleSection={this.toggleSection}
                             />
                         )}
                 </div>
