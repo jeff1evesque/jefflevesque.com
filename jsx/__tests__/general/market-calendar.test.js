@@ -2,7 +2,7 @@
  * market-calendar.test.js: the days the market is closed, and the days it closes
  * early -- the minute stock poll's calendar, restated (#314).
  *
- * The lists are a copy of lambda-api-scraper's 'lambda/shared/market_hours.py',
+ * The lists are a copy of the calendar the scraper keeps for the poll,
  * so what is held here is that they say what that calendar says for 2026 and
  * 2027, and that the market's days are not the federal ones.
  */
