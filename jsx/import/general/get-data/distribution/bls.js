@@ -144,10 +144,11 @@ function get(type, url, callback, worker, source, stream) {
             {/*
 
                 production bls rows carry a constant category ('Reports', naming what each
-                row is, as 'Filings' does for sec) and use the feed family (upper(feed):
-                CPI, PPI, ...) as 'series'; api-datalake counts *releases* per family per
-                month, which is typically ~1. mirror that shape here so localhost reflects
-                what production actually renders (single category, one release each)
+                row is, as 'Filings' does for sec) and use the feed family, its name in
+                capitals (CPI, PPI, ...), as 'series'; the datalake api counts *releases*
+                per family per month, which is typically ~1. mirror that shape here so
+                localhost reflects what production actually renders (single category, one
+                release each)
 
             */}
             var csv_data_distribution = `total_records,category,series
