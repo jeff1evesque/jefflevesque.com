@@ -45,13 +45,15 @@ describe('the ids', () => {
 
     it('are listed in the order the /stream and /data listings draw them', () => {
         //
-        // the minute poll right after the 20-minute run, the two S&P 500 streams
-        // side by side (#314), and the housing market and consumer rates after
-        // the filings, before the weather (#344)
+        // section by section, as /stream's headings group them (#346): the stock
+        // market's, the minute poll right after the 20-minute run so the two S&P
+        // 500 streams sit side by side (#314); the SEC's filings and company
+        // facts; the economy's, bls then the housing market and consumer rates
+        // (#344); and the weather last
         //
         expect(STREAMS).toEqual([
-            'stock-market', 'stock-tickers', 'stock-split', 'bls', 'sec', 'sec-companyfacts',
-            'housing', 'rates', 'us-national-weather',
+            'stock-market', 'stock-tickers', 'stock-split', 'sec', 'sec-companyfacts',
+            'bls', 'housing', 'rates', 'us-national-weather',
         ]);
     });
 
