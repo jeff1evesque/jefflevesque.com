@@ -34,7 +34,7 @@ export default () => {
 
         {/*
 
-            'group_by' arrives already named: api-stream-performance maps the
+            'group_by' arrives already named: the performance api maps the
             upstream host a scraper hit to the stream's name before it reports.
             this used to hold that table itself, one repo away from the thing
             that changes it -- when SEC moved to the generic scraper its
