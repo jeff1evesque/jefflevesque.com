@@ -11,15 +11,15 @@
  * function's TEXT -- see web-worker.js -- so anything it reaches for outside
  * itself, a helper babel adds included, is not there when it runs. That block
  * builds the file with the project's own babel config, takes the function's
- * text, and runs it with nothing in scope but `self`. Under coverage the
+ * text, and runs it with nothing in scope but the language's built-ins, `self`
+ * and `console` -- see test-support/built-worker.js. Under coverage the
  * imported copy carries istanbul's counters, which is why the built one is
- * transformed here rather than imported.
+ * transformed from the file rather than imported.
  */
 
-import fs from 'fs';
 import path from 'path';
-import { transformSync } from '@babel/core';
 import modelReport from '../../import/worker/model/report.js';
+import { builtText, runBuilt } from '../../test-support/built-worker.js';
 
 const SOURCE = path.join(__dirname, '../../import/worker/model/report.js');
 
@@ -1707,41 +1707,15 @@ describe('a report with nothing in it, and one that is not a report', () => {
 describe('the worker as the bundle builds it', () => {
     //
     // the file as babel-loader hands it to webpack, under the project's .babelrc,
-    // and the exported function's text, as WorkerBuilder takes it
+    // and the exported function's text, as WorkerBuilder takes it, run as a blob
+    // runs it: `(${text})()`, with only `self` and `console` in scope
     //
-    function builtText() {
-        const { code } = transformSync(fs.readFileSync(SOURCE, 'utf8'), {
-            filename: SOURCE,
-            cwd: path.join(__dirname, '../..'),
-        });
-        const module = { exports: {} };
-
-        new Function('module', 'exports', 'require', code)(module, module.exports, () => {
-            throw new Error('the worker requires nothing');
-        });
-
-        return module.exports.default.toString();
-    }
-
-    //
-    // the text run as a blob runs it: `(${text})()`, with only `self` in scope
-    //
-    function runBuilt(data) {
-        const posted = [];
-        const self = { postMessage: (answer) => posted.push(answer) };
-
-        new Function('self', `(${builtText()})()`)(self);
-        self.onmessage({ data: data });
-
-        return posted[0];
-    }
-
     it('needs nothing from outside its own text', () => {
-        expect(() => runBuilt({ kind: 'list', report: listingOf([entry()]) })).not.toThrow();
+        expect(() => runBuilt(SOURCE, { kind: 'list', report: listingOf([entry()]) })).not.toThrow();
     });
 
     it('carries none of the helpers babel writes for a spread, for...of or typeof', () => {
-        expect(builtText()).not.toMatch(/_typeof|_toConsumableArray|_createForOfIteratorHelper|_objectSpread|_defineProperty/);
+        expect(builtText(SOURCE)).not.toMatch(/_typeof|_toConsumableArray|_createForOfIteratorHelper|_objectSpread|_defineProperty/);
     });
 
     it('answers as the imported function does', () => {
@@ -1864,7 +1838,7 @@ describe('the worker as the bundle builds it', () => {
         ];
 
         messages.forEach((data) => {
-            expect(runBuilt(data)).toEqual(run(data));
+            expect(runBuilt(SOURCE, data)[0]).toEqual(run(data));
         });
     });
 });
