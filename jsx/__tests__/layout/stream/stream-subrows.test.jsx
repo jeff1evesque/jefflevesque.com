@@ -349,6 +349,38 @@ describe('the sub-rows in the list', () => {
 
         expect(document.querySelectorAll('.stream-row')).toHaveLength(3);
     });
+
+    it('counts the rows under their section\'s heading, not their feeds (#346)', () => {
+        render(<StreamRows rows={ROWS(['housing', 'rates'])} rate='day' />);
+
+        expect(document.querySelectorAll('.stream-section')).toHaveLength(1);
+        expect(screen.getByRole('button', { name: 'Economy 3 streams' })).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('tells the section\'s heading from a source\'s: one a button over the rows, the other a label in a row (#346)', () => {
+        render(<StreamRows rows={ROWS(['rates'])} rate='day' />);
+
+        const section = document.querySelector('.stream-section[data-section="economy"]');
+        const rates = document.querySelector('.stream-row[data-stream="rates"]');
+
+        expect(section.querySelector(':scope > .stream-section-heading').tagName).toBe('BUTTON');
+        expect(rates.querySelector('.stream-section-heading')).toBeNull();
+        expect(rates.querySelectorAll('.stream-subrow-heading')).toHaveLength(5);
+        rates.querySelectorAll('.stream-subrow-heading').forEach((heading) => {
+            expect(heading.tagName).toBe('DIV');
+        });
+    });
+
+    it('keeps an open row\'s feeds in its section while the section is folded, hidden with it (#346)', () => {
+        render(<StreamRows rows={ROWS(['rates'])} rate='day' folds={['economy']} />);
+
+        const body = document.getElementById('stream-section-economy');
+
+        expect(body).toHaveAttribute('hidden');
+        expect(body.querySelectorAll('.stream-subrow')).toHaveLength(7);
+        expect(screen.queryByRole('button', { name: '7 feeds' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Economy 3 streams' })).toHaveAttribute('aria-expanded', 'false');
+    });
 });
 
 describe('the rows open, in the address', () => {
