@@ -265,6 +265,30 @@ describe.each(DOCUMENTS)('%s.json', (name) => {
             });
         });
     });
+
+    it('gives each parameter, header and response one example or named ones, never both (#348)', () => {
+        //
+        // OpenAPI allows either, not both. Named examples written in place of a
+        // single one leave the document invalid if the single one stays behind.
+        //
+        operationsOf(document).forEach(({ route, operation }) => {
+            const holders = [
+                ...(operation.parameters || []).flatMap((parameter) => [
+                    [parameter.name, parameter],
+                    ...Object.values(parameter.content || {}).map((media) => [parameter.name, media]),
+                ]),
+                ...Object.entries(operation.responses).flatMap(([status, response]) => [
+                    ...Object.entries(response.headers || {}).map(([header, value]) => [`${status} ${header}`, value]),
+                    ...Object.values(response.content || {}).map((media) => [status, media]),
+                ]),
+            ];
+
+            holders.forEach(([at, holder]) => {
+                expect({ route, at, both: 'example' in holder && 'examples' in holder })
+                    .toEqual({ route, at, both: false });
+            });
+        });
+    });
 });
 
 describe('model.json, from format 2 on (#263)', () => {
@@ -736,6 +760,154 @@ describe('knowledge-graph.json, when each graph started and finished (#285)', ()
         media('/knowledge-graph/tables/days').example.report.rows.forEach((row) => {
             expect({ day: row.day, fields: Object.keys(row) }).toEqual({ day: row.day, fields: ROW });
         });
+    });
+});
+
+//
+// each feed of the bls, housing and rates streams, named <source>/<feed> as the
+// performance api's Group=feed names it; Group=host answers one series per
+// source instead. bls's are lower case here, where the datalake writes its bls
+// series in upper case. The datalake's housing and rates rows name the same
+// feeds, the category the source and the series the feed
+//
+const FEEDS = {
+    bls: ['cpi', 'eci', 'empsit', 'jolts', 'laus', 'metro', 'ppi', 'realer', 'wkyeng', 'ximpim']
+        .map((feed) => `bls/${feed}`),
+    housing: [
+        'home_value', 'home_value_forecast', 'for_sale', 'asking_price', 'price_cuts', 'new_listings',
+        'rent', 'sale_price', 'days_to_pending', 'for_sale_weekly', 'asking_price_weekly', 'price_cuts_weekly',
+    ].map((feed) => `housing/${feed}`),
+    rates: [
+        'fed/prime_rate', 'fed/consumer_credit_terms', 'fdic/national_rates',
+        'cfpb/apor_fixed', 'cfpb/apor_adjustable', 'fhfa/nmdb_rate', 'ncua/rates',
+    ],
+};
+
+//
+// a csv's rows, each keyed by its header. None for a report that is null, as
+// the performance api's is for a window with no rows
+//
+function csvRowsOf(csv) {
+    if (typeof csv !== 'string') {
+        return [];
+    }
+
+    const [header, ...lines] = csv.trim().split('\n').map((line) => line.split(','));
+
+    return lines.map((cells) => Object.fromEntries(header.map((name, at) => [name, cells[at]])));
+}
+
+//
+// whether there is a name at all, and every one is among those allowed
+//
+function onlyOf(names, allowed) {
+    return names.length > 0 && names.every((name) => allowed.includes(name));
+}
+
+//
+// the datalake's housing and rates examples, each found by what it holds rather
+// than by its name: every row one of the dataset's feeds, its category the
+// source, always housing for housing, and its series the feed
+//
+describe('datalake.json, the housing and rates examples (#348)', () => {
+    const operation = documentOf('datalake').paths['/datalake'].get;
+    const parameter = (name) => operation.parameters.find((each) => each.name === name);
+    const examples = examplesOf(operation.responses['200'].content['application/json']);
+
+    it('offers housing and rates as Data examples, and still bls', () => {
+        expect(examplesOf(parameter('Data')).map(([, value]) => value))
+            .toEqual(expect.arrayContaining(['bls', 'housing', 'rates']));
+    });
+
+    it('offers more than one period as Scale', () => {
+        const periods = examplesOf(parameter('Scale').content['application/json'])
+            .map(([, value]) => JSON.stringify(value));
+
+        expect(new Set(periods).size).toBeGreaterThanOrEqual(2);
+    });
+
+    it.each(['housing', 'rates'])('shows a %s answer, every row one of its feeds', (dataset) => {
+        const shown = examples.filter(([, { report }]) => onlyOf(
+            csvRowsOf(report['data-distribution']).map((row) => `${row.category}/${row.series}`),
+            FEEDS[dataset]
+        ));
+
+        expect({ dataset, shown: shown.length > 0 }).toEqual({ dataset, shown: true });
+    });
+});
+
+//
+// the performance api's housing and rates examples, and Group's, each report
+// found by the series it holds rather than by its name. By host, the default,
+// a stream answers one series per source: housing for housing, and fed, fdic,
+// cfpb, fhfa and ncua for rates. By feed, it answers one per feed
+//
+describe('performance.json, the housing and rates examples, and Group\'s (#348)', () => {
+    const paths = documentOf('performance').paths;
+    const operation = paths['/performance'].get;
+    const parameter = (name) => operation.parameters.find((each) => each.name === name);
+    const mediaOf = (route, status) => paths[route].get.responses[status].content['application/json'];
+
+    //
+    // the series each stream answers by each Group: by feed its feeds, and by
+    // host the sources they come from
+    //
+    const SERIES = Object.fromEntries(Object.entries(FEEDS).map(([stream, feeds]) => [stream, {
+        host: [...new Set(feeds.map((feed) => feed.split('/')[0]))],
+        feed: feeds,
+    }]));
+
+    it('offers housing and rates as Stream examples', () => {
+        expect(examplesOf(parameter('Stream')).map(([, value]) => value))
+            .toEqual(expect.arrayContaining(['housing', 'rates']));
+    });
+
+    it('offers host and feed as Group examples', () => {
+        expect(examplesOf(parameter('Group')).map(([, value]) => value))
+            .toEqual(expect.arrayContaining(['host', 'feed']));
+    });
+
+    it.each([
+        ['housing', 'host'],
+        ['housing', 'feed'],
+        ['rates', 'host'],
+        ['bls', 'feed'],
+    ])('shows %s by %s, each series named as the api names it', (stream, group) => {
+        const shown = examplesOf(mediaOf('/performance', '200')).filter(([, { report }]) => onlyOf(
+            csvRowsOf(report).map((row) => row.group_by),
+            SERIES[stream][group]
+        ));
+
+        expect({ stream, group, shown: shown.length > 0 }).toEqual({ stream, group, shown: true });
+    });
+
+    it('lists housing and rates among the archive\'s streams, with no files', () => {
+        //
+        // the listing names every stream the api carries, whether or not it has
+        // published anything, and nothing publishes these two
+        //
+        examplesOf(mediaOf('/performance/archive', '200')).forEach(([example, { report }]) => {
+            const files = report.archives.filter((entry) => ['housing', 'rates'].includes(entry.stream));
+
+            expect({ example, streams: report.streams, files })
+                .toEqual({ example, streams: expect.arrayContaining(['housing', 'rates']), files: [] });
+        });
+    });
+
+    it('shows the 404 for a housing archive, in the api\'s words', () => {
+        //
+        // a file the listing does not name is a 404 that names the id asked
+        // for: a year's on the year's path, a month's on the month's
+        //
+        const HOUSING = {
+            '/performance/archive/{stream}/{year}': /^archive housing\/\d{4} NOT in the listing$/,
+            '/performance/archive/{stream}/{year}/{month}': /^archive housing\/\d{4}\/\d{2} NOT in the listing$/,
+        };
+        const said = Object.keys(HOUSING).flatMap((route) => examplesOf(mediaOf(route, '404'))
+            .map(([, { report }]) => ({ route, report })));
+
+        expect({ said, housing: said.some(({ route, report }) => HOUSING[route].test(report)) })
+            .toEqual({ said, housing: true });
     });
 });
 
