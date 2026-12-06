@@ -227,8 +227,9 @@ describe('the url it builds', () => {
 
     it('carries the selected month and year as the scale', () => {
         //
-        // the scale is a json parameter rather than two, because the api reads it as a
-        // push-down predicate over the partition columns.
+        // the scale is a json parameter rather than two, because the api takes the
+        // period as one json value, its year and its month together -- see Scale in
+        // documentation/api/datalake.md.
         //
         const page = setup();
         getBls.mockClear();
@@ -243,7 +244,8 @@ describe('the url it builds', () => {
 
     it('zero-pads a single-digit month', () => {
         //
-        // the s3 prefix is zero-padded, so '7' would miss the partition entirely.
+        // the storage layout pads the month to two digits, so '7' would miss the
+        // partition entirely.
         //
         const page = setup();
         getBls.mockClear();
