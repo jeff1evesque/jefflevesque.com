@@ -93,7 +93,14 @@ export default () => {
 
                         */}
 
-                        let record = {[aggregate_key]: trim(v[aggregate_key])};
+                        //
+                        // the key is set on its own line, here and below, rather than
+                        // as {[aggregate_key]: ...}: babel builds that with a helper at
+                        // the top of the file, which a worker, run from its function's
+                        // text alone, does not have -- see web-worker.js (#346)
+                        //
+                        let record = {};
+                        record[aggregate_key] = trim(v[aggregate_key]);
                         record[trim(v[stack_key])] = parseInt(v.total_records);
                         data_reformat[trim(v[aggregate_key])] = Object.assign(
                             data_reformat[trim(v[aggregate_key])],
@@ -107,7 +114,8 @@ export default () => {
                         && 'total_records' in v
                         && checkValidInt(v.total_records)
                     ) {
-                        let record = {[aggregate_key]: trim(v[aggregate_key])};
+                        let record = {};
+                        record[aggregate_key] = trim(v[aggregate_key]);
                         record[trim(v[stack_key])] = parseInt(v.total_records);
                         data_reformat[trim(v[aggregate_key])] = record;
                     } else {
