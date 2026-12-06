@@ -61,11 +61,10 @@ describe('ROLLING_WINDOW', () => {
 
     it('deliberately offers no per-second rate', () => {
         //
-        // api-stream-performance's ROLLING_WINDOW does carry 'second': 60, so the
-        // two maps differ. That asymmetry is intentional and safe in this
-        // direction -- the backend can serve a window the chart never asks for.
-        // The dangerous direction is the reverse, a chart asking for a window the
-        // report cannot produce, which is what report.py's comment warns about.
+        // the performance api can serve windows this map never asks for, so the
+        // two differ. That is safe in this direction: a window the chart never
+        // asks for costs nothing. The dangerous direction is the reverse, a chart
+        // asking for a window the report cannot produce.
         //
         // Ingest is not frequent enough for a per-second chart to carry signal,
         // so the rate is not offered here. Pinned so adding one is a decision
