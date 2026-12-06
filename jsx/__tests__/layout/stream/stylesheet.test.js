@@ -1,8 +1,9 @@
 /**
  * stylesheet.test.js: what /stream's stylesheet promises about a stream on its
- * own (#206, #208), its rows' grips, a phone's rows (#218), and a phone's line
- * of controls, which keeps to one line on every phone (#222, #224) and stands
- * 1rem under the gray line (#272), read out of '_stream.scss'.
+ * own (#206, #208), its rows' grips, a phone's rows (#218), a phone's line of
+ * controls, which keeps to one line on every phone (#222, #224) and stands 1rem
+ * under the gray line (#272), and the sections the rows are grouped under
+ * (#346), read out of '_stream.scss'.
  *
  * jsdom lays nothing out and resolves no stylesheet, so no suite can see where
  * the figures stand. What can be held is the rule that decides it: the figures
@@ -292,8 +293,8 @@ describe('a phone\'s rows, a table of their own (#218)', () => {
         expect(own(grip)).toMatch(/height\s*:\s*2\.25rem\s*;/);
     });
 
-    it('stripe every other row of their own box, the header not counted', () => {
-        const [striped] = within('.stream-rows-body > .stream-row:nth-of-type(even)');
+    it('stripe every other row of their own section, the header and the headings not counted (#346)', () => {
+        const [striped] = within('.stream-section-body > .stream-row:nth-of-type(even)');
 
         expect(own(striped)).toMatch(/background-color\s*:\s*rgba\(var\(--ink-rgb\),\s*0\.03\)\s*;/);
         expect(source).not.toMatch(/nth-of-type\(odd\)/);
@@ -351,5 +352,133 @@ describe('a phone\'s bells, a finger\'s width (#255)', () => {
             '.control-tray .control-button:visited',
         ]);
         expect(base).toMatch(/height\s*:\s*2\.5rem\s*;/);
+    });
+});
+
+describe('the sections the rows are grouped under, each under a heading that folds it (#346)', () => {
+    const phone = blocks(source, '@media (max-width: 767.98px)').join('\n');
+
+    //
+    // the declarations a phone gives exactly `selector`, rather than every rule
+    // that ends in the same class
+    //
+    const rule = (selector) => (phone.match(/[^{};]*\{[^{}]*\}/g) || [])
+        .filter((found) => found.split('{')[0].replace(/\s+/g, ' ').trim() === selector)
+        .map((found) => found.slice(found.indexOf('{') + 1, -1))
+        .join('\n');
+
+    //
+    // the site's rem, in px -- see 'html' in style.scss
+    //
+    const ROOT = Number(read('style.scss').match(/(^|\s)html\s*\{[^}]*font-size\s*:\s*([\d.]+)px/)[2]);
+
+    const heading = own(first('.stream-section-heading'));
+
+    it('keeps a folded section\'s rows hidden, whatever display their box is given', () => {
+        expect(own(first('.stream-section-body[hidden]'))).toMatch(/display\s*:\s*none\s*;/);
+    });
+
+    it('stripes a phone\'s rows within each section, starting again under every heading', () => {
+        //
+        // counted among a section's own rows, its first row is plain and its
+        // second gray. Counted across the whole list, as the rows were before
+        // they had sections, a section's first row would take the gray whenever
+        // the section over it ended on an odd row
+        //
+        const stripes = (phone.match(/[^{};]*\{[^{}]*\}/g) || [])
+            .map((found) => found.split('{')[0].replace(/\s+/g, ' ').trim())
+            .filter((selector) => /nth-/.test(selector));
+
+        expect(stripes).toEqual(['.stream-section-body > .stream-row:nth-of-type(even)']);
+        expect(source).not.toMatch(/\.stream-rows-body\s*>?\s*\.stream-row:nth-/);
+    });
+
+    it('gives a phone\'s heading a finger\'s height: 44px or more', () => {
+        const [, size, unit] = rule('.stream-section-heading').match(/min-height\s*:\s*([\d.]+)(rem|px)\s*;/) || [];
+
+        expect(ROOT).toBe(14);
+        expect(unit === 'rem' ? Number(size) * ROOT : Number(size)).toBeGreaterThanOrEqual(44);
+    });
+
+    it('hides the dot on a phone, and sets the count at the heading\'s far end, smaller', () => {
+        const count = rule('.stream-section-count');
+
+        expect(rule('.stream-section-dot')).toMatch(/display\s*:\s*none\s*;/);
+        expect(count).toMatch(/margin-left\s*:\s*auto\s*;/);
+        expect(count).toMatch(/font-size\s*:\s*0\.85rem\s*;/);
+    });
+
+    it('rules a phone\'s heading above and under in the frame\'s line, never two lines at once', () => {
+        //
+        // the first heading's rule above is the header's own line, and a folded
+        // heading has no rows under it, so it leaves its rule under to the next
+        // heading's rule above, or to the frame's edge
+        //
+        expect(rule('.stream-section-heading')).toMatch(/border-top\s*:\s*0\s*;/);
+        expect(rule('.stream-section + .stream-section .stream-section-heading'))
+            .toMatch(/border-top\s*:\s*1px solid \$gray-2\s*;/);
+        expect(rule('.stream-section-heading[aria-expanded=\'true\']'))
+            .toMatch(/border-bottom\s*:\s*1px solid \$gray-2\s*;/);
+        expect(rule('.stream-section + .stream-section')).toMatch(/margin-top\s*:\s*0\s*;/);
+    });
+
+    it('heads a wide screen\'s section apart from a source\'s heading among a row\'s feeds', () => {
+        //
+        // a source's heading is small, uppercase and indented inside its row. A
+        // section's is in normal case, larger, and starts where the grips do: it
+        // is set out half a rem on either side, as a wide screen's rows are, and
+        // its padding takes the half rem back
+        //
+        const feeds = own(first('.stream-subrow-heading'));
+        const size = (block) => Number((block.match(/font-size\s*:\s*([\d.]+)rem\s*;/) || [])[1]);
+
+        expect(feeds).toMatch(/text-transform\s*:\s*uppercase\s*;/);
+        expect(heading).not.toMatch(/text-transform/);
+        expect(size(heading)).toBeGreaterThan(size(feeds));
+        expect(heading).toMatch(/margin\s*:\s*0 -0\.5rem\s*;/);
+        expect(heading).toMatch(/padding\s*:\s*0\.5rem\s*;/);
+        expect(heading).toMatch(/border-top\s*:\s*1px solid \$gray-3\s*;/);
+    });
+
+    it('draws no line between a wide screen\'s heading and its section\'s first row', () => {
+        //
+        // the heading's rule above is the line between sections; a row's own
+        // line, between it and the row over it, is left off a section's first
+        //
+        expect(own(first('.stream-section-body > .stream-row:first-child')))
+            .toMatch(/border-top-color\s*:\s*transparent\s*;/);
+    });
+
+    it('says it is a button: a pointer, and the ring the fold arrow and the rail take, inside its edge', () => {
+        const [ring] = blocks(first('.stream-section-heading'), '&:focus-visible');
+
+        expect(heading).toMatch(/cursor\s*:\s*pointer\s*;/);
+        expect(ring).toMatch(/outline\s*:\s*2px solid \$focus\s*;/);
+        expect(ring).toMatch(/outline-offset\s*:\s*-2px\s*;/);
+    });
+
+    it('sizes the chevron through the heading, since mui\'s icon styles outweigh a class of its own', () => {
+        //
+        // no rule names the chevron's class alone, at a selector's start
+        //
+        expect(source).not.toMatch(/(^|[{};,])\s*\.stream-section-mark\s*[,{]/m);
+        expect(own(first('.stream-section-heading .stream-section-mark'))).toMatch(/font-size\s*:\s*1\.2rem\s*;/);
+        expect(rule('.stream-section-heading .stream-section-mark')).toMatch(/font-size\s*:\s*1\.15rem\s*;/);
+    });
+
+    it('draws in the theme\'s grays, so the headings read by night as by day', () => {
+        //
+        // '$gray-N' is the theme's own property -- see _theme.scss -- where a
+        // color written out would stay the day's on a dark page. A phone's name
+        // takes the rows' ink
+        //
+        const sections = (source.match(/[^{};]*\{[^{}]*\}/g) || [])
+            .filter((found) => found.split('{')[0].includes('.stream-section'));
+
+        expect(heading).toMatch(/color\s*:\s*\$gray-6\s*;/);
+        expect(own(first('.stream-section-count'))).toMatch(/color\s*:\s*\$gray-6\s*;/);
+        expect(rule('.stream-section-heading')).toMatch(/color\s*:\s*inherit\s*;/);
+        expect(sections.length).toBeGreaterThan(8);
+        [heading, ...sections].forEach((text) => expect(text).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(\d/i));
     });
 });
