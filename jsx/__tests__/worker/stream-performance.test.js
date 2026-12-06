@@ -155,7 +155,7 @@ describe('reshaping a row', () => {
 
     it('uses the name the report already gave the stream', () => {
         //
-        // api-stream-performance maps the upstream host to the stream's name before
+        // the performance api maps the upstream host to the stream's name before
         // it reports, so the worker keys on what it receives. this used to hold that
         // table itself, which meant a source that moved hosts rendered as the raw
         // hostname until the OTHER repo was edited.
