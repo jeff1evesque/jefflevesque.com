@@ -436,8 +436,30 @@ describe('the sections the rows are grouped under, each under a heading that fol
         expect(heading).not.toMatch(/text-transform/);
         expect(size(heading)).toBeGreaterThan(size(feeds));
         expect(heading).toMatch(/margin\s*:\s*0 -0\.5rem\s*;/);
-        expect(heading).toMatch(/padding\s*:\s*0\.5rem\s*;/);
+        expect(heading).toMatch(/padding\s*:\s*[\d.]+rem 0\.5rem\s*;/);
         expect(heading).toMatch(/border-top\s*:\s*1px solid \$gray-3\s*;/);
+    });
+
+    it('keeps a wide screen\'s heading a quiet line, about 30px tall (#346)', () => {
+        //
+        // its rule, its padding above and under, and one line of its name
+        //
+        const [, block] = heading.match(/padding\s*:\s*([\d.]+)rem [\d.]+rem\s*;/) || [];
+        const [, line] = heading.match(/line-height\s*:\s*([\d.]+)\s*;/) || [];
+        const [, size] = heading.match(/font-size\s*:\s*([\d.]+)rem\s*;/) || [];
+        const tall = 1 + 2 * Number(block) * ROOT + Number(size) * ROOT * Number(line);
+
+        expect(tall).toBeGreaterThan(28);
+        expect(tall).toBeLessThan(32);
+    });
+
+    it('sets the dot nearer the count than the section\'s name (#346)', () => {
+        //
+        // the heading's gap is on both sides of the dot; its margin takes a
+        // little from the side by the count and gives it to the side by the name
+        //
+        expect(heading).toMatch(/gap\s*:\s*0\.35rem\s*;/);
+        expect(own(first('.stream-section-dot'))).toMatch(/margin\s*:\s*0 -0\.1rem 0 0\.2rem\s*;/);
     });
 
     it('draws no line between a wide screen\'s heading and its section\'s first row', () => {
