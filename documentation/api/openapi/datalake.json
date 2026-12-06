@@ -41,11 +41,11 @@
                 "value": "bls"
               },
               "housing": {
-                "summary": "housing: home prices and listings",
+                "summary": "housing: home prices and listings, data from Zillow",
                 "value": "housing"
               },
               "rates": {
-                "summary": "rates: consumer rates from five sources",
+                "summary": "rates: consumer rates from the Federal Reserve, FDIC, CFPB, FHFA and NCUA",
                 "value": "rates"
               }
             }
@@ -54,7 +54,7 @@
             "name": "Scale",
             "in": "query",
             "required": false,
-            "description": "The period, as JSON. The year defaults to the current one. The month is two digits, as a string; without it the year is described whole. Housing and rates hold rows from December 2026 on: an earlier month answers with none.",
+            "description": "The period, as JSON. The year defaults to the current one. The month is two digits, as a string; without it the year is described whole. Housing and rates hold rows from December 2026 on: an earlier month answers 200, with only the header row and a count of 0.",
             "content": {
               "application/json": {
                 "schema": {
@@ -123,7 +123,7 @@
                         },
                         "partition": {
                           "type": "string",
-                          "description": "CSV with a single count column: the partitions the period occupies. For sec-companyfacts, the days with facts filed. For housing and rates, the feeds with rows that month."
+                          "description": "CSV with a single count column: the partitions the period occupies. For sec-companyfacts, the days with facts filed. For housing and rates, the feeds with rows in the period."
                         }
                       }
                     }
@@ -171,7 +171,7 @@
             }
           },
           "400": {
-            "description": "Data is not one of the datasets, or Scale names a period the datalake does not hold.",
+            "description": "Data is not one of the datasets, or Scale is outside the years answered, this one and the three before it, or names a month that hasn't come yet.",
             "content": {
               "application/json": {
                 "schema": {
