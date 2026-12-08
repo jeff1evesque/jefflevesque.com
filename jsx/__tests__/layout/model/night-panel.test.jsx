@@ -820,10 +820,8 @@ describe('AttemptsByMonth (#350)', () => {
         expect(container.querySelector('.model-attempts-top .model-attempts-newest')).toHaveTextContent(/^Newest attempt: Tue Feb 23, 2027$/);
         expect(container.querySelector('.model-card-sub')).toHaveTextContent(MONTH_ABOUT);
         expect(MONTH_ABOUT).toBe(
-            'Once a month, on the first nightly run after a new month of home values counts (from the 20th of the month after it), the trainer '
-            + 'builds a new version from scratch. It tests it on the newest 3 months whose 1-month change is known, which it never trained on. '
-            + 'The new version goes live if its loss there is lower than both simple guesses’. Other nights it does nothing. Lower is better. '
-            + 'Pick a month to see which months its attempt used.',
+            'One attempt a month, built from scratch on the first nightly run after a month of home values counts. Each is tested on '
+            + 'the newest 3 months whose 1-month change is known. Lower is better. Pick a month to see which months it used.',
         );
     });
 
