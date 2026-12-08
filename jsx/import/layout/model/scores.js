@@ -388,14 +388,17 @@ export function columnOf(key, hold = null) {
  *
  * A home-values model's record, a row per `month` (#350), has its 1-month hold
  * in its own columns, and the 3 and 12-month holds where it has columns for
- * them -- and never a hold of days.
+ * them -- and never a hold of days. It is the record whose every row's `day` is
+ * its `month`, as the worker makes them only for a record kept by month. A
+ * daily record with a `month` column too keeps its own days and its holds of
+ * days: its first day may fall on a 1st, so its first row alone cannot tell.
  */
 export function holdsOf(rows) {
     const first = Array.isArray(rows) && rows.length ? rows[0] : null;
     const keys = first && first.score ? Object.keys(first.score) : [];
     const has = (hold) => keys.some((key) => key.endsWith(`_${holdKey(hold.days)}`));
 
-    if (first && first.month) {
+    if (first && rows.every((row) => Boolean(row.month) && row.month === row.day)) {
         return MONTH_HOLDS.filter((hold) => hold.days === ONE_MONTH || has(hold));
     }
 
