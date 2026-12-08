@@ -1786,14 +1786,26 @@ describe('ratesVerdict (#350)', () => {
         expect(ratesVerdict(nights('better', 'level', 'level'))).toBe('The rates helped on 1 of the 3 nights tested both ways, and made no difference on 2.');
     });
 
-    it('says no more where the rates helped on every night', () => {
-        expect(ratesVerdict(nights('better', 'better'))).toBe('The rates helped on 2 of the 2 nights tested both ways.');
+    it('says what the rates did on all the nights, where every night tested both ways went one way', () => {
+        expect(ratesVerdict(nights('better', 'better', null, 'better', 'better'))).toBe('The rates helped on all 4 nights tested both ways.');
+        expect(ratesVerdict(nights('worse', 'worse', 'worse', 'worse'))).toBe('The rates hurt on all 4 nights tested both ways.');
+        expect(ratesVerdict(nights('level', 'level', 'level'))).toBe('The rates made no difference on all 3 nights tested both ways.');
+    });
+
+    it('says both nights, where two were tested both ways and went one way', () => {
+        expect(ratesVerdict(nights('better', 'better'))).toBe('The rates helped on both nights tested both ways.');
+        expect(ratesVerdict(nights(null, 'worse', 'worse'))).toBe('The rates hurt on both nights tested both ways.');
     });
 
     it('says what the rates did on the one night tested both ways, where one alone was', () => {
         expect(ratesVerdict(nights('better', null))).toBe('The rates helped on the one night tested both ways.');
         expect(ratesVerdict(nights('worse'))).toBe('The rates hurt on the one night tested both ways.');
         expect(ratesVerdict(nights(null, 'level'))).toBe('The rates made no difference on the one night tested both ways.');
+    });
+
+    it('says nothing where no night was tested both ways', () => {
+        expect(ratesVerdict(nights(null, null))).toBe('');
+        expect(ratesVerdict([])).toBe('');
     });
 });
 
@@ -1830,6 +1842,13 @@ describe('the card with and without the rates (#350)', () => {
         expect(items.map((item) => item.textContent)).toEqual(['The rates helped: better with them', 'The rates hurt: worse with them']);
         expect(items[0].querySelector('rect')).toHaveAttribute('fill', colors.better);
         expect(items[1].querySelector('rect')).toHaveAttribute('fill', colors.worse);
+    });
+
+    it('says over its chart that the rates hurt on all its nights, where they hurt on every one', () => {
+        const { container } = drawRates({ rows: ratesHistory([-0.003, -0.002, -0.001, -0.004]) });
+
+        expect(container.querySelector('.model-rates-test-verdict')).toHaveTextContent(/^The rates hurt on all 4 nights tested both ways\.$/);
+        expect(container.querySelectorAll('.model-rates-bar-better')).toHaveLength(0);
     });
 
     it('draws a bar a night tested both ways, as tall as its difference: up in better\'s blue where the rates helped, down in worse\'s red where they hurt', () => {
