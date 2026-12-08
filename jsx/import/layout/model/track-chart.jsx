@@ -1396,8 +1396,9 @@ export function againstPoints(rows, twinRows, history, score, hold = null, days 
  * what the Against card says over its charts (#350): on how many of the last
  * `days` scored days predicted with the rates this model beat its twin, `twin`,
  * and by how much on average -- 'Beat tables-gnn on 13 of the last 20 scored
- * days, by 0.002 on average.' -- or on how many of all of them, until there are
- * more than `days`. Null where no day was predicted with the rates.
+ * days, by 0.002 on average.' once there are `days` of them, and on how many of
+ * all of them while there are fewer. Null where no day was predicted with the
+ * rates.
  */
 export function againstVerdict(points, twin, score, days = WINDOW, task = null) {
     const read = points.filter((point) => point.rates);
@@ -1410,7 +1411,7 @@ export function againstVerdict(points, twin, score, days = WINDOW, task = null) 
     const wins = counted.filter((point) => point.stands === 'better').length;
     const average = counted.reduce((sum, point) => sum + point.gap, 0) / counted.length;
     const size = formatGap(average, score, task);
-    const of = read.length > days
+    const of = read.length >= days
         ? `the last ${days} scored days`
         : `its ${counted.length} scored ${counted.length === 1 ? 'day' : 'days'} so far`;
     const tail = {
@@ -1540,7 +1541,7 @@ export function AgainstCard({ name, twin, rows, twinRows, history, score, hold =
                 </div>
                 {folds.against
                     ? null
-                    : <p className='model-card-sub'>{`${name} is ${twin} with the rates added. Here are both models’ published predictions, scored on the same days.`}</p>}
+                    : <p className='model-card-sub'>{`${name} is ${twin} with the rates added. Both are scored on the same days.`}</p>}
             </div>
             {folds.against ? null : body}
         </section>
@@ -1561,6 +1562,11 @@ export function AgainstCard({ name, twin, rows, twinRows, history, score, hold =
         return card(<p className='model-track-none'>No scored day was predicted with the rates yet.</p>);
     }
 
+    //
+    // the last `days` days predicted with the rates tinted behind the bars only
+    // once some such day falls outside them: until then the days counted are
+    // every day not shaded as before the rates
+    //
     const read = points.filter((point) => point.rates);
     const windowed = read.length > days;
     const before = beforeRuns(points);
@@ -1662,7 +1668,7 @@ export function AgainstCard({ name, twin, rows, twinRows, history, score, hold =
                     { key: 'theirs', kind: 'line', color: colors.muted, label: <span className='model-legend-name'>{twin}</span> },
                     ...(before.length ? [{ key: 'before', kind: 'band', color: colors.muted, label: 'Before the rates' }] : []),
                 ]}
-                note={`Each line is the last ${days} days’ average, as in the track record. ${axisNote(score)}`}
+                note={`Each line is the average of the last ${days} days both were scored. ${axisNote(score)}`}
             />
             <ClickAwayListener onClickAway={popup.away('against')}>
                 <div
