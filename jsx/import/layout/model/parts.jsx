@@ -4,7 +4,8 @@
  * a note on its name (#311), how a score stands against the baseline's, a model's
  * status, its bell (#255), the marks a legend and a panel share, the panel under a
  * chart that holds a day's numbers (#251), and the table every chart can be read
- * as instead.
+ * as instead. From #350 the hold picker offers a home-values model's 1, 3 and 12
+ * months too, and its gaps print to 4 places.
  *
  * Note: a series' color is only ever a mark's -- a line, a dot, a bar or a swatch
  *       -- and the words beside it are the page's own text. A name written in its
@@ -22,11 +23,13 @@ import {
     COMBINED,
     DEFAULT_SCORE,
     HOLDS,
+    MONTH_HOLDS,
     SCORES,
     SCORING_OPACITY,
     betterBy,
     formatGap,
     formatScore,
+    isMonthHold,
     scoreOf,
     standing,
     statusOf,
@@ -117,13 +120,20 @@ ScorePicker.propTypes = {
     disabled: PropTypes.arrayOf(PropTypes.string),
 };
 
+//
+// a hold as a picker is handed it and hands it up: its number of days,
+// COMBINED, or a home-values model's month hold by its key, '3m' (#350)
+//
+const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED].concat(MONTH_HOLDS.map((each) => each.days)))]);
+
 /**
  * how long a model's picks are held, beside the score picker (#279): the holds
  * it has, `holds` -- see scores.js's holdsOf and listedHolds -- an options
- * model's three, and from format 5 a stock model's and Combined (#300). It
- * hands a hold up as its number of days, or as COMBINED. Those `disabled` have
- * no result yet, and are offered grayed out until one comes in (#300) -- see
- * scores.js's emptyHolds. With a `note`, its name has the info icon after it
+ * model's three, and from format 5 a stock model's and Combined (#300), or a
+ * home-values model's 1, 3 and 12 months (#350). It hands a hold up as its
+ * number of days, as COMBINED, or as a month hold's key, '3m'. Those `disabled`
+ * have no result yet, and are offered grayed out until one comes in (#300) --
+ * see scores.js's emptyHolds. With a `note`, its name has the info icon after it
  * (#311) -- see scores.js's holdNote.
  */
 export function HoldPicker({ hold, onHold, holds = HOLDS, disabled = [], note = null }) {
@@ -133,7 +143,7 @@ export function HoldPicker({ hold, onHold, holds = HOLDS, disabled = [], note = 
             name='Hold'
             choices={holds.map((each) => ({ key: String(each.days), label: each.label }))}
             chosen={String(hold)}
-            onChoose={(key) => onHold(key === COMBINED ? COMBINED : Number(key))}
+            onChoose={(key) => onHold(key === COMBINED || isMonthHold(key) ? key : Number(key))}
             disabled={disabled.map(String)}
             note={note}
         />
@@ -141,13 +151,13 @@ export function HoldPicker({ hold, onHold, holds = HOLDS, disabled = [], note = 
 }
 
 HoldPicker.propTypes = {
-    hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED])]).isRequired,
+    hold: HOLD.isRequired,
     onHold: PropTypes.func.isRequired,
     holds: PropTypes.arrayOf(PropTypes.shape({
-        days: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED])]).isRequired,
+        days: HOLD.isRequired,
         label: PropTypes.string.isRequired,
     })),
-    disabled: PropTypes.arrayOf(PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED])])),
+    disabled: PropTypes.arrayOf(HOLD),
     note: PropTypes.string,
 };
 
@@ -161,10 +171,11 @@ HoldPicker.propTypes = {
  *
  * `than` follows the word, and is left off where the gaps stand side by side,
  * '▼ 0.013 worse'; `level` is said where the two print alike. Nothing where
- * there is no gap.
+ * there is no gap. For a home-values `task` or model, loss's gap prints, and is
+ * judged level, to 4 places (#350): '▲ 0.0009 better than no change'.
  */
-export function gapWords(gap, key, than = ' than baseline', level = 'level with baseline') {
-    const stands = standing(gap, key);
+export function gapWords(gap, key, than = ' than baseline', level = 'level with baseline', task = null) {
+    const stands = standing(gap, key, task);
 
     if (gap === null) {
         return '';
@@ -177,7 +188,7 @@ export function gapWords(gap, key, than = ' than baseline', level = 'level with 
     return (
         <>
             <span className='model-gap-arrow'>{stands === 'better' ? '▲' : '▼'}</span>
-            {` ${formatGap(gap, key)} ${stands}${than}`}
+            {` ${formatGap(gap, key, task)} ${stands}${than}`}
         </>
     );
 }
@@ -196,8 +207,9 @@ export function partGap(part) {
 
 /**
  * a model's status: Live, New with how far it is through the days it needs,
- * 'New · day 5 of 20' (#293), Behind baseline while its live version is down
- * (#263), or Retired.
+ * 'New · day 5 of 20' (#293) -- a home-values model's months, 'New · month 5 of
+ * 12' (#350) -- Behind baseline while its live version is down (#263), or
+ * Retired.
  */
 export function StatusPill({ model }) {
     return (
