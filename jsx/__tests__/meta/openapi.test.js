@@ -725,6 +725,250 @@ describe('model.json, loss\'s three parts (#265)', () => {
     );
 });
 
+//
+// formats 11 and 12 (#350): why an attempt went live or was kept back; a
+// home-values model, which counts months where the others count days; and the
+// rates models' rates. Each format 12 example is held to what the data will
+// have, and the Model API page to what the issue says it adds
+//
+describe('model.json, formats 11 and 12 (#350)', () => {
+    const operation = documentOf('model').paths['/model'].get;
+    const media = operation.responses['200'].content['application/json'];
+    const said = operation.responses['200'].description;
+    const listing = media.schema.properties.report.anyOf[0];
+    const model = listing.properties.models.items;
+    const live = model.properties.live;
+    const page = fs.readFileSync(path.join(OPENAPI, '..', 'model.md'), 'utf8');
+    const flat = (text) => text.replace(/\s+/g, ' ');
+    const report = media.examples['list-format-12'].value.report;
+    const named = (name) => report.models.find((each) => each.name === name);
+    const headerOf = (example) => media.examples[example].value.report.split('\n')[0].split(',');
+    const rowsOf = (example) => csvRowsOf(media.examples[example].value.report);
+    const LOSSES = ['loss', 'baseline_loss', 'no_change_loss', 'carried_loss'];
+    const NO_RATES = ['no_rates_loss', 'no_rates_auc_up', 'no_rates_auc_beats', 'no_rates_acc_up'];
+
+    //
+    // the month `n` months after `month`, each written YYYY-MM-01
+    //
+    function monthsAfter(month, n) {
+        const [year, at] = month.split('-').map(Number);
+        const months = year * 12 + at - 1 + n;
+
+        return `${Math.floor(months / 12)}-${String((months % 12) + 1).padStart(2, '0')}-01`;
+    }
+
+    //
+    // the better of the two simple guesses, on a row's hold that has a loss
+    //
+    function betterGuess(row, end) {
+        return Math.min(Number(row[`no_change_loss${end}`]), Number(row[`carried_loss${end}`]));
+    }
+
+    it('names formats 11 and 12, and what each added', () => {
+        const listed = listing.properties.format_version.description;
+
+        expect(listed).toMatch(/11: a history's reason, and live's held_out's: why an attempt went live or was kept back/);
+        expect(listed).toMatch(/12: the home-values task, home-values, and its model's listing entry and reports by month/);
+        expect(listed).toMatch(/a rates model's rates in the listing, and rates and no_rates_<score> in its history/);
+        expect(page).toMatch(/\| 11 \| a history's `reason`, and `live`'s `held_out`'s/);
+        expect(page).toMatch(/\| 12 \| the home-values task, `home-values`/);
+    });
+
+    it('names each reason an attempt went live or was kept back, and what the rule before format 11 decided', () => {
+        const reason = live.properties.held_out.properties.reason;
+
+        expect(said).toMatch(/From format 11, reason, after went_live: why the attempt went live or was kept back\./);
+        expect(said).toMatch(/same_for_every_stock: it was kept back, though ahead of the baseline, for giving every stock the same answer\./);
+        expect(said).toMatch(/From format 12, same_for_every_zip: a home-values model's kept back/);
+        expect(said).toMatch(/ahead_of_live, it went live for beating the live version, not the baseline; behind_live, it was kept back for losing to the live version, though ahead of the baseline; or first/);
+        ['ahead_of_baseline', 'behind_baseline', 'same_for_every_stock', 'same_for_every_zip', 'ahead_of_live', 'behind_live']
+            .forEach((each) => expect({ each, page: page.includes(`| \`${each}\` |`) || page.includes(`\`${each}\`, it`) }).toEqual({ each, page: true }));
+        expect(reason.enum).toEqual(['ahead_of_baseline', 'ahead_of_live', 'first']);
+        expect(reason.description).toMatch(/^From format 11/);
+        expect(live.properties.held_out.required).not.toContain('reason');
+    });
+
+    it('takes monthly as a live version\'s kind and a history\'s, a home-values model\'s monthly retrain', () => {
+        expect(live.properties.kind.enum).toEqual(['first', 'nightly', 'weekly', 'monthly']);
+        expect(said).toMatch(/kind, nightly for a nightly update or weekly for a weekly retrain, or from format 12, monthly, a home-values model's monthly retrain;/);
+        expect(flat(page)).toContain('`kind`, `nightly` for a nightly update or `weekly` for a weekly retrain, or from format 12, `monthly`');
+    });
+
+    it('documents a home-values model\'s holds in months, beside the others\' in days, and refuses a set of either that is not whole', () => {
+        const holds = model.properties.holds;
+        const [, months] = holds.anyOf;
+        const valid = ajv().compile(holds);
+        const hold = { days: 0, score: null, baseline: null };
+
+        expect(holds.anyOf).toHaveLength(2);
+        expect(months.required).toEqual(['1m', '3m', '12m']);
+        expect(Object.keys(months.properties)).toEqual(['1m', '3m', '12m']);
+        Object.values(months.properties).forEach((each) => expect(each.required).toEqual(['days', 'score', 'baseline']));
+        expect(months.properties['3m'].description).toMatch(/once January 2027 counts, from Feb 20, 2027/);
+        expect(months.properties['12m'].description).toMatch(/once October 2027 counts, from Nov 20, 2027/);
+        expect(valid({ '1m': hold, '3m': hold, '12m': hold })).toBe(true);
+        expect(valid({ '1d': hold, '5d': hold, '20d': hold })).toBe(true);
+        expect(valid({ '1m': hold, '3m': hold })).toBe(false);
+        expect(flat(page)).toContain('Here `m` means months, unlike the 5-minute task\'s `5m`, `15m` and `30m`');
+    });
+
+    it('documents a rates model\'s rates, left out until its live version reads them, with the credit for each source', () => {
+        const rates = model.properties.rates;
+        const rate = rates.properties.rates.items;
+
+        expect(model.required).not.toContain('rates');
+        expect(rates.required).toEqual(['day', 'rates']);
+        expect(rate.required).toEqual(['series', 'level', 'change_1w', 'change_4w', 'date']);
+        expect(rate.properties.series.enum).toEqual(['apor_30y', 'apor_15y', 'prime']);
+        expect(rates.description).toMatch(/Left out until the model's live version reads the rates\. Mortgage rates: the CFPB\. Prime rate: the Federal Reserve\.$/);
+        expect(page).toContain('Mortgage rates: the CFPB. Prime rate: the Federal Reserve.');
+    });
+
+    it('names each rates model\'s no_rates_ columns, and a home-values model\'s columns in its history and its track record', () => {
+        [...NO_RATES, 'no_rates_profit_auc', 'no_rates_top10_gain', 'no_rates_top10_wins'].forEach((column) => {
+            expect({ column, said: said.includes(column), page: page.includes(`\`${column}\``) }).toEqual({ column, said: true, page: true });
+        });
+        expect(said).toContain('Its columns are day, month, kind, went_live, reason, attempt, held_out_months, training_months, studied_months, stopping_months, started, training_seconds, total_seconds, zips, zips_3m and zips_12m');
+        expect(said).toContain('Its columns are month, as YYYY-MM-01; version; zips');
+        expect(said).toMatch(/Its averages are over its latest 12 scored months, whatever average_days says/);
+        ['held_out_months', 'training_months', 'studied_months', 'stopping_months', 'zips_3m', 'no_change_loss', 'carried_loss']
+            .forEach((column) => expect({ column, page: page.includes(`\`${column}\``) }).toEqual({ column, page: true }));
+    });
+
+    it('shows a format 12 listing: Home values first, tables-housing by month before its first scored one, and the rates beside a model that reads none', () => {
+        const ids = report.tasks.map((task) => task.id);
+        const housing = named('tables-housing');
+        const rated = named('tables-gnn-rates');
+
+        expect(report.format_version).toBe(12);
+        expect(ids).toEqual([...ids].sort());
+        expect(report.tasks[0]).toMatchObject({ id: 'home-values', name: 'Home values', scores: ['loss'] });
+        expect(housing).toMatchObject({ task: 'home-values', scored_days: 0, score: null, baseline: null, down: null, behind: [] });
+        expect(housing.live).toMatchObject({ kind: 'first', fine_tune: null, days: { last: '2026-06-01' } });
+        expect(housing.live.held_out.days).toEqual(['2026-07-01', '2026-08-01', '2026-09-01']);
+        expect(Object.keys(housing.holds)).toEqual(['1m', '3m', '12m']);
+        Object.values(housing.holds).forEach((hold) => expect(hold).toEqual({ days: 0, score: null, baseline: null }));
+        expect(rated.rates.day).toBe('2026-12-04');
+        expect(rated.rates.rates.map((rate) => rate.series)).toEqual(['apor_30y', 'apor_15y', 'prime']);
+        expect(rated.rates.rates[0]).toEqual({ series: 'apor_30y', level: 6.08, change_1w: -0.04, change_4w: -0.13, date: '2026-11-30' });
+        expect(rated.rates.rates[2].date).toBe('2026-12-02');
+        expect(named('tables-gnn')).not.toHaveProperty('rates');
+    });
+
+    it('shows tables-gnn-rates\' history: rates after the second run\'s columns, and its scores without them exactly where it reads them', () => {
+        const header = headerOf('rates-history');
+        const rows = rowsOf('rates-history');
+
+        expect(header.indexOf('rates')).toBe(header.indexOf('stopping_again_loss') + 1);
+        expect(header.slice(-4)).toEqual(NO_RATES);
+        expect(rows.map((row) => row.rates)).toEqual(['false', 'false', 'false', 'true', 'true', 'true', 'true', 'true', 'true']);
+        rows.forEach((row) => {
+            const ahead = Number(row.baseline_loss) - Number(row.attempt_loss) >= 0.0005;
+
+            NO_RATES.forEach((column) => expect({ day: row.day, column, empty: row[column] === '' }).toEqual({ day: row.day, column, empty: row.rates === 'false' }));
+            expect({ day: row.day, live: row.went_live === 'true' }).toEqual({ day: row.day, live: row.reason === 'ahead_of_baseline' });
+            expect({ day: row.day, ahead }).toEqual({ day: row.day, ahead: ['ahead_of_baseline', 'same_for_every_stock'].includes(row.reason) });
+            ['attempt_', 'live_', 'baseline_'].filter((prefix) => row[`${prefix}loss`]).forEach((prefix) => {
+                const parts = ['up_log_loss', 'beats_log_loss', 'move_pinball'].reduce((total, part) => total + Number(row[`${prefix}${part}`]), 0);
+
+                expect({ day: row.day, prefix, gap: Math.abs(parts - Number(row[`${prefix}loss`])) < 0.00005 }).toEqual({ day: row.day, prefix, gap: true });
+            });
+        });
+    });
+
+    it('matches tables-gnn-rates\' live version in the listing to the night it went live', () => {
+        const rows = rowsOf('rates-history');
+        const night = rows.filter((row) => row.went_live === 'true').pop();
+        const rated = named('tables-gnn-rates');
+        const trained = new Set([...night.studied_days.split(' '), ...night.trained_again_days.split(' ')]);
+
+        expect(rated.attempts).toEqual({ total: rows.length, went_live: rows.filter((row) => row.went_live === 'true').length });
+        expect(rated.live).toMatchObject({ since: night.day, kind: night.kind });
+        expect(rated.live.days).toEqual({ training: trained.size, stopping: 0, first: [...trained].sort()[0], last: [...trained].sort().pop() });
+        expect(rated.live.held_out).toEqual({
+            days: night.held_out_days.split(' '),
+            loss: Number(night.attempt_loss),
+            replaced_loss: Number(night.live_loss),
+            baseline_loss: Number(night.baseline_loss),
+            reason: night.reason,
+        });
+    });
+
+    it('shows tables-housing\'s history: a monthly retrain each month, tested on the 3 months before its own, kept back unless it beats the better simple guess', () => {
+        const rows = rowsOf('housing-history');
+        const COLUMNS = [
+            'day', 'month', 'kind', 'went_live', 'reason', 'attempt', 'held_out_months', 'training_months', 'studied_months',
+            'stopping_months', 'started', 'training_seconds', 'total_seconds', 'zips', 'zips_3m', 'zips_12m',
+        ];
+        const SCORED = ['', '_3m', '_12m'].flatMap((end) => ['attempt', 'live', 'baseline', 'no_change', 'carried'].map((side) => `${side}_loss${end}`));
+
+        expect(headerOf('housing-history').slice(0, COLUMNS.length)).toEqual(COLUMNS);
+        expect(headerOf('housing-history').slice(COLUMNS.length).sort()).toEqual([...SCORED].sort());
+        expect(rows[0]).toMatchObject({ day: '2026-11-20', month: '2026-10-01', live_loss: '', reason: 'ahead_of_baseline' });
+        expect(rows.map((row) => row.reason)).toContain('same_for_every_zip');
+        rows.forEach((row) => {
+            const studied = row.studied_months.split(' ');
+
+            expect(row).toMatchObject({
+                kind: 'monthly',
+                attempt: `${row.day.replace(/-/g, '')}_tables-housing`,
+                held_out_months: [-3, -2, -1].map((n) => monthsAfter(row.month, n)).join(' '),
+                stopping_months: [-6, -5, -4].map((n) => monthsAfter(row.month, n)).join(' '),
+                zips_12m: '',
+            });
+            expect(studied.pop()).toBe(monthsAfter(row.month, -7));
+            expect(Number(row.training_months)).toBe(row.studied_months.split(' ').length + 3);
+            expect(row.day >= `${monthsAfter(row.month, 1).slice(0, 8)}20`).toBe(true);
+            expect({ day: row.day, live: row.went_live === 'true' }).toEqual({ day: row.day, live: row.reason === 'ahead_of_baseline' });
+            expect({ day: row.day, beat: Number(row.attempt_loss) < Number(row.baseline_loss) }).toEqual({ day: row.day, beat: row.reason !== 'behind_baseline' });
+            ['', '_3m'].forEach((end) => expect(Number(row[`baseline_loss${end}`])).toBe(betterGuess(row, end)));
+            ['attempt', 'live', 'baseline', 'no_change', 'carried'].forEach((side) => expect(row[`${side}_loss_12m`]).toBe(''));
+        });
+    });
+
+    it('shows tables-housing\'s track record by month: October 2026 on, each month\'s version the one in charge, the 3-month hold\'s in for the oldest three', () => {
+        const rows = rowsOf('housing-track-record');
+        const retrains = rowsOf('housing-history');
+
+        expect(headerOf('housing-track-record')).toEqual(['month', 'version', ...['', '_3m', '_12m'].flatMap((end) => [`zips${end}`, ...LOSSES.map((loss) => `${loss}${end}`)])]);
+        expect(rows.map((row) => row.month)).toEqual(['2026-10-01', '2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01']);
+        expect(rows.map((row) => Boolean(row.loss_3m))).toEqual([true, true, true, false, false]);
+        expect(rows[rows.length - 1]).toMatchObject({ month: '2027-02-01', zips: '26418' });
+        rows.forEach((row) => {
+            const charge = retrains.filter((retrain) => retrain.went_live === 'true' && retrain.month <= row.month).pop();
+
+            expect({ month: row.month, version: row.version }).toEqual({ month: row.month, version: charge.attempt });
+            ['', '_3m'].filter((end) => row[`loss${end}`]).forEach((end) => expect(Number(row[`baseline_loss${end}`])).toBe(betterGuess(row, end)));
+            ['zips_12m', ...LOSSES.map((loss) => `${loss}_12m`)].forEach((column) => expect(row[column]).toBe(''));
+        });
+    });
+
+    it('documents a home-values model\'s predictions for signed-in readers: its columns, no Ticker, and a 404 before its first', () => {
+        const section = page.slice(page.indexOf('### A home-values model\'s predictions'), page.indexOf('## Errors'));
+        const COLUMNS = ['day', 'month', 'zip', 'city', 'county', 'metro', 'state', 'value', 'last_change', 'predicted_1m', 'predicted_3m', 'predicted_12m'];
+
+        expect(section).toMatch(/^### A home-values model's predictions\n/);
+        COLUMNS.forEach((column) => expect(section).toContain(`\`${column}\``));
+        expect(section).toContain(`\n${COLUMNS.join(',')}\n`);
+        expect(section).toContain(',"Boston-Cambridge-Newton, MA-NH",');
+        expect(section).toMatch(/\n2026-12-21,2026-11-01,0\d{4},/);
+        expect(flat(section)).toContain('with no `Ticker`: `Model=tables-housing&Report=picks`');
+        expect(section).toMatch(/\| 404 \| .*; or a home-values model before its first prediction \|/);
+        expect(section).toContain('Home values: housing market');
+        expect(operation.parameters.find((each) => each.name === 'Report').schema.enum).toEqual(['summary', 'history', 'track-record']);
+    });
+
+    it('starts each example\'s summary with what sets it apart, as a closed list of examples shows about its first 25 characters', () => {
+        const starts = Object.values(media.examples).map((each) => each.summary.slice(0, 25));
+
+        expect(new Set(starts).size).toBe(starts.length);
+        expect(media.examples['list-format-12'].summary).toMatch(/^Format 12 listing: /);
+        expect(media.examples['rates-history'].summary).toMatch(/^tables-gnn-rates history: /);
+        expect(media.examples['housing-history'].summary).toMatch(/^tables-housing history: /);
+        expect(media.examples['housing-track-record'].summary).toMatch(/^tables-housing track record: /);
+    });
+});
+
 describe('knowledge-graph.json, the two lists a night adds to (#269)', () => {
     const paths = documentOf('knowledge-graph').paths;
 
