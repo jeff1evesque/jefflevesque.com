@@ -628,11 +628,14 @@ export default () => {
     }
 
     //
-    // a csv line's cells. A cell that holds a comma or a quote is quoted, as a
-    // csv writer quotes one (#350): splitting the line on its commas cuts such a
-    // cell in pieces, so they are joined back until its quotes pair up -- the
-    // two around it, and two for each quote inside it -- and the cell is read
-    // whole. A line with no quote splits on every comma, as before
+    // a csv line's cells, read as python's csv module reads them (#350). A cell
+    // whose first character is a quote is quoted, as a csv writer quotes one
+    // that holds a comma or a quote: it is read up to the quote that closes it,
+    // commas and all, each two quotes in a row inside it read as one, and on
+    // to the next comma as written. A quote anywhere else is a character like
+    // any other, so a cell that holds one but is not quoted reads as it did,
+    // and a quote that is never closed holds the rest of the line. A line with
+    // no quote splits on every comma, as before
     //
     function cellsOf(line) {
         if (line.indexOf('"') < 0) {
@@ -640,58 +643,71 @@ export default () => {
         }
 
         const cells = [];
-        let cell = null;
+        let cell = '';
+        let start = 0;
+        let quoted = false;
 
-        line.split(',').forEach(function (piece) {
-            cell = cell === null ? piece : cell + ',' + piece;
+        for (let at = 0; at < line.length; at += 1) {
+            const char = line.charAt(at);
 
-            if (cell.split('"').length % 2 === 1) {
-                cells.push(unquoted(cell));
-                cell = null;
+            if (quoted && char === '"' && line.charAt(at + 1) === '"') {
+                cell += '"';
+                at += 1;
+            } else if (quoted && char === '"') {
+                quoted = false;
+            } else if (quoted) {
+                cell += char;
+            } else if (char === ',') {
+                cells.push(cell);
+                cell = '';
+                start = at + 1;
+            } else if (char === '"' && at === start) {
+                quoted = true;
+            } else {
+                cell += char;
             }
-        });
-
-        //
-        // a quote that is never closed holds the rest of the line, as written
-        //
-        if (cell !== null) {
-            cells.push(cell);
         }
+
+        cells.push(cell);
 
         return cells;
     }
 
     //
-    // a quoted cell's text: what is inside the quotes around it, each two
-    // quotes in a row read as one. A cell that is not quoted is as it is
-    //
-    function unquoted(cell) {
-        const quoted = /^\s*"(.*)"\s*$/.exec(cell);
-
-        return quoted ? quoted[1].replace(/""/g, '"') : cell;
-    }
-
-    //
-    // whether a report goes by month, as a home-values model's track record does
-    // from format 12 (#350): its header names a `month` and no `day`
+    // whether a track record goes by month, as a home-values model's does from
+    // format 12 (#350): its header names a `month` and no `day`. Only a track
+    // record does: a history goes by day, whatever its header names
     //
     function byMonth(rows) {
         return rows.length > 0 && has(rows[0], 'month') && !has(rows[0], 'day');
     }
 
     //
-    // one row per day, oldest first. A day written twice keeps the later row, as
-    // a rerun night writes its day again. A report that goes by month has one
-    // row per month instead, each keyed by its `month`, read as a day (#350)
+    // whether a day is one on the calendar. '2026-13-01' and '2026-02-30' are
+    // written as days, but a date made of the first is invalid, and of the
+    // second is invalid in one browser and the 2nd of March in another; a day
+    // a row is keyed on goes into such a date -- see testedOn
     //
-    function byDay(rows, read) {
-        const key = byMonth(rows) ? 'month' : 'day';
+    function onCalendar(day) {
+        const at = new Date(day + 'T12:00:00Z');
+
+        return isFinite(at.getTime()) && at.toISOString().slice(0, 10) === day;
+    }
+
+    //
+    // one row per day, oldest first, each keyed by its `key` column: `day`, or
+    // a track record's `month`, read as a day (#350) -- see byMonth. A day
+    // written twice keeps the later row, as a rerun night writes its day again,
+    // and a row whose day is not on the calendar is passed over, as is one with
+    // no day
+    //
+    function byDay(rows, read, key) {
         const days = {};
 
         rows.forEach(function (row) {
             const day = dayOf(row[key]);
 
-            if (day) {
+            if (day && onCalendar(day)) {
                 days[day] = read(row, day);
             }
         });
@@ -936,7 +952,7 @@ export default () => {
             });
 
             return withScores(night, row, ['no_rates'].concat(GUESSES));
-        });
+        }, 'day');
         let tookOver = null;
         let tunedOver = false;
 
@@ -1134,7 +1150,8 @@ export default () => {
     //
     function trackRecord(csv, averageDays) {
         const written = rowsOf(csv);
-        const averageOver = byMonth(written) ? MONTHS : averageDays;
+        const monthly = byMonth(written);
+        const averageOver = monthly ? MONTHS : averageDays;
         const rows = byDay(written, function (row, day) {
             const scored = {
                 day: day,
@@ -1154,7 +1171,7 @@ export default () => {
             });
 
             return withScores(scored, row, GUESSES);
-        });
+        }, monthly ? 'month' : 'day');
 
         //
         // the days each hold has its result on so far, oldest first
