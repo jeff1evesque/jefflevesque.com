@@ -631,15 +631,13 @@ NightPanel.propTypes = {
 
 //
 // a home-values model's attempts card (#350): its title, and the line under
-// it, which says what an attempt is, what it's tested on, when its new version
-// goes live, and how to see which months it used
+// it, which says what an attempt is, what it's tested on, and how to see which
+// months it used
 //
 export const MONTH_TITLE = 'Attempts by month';
 
-export const MONTH_ABOUT = 'Once a month, on the first nightly run after a new month of home values counts (from the 20th of the month '
-    + 'after it), the trainer builds a new version from scratch. It tests it on the newest 3 months whose 1-month change is known, which '
-    + 'it never trained on. The new version goes live if its loss there is lower than both simple guesses’. Other nights it does nothing. '
-    + 'Lower is better. Pick a month to see which months its attempt used.';
+export const MONTH_ABOUT = 'One attempt a month, built from scratch on the first nightly run after a month of home values counts. '
+    + 'Each is tested on the newest 3 months whose 1-month change is known. Lower is better. Pick a month to see which months it used.';
 
 //
 // the task the card prints its losses for, where the page hands it none: its
