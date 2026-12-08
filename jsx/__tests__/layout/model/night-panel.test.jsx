@@ -35,7 +35,14 @@ import NightPanel, {
 } from '../../../import/layout/model/night-panel.jsx';
 import { attemptPoints } from '../../../import/layout/model/attempts-chart.jsx';
 import { readLayout } from '../../../import/general/layout-preference.js';
-import { historyOf, ptGnnHistory, ptOptionsHistory, timedHistoryOf } from '../../../test-support/model-fixtures.js';
+import {
+    HOUSING_TASK,
+    historyOf,
+    housingHistoryOf,
+    ptGnnHistory,
+    ptOptionsHistory,
+    timedHistoryOf,
+} from '../../../test-support/model-fixtures.js';
 
 //
 // pt-options' nights on `score`: its first version, Oct 21, its Oct 26 night,
@@ -84,71 +91,15 @@ function monthsFrom(first, count) {
 }
 
 //
-// the day after `day`, the morning a night's run is named for
-//
-function dayAfter(day) {
-    const next = new Date(`${day}T12:00:00Z`);
-
-    next.setUTCDate(next.getUTCDate() + 1);
-
-    return next.toISOString().slice(0, 10);
-}
-
-//
-// a monthly retrain from `month`'s values (#350), as the worker hands
-// tables-housing's history over: run on the night of `day` and named for the
-// morning after, its months listed as the trainer lists them -- the 3 before
-// its own held out, the 3 before those used to decide when to stop, and the
-// 120 before those trained on -- and its 1-month losses on its test months: the
-// new version's, the version in charge's, no change's and carried forward's
-//
-function retrainOf(month, day, [attempt, live, none, carried], night = {}) {
-    const losses = (loss) => ({ loss: loss, loss_3m: null, loss_12m: null });
-
-    return {
-        day: day,
-        tested: dayAfter(day),
-        started: `${dayAfter(day)}T09:41:07+00:00`,
-        kind: 'monthly',
-        went_live: false,
-        reason: null,
-        version: `${day.replace(/-/g, '')}_tables-housing`,
-        month: month,
-        held_out_months: monthsFrom(monthShift(month, -3), 3),
-        stopping_months: monthsFrom(monthShift(month, -6), 3),
-        studied_months: monthsFrom(monthShift(month, -126), 120),
-        training_months: 123,
-        training_seconds: 1490.2,
-        total_seconds: 1602.8,
-        zips: 25712,
-        zips_3m: null,
-        zips_12m: null,
-        attempt: losses(attempt),
-        live: losses(live),
-        baseline: losses(Math.min(none, carried)),
-        no_change: losses(none),
-        carried: losses(carried),
-        from: null,
-        from_tuned: false,
-        charge: null,
-        ...night,
-    };
-}
-
-//
-// tables-housing's first four monthly retrains (#350): October 2026's values
-// made its first version, which went live, beating both simple guesses;
-// November's was kept back behind last month's change carried forward,
-// December's behind no change, and January 2027's, though it beat both, for
-// giving every ZIP code the same prediction
+// tables-housing's first four monthly retrains (#350), as the worker hands its
+// history over: October 2026's values made its first version, run on the night
+// of Mon Dec 7, which went live, beating both simple guesses; November's was
+// kept back behind last month's change carried forward, December's behind no
+// change, and January 2027's, though it beat both, for giving every ZIP code
+// the same prediction
 //
 function housingHistory() {
-    return [
-        retrainOf('2026-10-01', '2026-11-20', [0.0046, null, 0.0056, 0.0048], { went_live: true, reason: 'ahead_of_baseline' }),
-        retrainOf('2026-11-01', '2026-12-21', [0.0049, 0.0045, 0.0057, 0.0047], { reason: 'behind_baseline', charge: '2026-11-21' }),
-        retrainOf('2026-12-01', '2027-01-20', [0.0052, 0.0049, 0.005, 0.0051], { reason: 'behind_baseline', charge: '2026-11-21' }),
-        retrainOf('2027-01-01', '2027-02-22', [0.0046, 0.0047, 0.0062, 0.0048], { reason: 'same_for_every_zip', charge: '2026-11-21' }),
-    ];
+    return housingHistoryOf(['behind_carried', 'behind_no_change', 'same_for_every_zip']);
 }
 
 //
@@ -159,12 +110,7 @@ function monthlyNight(at) {
     return attemptPoints(housingHistory(), 'loss')[at];
 }
 
-//
-// the home-values task, as the listing names it
-//
-const HOME_VALUES_TASK = { id: 'home-values', name: 'Home values', description: '', scores: ['loss'] };
-
-function drawMonths(rows = housingHistory(), task = HOME_VALUES_TASK) {
+function drawMonths(rows = housingHistory(), task = HOUSING_TASK) {
     return render(<AttemptsByMonth rows={rows} task={task} />);
 }
 
@@ -306,7 +252,7 @@ describe('startedFrom', () => {
 
     it('says a monthly retrain was built from scratch, as every one is, whatever version came before it (#350)', () => {
         expect(startedFrom(monthlyNight(1))).toBe('Built from scratch.');
-        expect(startedFrom({ ...monthlyNight(1), from: '2026-11-21' })).toBe('Built from scratch.');
+        expect(startedFrom({ ...monthlyNight(1), from: '2026-12-08' })).toBe('Built from scratch.');
     });
 });
 
@@ -332,7 +278,7 @@ describe('startedNote (#336)', () => {
 
     it('notes that a monthly retrain started with new weights too, never with an earlier version\'s (#350)', () => {
         expect(startedNote(monthlyNight(1))).toBe(SCRATCH);
-        expect(startedNote({ ...monthlyNight(1), from: '2026-11-21', fromTuned: true })).toBe(SCRATCH);
+        expect(startedNote({ ...monthlyNight(1), from: '2026-12-08', fromTuned: true })).toBe(SCRATCH);
     });
 
     it('notes nothing for a nightly update with no version before it, as there is no line', () => {
@@ -893,7 +839,7 @@ describe('AttemptsByMonth (#350)', () => {
             ['Jan 2027', 'Tue Feb 23, 2027', 'Kept back', 'Same prediction for every ZIP code, so kept back though it beat both simple guesses.'],
             ['Dec 2026', 'Thu Jan 21, 2027', 'Kept back', 'Worse than no change.'],
             ['Nov 2026', 'Tue Dec 22, 2026', 'Kept back', 'Worse than carried forward.'],
-            ['Oct 2026', 'Sat Nov 21, 2026', 'Went live', 'Beat both simple guesses.'],
+            ['Oct 2026', 'Tue Dec 8, 2026', 'Went live', 'Beat both simple guesses.'],
         ]);
     });
 
@@ -901,9 +847,9 @@ describe('AttemptsByMonth (#350)', () => {
         const { container } = drawMonths();
 
         expect(rowsOf(container).map((row) => row.slice(4))).toEqual([
-            ['0.0046', '0.0047', '0.0062', '0.0048'],
+            ['0.0046', '0.0045', '0.0064', '0.0047'],
             ['0.0052', '0.0049', '0.0050', '0.0051'],
-            ['0.0049', '0.0045', '0.0057', '0.0047'],
+            ['0.0048', '0.0045', '0.0059', '0.0046'],
             ['0.0046', 'none yet', '0.0056', '0.0048'],
         ]);
         expect([...container.querySelectorAll('.model-month-table tbody td.model-month-num')]).toHaveLength(16);
@@ -926,12 +872,12 @@ describe('AttemptsByMonth (#350)', () => {
 
         const { container } = drawMonths(rows);
 
-        expect(rowsOf(container).map((row) => row[5])).toEqual(['0.0047', 'none yet', '0.0045', 'none yet']);
+        expect(rowsOf(container).map((row) => row[5])).toEqual(['0.0045', 'none yet', '0.0045', 'none yet']);
         rows[0] = { ...rows[0], went_live: true };
 
         const { container: again } = drawMonths(rows);
 
-        expect(rowsOf(again).map((row) => row[5])).toEqual(['0.0047', '–', '0.0045', 'none yet']);
+        expect(rowsOf(again).map((row) => row[5])).toEqual(['0.0045', '–', '0.0045', 'none yet']);
     });
 
     it('marks what came of each attempt in a pill of its own', () => {
@@ -975,7 +921,7 @@ describe('AttemptsByMonth (#350)', () => {
         expect(screen.getByRole('button', { name: 'Oct 2026' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('button', { name: 'Jan 2027' })).toHaveAttribute('aria-pressed', 'false');
         expect(container.querySelector('.model-month-picked th')).toHaveTextContent(/^Oct 2026$/);
-        expect(container.querySelector('.model-month-used-sub')).toHaveTextContent(/^Oct 2026’s values · ran Sat Nov 21, 2026 · went live$/);
+        expect(container.querySelector('.model-month-used-sub')).toHaveTextContent(/^Oct 2026’s values · ran Tue Dec 8, 2026 · went live$/);
         expect(strip).toHaveLength(13);
         expect(strip.map((cell) => cell.words)).toEqual([
             ['Oct', '2025'], ['Nov', '2025'], ['Dec', '2025'], ['Jan', '2026'], ['Feb', '2026'], ['Mar', '2026'], ['Apr', '2026'],
@@ -1052,10 +998,10 @@ describe('AttemptsByMonth (#350)', () => {
         const { container, rerender } = drawMonths();
 
         await pick('Nov 2026');
-        rerender(<AttemptsByMonth rows={housingHistory()} task={HOME_VALUES_TASK} />);
+        rerender(<AttemptsByMonth rows={housingHistory()} task={HOUSING_TASK} />);
 
         expect(container.querySelector('.model-month-used-sub')).toHaveTextContent(/^Nov 2026’s values/);
-        rerender(<AttemptsByMonth rows={housingHistory().filter((row) => row.month !== '2026-11-01')} task={HOME_VALUES_TASK} />);
+        rerender(<AttemptsByMonth rows={housingHistory().filter((row) => row.month !== '2026-11-01')} task={HOUSING_TASK} />);
 
         expect(container.querySelector('.model-month-used-sub')).toHaveTextContent(/^Jan 2027’s values/);
         expect(screen.getByRole('button', { name: 'Jan 2027' })).toHaveAttribute('aria-pressed', 'true');
@@ -1147,7 +1093,7 @@ describe('ranOn (#350)', () => {
 
 describe('monthsUsed (#350)', () => {
     it('gives the 13 months up to an attempt\'s month, oldest first, each of the first kind whose list names it', () => {
-        const months = monthsUsed(retrainOf('2027-02-01', '2027-03-22', [0.0046, 0.0047, 0.0062, 0.0048]));
+        const months = monthsUsed(housingHistoryOf(Array(4).fill('ahead_of_baseline'))[4]);
 
         expect(months.map((each) => each.month)).toEqual(monthsFrom('2026-02-01', 13));
         expect(months.map((each) => each.kind.key)).toEqual([
