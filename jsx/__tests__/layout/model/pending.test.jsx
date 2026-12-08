@@ -1,7 +1,9 @@
 /**
  * pending.test.jsx: what /model and a model's own page hold while the listing is
- * on its way (#274). See model.test.jsx and model-page.test.jsx for the pages
- * that draw these, and stylesheet.test.js for how they are laid out.
+ * on its way (#274), and the picks page and the ZIP page while their picks and
+ * predictions are (#290, #350). See model.test.jsx, model-page.test.jsx,
+ * picks-page.test.jsx and zips-page.test.jsx for the pages that draw these, and
+ * stylesheet.test.js for how they are laid out.
  */
 
 import React from 'react';
@@ -16,6 +18,7 @@ import {
     PendingRecord,
     PendingRow,
     PendingSummary,
+    PendingZips,
     STAGGER,
 } from '../../../import/layout/model/pending.jsx';
 
@@ -218,6 +221,69 @@ describe('PendingPicks (#290)', () => {
         expect(card.querySelector('h5')).toHaveTextContent(/^Top 10$/);
         expect(card.querySelectorAll('.model-card-sub .model-pending-line')).toHaveLength(1);
         expect(card.querySelectorAll('.model-picks-pending-rows > .model-pending-line')).toHaveLength(10);
+    });
+});
+
+describe('PendingZips (#350)', () => {
+    it('draws the ZIP page under its heading, hidden from a screen reader, with no control in it', () => {
+        const { container } = render(<PendingZips />);
+        const page = container.querySelector('.model-zips-pending');
+
+        expect(page).toHaveAttribute('aria-hidden', 'true');
+        expect(page.querySelectorAll('a, button, input, select, [tabindex]')).toHaveLength(0);
+    });
+
+    it('lays its parts out as the page does: the picker, the two cards side by side, the two lists, and By state', () => {
+        const { container } = render(<PendingZips />);
+
+        expect([...container.querySelector('.model-zips-pending').children].map((part) => part.className)).toEqual([
+            'model-controls',
+            'model-picks-summary model-zips-summary',
+            'model-zips-tops',
+            'model-card model-zips-states',
+        ]);
+    });
+
+    it('names the hold picker over a bar for each of its three holds, and a bar where a phone\'s menu will be', () => {
+        const { container } = render(<PendingZips />);
+        const picker = container.querySelector('.model-scores');
+
+        expect(picker).toHaveClass('model-holds', 'model-picker-pending');
+        expect(picker.querySelector('.model-control-label')).toHaveTextContent(/^Hold$/);
+        expect(picker.querySelectorAll('.model-score-buttons > .model-score-pending > .graph-pending-bar')).toHaveLength(3);
+        expect(picker.querySelectorAll('.model-score-menu .graph-pending-bar')).toHaveLength(1);
+    });
+
+    it('names the When card\'s three rows over bars, and titles the ZIP code\'s card over a bar where its box will be', () => {
+        const { container } = render(<PendingZips />);
+        const [when, card] = container.querySelector('.model-zips-summary').children;
+
+        expect(when).toHaveClass('model-stat', 'model-picks-when');
+        expect(textsOf(when, '.model-picks-when-name')).toEqual(['From', 'Made', 'To']);
+        expect(when.querySelectorAll('.model-picks-when-day > .graph-pending-bar')).toHaveLength(3);
+        expect(card).toHaveClass('model-card', 'model-zips-card');
+        expect(card.querySelector('h5')).toHaveTextContent(/^Look up a ZIP code$/);
+        expect(card.querySelector('.model-zips-box > .graph-pending-bar')).not.toBeNull();
+    });
+
+    it('titles the two lists and By state, each over a bar for its line and ten rows of bars', () => {
+        const { container } = render(<PendingZips />);
+        const cards = [...container.querySelectorAll('.model-zips-top, .model-zips-states')];
+
+        expect(cards.map((card) => card.querySelector('h5').textContent)).toEqual(['Rising most', 'Falling most', 'By state']);
+        cards.forEach((card) => {
+            expect(card.querySelectorAll('.model-card-sub .model-pending-line')).toHaveLength(1);
+            expect(card.querySelectorAll('.model-picks-pending-rows > .model-pending-line > .graph-pending-bar')).toHaveLength(10);
+        });
+    });
+
+    it('breathes each list\'s rows a beat apart, the second list\'s a beat after the first\'s', () => {
+        const { container } = render(<PendingZips />);
+        const [rising, falling] = [...container.querySelectorAll('.model-zips-top')]
+            .map((card) => [...card.querySelectorAll('.model-picks-pending-rows .graph-pending-bar')].map((bar) => parseInt(bar.style.animationDelay, 10)));
+
+        expect(rising[1] - rising[0]).toBe(STAGGER);
+        expect(falling[0] - rising[0]).toBe(STAGGER);
     });
 });
 
