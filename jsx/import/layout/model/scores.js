@@ -8,7 +8,13 @@
  * from format 5 a stock model's, with their average, Combined (#300). From
  * format 6 an attempt's fine-tuning counts in how long it took, and each night
  * is named for the morning its test ran (#318), the fine-tuning by that name
- * (#324).
+ * (#324). From format 12 a home-values model counts months where the others
+ * count days (#350): its holds are 1, 3 and 12 months -- see MONTH_HOLDS -- its
+ * results come in by month, its loss prints to 4 places beside a note of its
+ * own, and no other model is compared with it. A model that reads the rates is
+ * set beside the one named like it without `-rates`, on the days it read them
+ * -- see withoutRates -- and the next business day is when a day's prime rate is
+ * posted -- see nextBusinessDay.
  *
  * The api scores the stock models four ways, which a listing before format 3
  * gives every task:
@@ -37,12 +43,15 @@
  * Note: nothing here says how a model is built. The api serves scores, and an
  *       options model's picks, and so do the pages.
  *
- * Note: no task is named here. A task that trades options is told apart by the
- *       scores it names -- see tradesOptions -- so a new task is drawn from the
- *       listing alone.
+ * Note: no task is named here but home values (#350), whose models count months
+ *       -- see inMonths. Its one score, loss, could be a stock task's, so the
+ *       scores it names cannot tell it apart. A task that trades options is
+ *       told apart by the scores it names -- see tradesOptions -- so a new task
+ *       of days is drawn from the listing alone.
  */
 
 import { colors_categorical, themeColors } from '../../general/colors.js';
+import { federalHoliday } from '../../general/federal-holidays.js';
 
 //
 // each with the note its name carries wherever a page names it (#265): what it
@@ -81,6 +90,20 @@ export const SCORES = [
         note: 'The percent of stocks whose direction, up or down, was called right: higher is better.',
     },
 ];
+
+//
+// what loss is for a home-values model (#350), in place of the stock models'
+// note -- see noteOf: a log change averaged over the ZIP codes, set beside two
+// simple guesses rather than one baseline
+//
+export const HOME_LOSS_NOTE = 'Loss is how far the predicted change was from the real one, averaged over the ZIP codes, as a log change: 0.0042 means off by about 0.42% of the home value. Lower is better. The model’s loss is set beside two simple guesses: no change, and last month’s change carried forward.';
+
+//
+// where a home-values model's numbers come from, and the rates a rates model
+// reads (#350), as the pages credit them beside what they show
+//
+export const HOUSING_CREDIT = 'Home values: housing market';
+export const RATES_CREDIT = 'Mortgage rates: the CFPB. Prime rate: the Federal Reserve.';
 
 //
 // what each night's 10 best picks are, for a task of stocks and one of options,
@@ -191,6 +214,20 @@ export const DEFAULT_SCORE = 'loss';
 export const WINDOW = 20;
 
 //
+// the task whose models count months where the others count days (#350): Home
+// values, how each ZIP code's home value changes. It names loss alone, as a
+// stock task could, so it is known by its id -- see inMonths
+//
+export const HOME_VALUES = 'home-values';
+
+//
+// how many of a home-values model's scored months its scores average, and how
+// many it has to have before it is no longer New (#350): its latest 12, whatever
+// the listing's `average_days` -- see averageDays
+//
+export const MONTHS = 12;
+
+//
 // how many of the newest days each night's attempt and the live version are
 // scored on, held out of the attempt's training (#300): a model's page says so,
 // and that those days have no 5 or 20-day results yet
@@ -212,6 +249,12 @@ export const FINE_TUNE_SLACK = 0.005;
 // how many days a row's trend line spans, on the one axis every row shares
 //
 export const TREND_DAYS = 60;
+
+//
+// how many months a home-values row's trend line spans (#350), on an axis of
+// months of its own
+//
+export const TREND_MONTHS = 24;
 
 //
 // how many models can be compared at once. Past three, the colors stop being
@@ -260,9 +303,26 @@ export const HOLD_SCHEDULE = {
 };
 
 //
-// every hold a picker can offer, in its order
+// a home-values model's holds (#350): how far ahead each prediction looks, 1, 3
+// or 12 months, each kept by its key in the listing's `holds`, as Combined is by
+// its name, and picked from the same picker. Its 1-month hold's scores are a
+// track record's own columns, and the others' end `_3m` and `_12m`. Unlike
+// tables-minutes' 5m, 15m and 30m, which are minutes and no hold of the pages'
 //
-const ALL_HOLDS = HOLDS.concat([COMBINED_HOLD]);
+export const MONTH_HOLDS = [
+    { days: '1m', label: '1 month' },
+    { days: '3m', label: '3 months' },
+    { days: '12m', label: '12 months' },
+];
+
+const ONE_MONTH = MONTH_HOLDS[0].days;
+
+//
+// every hold a daily task's picker can offer, in its order -- never a month
+// hold (#350) -- and every hold the pages know, the month holds after them
+//
+const DAY_HOLDS = HOLDS.concat([COMBINED_HOLD]);
+const ALL_HOLDS = DAY_HOLDS.concat(MONTH_HOLDS);
 
 //
 // the scores Combined has (#300): the four. The top 10 has none, a 20-day
@@ -271,42 +331,81 @@ const ALL_HOLDS = HOLDS.concat([COMBINED_HOLD]);
 const COMBINED_SCORES = SCORES.map((score) => score.key);
 
 /**
- * whether a value is a hold the pages know: 1, 5 or 20 days, or Combined.
+ * whether a value is a hold the pages know: 1, 5 or 20 days, Combined, or a
+ * home-values model's 1, 3 or 12 months, '3m' (#350).
  */
 export function isHold(hold) {
     return ALL_HOLDS.some((each) => each.days === hold);
 }
 
 /**
+ * whether a hold is a home-values model's, of months (#350): '1m', '3m' or
+ * '12m', and never tables-minutes' '5m'.
+ */
+export function isMonthHold(hold) {
+    return MONTH_HOLDS.some((each) => each.days === hold);
+}
+
+/**
+ * how many months a month hold looks ahead (#350): 1, 3 or 12, or null for a
+ * hold that is not one.
+ */
+export function monthsIn(hold) {
+    return isMonthHold(hold) ? parseInt(hold, 10) : null;
+}
+
+/**
+ * whether a task, or a model by its task, counts months where the others count
+ * days (#350): Home values, `{ id: 'home-values' }`, and its models, `{ task:
+ * 'home-values' }`. False for nothing.
+ */
+export function inMonths(source) {
+    return Boolean(source) && (source.id === HOME_VALUES || source.task === HOME_VALUES);
+}
+
+/**
  * the key a hold's scores are given under (#300): '5d', or 'combined' -- the
- * listing's `holds` and a track record's `hold_days` key them so.
+ * listing's `holds` and a track record's `hold_days` key them so -- and a month
+ * hold by itself, '3m' (#350).
  */
 export function holdKey(hold) {
-    return hold === COMBINED ? COMBINED : `${hold}d`;
+    return hold === COMBINED || isMonthHold(hold) ? hold : `${hold}d`;
 }
 
 /**
  * the column a score is in for a hold (#279): 'top10_gain_5d', or from format
- * 5 'loss_combined' (#300), or the score's own for no hold.
+ * 5 'loss_combined' (#300), or the score's own for no hold. A home-values
+ * model's 1-month hold's are its own too, and its others' 'loss_3m' (#350).
  */
 export function columnOf(key, hold = null) {
-    return hold ? `${key}_${holdKey(hold)}` : key;
+    return hold && hold !== ONE_MONTH ? `${key}_${holdKey(hold)}` : key;
 }
 
 /**
  * the holds a track record has columns for (#279): an options model's three,
  * and from format 5 a stock model's and Combined (#300). None for a stock
  * model's before then.
+ *
+ * A home-values model's record, a row per `month` (#350), has its 1-month hold
+ * in its own columns, and the 3 and 12-month holds where it has columns for
+ * them -- and never a hold of days.
  */
 export function holdsOf(rows) {
-    const keys = Array.isArray(rows) && rows.length && rows[0].score ? Object.keys(rows[0].score) : [];
+    const first = Array.isArray(rows) && rows.length ? rows[0] : null;
+    const keys = first && first.score ? Object.keys(first.score) : [];
+    const has = (hold) => keys.some((key) => key.endsWith(`_${holdKey(hold.days)}`));
 
-    return ALL_HOLDS.filter((hold) => keys.some((key) => key.endsWith(`_${holdKey(hold.days)}`)));
+    if (first && first.month) {
+        return MONTH_HOLDS.filter((hold) => hold.days === ONE_MONTH || has(hold));
+    }
+
+    return DAY_HOLDS.filter(has);
 }
 
 /**
  * the holds the listing gives a model's scores on, from format 5 on (#300) --
- * see worker/model/report.js -- or none for a listing before it.
+ * see worker/model/report.js -- or none for a listing before it. A home-values
+ * model's are its months, '1m', '3m' and '12m' (#350).
  */
 export function listedHolds(model) {
     return model && model.holds ? ALL_HOLDS.filter((hold) => model.holds[holdKey(hold.days)]) : [];
@@ -314,7 +413,8 @@ export function listedHolds(model) {
 
 /**
  * the holds the listing gives any of `models`' scores on (#300), in a picker's
- * order: those /model's list of their task offers.
+ * order: those /model's list of their task offers, of months for Home values
+ * (#350).
  */
 export function holdsAmong(models) {
     return ALL_HOLDS.filter((hold) => models.some((model) => listedHolds(model).includes(hold)));
@@ -323,22 +423,31 @@ export function holdsAmong(models) {
 /**
  * the holds a task's pickers offer where the listing names none of its models'
  * (#311): an options task's three, and a stock task's three and Combined, each
- * grayed out until its first result comes in -- see emptyHolds.
+ * grayed out until its first result comes in -- see emptyHolds. Home values'
+ * are its 1, 3 and 12 months (#350), which no task of days is offered.
  */
 export function holdsFor(task) {
-    return tradesOptions(task) ? HOLDS : ALL_HOLDS;
+    if (inMonths(task)) {
+        return MONTH_HOLDS;
+    }
+
+    return tradesOptions(task) ? HOLDS : DAY_HOLDS;
 }
 
 /**
  * a hold as the pages name it: '5-day hold', or 'combined' in a line of text
- * (#300) -- its picker's button is 'Combined'.
+ * (#300) -- its picker's button is 'Combined' -- or '3-month hold' (#350).
  */
 export function holdName(hold) {
-    return hold === COMBINED ? COMBINED : `${hold}-day hold`;
+    if (hold === COMBINED) {
+        return COMBINED;
+    }
+
+    return isMonthHold(hold) ? `${monthsIn(hold)}-month hold` : `${hold}-day hold`;
 }
 
 /**
- * a hold as its picker names it: '5 days', or 'Combined'.
+ * a hold as its picker names it: '5 days', or 'Combined', or '3 months' (#350).
  */
 export function holdLabel(hold) {
     return (ALL_HOLDS.find((each) => each.days === hold) || { label: `${hold} days` }).label;
@@ -348,10 +457,12 @@ export function holdLabel(hold) {
  * a hold named after a score's name, where a label names it (#300): ', 5-day
  * hold' or ', combined', and nothing for no hold. /model's list leaves the
  * 1-day hold unnamed too, `quiet`, so it reads as it did before format 5 until
- * another hold is picked; a model's page names it, beside its picker.
+ * another hold is picked; a model's page names it, beside its picker. A
+ * home-values model's 1-month hold is left unnamed as the 1-day hold is (#350):
+ * its scores are the listing's own.
  */
 export function namedHold(hold, quiet = false) {
-    return hold && !(quiet && hold === DEFAULT_HOLD) ? `, ${holdName(hold)}` : '';
+    return hold && !(quiet && (hold === DEFAULT_HOLD || hold === ONE_MONTH)) ? `, ${holdName(hold)}` : '';
 }
 
 /**
@@ -376,10 +487,17 @@ export function scoreOnHold(score, hold) {
  * (#300): an options model's a day after its sell day (#279), and a stock
  * model's on its sell day -- the next trading day for the 1-day hold, 6 for the
  * 5-day and 21 for the 20-day -- and Combined's with its 20-day result.
+ *
+ * A home-values model's come in by month, not trading days (#350): this many
+ * months after its prediction, 1, 3 or 12 -- see monthResultDay for the day.
  */
 export function resultDays(task, hold) {
     if (hold === COMBINED) {
         return resultDays(task, 20);
+    }
+
+    if (isMonthHold(hold)) {
+        return monthsIn(hold);
     }
 
     return tradesOptions(task) || hold !== DEFAULT_HOLD ? hold + 1 : 1;
@@ -388,10 +506,16 @@ export function resultDays(task, hold) {
 /**
  * when each of a hold's results comes in, after its prediction (#300): 'the next
  * trading day', or '6 trading days after its prediction' -- or after `whose`,
- * 'the prediction', where a line names no one prediction.
+ * 'the prediction', where a line names no one prediction. A home-values model's
+ * by month (#350): 'a month after its prediction', '3 months after the
+ * prediction'.
  */
 export function comesIn(task, hold, whose = 'its') {
     const days = resultDays(task, hold);
+
+    if (isMonthHold(hold)) {
+        return `${days === 1 ? 'a month' : `${days} months`} after ${whose} prediction`;
+    }
 
     return days === 1 ? 'the next trading day' : `${days} trading days after ${whose} prediction`;
 }
@@ -407,7 +531,8 @@ export function comesInLine(task, hold) {
 
 /**
  * the same in fewer words, where a row names what it is (#300): 'the next
- * trading day', '6 trading days later', or Combined's 'with the 20-day result'.
+ * trading day', '6 trading days later', or Combined's 'with the 20-day result'
+ * -- or a month hold's '1 month later', '3 months later' (#350).
  */
 export function resultLag(task, hold) {
     const days = resultDays(task, hold);
@@ -416,23 +541,36 @@ export function resultLag(task, hold) {
         return 'with the 20-day result';
     }
 
+    if (isMonthHold(hold)) {
+        return `${days} ${days === 1 ? 'month' : 'months'} later`;
+    }
+
     return days === 1 ? 'the next trading day' : `${days} trading days later`;
 }
 
 /**
  * one of a hold's results as a sentence names it (#300): '5-day result', or
- * 'combined score'.
+ * 'combined score', or '3-month result' (#350).
  */
 export function resultName(hold) {
-    return hold === COMBINED ? 'combined score' : `${hold}-day result`;
+    if (hold === COMBINED) {
+        return 'combined score';
+    }
+
+    return isMonthHold(hold) ? `${monthsIn(hold)}-month result` : `${hold}-day result`;
 }
 
 /**
  * what a hold with no results yet shows in place of its figures and its chart
  * (#279, #300): 'No 5-day results yet: each one comes in 6 trading days after
- * its prediction.'
+ * its prediction.' A month hold's says when each comes in by month, as
+ * firstMonthLine does with no first month (#350).
  */
 export function noResultsYet(task, hold) {
+    if (isMonthHold(hold)) {
+        return firstMonthLine(hold);
+    }
+
     const when = hold === COMBINED ? `with its day’s 20-day result, ${comesIn(task, hold)}` : comesIn(task, hold);
 
     return `No ${resultName(hold)}s yet: each one comes in ${when}.`;
@@ -456,8 +594,21 @@ export function onThe(hold) {
  * trading day and sold at 3:40 PM 20 trading days later. Each result comes in 21
  * trading days after its prediction, about a month.' The 5-day hold's says it
  * runs over the days an options model's 5-day hold does.
+ *
+ * A home-values model's month hold says what it predicts and when each result
+ * comes in (#350): '3-month hold: how much each ZIP code’s home value changes
+ * over the next 3 months. Each result comes in 3 months later, once the home
+ * values for that month count.'
  */
 export function holdLine(task, hold) {
+    if (isMonthHold(hold)) {
+        const months = monthsIn(hold);
+
+        return months === 1
+            ? '1-month hold: how much each ZIP code’s home value changes from the month the prediction is made with to the next. Each result comes in a month later, once the next month of home values counts, from the 20th of the month after it.'
+            : `${holdName(hold)}: how much each ZIP code’s home value changes over the next ${months} months. Each result comes in ${months === 12 ? 'a year' : `${months} months`} later, once the home values for that month count.`;
+    }
+
     if (hold === COMBINED) {
         return 'Combined: the average of the 1, 5 and 20-day scores of the same prediction days, beside the same average of the baseline’s. It comes in with the 20-day result, so it runs about a month behind the 1-day hold.';
     }
@@ -474,9 +625,20 @@ export function holdLine(task, hold) {
 /**
  * what the hold a list of /model is on is, as the line under its pickers says
  * it (#300): a task of stocks' and a task of options' in their own words,
- * '5-day hold: sold at the 3:40 PM bid 5 trading days after the buy day.'
+ * '5-day hold: sold at the 3:40 PM bid 5 trading days after the buy day.' Home
+ * values' month holds in theirs (#350): '3-month hold: from a month’s home
+ * values to those 3 months later. Each result comes in once that month’s values
+ * are in, about the 20th of the month after it.'
  */
 export function listLine(task, hold) {
+    if (isMonthHold(hold)) {
+        const after = 'Each result comes in once that month’s values are in, about the 20th of the month after it.';
+
+        return hold === ONE_MONTH
+            ? `1-month hold: from a month’s home values to the next month’s. ${after}`
+            : `${holdName(hold)}: from a month’s home values to those ${monthsIn(hold)} months later. ${after}`;
+    }
+
     if (tradesOptions(task)) {
         return hold === DEFAULT_HOLD
             ? '1-day hold: bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid the day after.'
@@ -495,15 +657,22 @@ export function listLine(task, hold) {
 /**
  * the note after a Hold picker's name (#311): how long a task's options or
  * stocks are held, and while any of its holds is grayed out, `grayed`, why --
- * see emptyHolds. A task of stocks' says what Combined is too.
+ * see emptyHolds. A task of stocks' says what Combined is too. Home values'
+ * says how far ahead each prediction looks, and has no Combined (#350).
  */
 export function holdNote(task, grayed = false) {
     const options = tradesOptions(task);
+    const months = inMonths(task);
+    let held = `How long each ${options ? 'option' : 'stock'} is held before it’s sold.`;
+
+    if (months) {
+        held = 'How far ahead each prediction looks: 1, 3 or 12 months.';
+    }
 
     return [
-        `How long each ${options ? 'option' : 'stock'} is held before it’s sold.`,
+        held,
         grayed ? 'A hold is grayed out until its first results come in.' : '',
-        options ? '' : 'Combined is the average of the three.',
+        options || months ? '' : 'Combined is the average of the three.',
     ].filter(Boolean).join(' ');
 }
 
@@ -576,10 +745,19 @@ export function scoresAt(model, hold, rows) {
  * day, scored the next trading day', or on a longer hold once its sell day is in,
  * and that its newest days are not yet -- or Combined's average. For no hold,
  * once the day's prices are in.
+ *
+ * A home-values model's record goes by month (#350), each scored once the home
+ * values its hold ends in count, beside the two simple guesses it is set
+ * against: 'Each month’s prediction, scored once the home values for 3 months
+ * later count, beside the two simple guesses.'
  */
 export function trackLine(task, hold) {
     if (!hold) {
         return 'The actual predictions the site published each day, scored once that day’s prices are in.';
+    }
+
+    if (isMonthHold(hold)) {
+        return `Each month’s prediction, scored once the home values for ${hold === ONE_MONTH ? 'the month after it' : `${monthsIn(hold)} months later`} count, beside the two simple guesses.`;
     }
 
     if (hold === COMBINED) {
@@ -640,10 +818,19 @@ export function predictsLine(model, today) {
  * each trading day the model predicted -- and that first day, `predicted`. The
  * 1-day hold's are the record's own columns. Null for a record not in, one with
  * no day scored on the hold, or none yet on the day its result came in.
+ *
+ * A home-values model's record has a row a month, not a row for each night a
+ * result comes in (#350), so its first result on a month hold came in on the
+ * morning monthResultDay gives for its first month scored on it.
  */
 export function firstResult(rows, task, hold) {
     const column = hold === DEFAULT_HOLD ? DEFAULT_SCORE : columnOf(DEFAULT_SCORE, hold);
     const first = Array.isArray(rows) ? rows.findIndex((row) => scoreIn(row.score, column) !== null) : -1;
+
+    if (first >= 0 && isMonthHold(hold)) {
+        return { day: monthResultDay(rows[first].day, hold), predicted: rows[first].day };
+    }
+
     const came = first < 0 ? null : rows[first + resultDays(task, hold)];
 
     return came ? { day: came.day, predicted: rows[first].day } : null;
@@ -803,6 +990,13 @@ const TOOK = { light: '#1baf7a', dark: '#199e70' };
 //
 const TOOK_AGAIN = { light: '#0b5f58', dark: '#7fdcc8' };
 
+//
+// the simple guess of last month's change carried forward, which a home-values
+// model is set beside (#350), drawn dotted on its charts: a purple no other line
+// on the page is drawn in, 8.6:1 and 6.9:1 on the page
+//
+const CARRIED = { light: '#4a3aa7', dark: '#a99cf0' };
+
 export const STATUSES = [
     { key: 'live', label: 'Live' },
     { key: 'new', label: 'New' },
@@ -811,12 +1005,14 @@ export const STATUSES = [
 ];
 
 //
-// what each way a live version came to be live is called
+// what each way a live version came to be live is called, a home-values model's
+// monthly retrain among them (#350): built from scratch once a month
 //
 const LIVE_KINDS = {
     first: 'first version',
     nightly: 'nightly update',
     weekly: 'weekly retrain',
+    monthly: 'monthly retrain',
 };
 
 /**
@@ -858,13 +1054,29 @@ export function tradesOptions(task) {
 }
 
 /**
+ * a listing's tasks in the order /model lists them (#350): the tasks of days in
+ * the listing's order, then Home values, which the listing, sorting its tasks
+ * by id, puts first. None for a listing with none.
+ */
+export function orderTasks(tasks) {
+    const all = Array.isArray(tasks) ? tasks : [];
+
+    return all.filter((task) => !inMonths(task)).concat(all.filter(inMonths));
+}
+
+/**
  * what a score measures, for the models of `task` (#279): loss and the top 10's
  * mean something else for a task that trades options. On a stock model's `hold`
  * (#300), loss on Combined is an average of its holds' losses, and the top 10 on
- * its 5 and 20-day holds is sold days after it is bought.
+ * its 5 and 20-day holds is sold days after it is bought. A home-values task's
+ * loss, or its model's, has a note of its own (#350) -- see HOME_LOSS_NOTE.
  */
 export function noteOf(key, task, hold = null) {
     const score = scoreOf(key);
+
+    if (inMonths(task) && score.key === DEFAULT_SCORE) {
+        return HOME_LOSS_NOTE;
+    }
 
     if (tradesOptions(task)) {
         return score.optionsNote || score.note;
@@ -915,13 +1127,20 @@ export function scoreIn(scores, key) {
 
 //
 // how a score is printed: a share as a percentage, to its places or one, a
-// count to one place, and the rest to three
+// count to one place, and the rest to three -- but loss to four for a
+// home-values task or model, `task` (#350), whose losses are a few thousandths:
+// 0.0042 is off by about 0.42% of a home's value, and at three places its
+// months, and it and the simple guesses, would print alike
 //
-function printOf(key) {
+function printOf(key, task) {
     const score = scoreOf(key);
 
     if (score.share) {
         return { scale: 100, places: score.places || 1, unit: '%', gap: ' pts' };
+    }
+
+    if (score.key === DEFAULT_SCORE && inMonths(task)) {
+        return { scale: 1, places: 4, unit: '', gap: '' };
     }
 
     return { scale: 1, places: score.count ? 1 : 3, unit: '', gap: '' };
@@ -938,55 +1157,56 @@ function signed(text) {
 /**
  * a value as the pages print it: three places, a share as a percentage to one
  * -- the top 10's gain to two -- or a count to one, and a dash where there is
- * none.
+ * none. A home-values task's or model's loss, `task`, to four (#350): '0.0042'.
  */
-export function formatScore(value, key) {
+export function formatScore(value, key, task = null) {
     if (!finite(value)) {
         return '–';
     }
 
-    const { scale, places, unit } = printOf(key);
+    const { scale, places, unit } = printOf(key, task);
 
     return `${signed((value * scale).toFixed(places))}${unit}`;
 }
 
 /**
- * how far apart two values are, unsigned: '0.034', or '1.2 pts' for a share.
+ * how far apart two values are, unsigned: '0.034', or '1.2 pts' for a share --
+ * or for a home-values `task`'s loss '0.0009' (#350).
  */
-export function formatGap(value, key) {
+export function formatGap(value, key, task = null) {
     if (!finite(value)) {
         return '–';
     }
 
-    const { scale, places, gap } = printOf(key);
+    const { scale, places, gap } = printOf(key, task);
 
     return `${(Math.abs(value) * scale).toFixed(places)}${gap}`;
 }
 
 /**
  * a value on an axis: as few places as it needs, up to three, or a share's
- * percentage to one.
+ * percentage to one -- or up to four for a home-values `task`'s loss (#350).
  */
-export function formatTick(value, key) {
+export function formatTick(value, key, task = null) {
     if (!finite(value)) {
         return '';
     }
 
-    const { scale, places, unit } = printOf(key);
+    const { scale, places, unit } = printOf(key, task);
 
     return `${signed(String(Number((value * scale).toFixed(places))))}${unit}`;
 }
 
 /**
  * a difference on an axis, signed, where up is better: '+0.01', '−0.01',
- * '+1 pts', or '0'.
+ * '+1 pts', or '0' -- '+0.0002' for a home-values `task`'s loss (#350).
  */
-export function formatSignedTick(value, key) {
+export function formatSignedTick(value, key, task = null) {
     if (!finite(value)) {
         return '';
     }
 
-    const { scale, places, gap } = printOf(key);
+    const { scale, places, gap } = printOf(key, task);
     const size = Number((Math.abs(value) * scale).toFixed(places));
 
     if (size === 0) {
@@ -1012,9 +1232,11 @@ export function betterBy(value, than, key) {
 /**
  * 'better', 'worse' or 'level', for a difference betterBy gave, as the pages
  * print it -- so two values the page prints alike are level, not a hair apart.
+ * For a home-values `task`'s loss, as it prints, to four places (#350): 0.0002
+ * apart is better or worse, not level.
  */
-export function standing(gap, key) {
-    if (!finite(gap) || formatGap(gap, key) === formatGap(0, key)) {
+export function standing(gap, key, task = null) {
+    if (!finite(gap) || formatGap(gap, key, task) === formatGap(0, key, task)) {
         return 'level';
     }
 
@@ -1076,8 +1298,13 @@ export function showsParts(score) {
  * how many scored days a model's scores average, and how many it has to have
  * before it is no longer New (#293): the listing's `average_days`, which the
  * worker gives the listing and every model in it, or WINDOW for one without it.
+ * A home-values model's are months, always its latest MONTHS (#350).
  */
 export function averageDays(source) {
+    if (inMonths(source)) {
+        return MONTHS;
+    }
+
     const days = source ? source.average_days : null;
 
     return Number.isInteger(days) && days >= 1 ? days : WINDOW;
@@ -1104,13 +1331,14 @@ export function statusOf(model) {
 /**
  * the status as a model's pill says it. New says how far it is through the days
  * it needs to be Live (#293), 'New · day 5 of 20', and is only 'New' before its
- * first day is scored.
+ * first day is scored -- or a home-values model's months, 'New · month 5 of 12'
+ * (#350).
  */
 export function statusLabel(model) {
     const status = statusOf(model);
 
     if (status === 'new') {
-        return model.scored_days ? `New · day ${model.scored_days} of ${averageDays(model)}` : 'New';
+        return model.scored_days ? `New · ${inMonths(model) ? 'month' : 'day'} ${model.scored_days} of ${averageDays(model)}` : 'New';
     }
 
     return STATUSES.find((each) => each.key === status).label;
@@ -1128,20 +1356,25 @@ export function liveKind(kind) {
  * newest of every day it read: 'Oct 5 – Oct 19', or 'Oct 5' for one day, and
  * nothing where the listing gives none, as one before format 4.
  *
+ * A home-values model's live version, `months` (#350), learned from months over
+ * years, named with them: 'Apr 2016 – Jun 2026', the months it used to decide
+ * when to stop among them -- 'Apr 1 – Jun 1' told neither.
+ *
  * Note: no count of its days (#315). The count was of the days it trained on,
  *       while the first and last days also take in the days it stopped on, so
  *       '7 days, Oct 5 to Oct 19' did not add up.
  */
-export function trainedOn(live) {
+export function trainedOn(live, months = false) {
     const days = live ? live.days : null;
+    const name = months ? shortMonth : shortDay;
 
     if (!days) {
         return '';
     }
 
     return days.first === days.last
-        ? shortDay(days.first)
-        : `${shortDay(days.first)} – ${shortDay(days.last)}`;
+        ? name(days.first)
+        : `${name(days.first)} – ${name(days.last)}`;
 }
 
 /**
@@ -1328,7 +1561,8 @@ export const SCORING_OPACITY = 0.5;
 /**
  * the colors every chart draws in, for `theme`: its text and muted gray, its
  * grid and its page, better and worse, the live version and the baseline, how
- * long an attempt took, and its fine-tuning (#318).
+ * long an attempt took, and its fine-tuning (#318), and the carried-forward
+ * guess a home-values model is set beside (#350).
  */
 export function chartColors(theme) {
     const shade = themeColors(theme);
@@ -1345,6 +1579,7 @@ export function chartColors(theme) {
         baseline: dark ? BASELINE.dark : BASELINE.light,
         took: dark ? TOOK.dark : TOOK.light,
         tookAgain: dark ? TOOK_AGAIN.dark : TOOK_AGAIN.light,
+        carried: dark ? CARRIED.dark : CARRIED.light,
     };
 }
 
@@ -1407,6 +1642,156 @@ export function nightName(day) {
     }
 
     return `${noonOf(day).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })} ${shortDay(day)}`;
+}
+
+/**
+ * a home-values model's month, 'YYYY-MM-01', as a sentence names it (#350):
+ * 'October 2026'. Nothing where there is none.
+ */
+export function monthName(month) {
+    if (!month) {
+        return '';
+    }
+
+    return noonOf(month).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+/**
+ * a month as a row or a range names it (#350): 'Oct 2026'. Nothing where there
+ * is none.
+ */
+export function shortMonth(month) {
+    if (!month) {
+        return '';
+    }
+
+    return noonOf(month).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+/**
+ * the month `count` months after `month`, each 'YYYY-MM-01' (#350):
+ * '2027-01-01' 3 months after '2026-10-01'. Nothing for no month.
+ */
+export function monthsAfter(month, count) {
+    if (!month) {
+        return '';
+    }
+
+    const date = noonOf(`${month.slice(0, 7)}-01`);
+
+    date.setUTCMonth(date.getUTCMonth() + count);
+
+    return date.toISOString().slice(0, 10);
+}
+
+/**
+ * the day a housing market month's values count from (#350): the 20th of the
+ * month after it, '2026-11-20' for October 2026. Nothing for no month.
+ */
+export function countsFrom(month) {
+    return month ? `${monthsAfter(month, 1).slice(0, 7)}-20` : '';
+}
+
+/**
+ * a day as a sentence names it where it may be in another year (#350): 'Nov 20,
+ * 2027'. Nothing where there is none.
+ */
+export function yearDay(day) {
+    if (!day) {
+        return '';
+    }
+
+    return noonOf(day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+}
+
+//
+// whether a day is a business day (#350): a weekday that is no federal holiday
+// -- see general/federal-holidays.js -- as the trading days and the days the
+// prime rate is posted are
+//
+function isBusinessDay(day) {
+    const weekday = noonOf(day).getUTCDay();
+
+    return weekday !== 0 && weekday !== 6 && !federalHoliday(day);
+}
+
+/**
+ * the business day after `day`, 'YYYY-MM-DD' (#350): the next weekday that
+ * general/federal-holidays.js's federalHoliday does not mark -- a Wednesday's
+ * Thursday, a Friday's Monday, and the Friday after Thanksgiving for its
+ * Wednesday. A day's prime rate is posted on it. Nothing for no day.
+ */
+export function nextBusinessDay(day) {
+    if (!day) {
+        return '';
+    }
+
+    let next = daysAfter(day, 1);
+
+    while (!isBusinessDay(next)) {
+        next = daysAfter(next, 1);
+    }
+
+    return next;
+}
+
+/**
+ * the first trading day on or after `day` (#350): `day` itself where it is a
+ * weekday that is no federal holiday, and otherwise the next business day after
+ * it -- see nextBusinessDay. Nothing for no day.
+ */
+export function firstTradingDay(day) {
+    if (!day) {
+        return '';
+    }
+
+    return isBusinessDay(day) ? day : nextBusinessDay(day);
+}
+
+/**
+ * the morning a home-values model's result on a month `hold` comes in, for its
+ * predictions made from `month` (#350), 'YYYY-MM-DD': that of the nightly run
+ * for the first trading day on or after the day the month the hold ends in
+ * counts from -- see countsFrom -- as the attempts name each night by its
+ * morning (#318). October 2026's 1-month result comes in once November 2026's
+ * values count, from Sunday Dec 20, in the run for Monday Dec 21: on Tuesday
+ * Dec 22. Nothing for no month, or a hold that is not a month hold.
+ */
+export function monthResultDay(month, hold) {
+    if (!month || !isMonthHold(hold)) {
+        return '';
+    }
+
+    return daysAfter(firstTradingDay(countsFrom(monthsAfter(month, monthsIn(hold)))), 1);
+}
+
+/**
+ * what a home-values model's month hold with no results yet shows in place of
+ * its figures and its chart (#350), from the month the first of its predictions
+ * was made with, `firstMonth`: 'No 12-month results yet. The first, made with
+ * October 2026’s values, comes in once October 2027’s values count, from Nov
+ * 20, 2027.' Without one, when each comes in: 'No 12-month results yet. Each
+ * comes in once the values for 12 months later count, from the 20th of the
+ * month after that.' Nothing for a hold that is not a month hold.
+ */
+export function firstMonthLine(hold, firstMonth = null) {
+    const months = monthsIn(hold);
+
+    if (!months) {
+        return '';
+    }
+
+    const none = `No ${resultName(hold)}s yet.`;
+
+    if (!firstMonth) {
+        return months === 1
+            ? `${none} Each comes in once the next month’s values count, from the 20th of the month after it.`
+            : `${none} Each comes in once the values for ${months} months later count, from the 20th of the month after that.`;
+    }
+
+    const ends = monthsAfter(firstMonth, months);
+
+    return `${none} The first, made with ${monthName(firstMonth)}’s values, comes in once ${monthName(ends)}’s values count, from ${yearDay(countsFrom(ends))}.`;
 }
 
 /**
@@ -1586,8 +1971,19 @@ export function sortModels(models, sort, key, hold = null, records = null) {
  * A model of another task can be ticked where `score`, the one compared on, is
  * of what each one's picks would have made and every task ticked names it
  * (#279): the top 10's, Top 10 gain or Top 10 wins. `tasks` are the listing's.
+ *
+ * A home-values model is never ticked (#350), even with none ticked: no other
+ * model predicts what it does, and its months are on no other model's axis.
+ * Its task is named as the listing names it, 'home values' where it does not.
  */
 export function compareBlocked(model, picked, score = DEFAULT_SCORE, tasks = []) {
+    if (inMonths(model)) {
+        const task = tasks.find((each) => each.id === model.task);
+        const name = task && task.name ? `${task.name.charAt(0).toLowerCase()}${task.name.slice(1)}` : 'home values';
+
+        return `No other model predicts ${name}, so there’s nothing to compare it with.`;
+    }
+
     if (!picked.length || picked.some((each) => each.name === model.name)) {
         return null;
     }
@@ -1604,6 +2000,54 @@ export function compareBlocked(model, picked, score = DEFAULT_SCORE, tasks = [])
     }
 
     return null;
+}
+
+//
+// how a rates model's name ends (#350): tables-gnn-rates is tables-gnn with the
+// three rates added
+//
+const RATES = '-rates';
+
+/**
+ * the model a rates model is set beside (#350): the one of `models`, the
+ * listing's, named as `model` is without its `-rates` -- tables-gnn for
+ * tables-gnn-rates. Null where that model is not listed, or `model`'s name does
+ * not end in `-rates`.
+ */
+export function withoutRates(model, models) {
+    const name = model && typeof model.name === 'string' ? model.name : '';
+
+    if (!name.endsWith(RATES) || !Array.isArray(models)) {
+        return null;
+    }
+
+    return models.find((each) => each.name === name.slice(0, -RATES.length)) || null;
+}
+
+/**
+ * whether a rates model's history says which nights' new versions read the
+ * rates (#350): its rows carry `rates`, true or false, where the report has the
+ * column. Not a history before it, or one not in.
+ */
+export function readsRates(history) {
+    return Array.isArray(history) && history.some((row) => Boolean(row) && Object.prototype.hasOwnProperty.call(row, 'rates'));
+}
+
+/**
+ * the days of a rates model's track record, `track`, that were predicted with
+ * the rates (#350), oldest first: each day's `version` names a night of its
+ * history, `history`, by that night's own `version`, whose new version read
+ * them, `rates` true. None where either is not in.
+ */
+export function withRatesDays(track, history) {
+    const reading = (Array.isArray(history) ? history : [])
+        .filter((row) => row.rates === true && row.version)
+        .map((row) => row.version);
+
+    return (Array.isArray(track) ? track : [])
+        .filter((row) => reading.includes(row.version))
+        .map((row) => row.day)
+        .sort();
 }
 
 /**
