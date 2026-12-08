@@ -1829,6 +1829,14 @@ describe('a home-values model\'s holds, of months (#350)', () => {
         expect(holdsOf(heldTrackOf(3)).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
     });
 
+    it('are never a daily record\'s that has a month column too, even one whose first day is a 1st', () => {
+        const held = heldTrackOf(3).map((row) => ({ ...row, month: `${row.day.slice(0, 7)}-01` }));
+
+        expect(held[0].month).toBe(held[0].day);
+        expect(holdsOf(held).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
+        expect(holdsOf([{ day: '2026-11-02', month: '2026-11-01', score: { loss: 1.6 } }])).toEqual([]);
+    });
+
     it('give tables-housing\'s scores on each from the listing, and gray out only the hold with no month scored', () => {
         expect(scoresOn(housingOf(), '3m')).toEqual({ score: { loss: 0.0125 }, baseline: { loss: 0.0131 }, days: 3, hold: '3m' });
         expect(scoresOn(housingOf(), '12m')).toEqual({ score: null, baseline: null, days: 0, hold: '12m' });
