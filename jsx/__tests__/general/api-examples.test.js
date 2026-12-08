@@ -507,15 +507,16 @@ describe('model, as /model and /model/:model read it (#243)', () => {
 
     //
     // what the model pages' worker makes of an answer, run in this process --
-    // see worker/model-report.test.js
+    // see worker/model-report.test.js. A track record is averaged over the
+    // listing's `average_days`, where one is given (#350)
     //
-    function read(kind, body, name = null) {
+    function read(kind, body, name = null, averageDays = null) {
         const posted = [];
         const realPostMessage = self.postMessage;
 
         self.postMessage = (answer) => posted.push(answer);
         modelReport();
-        self.onmessage({ data: { kind: kind, report: body.report, name: name } });
+        self.onmessage({ data: { kind: kind, report: body.report, name: name, average_days: averageDays } });
         self.postMessage = realPostMessage;
         self.onmessage = null;
 
@@ -674,6 +675,130 @@ describe('model, as /model and /model/:model read it (#243)', () => {
             expect(days('loss_5d')).toEqual(['2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09', '2026-10-12']);
             expect(days('loss_20d')).toEqual([]);
             expect(rows[rows.length - 1].average.loss_20d).toBeNull();
+        });
+    });
+
+    //
+    // format 12 (#350): tables-housing, a home-values model, which counts months
+    // where the others count days, and tables-gnn-rates, a rates model, each
+    // example read as the pages read it
+    //
+    describe('format 12: a home-values model, and a rates model (#350)', () => {
+        const listed = read('list', media.examples['list-format-12'].value);
+        const named = (name) => listed.models.find((model) => model.name === name);
+        const written = (name) => media.examples['list-format-12'].value.report.models.find((model) => model.name === name);
+        const track = (averageDays) => read('track-record', media.examples['housing-track-record'].value, 'tables-housing', averageDays).rows;
+        const history = (example, name) => read('history', media.examples[example].value, name).rows;
+
+        it('reads the listing: tables-housing averaging 12 months, its holds in months alone, and tables-gnn-rates keeping its rates', () => {
+            const housing = named('tables-housing');
+
+            expect(listed.format_version).toBe(12);
+            expect(listed.tasks.map((task) => task.id)).toEqual(['home-values', 'next-day-move']);
+            expect(housing).toMatchObject({ task: 'home-values', average_days: 12, scored_days: 0, score: null, baseline: null });
+            expect(housing.live.kind).toBe('first');
+            expect(Object.keys(housing.holds)).toEqual(['1m', '3m', '12m']);
+            Object.values(housing.holds).forEach((hold) => expect(hold).toEqual({ days: 0, score: null, baseline: null }));
+            expect(named('tables-gnn-rates')).toMatchObject({ average_days: 20, rates: written('tables-gnn-rates').rates });
+            expect(Object.keys(named('tables-gnn-rates').holds)).toEqual(['1d', '5d', '20d', 'combined']);
+            expect(named('tables-gnn')).not.toHaveProperty('rates');
+        });
+
+        it('reads tables-housing\'s track record by month: each month\'s version and ZIP codes, and both simple guesses beside the better one', () => {
+            const rows = track(20);
+
+            expect(rows.map((row) => row.month)).toEqual(['2026-10-01', '2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01']);
+            rows.forEach((row) => {
+                expect(row.day).toBe(row.month);
+                expect(row.version).toMatch(/^\d{8}_tables-housing$/);
+                expect(row).toMatchObject({ down_days: null, down_in_a_row: null, down_hold: null, zips_12m: null });
+                expect(row.baseline.loss).toBe(Math.min(row.no_change.loss, row.carried.loss));
+            });
+            expect(rows[rows.length - 1]).toMatchObject({ month: '2027-02-01', zips: 26418 });
+        });
+
+        it('averages its latest 12 months, whatever average_days was sent: 0.0042, beside no change\'s 0.0051 and carried forward\'s 0.0044', () => {
+            [20, 3].forEach((averageDays) => {
+                const rows = track(averageDays);
+                const newest = rows[rows.length - 1];
+
+                expect(rows.map((row) => row.days)).toEqual([1, 2, 3, 4, 5]);
+                expect(newest.average.loss).toBeCloseTo(0.0042, 6);
+                expect(newest.baseline_average.loss).toBeCloseTo(0.0044, 6);
+                expect(newest.no_change_average.loss).toBeCloseTo(0.0051, 6);
+                expect(newest.carried_average.loss).toBeCloseTo(0.0044, 6);
+            });
+        });
+
+        it('averages each longer hold over its own scored months: the 3-month hold\'s three, and none yet of the 12-month hold\'s', () => {
+            const newest = track(20).pop();
+
+            expect(newest.hold_days).toEqual({ '3m': 3, '12m': 0 });
+            expect(newest.average.loss_3m).toBeCloseTo((0.0098 + 0.0105 + 0.0101) / 3, 6);
+            expect(newest.no_change_average.loss_3m).toBeCloseTo((0.0141 + 0.0148 + 0.0144) / 3, 6);
+            expect(newest.average.loss_12m).toBeNull();
+        });
+
+        it('reads tables-housing\'s history: a monthly retrain a month, with its months, its ZIP codes and both simple guesses', () => {
+            const rows = history('housing-history', 'tables-housing');
+
+            expect(rows).toHaveLength(6);
+            expect(rows.filter((row) => row.went_live).map((row) => row.month)).toEqual(['2026-10-01', '2026-12-01', '2027-02-01']);
+            expect(rows[1]).toMatchObject({ day: '2026-12-21', month: '2026-11-01', reason: 'same_for_every_zip', version: '20261221_tables-housing' });
+            rows.forEach((row) => {
+                expect(row).toMatchObject({ kind: 'monthly', from: null, zips_12m: null });
+                expect(row.held_out_months).toHaveLength(3);
+                expect(row.stopping_months).toHaveLength(3);
+                expect(row.training_months).toBe(row.studied_months.length + 3);
+                ['loss', 'loss_3m'].forEach((key) => expect(row.baseline[key]).toBe(Math.min(row.no_change[key], row.carried[key])));
+            });
+            expect(rows[0]).toMatchObject({ charge: null, live: expect.objectContaining({ loss: null }) });
+            expect(rows.slice(1).every((row) => row.charge !== null)).toBe(true);
+        });
+
+        it('reads tables-gnn-rates\' history: whether each night\'s new version reads the rates, and its scores without them where it does', () => {
+            const rows = history('rates-history', 'tables-gnn-rates');
+            const model = written('tables-gnn-rates');
+            const newest = rows.filter((row) => row.went_live).pop();
+
+            expect(rows).toHaveLength(model.attempts.total);
+            expect(rows.filter((row) => row.went_live)).toHaveLength(model.attempts.went_live);
+            expect(rows.map((row) => row.rates)).toEqual([false, false, false, true, true, true, true, true, true]);
+            expect(rows.map((row) => row.reason)).toEqual([
+                'ahead_of_baseline', 'behind_baseline', 'behind_baseline', 'ahead_of_baseline', 'behind_baseline',
+                'same_for_every_stock', 'ahead_of_baseline', 'behind_baseline', 'behind_baseline',
+            ]);
+            rows.forEach((row) => {
+                expect(row.version).toBe(`${row.day.replace(/-/g, '')}_tables-gnn-rates`);
+                ['loss', 'auc_up', 'auc_beats', 'acc_up'].forEach((key) => expect(row.no_rates[key] === null).toBe(!row.rates));
+            });
+            expect(newest).toMatchObject({ day: model.live.since, held_out_days: model.live.held_out.days, reason: model.live.held_out.reason });
+            expect([newest.attempt.loss, newest.live.loss, newest.baseline.loss])
+                .toEqual([model.live.held_out.loss, model.live.held_out.replaced_loss, model.live.held_out.baseline_loss]);
+        });
+
+        it('reads the predictions the Model API page shows: each ZIP code kept as text, and a quoted metro read whole', () => {
+            const page = fs.readFileSync(path.join(OPENAPI, '..', 'model.md'), 'utf8');
+            const [, csv] = /```\n(day,month,zip,[^`]*)```/.exec(page);
+            const rows = read('zip-picks', { report: csv }, 'tables-housing').rows;
+
+            expect(rows.map((row) => row.zip)).toEqual(['02139', '04945', '07030']);
+            expect(rows[0]).toEqual({
+                day: '2026-12-21',
+                month: '2026-11-01',
+                zip: '02139',
+                city: 'Cambridge',
+                county: 'Middlesex County',
+                metro: 'Boston-Cambridge-Newton, MA-NH',
+                state: 'MA',
+                value: 905120,
+                last_change: 0.0031,
+                predicted_1m: 0.0042,
+                predicted_3m: 0.011,
+                predicted_12m: 0.035,
+            });
+            expect(rows[1]).toMatchObject({ metro: '', state: 'ME' });
+            expect(rows[2].metro).toBe('New York-Newark-Jersey City, NY-NJ-PA');
         });
     });
 });
