@@ -1139,18 +1139,22 @@ function ratesNightCells({ name = 'tables-gnn-rates', before = 4, reading = 10, 
  * Each night's `version` names its new version, '20261120_tables-gnn-rates',
  * and `rates` says whether it read the rates. A night that did not has
  * `no_rates` with every score null. The first night is the model's first
- * version, a weekly retrain that went live, as is the first night reading the
- * rates; every other Friday's is weekly too. A night went live where its new
- * version beat the baseline.
+ * version, `reason` 'first', which went live with no version in charge to
+ * test against. It and the first night reading the rates are weekly retrains,
+ * as is every Friday's; the rest are nightly updates. Every other night went
+ * live where its new version beat the baseline, 'ahead_of_baseline', and was
+ * kept back otherwise, 'behind_baseline'.
  *
  * By default, Mon Nov 16 to Thu Nov 19 do not read the rates and Fri Nov 20 to
  * Fri Dec 4 do. On loss, tables-gnn-rates' rates helped on 6 of those 10
  * nights and hurt on 4 -- tested both ways, 1.631 and 1.638 on Fri Nov 20 --
- * and 10 of its 14 nights went live, the newest Thu Dec 3's.
- * tables-options-rates' helped on 4, hurt on 5 and made no difference on Fri
- * Nov 27, 1.183 both ways. `reading: 0` gives nights none of which read the
- * rates, and `reading: 25` nights from Fri Oct 30 on that do -- see
- * ratesTrackOf.
+ * and 10 of its 14 nights went live, the newest Thu Dec 3's; Thu Nov 19, Tue
+ * Nov 24, Tue Dec 1 and Fri Dec 4 were kept back. tables-options-rates'
+ * helped on 4, hurt on 5 and made no difference on Fri Nov 27, 1.183 both
+ * ways, and 11 of its 14 went live, the newest Fri Dec 4's. The nights always
+ * end on Fri Dec 4: `reading: 0` gives Tue Dec 1 to Fri Dec 4, none reading
+ * the rates, and `reading: 25` nights from Mon Oct 26 that read them from Fri
+ * Oct 30 on -- see ratesTrackOf.
  */
 export function ratesHistoryOf(options = {}) {
     return historyRowsOf(ratesNightCells(options).rows);
@@ -1365,8 +1369,10 @@ export function ratesModelOf(overrides = {}) {
 /**
  * tables-options-rates as a format 12 listing holds it, after the worker
  * (#350): tables-options plus the rates, of the options task. Its scores on
- * each hold are its track record's, ratesTrackOf's with the same name, and its
- * attempts its history's. It carries RATES; `rates: null` leaves them out.
+ * each hold are its track record's, ratesTrackOf's with the same name: 13
+ * scored days, the 5-day hold's 8 and none of the 20-day hold's. Its 11 of 14
+ * attempts that went live are its history's, the live one Fri Dec 4's weekly
+ * retrain. It carries RATES; `rates: null` leaves them out.
  */
 export function optionsRatesModelOf(overrides = {}) {
     const name = 'tables-options-rates';
