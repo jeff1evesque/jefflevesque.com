@@ -25,11 +25,13 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
-import ModelRow, { PartCells, TrendLine, trendSpan } from '../../../import/layout/model/model-row.jsx';
+import ModelRow, { PartCells, TrendLine, monthSpan, trendSpan } from '../../../import/layout/model/model-row.jsx';
 import { ThemeModeContext } from '../../../import/general/theme-mode.jsx';
 import { COMPARE_COLORS, SCORES, chartColors, formatScore, noteOf, recentDays, shortDay } from '../../../import/layout/model/scores.js';
+import { HOME_LOSS_NOTE, TREND_MONTHS, compareBlocked } from '../../../import/layout/model/scores.js';
 import { STOCK_SCORES, heldModelOf, heldTrackOf, tapAt } from '../../../test-support/model-fixtures.js';
 import { OPTIONS_TASK, downModelOf, modelOf, olderTrackOf, optionsModelOf, optionsTrackOf, pointAt, trackOf } from '../../../test-support/model-fixtures.js';
+import { HOUSING_TASK, housingModelOf, housingTrackOf } from '../../../test-support/model-fixtures.js';
 
 function draw(props = {}) {
     const onPick = props.onPick || jest.fn();
@@ -1075,5 +1077,379 @@ describe('the box over a trend line near its right end (#318)', () => {
 
         expect(container.querySelector('.model-trend-tip')).not.toBeNull();
         expect(leftOf(container)).toBeLessThan(128);
+    });
+});
+
+//
+// tables-housing before its first month is scored (#350): nothing on any hold,
+// and its track record an empty list, as the worker hands a report with no row
+// yet
+//
+const NOTHING = { days: 0, score: null, baseline: null };
+
+function firstNightOf() {
+    return housingModelOf({
+        scored_days: 0,
+        score: { loss: null },
+        baseline: { loss: null },
+        holds: { '1m': NOTHING, '3m': NOTHING, '12m': NOTHING },
+    });
+}
+
+//
+// tables-housing on its 1-month hold, its loss over `days` months, and the rest
+// of the model as `overrides` say
+//
+function overMonths(days, overrides = {}) {
+    const { holds } = housingModelOf();
+
+    return housingModelOf({ holds: { ...holds, '1m': { ...holds['1m'], days: days } }, ...overrides });
+}
+
+//
+// its track record without one simple guess's scores and averages
+//
+function withoutGuess(rows, guess) {
+    return rows.map((row) => {
+        const kept = { ...row };
+
+        delete kept[guess];
+        delete kept[`${guess}_average`];
+
+        return kept;
+    });
+}
+
+//
+// the axis of months a list's home-values rows share, as the page draws it
+//
+const monthAxisOf = (rows) => recentDays({ 'tables-housing': rows }, TREND_MONTHS);
+
+function drawHome(props = {}) {
+    const rows = 'rows' in props ? props.rows : housingTrackOf();
+
+    return draw({
+        model: housingModelOf(),
+        task: HOUSING_TASK,
+        hold: '1m',
+        axis: monthAxisOf(rows || []),
+        ...props,
+        rows: rows,
+    });
+}
+
+const guessesOf = (container) => [...container.querySelectorAll('.model-cell-score > .model-guesses > .model-gap')].map((line) => line.textContent);
+
+describe('monthSpan (#350)', () => {
+    it('says the 12-month average each point is, and the first and last months of the axis', () => {
+        expect(monthSpan(['2026-10-01', '2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01'])).toBe('12-month average, Oct 2026 – Feb 2027');
+    });
+
+    it('says the year once where both months are in it', () => {
+        expect(monthSpan(['2026-10-01', '2026-11-01', '2026-12-01'])).toBe('12-month average, Oct – Dec 2026');
+    });
+
+    it('says one month alone, or nothing for an axis of none', () => {
+        expect(monthSpan(['2026-10-01'])).toBe('12-month average, Oct 2026');
+        expect(monthSpan([])).toBe('');
+    });
+
+    it('is named by the months it is handed', () => {
+        expect(monthSpan(['2026-10-01', '2027-02-01'], 3)).toBe('3-month average, Oct 2026 – Feb 2027');
+    });
+});
+
+describe('a home-values model\'s row, from format 12 (#350)', () => {
+    afterEach(() => {
+        mockMobile = false;
+    });
+
+    it('says how far it is through its first 12 months in its pill', () => {
+        const { container } = drawHome();
+
+        expect(container.querySelector('.model-pill')).toHaveTextContent(/^New · month 5 of 12$/);
+    });
+
+    it('says its newest scored month and how many ZIP codes it was scored on, then where its numbers come from, under its description', () => {
+        const { container } = drawHome();
+        const cell = container.querySelector('.model-cell-model');
+
+        expect(cell.querySelector('.model-description').nextElementSibling).toHaveClass('model-newest');
+        expect(cell.querySelector('.model-newest')).toHaveTextContent(/^Newest scored month: February 2027, 26,418 ZIP codes$/);
+        expect(cell.querySelector('.model-newest').nextElementSibling).toHaveClass('model-credit');
+        expect(cell.querySelector('.model-credit')).toHaveTextContent(/^Home values: housing market$/);
+    });
+
+    it('prints its loss to four places over the months it takes in, which carry its note', async () => {
+        const { container } = drawHome();
+
+        expect(nameOf(container)).toHaveTextContent(/^Loss:$/);
+        expect(container.querySelector('.model-score-value')).toHaveTextContent(/^0\.0042$/);
+        expect(daysOf(container)).toHaveTextContent(/^5 months so far$/);
+
+        await userEvent.hover(daysOf(container));
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(HOME_LOSS_NOTE);
+    });
+
+    it('sets it beside each simple guess in place of the baseline, the arrow alone colored', () => {
+        const { container } = drawHome();
+        const lines = container.querySelectorAll('.model-guesses > .model-gap');
+
+        expect(guessesOf(container)).toEqual([
+            '▲ 0.0009 better than no change, 0.0051',
+            '▲ 0.0002 better than carried forward, 0.0044',
+        ]);
+        expect(lines[0]).toHaveClass('model-gap-better');
+        expect(lines[1]).toHaveClass('model-gap-better');
+        expect(lines[0].querySelector('.model-gap-arrow')).toHaveTextContent(/^▲$/);
+        expect(container.querySelector('.model-guesses').parentElement).toHaveClass('model-cell-score');
+        expect(container.querySelector('.model-cell-score')).not.toHaveTextContent('baseline');
+    });
+
+    it('says where it is worse than a guess, or level with it', () => {
+        const { holds } = housingModelOf();
+        const model = housingModelOf({ holds: { ...holds, '1m': { ...holds['1m'], score: { loss: 0.0051 } } } });
+        const { container } = drawHome({ model: model });
+
+        expect(guessesOf(container)).toEqual([
+            'level with no change, 0.0051',
+            '▼ 0.0007 worse than carried forward, 0.0044',
+        ]);
+        expect(container.querySelectorAll('.model-guesses > .model-gap')[1]).toHaveClass('model-gap-worse');
+    });
+
+    it('leaves out the line of a guess its track record has no averages of', () => {
+        expect(guessesOf(drawHome({ rows: withoutGuess(housingTrackOf(), 'carried') }).container)).toEqual(['▲ 0.0009 better than no change, 0.0051']);
+    });
+
+    it('shows no loss parts, whatever the list shows', () => {
+        const { container } = drawHome({ parts: true });
+
+        expect(container.querySelector('.model-cell-parts')).toBeNull();
+        expect(cellsOf(container)).toEqual(['model-cell-compare', 'model-cell-model', 'model-cell-score', 'model-cell-trend', 'model-cell-since']);
+    });
+
+    it('says how many months its loss takes in as its months go by, and once it has retired', () => {
+        expect(daysOf(drawHome({ model: overMonths(1) }).container)).toHaveTextContent(/^1 month so far$/);
+        expect(daysOf(drawHome({ model: overMonths(14, { scored_days: 14 }) }).container)).toHaveTextContent(/^last 12 months$/);
+        expect(daysOf(drawHome({ model: overMonths(5, { retired: '2027-03-01' }) }).container)).toHaveTextContent(/^5 months before retiring$/);
+        expect(daysOf(drawHome({ model: overMonths(14, { scored_days: 14, retired: '2027-03-01' }) }).container)).toHaveTextContent(/^last 12 months before retiring$/);
+    });
+
+    it('titles its trend line with its 12-month average and the months it spans', () => {
+        const { container } = drawHome();
+
+        expect(container.querySelector('.model-cell-trend > .model-trend-span')).toHaveTextContent(/^12-month average, Oct 2026 – Feb 2027$/);
+        expect(screen.getByRole('img', { name: 'tables-housing\'s Loss, 12-month average, Oct 2026 – Feb 2027' })).toBeInTheDocument();
+    });
+
+    it('draws its average in the line\'s blue with a dot on each month, beside the better guess\'s, dashed', () => {
+        const { container } = drawHome();
+        const colors = chartColors('light');
+        const [baseline, value] = container.querySelectorAll('.recharts-line-curve');
+        const dots = container.querySelectorAll('.recharts-line-dot');
+
+        expect(value).toHaveAttribute('stroke', colors.better);
+        expect(baseline).toHaveAttribute('stroke', colors.baseline);
+        expect(baseline).toHaveAttribute('stroke-dasharray', '5 4');
+        expect(dots).toHaveLength(5);
+        dots.forEach((dot) => {
+            expect(dot).toHaveAttribute('r', '3');
+            expect(dot).toHaveAttribute('fill', colors.better);
+        });
+        expect(container.querySelector('.model-trend svg')).toHaveAttribute('height', '44');
+    });
+
+    it('draws a lower loss higher, its months clear of the box\'s edges', () => {
+        const { container } = drawHome();
+        const heights = [...container.querySelectorAll('.recharts-line-dot')].map((dot) => Number(dot.getAttribute('cy')));
+        const lefts = [...container.querySelectorAll('.recharts-line-dot')].map((dot) => Number(dot.getAttribute('cx')));
+
+        //
+        // its average climbs a month at a time, so each month draws lower than
+        // the one before; none of them on the box's edge
+        //
+        heights.slice(1).forEach((height, at) => expect(height).toBeGreaterThan(heights[at]));
+        expect(Math.min(...heights)).toBeGreaterThan(5);
+        expect(Math.max(...heights)).toBeLessThan(39);
+        expect(lefts[0]).toBe(8);
+        expect(lefts[lefts.length - 1]).toBe(124);
+    });
+
+    it('draws a month alike to its guess in the middle of its box', () => {
+        const rows = housingTrackOf(1);
+
+        rows[0].baseline_average = { ...rows[0].average };
+
+        const { container } = drawHome({ rows: rows });
+
+        expect(Number(container.querySelector('.recharts-line-dot').getAttribute('cy'))).toBeCloseTo(22);
+    });
+
+    it('names the month under the pointer, its loss and the better guess\'s, to four places', () => {
+        const { container } = drawHome();
+
+        pointAt(container.querySelector('.recharts-wrapper'), 124, 18);
+
+        const tip = container.querySelector('.model-trend-tip');
+        const named = [...tip.querySelectorAll('.model-tip-row')].map((row) => [
+            row.querySelector('.model-tip-name').textContent,
+            row.querySelector('.model-tip-value').textContent,
+        ]);
+
+        expect(tip.querySelector('.model-tip-title')).toHaveTextContent(/^Feb 2027$/);
+        expect(named).toEqual([['Loss', '0.0042'], ['Better simple guess', '0.0044']]);
+    });
+
+    it('follows the hold picked: its newest month on it, its loss, its guesses and its line', () => {
+        const { container } = drawHome({ hold: '3m' });
+
+        expect(container.querySelector('.model-newest')).toHaveTextContent(/^Newest scored month: December 2026, 25,542 ZIP codes$/);
+        expect(nameOf(container)).toHaveTextContent(/^Loss, 3-month hold:$/);
+        expect(container.querySelector('.model-score-value')).toHaveTextContent(/^0\.0120$/);
+        expect(daysOf(container)).toHaveTextContent(/^3 months so far$/);
+        expect(guessesOf(container)).toEqual([
+            '▲ 0.0018 better than no change, 0.0138',
+            '▼ 0.0003 worse than carried forward, 0.0117',
+        ]);
+        expect(container.querySelectorAll('.recharts-line-dot')).toHaveLength(3);
+        expect(container.querySelector('.model-trend-span')).toHaveTextContent(/^12-month average, Oct 2026 – Feb 2027$/);
+    });
+
+    it('shows a dash, and no month or guesses, on a hold with no month scored yet', () => {
+        const { container } = drawHome({ hold: '12m' });
+
+        expect(container.querySelector('.model-newest')).toBeNull();
+        expect(container.querySelector('.model-credit')).toHaveTextContent(/^Home values: housing market$/);
+        expect(container.querySelector('.model-score-value')).toHaveTextContent(/^–$/);
+        expect(daysOf(container)).toHaveTextContent(/^no scored months yet$/);
+        expect(container.querySelector('.model-guesses')).toBeNull();
+        expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'No month scored yet');
+    });
+
+    it('says its newest month without a count where the record gives none, and one ZIP code as one', () => {
+        const rows = housingTrackOf();
+
+        rows[rows.length - 1].zips = null;
+
+        expect(drawHome({ rows: rows }).container.querySelector('.model-newest')).toHaveTextContent(/^Newest scored month: February 2027$/);
+
+        rows[rows.length - 1].zips = 1;
+
+        expect(drawHome({ rows: rows }).container.querySelector('.model-newest')).toHaveTextContent(/^Newest scored month: February 2027, 1 ZIP code$/);
+    });
+
+    it('reads its loss and months off its track record where the listing gives no holds, with bars while it is on its way', () => {
+        const model = housingModelOf({ holds: undefined });
+        const loading = drawHome({ model: model, rows: undefined, axis: [] }).container;
+
+        expect(loading.querySelector('.model-score-value .graph-pending-bar')).not.toBeNull();
+        expect(daysOf(loading).querySelector('.graph-pending-bar')).not.toBeNull();
+
+        const { container } = drawHome({ model: model });
+
+        expect(container.querySelector('.model-score-value')).toHaveTextContent(/^0\.0042$/);
+        expect(daysOf(container)).toHaveTextContent(/^5 months so far$/);
+        expect(guessesOf(container)).toEqual([
+            '▲ 0.0009 better than no change, 0.0051',
+            '▲ 0.0002 better than carried forward, 0.0044',
+        ]);
+    });
+
+    it('holds bars for its newest month and its guesses while its track record is on its way', () => {
+        const { container } = drawHome({ rows: undefined, axis: [] });
+
+        expect(container.querySelector('.model-newest .graph-pending-bar')).not.toBeNull();
+        expect(container.querySelectorAll('.model-guesses .graph-pending-bar')).toHaveLength(2);
+        expect(container.querySelector('.model-score-value')).toHaveTextContent(/^0\.0042$/);
+        expect(screen.getByLabelText('Loading the trend')).toHaveClass('model-trend-pending');
+    });
+
+    it('leaves its newest month and its guesses out where its track record could not be had', () => {
+        const { container } = drawHome({ rows: null, axis: [] });
+
+        expect(container.querySelector('.model-newest')).toBeNull();
+        expect(container.querySelector('.model-guesses')).toBeNull();
+        expect(container.querySelector('.model-credit')).toHaveTextContent(/^Home values: housing market$/);
+        expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'Could not be loaded');
+    });
+
+    it('prints a dash, and says why, where its months are older than the axis', () => {
+        const { container } = drawHome({ axis: ['2029-01-01', '2029-02-01'] });
+
+        expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'Not scored in the last 24 months');
+    });
+
+    describe('before its first month is scored', () => {
+        it('reads New, with a dash over no scored months yet, and no guesses', () => {
+            const { container } = drawHome({ model: firstNightOf(), rows: [] });
+
+            expect(container.querySelector('.model-pill')).toHaveTextContent(/^New$/);
+            expect(container.querySelector('.model-score-value')).toHaveTextContent(/^–$/);
+            expect(daysOf(container)).toHaveTextContent(/^no scored months yet$/);
+            expect(container.querySelector('.model-guesses')).toBeNull();
+        });
+
+        it('says where its numbers will come from, and no month', () => {
+            const { container } = drawHome({ model: firstNightOf(), rows: [] });
+
+            expect(container.querySelector('.model-newest')).toBeNull();
+            expect(container.querySelector('.model-credit')).toHaveTextContent(/^Home values: housing market$/);
+        });
+
+        it('prints a dash for its trend line, titled No month scored yet, with nothing over it', () => {
+            const { container } = drawHome({ model: firstNightOf(), rows: [] });
+
+            expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'No month scored yet');
+            expect(container.querySelector('.model-trend-none')).toHaveTextContent(/^–$/);
+            expect(container.querySelector('.model-trend-span')).toBeNull();
+        });
+
+        it('holds no bars for a month or its guesses while its track record is on its way, as the listing has none scored', () => {
+            const { container } = drawHome({ model: firstNightOf(), rows: undefined, axis: [] });
+
+            expect(container.querySelector('.model-newest')).toBeNull();
+            expect(container.querySelector('.model-guesses')).toBeNull();
+        });
+    });
+
+    describe('its compare box', () => {
+        it('is disabled, and says no other model predicts home values, with none ticked', async () => {
+            drawHome({ blocked: compareBlocked(housingModelOf(), [], 'loss', [HOUSING_TASK]) });
+
+            const box = screen.getByRole('checkbox', { name: 'Compare tables-housing' });
+
+            expect(box).toBeDisabled();
+            expect(box).not.toBeChecked();
+            await userEvent.hover(box.parentElement);
+            expect(await screen.findByRole('tooltip')).toHaveTextContent(/^No other model predicts home values, so there’s nothing to compare it with\.$/);
+        });
+    });
+});
+
+describe('a daily model\'s row beside them (#350)', () => {
+    it('has no newest month, credit or guesses, and its trend line no dots', () => {
+        const { container } = draw();
+
+        expect(container.querySelector('.model-newest')).toBeNull();
+        expect(container.querySelector('.model-credit')).toBeNull();
+        expect(container.querySelector('.model-guesses')).toBeNull();
+        expect(container.querySelectorAll('.recharts-line-dot')).toHaveLength(0);
+        expect(container.querySelector('.model-gap')).toHaveTextContent(/^▲ 0\.060 better than baseline, 1\.660$/);
+        expect(container.querySelector('.model-cell-trend > .model-trend-span')).toHaveTextContent(/^20-day average, /);
+    });
+
+    it('keeps its trend line\'s room and its box of the day as it was, named by the day', () => {
+        const rows = trackOf(10);
+        const { container } = draw({ rows: rows });
+        const [value] = [...container.querySelectorAll('.recharts-line-curve')].slice(1);
+
+        expect(Number(/^M\s*(-?[\d.]+)/.exec(value.getAttribute('d'))[1])).toBe(4);
+
+        pointAt(container.querySelector('.recharts-wrapper'), 128, 18);
+
+        expect(container.querySelector('.model-trend-tip .model-tip-title')).toHaveTextContent(shortDay(rows[rows.length - 1].day));
+        expect([...container.querySelectorAll('.model-trend-tip .model-tip-name')].map((name) => name.textContent)).toEqual(['Loss', 'Baseline']);
     });
 });
