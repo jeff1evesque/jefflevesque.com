@@ -34,9 +34,10 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
 import ModelLayout, { linkedCompare, writeCompare } from '../../import/layout/model.jsx';
+import { trendSpan } from '../../import/layout/model/model-row.jsx';
 import { loadListing, loadReport } from '../../import/layout/model/source.js';
 import { listSubscriptions } from '../../import/general/account-api.js';
-import { COMPARE_COLORS, SCORES, formatScore, noteOf } from '../../import/layout/model/scores.js';
+import { COMPARE_COLORS, SCORES, formatScore, noteOf, recentDays } from '../../import/layout/model/scores.js';
 import { readLayout, writeLayout } from '../../import/general/layout-preference.js';
 import {
     OPTIONS_TASK,
@@ -56,6 +57,14 @@ import {
     wideScreen,
     withAverageDays,
     withTop10,
+} from '../../test-support/model-fixtures.js';
+import {
+    format12ListingOf,
+    housingTrackOf,
+    optionsRatesModelOf,
+    ratesModelOf,
+    ratesTrackOf,
+    twinTrackOf,
 } from '../../test-support/model-fixtures.js';
 
 function deferred() {
@@ -1864,5 +1873,172 @@ describe('the lists\' holds, from format 5 on (#300)', () => {
                 'How long each stock is held before it’s sold. A hold is grayed out until its first results come in. Combined is the average of the three.',
             );
         });
+    });
+});
+
+describe('a format 12 listing: the rates models and Home values (#350)', () => {
+    //
+    // each model's track record, by its name: the daily models' by day, and
+    // tables-housing's by month, October 2026 to February 2027
+    //
+    const RECORDS = {
+        'tables-gnn': () => twinTrackOf(),
+        'pt-gnn': () => heldTrackOf(30, { loss: (at) => 1.62 + (at % 3) * 0.01 }),
+        'tables-gnn-rates': () => ratesTrackOf(),
+        'pt-options': () => optionsTrackOf(30),
+        'tables-options': () => twinTrackOf({ name: 'tables-options-rates' }),
+        'tables-options-rates': () => ratesTrackOf({ name: 'tables-options-rates' }),
+        'tables-housing': () => housingTrackOf(),
+    };
+
+    const recordOf = (name) => RECORDS[name]();
+
+    //
+    // the axis the daily rows share, as the page would draw it from the daily
+    // models' records alone
+    //
+    const dailySpan = () => {
+        const daily = {};
+
+        Object.keys(RECORDS).filter((name) => name !== 'tables-housing').forEach((name) => {
+            daily[name] = recordOf(name);
+        });
+
+        return trendSpan(recentDays(daily), 20);
+    };
+
+    function twelve(props = {}) {
+        answer(format12ListingOf(), recordOf);
+
+        return open(props);
+    }
+
+    const buttons = (name, picker) => within(within(group(name)).getByRole('group', { name: picker })).getAllByRole('button');
+    const offIn = (name, picker) => buttons(name, picker).filter((button) => button.disabled).map((button) => button.textContent);
+    const pressedIn = (name, picker) => buttons(name, picker).filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent);
+    const rowOf = (name) => screen.getByRole('link', { name: name }).closest('.model-row');
+    const filtered = () => [...screen.getByRole('region', { name: 'What it predicts' }).querySelectorAll('.model-filter-name')].map((name) => name.textContent);
+    const listed = () => [...document.querySelectorAll('.model-list > [role="list"]')].map((list) => list.getAttribute('aria-label'));
+
+    it('lists Home values last, in the filters and the lists, though the listing names it first', async () => {
+        await twelve();
+
+        expect(format12ListingOf().tasks[0].name).toBe('Home values');
+        expect(filtered()).toEqual(['Stock moves', 'Option picks', 'Home values']);
+        expect(listed()).toEqual(['Stock moves models', 'Option picks models', 'Home values models']);
+        expect(namesIn('Home values')).toEqual(['tables-housing']);
+    });
+
+    it('puts each rates model in its task\'s list, New until its 20th scored day', async () => {
+        await twelve();
+
+        expect(namesIn('Stock moves')).toContain('tables-gnn-rates');
+        expect(namesIn('Option picks')).toContain('tables-options-rates');
+        expect(ratesModelOf().scored_days).toBeLessThan(20);
+        expect(rowOf('tables-gnn-rates').querySelector('.model-pill')).toHaveTextContent(`New · day ${ratesModelOf().scored_days} of 20`);
+        expect(rowOf('tables-options-rates').querySelector('.model-pill')).toHaveTextContent(`New · day ${optionsRatesModelOf().scored_days} of 20`);
+        expect(rowOf('tables-gnn-rates').querySelector('.model-cell-parts')).not.toBeNull();
+    });
+
+    it('offers Home values\' list Loss alone, and holds of 1, 3 and 12 months, on 1 month, the 12 grayed out, with its line and note in months', async () => {
+        await twelve();
+
+        expect(buttons('Home values', 'Score').map((button) => button.textContent)).toEqual(['Loss']);
+        expect(buttons('Home values', 'Hold').map((button) => button.textContent)).toEqual(['1 month', '3 months', '12 months']);
+        expect(offIn('Home values', 'Hold')).toEqual(['12 months']);
+        expect(pressedIn('Home values', 'Hold')).toEqual(['1 month']);
+        expect(group('Home values').querySelector('.model-hold-line')).toHaveTextContent(
+            /^1-month hold: from a month’s home values to the next month’s\. Each result comes in once that month’s values are in, about the 20th of the month after it\.$/,
+        );
+        expect(group('Home values').querySelector('.model-holds > .model-control-label')).toHaveAccessibleDescription(
+            'How far ahead each prediction looks: 1, 3 or 12 months. A hold is grayed out until its first results come in.',
+        );
+        expect(pressedIn('Stock moves', 'Hold')).toEqual(['1 day']);
+    });
+
+    it('hands up a month hold picked with its task', async () => {
+        const onHold = jest.fn();
+
+        await twelve({ onHold: onHold });
+        await userEvent.click(within(within(group('Home values')).getByRole('group', { name: 'Hold' })).getByRole('button', { name: '3 months' }));
+
+        expect(onHold).toHaveBeenCalledWith('home-values', '3m');
+    });
+
+    it('puts Home values\' rows on the month hold kept for it, and leaves the other lists on theirs', async () => {
+        await twelve({ holds: { 'home-values': '3m', 'next-day-move': 5 } });
+
+        expect(pressedIn('Home values', 'Hold')).toEqual(['3 months']);
+        expect(group('Home values').querySelector('.model-hold-line')).toHaveTextContent(/^3-month hold: /);
+        expect(rowOf('tables-housing').querySelector('.model-score-value')).toHaveTextContent(/^0\.0120$/);
+        expect(rowOf('tables-housing').querySelector('.model-newest')).toHaveTextContent(/^Newest scored month: December 2026, 25,542 ZIP codes$/);
+        expect(pressedIn('Stock moves', 'Hold')).toEqual(['5 days']);
+        expect(pressedIn('Option picks', 'Hold')).toEqual(['1 day']);
+    });
+
+    it('stays on 1 month where the month hold kept has no result yet', async () => {
+        await twelve({ holds: { 'home-values': '12m' } });
+
+        expect(pressedIn('Home values', 'Hold')).toEqual(['1 month']);
+        expect(rowOf('tables-housing').querySelector('.model-score-value')).toHaveTextContent(/^0\.0042$/);
+    });
+
+    it('shows Home values\' row: its month, its loss beside the two simple guesses, and no loss parts, in a list laid out wide', async () => {
+        await twelve();
+
+        const row = rowOf('tables-housing');
+
+        expect(row.querySelector('.model-pill')).toHaveTextContent(/^New · month 5 of 12$/);
+        expect(row.querySelector('.model-newest')).toHaveTextContent(/^Newest scored month: February 2027, 26,418 ZIP codes$/);
+        expect(row.querySelector('.model-credit')).toHaveTextContent(/^Home values: housing market$/);
+        expect(row.querySelector('.model-score-value')).toHaveTextContent(/^0\.0042$/);
+        expect(row.querySelector('.model-score-days')).toHaveTextContent(/^5 months so far$/);
+        expect([...row.querySelectorAll('.model-guesses > .model-gap')].map((line) => line.textContent)).toEqual([
+            '▲ 0.0009 better than no change, 0.0051',
+            '▲ 0.0002 better than carried forward, 0.0044',
+        ]);
+        expect(row.querySelector('.model-cell-parts')).toBeNull();
+        expect(group('Home values').querySelector('.model-list')).toHaveClass('model-list-wide');
+        expect(group('Home values').querySelector('.model-list')).not.toHaveClass('model-list-parts');
+        expect(group('Stock moves').querySelector('.model-list')).toHaveClass('model-list-parts');
+        expect(group('Option picks').querySelector('.model-list')).not.toHaveClass('model-list-wide');
+    });
+
+    it('draws the daily rows\' trend lines on their days alone, and Home values\' on its own months', async () => {
+        await twelve();
+
+        expect(dailySpan()).toMatch(/ – Dec 3$/);
+        expect(rowOf('tables-gnn').querySelector('.model-trend-span')).toHaveTextContent(dailySpan());
+        expect(rowOf('tables-gnn-rates').querySelector('.model-trend-span')).toHaveTextContent(dailySpan());
+        expect(rowOf('tables-housing').querySelector('.model-trend-span')).toHaveTextContent(/^12-month average, Oct 2026 – Feb 2027$/);
+        expect(rowOf('tables-housing').querySelectorAll('.recharts-line-dot')).toHaveLength(5);
+    });
+
+    it('never ticks Home values\' model: its box is disabled and says why, with none ticked, and an address cannot tick it', async () => {
+        const listing = format12ListingOf();
+
+        expect(linkedCompare('?compare=tables-housing,tables-gnn', listing.models, listing.tasks)).toEqual([{ name: 'tables-gnn', slot: 0 }]);
+
+        await twelve();
+
+        expect(box('tables-housing')).toBeDisabled();
+        expect(box('tables-housing')).not.toBeChecked();
+        expect(box('tables-gnn')).not.toBeDisabled();
+
+        await userEvent.hover(box('tables-housing').parentElement);
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(/^No other model predicts home values, so there’s nothing to compare it with\.$/);
+    });
+
+    it('shows a format 11 listing as before: the listing\'s order, its holds of days, and nothing of months', async () => {
+        answer({ ...heldListingOf(), format_version: 11 }, (name) => (name === 'pt-options' ? optionsTrackOf(30) : heldTrackOf(30)));
+        await open();
+
+        expect(filtered()).toEqual(['Next-day direction', 'Beat the average', 'Option picks']);
+        expect(listed()).toEqual(['Next-day direction models', 'Option picks models']);
+        expect(buttons('Next-day direction', 'Hold').map((button) => button.textContent)).toEqual(['1 day', '5 days', '20 days', 'Combined']);
+        expect(buttons('Option picks', 'Hold').map((button) => button.textContent)).toEqual(['1 day', '5 days', '20 days']);
+        expect(rowOf('tables-gnn').querySelector('.model-trend-span')).toHaveTextContent(trendSpan(recentDays({ a: heldTrackOf(30) }), 20));
+        expect(document.querySelector('.model-list-wide, .model-newest, .model-credit, .model-guesses, .recharts-line-dot')).toBeNull();
     });
 });
