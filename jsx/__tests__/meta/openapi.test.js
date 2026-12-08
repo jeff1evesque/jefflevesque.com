@@ -455,20 +455,25 @@ describe('model.json, from format 5 on (#300)', () => {
     });
 
     it('documents each model\'s scores on each hold, which a listing before format 5 has none of', () => {
+        //
+        // a stock or options model's holds, the first of the two shapes a
+        // model's holds take since a home-values model's are months (#350)
+        //
         const holds = model.properties.holds;
+        const [days] = holds.anyOf;
 
         expect(holds.type).toBe('object');
-        expect(holds.required).toEqual(['1d', '5d', '20d']);
-        expect(Object.keys(holds.properties)).toEqual(['1d', '5d', '20d', 'combined']);
+        expect(days.required).toEqual(['1d', '5d', '20d']);
+        expect(Object.keys(days.properties)).toEqual(['1d', '5d', '20d', 'combined']);
         expect(model.required).not.toContain('holds');
-        Object.entries(holds.properties).forEach(([key, hold]) => {
+        Object.entries(days.properties).forEach(([key, hold]) => {
             expect({ key, required: hold.required }).toEqual({ key, required: ['days', 'score', 'baseline'] });
             expect(hold.properties.days).toMatchObject({ type: 'integer', minimum: 0 });
             ['score', 'baseline'].forEach((side) => {
                 expect({ key, side, type: hold.properties[side].type }).toEqual({ key, side, type: ['object', 'null'] });
             });
         });
-        expect(holds.properties.combined.description).toMatch(/no top10_gain or top10_wins/);
+        expect(days.properties.combined.description).toMatch(/no top10_gain or top10_wins/);
         expect(model.properties.score.description).toMatch(/An options model's are its 1-day hold's, and from format 5 a stock model's are too/);
     });
 
