@@ -1,6 +1,7 @@
 /**
  * attempts-chart.test.jsx: did each night's new version beat the one in charge,
- * on a model's page (#243, #318).
+ * on a model's page (#243, #318), and for a model that reads the rates, each
+ * night's scores with and without them, under it (#350).
  *
  * Note: recharts is drawn for real, in a container given a size -- see
  *       sizedRecharts in test-support/model-fixtures.js -- so the marks, the
@@ -16,16 +17,19 @@ import userEvent from '@testing-library/user-event';
 import AttemptsChart, {
     AttemptMark,
     NightTick,
+    RatesTestCard,
     TITLE,
     attemptKind,
     attemptPoints,
     attemptsAbout,
     axisLabel,
     durationUnit,
+    ratesPoints,
+    ratesVerdict,
     tookAbout,
 } from '../../../import/layout/model/attempts-chart.jsx';
 import { ThemeModeContext } from '../../../import/general/theme-mode.jsx';
-import { writeLayout } from '../../../import/general/layout-preference.js';
+import { readLayout, writeLayout } from '../../../import/general/layout-preference.js';
 import { chartColors } from '../../../import/layout/model/scores.js';
 import {
     historyOf,
@@ -1622,5 +1626,586 @@ describe('the numbers', () => {
         const [, picked] = cellsOf(table);
 
         expect(picked.slice(2, 6).map((cell) => cell.textContent)).toEqual(['0.733', '0.733', '0.626', 'better by 0.107']);
+    });
+});
+
+//
+// a rates model's scores with the three rates hidden, as the worker reads its
+// history's `no_rates_` columns (#350): its loss `loss`, and the other stock
+// scores worked out from it as historyOf's are -- none of the top 10's two,
+// which a stock model's history has no column for -- and none at all for a
+// night whose new version didn't read the rates, whose cells are empty
+//
+function hiddenAt(loss) {
+    return { loss: loss, auc_up: 2.16 - loss, auc_beats: 2.13 - loss, acc_up: 2.14 - loss, top10_gain: null, top10_wins: null };
+}
+
+const NOT_HIDDEN = { loss: null, auc_up: null, auc_beats: null, acc_up: null, top10_gain: null, top10_wins: null };
+
+//
+// ten nights' differences, the rates helping on six by up to 0.007 of a loss
+// and hurting on four by up to 0.003
+//
+const TEN = [0.007, -0.003, 0.006, 0.003, -0.001, 0.007, -0.003, 0.005, 0.004, -0.002];
+
+//
+// a rates model's history (#350): historyOf's nights, one a weekday from Thu
+// Oct 1, 2026, `gaps` saying of each how much lower its loss was with the
+// rates than with them hidden -- above zero where they helped -- or null for a
+// night whose new version didn't read them. `nights` overrides each night by
+// its index, as historyOf's does, its `rates` and `no_rates` too
+//
+function ratesHistory(gaps = TEN, nights = {}) {
+    return historyOf(gaps.length, nights).map((row, at) => ({
+        ...row,
+        ...(gaps[at] === null
+            ? { rates: false, no_rates: NOT_HIDDEN }
+            : { rates: true, no_rates: hiddenAt(row.attempt.loss + gaps[at]) }),
+        ...(nights[at] || {}),
+    }));
+}
+
+//
+// the chart of each night's scores with and without the rates, and the
+// attempts' own, on a page that has both
+//
+const RATES_CHART = '.model-rates-test .model-chart-rates';
+const ATTEMPTS_CHART = `.model-attempts ${ATTEMPTS}`;
+
+//
+// of ten nights on the 600px a chart is drawn at here, each night's band is
+// 53.2px wide, from the values' 56px gutter
+//
+const BAND = (600 - 56 - 12) / 10;
+
+//
+// the card with and without the rates alone, on loss, its newest night picked
+//
+function drawRates(props = {}, theme = 'light') {
+    return render(
+        <ThemeModeContext.Provider value={{ theme: theme }}>
+            <RatesTestCard rows={ratesHistory()} score='loss' onPick={() => null} {...props} />
+        </ThemeModeContext.Provider>
+    );
+}
+
+//
+// the card's table, each row as its cells' words
+//
+function ratesCells() {
+    const table = screen.getByRole('table', { name: /each night’s test with and without the rates$/ });
+
+    return within(table).getAllByRole('row').slice(1).map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent));
+}
+
+//
+// the nights' buttons under the card's chart
+//
+function ratesButtons() {
+    return within(screen.getByRole('group', { name: 'Nights, with and without the rates' })).getAllByRole('button');
+}
+
+//
+// the night whose row is tinted as picked, by its name
+//
+function pickedRow(container) {
+    return container.querySelector('.model-rates-test-picked th').textContent;
+}
+
+//
+// the labels on the card's chart's axis, top to bottom
+//
+function ratesTicks(container) {
+    return [...container.querySelectorAll(`${RATES_CHART} .recharts-yAxis .recharts-cartesian-axis-tick`)]
+        .map((tick) => ({ y: Number(tick.querySelector('text').getAttribute('y')), text: tick.textContent }))
+        .sort((a, b) => a.y - b.y)
+        .map((tick) => tick.text);
+}
+
+describe('ratesPoints (#350)', () => {
+    it('sets each night\'s score with the rates beside its score with them hidden, better with them above zero, whichever way the score runs', () => {
+        const rows = ratesHistory([0.007, -0.003]);
+        const [helped, hurt] = ratesPoints(rows, 'loss');
+        const onAuc = ratesPoints(rows, 'auc_up');
+
+        expect(helped).toMatchObject({ day: '2026-10-01', tested: '2026-10-02', kind: 'nightly', went_live: false, first: false, read: true, stands: 'better' });
+        expect(helped.withRates).toBeCloseTo(1.61, 6);
+        expect(helped.withoutRates).toBeCloseTo(1.617, 6);
+        expect(helped.gap).toBeCloseTo(0.007, 6);
+        expect(helped.bar).toBeCloseTo(0.007, 6);
+        expect(hurt.stands).toBe('worse');
+        expect(hurt.gap).toBeCloseTo(-0.003, 6);
+        expect(hurt.bar).toBeCloseTo(-0.003, 6);
+        expect(onAuc[0].withRates).toBeCloseTo(0.55, 6);
+        expect(onAuc[0].withoutRates).toBeCloseTo(0.543, 6);
+        expect(onAuc[0].gap).toBeCloseTo(0.007, 6);
+        expect(onAuc[1].gap).toBeCloseTo(-0.003, 6);
+        expect(onAuc[1].stands).toBe('worse');
+    });
+
+    it('has no scores of a night whose new version didn\'t read the rates, nor of one whose history says nothing of it', () => {
+        const points = ratesPoints(ratesHistory([null, 0.007], { 1: { rates: null } }), 'loss');
+
+        points.forEach((point) => {
+            expect(point).toMatchObject({ read: false, withRates: null, withoutRates: null, gap: null, stands: null, bar: null });
+        });
+    });
+
+    it('has no gap of a night missing either score, and no bar for one the rates made no difference to', () => {
+        const rows = ratesHistory([0.007, 0.0002], { 0: { no_rates: NOT_HIDDEN } });
+        const [missing, level] = ratesPoints(rows, 'loss');
+
+        expect(missing).toMatchObject({ read: true, withoutRates: null, gap: null, stands: null, bar: null });
+        expect(missing.withRates).toBeCloseTo(1.61, 6);
+        expect(level).toMatchObject({ stands: 'level', bar: null });
+        expect(level.gap).toBeCloseTo(0.0002, 6);
+        expect(ratesPoints(rows, 'top10_gain')[1]).toMatchObject({ withRates: null, withoutRates: null, stands: null });
+    });
+
+    it('calls a model\'s first night a first version, as the attempts do', () => {
+        expect(ratesPoints(ratesHistory([0.007], { 0: { live: NONE } }), 'loss')[0].first).toBe(true);
+    });
+});
+
+describe('ratesVerdict (#350)', () => {
+    //
+    // nights by how the rates stood on each, null for one not tested both ways
+    //
+    const nights = (...stands) => stands.map((each) => ({ stands: each }));
+
+    it('counts the nights the rates helped and hurt on, of the nights tested both ways', () => {
+        expect(ratesVerdict(ratesPoints(ratesHistory(), 'loss'))).toBe('The rates helped on 6 of the 10 nights tested both ways, and hurt on 4.');
+    });
+
+    it('leaves out the nights not tested both ways', () => {
+        expect(ratesVerdict(nights(null, 'better', null, 'worse', 'better'))).toBe('The rates helped on 2 of the 3 nights tested both ways, and hurt on 1.');
+    });
+
+    it('counts the nights the rates made no difference on, after those they hurt on', () => {
+        expect(ratesVerdict(nights('better', 'worse', 'level', 'better'))).toBe('The rates helped on 2 of the 4 nights tested both ways, hurt on 1, and made no difference on 1.');
+        expect(ratesVerdict(nights('better', 'level', 'level'))).toBe('The rates helped on 1 of the 3 nights tested both ways, and made no difference on 2.');
+    });
+
+    it('says no more where the rates helped on every night', () => {
+        expect(ratesVerdict(nights('better', 'better'))).toBe('The rates helped on 2 of the 2 nights tested both ways.');
+    });
+
+    it('says what the rates did on the one night tested both ways, where one alone was', () => {
+        expect(ratesVerdict(nights('better', null))).toBe('The rates helped on the one night tested both ways.');
+        expect(ratesVerdict(nights('worse'))).toBe('The rates hurt on the one night tested both ways.');
+        expect(ratesVerdict(nights(null, 'level'))).toBe('The rates made no difference on the one night tested both ways.');
+    });
+});
+
+describe('the card with and without the rates (#350)', () => {
+    // a fold is kept, as a reader's is: none is left for the cases after these
+    beforeEach(() => window.localStorage.clear());
+    afterEach(() => {
+        window.localStorage.clear();
+        wideScreen();
+    });
+
+    it('says under its title what the test is, then over its chart how often the rates helped, its key, and what its axis is', () => {
+        const { container } = drawRates();
+        const card = container.querySelector('section.model-rates-test');
+
+        expect(card).toHaveClass('model-card');
+        expect(screen.getByRole('heading', { name: 'With and without the rates' })).toHaveAttribute('id', 'model-rates-test-title');
+        expect(card).toHaveAttribute('aria-labelledby', 'model-rates-test-title');
+        expect([...card.children].map((child) => child.className)).toEqual([
+            'model-card-head', 'model-rates-test-verdict', 'model-legend', 'model-axis-label', 'model-chart-frame', 'model-rates-test-scroll',
+        ]);
+        expect(card.querySelector('.model-card-head .model-card-sub'))
+            .toHaveTextContent(/^Each night’s new version is tested twice, as it is and with the three rates hidden, so any difference comes from the rates\.$/);
+        expect(card.querySelector('.model-rates-test-verdict')).toHaveTextContent(/^The rates helped on 6 of the 10 nights tested both ways, and hurt on 4\.$/);
+        expect(card.querySelector('.model-axis-label')).toHaveTextContent(/^How much better each night’s test scored with the rates than without them · better is up$/);
+    });
+
+    it('keys its bars: better\'s blue where the rates helped, and worse\'s red where they hurt', () => {
+        drawRates();
+
+        const items = within(screen.getByRole('list', { name: 'Legend, with and without the rates' })).getAllByRole('listitem');
+        const colors = chartColors('light');
+
+        expect(items.map((item) => item.textContent)).toEqual(['The rates helped: better with them', 'The rates hurt: worse with them']);
+        expect(items[0].querySelector('rect')).toHaveAttribute('fill', colors.better);
+        expect(items[1].querySelector('rect')).toHaveAttribute('fill', colors.worse);
+    });
+
+    it('draws a bar a night tested both ways, as tall as its difference: up in better\'s blue where the rates helped, down in worse\'s red where they hurt', () => {
+        const { container } = drawRates();
+        const colors = chartColors('light');
+        const zero = Number(container.querySelector(`${RATES_CHART} .recharts-reference-line line`).getAttribute('y1'));
+        const helped = [...container.querySelectorAll(`${RATES_CHART} .model-rates-bar-better`)];
+        const hurt = [...container.querySelectorAll(`${RATES_CHART} .model-rates-bar-worse`)];
+        const top = (bar) => Math.min(Number(bar.getAttribute('y')), Number(bar.getAttribute('y')) + Number(bar.getAttribute('height')));
+        const bottom = (bar) => Math.max(Number(bar.getAttribute('y')), Number(bar.getAttribute('y')) + Number(bar.getAttribute('height')));
+
+        expect(helped).toHaveLength(6);
+        expect(hurt).toHaveLength(4);
+        helped.forEach((bar) => {
+            expect(bar).toHaveAttribute('fill', colors.better);
+            expect(bottom(bar)).toBeCloseTo(zero);
+            expect(top(bar)).toBeLessThan(zero);
+        });
+        hurt.forEach((bar) => {
+            expect(bar).toHaveAttribute('fill', colors.worse);
+            expect(top(bar)).toBeCloseTo(zero);
+            expect(bottom(bar)).toBeGreaterThan(zero);
+        });
+        expect((zero - top(helped[0])) / (bottom(hurt[0]) - zero)).toBeCloseTo(7 / 3, 1);
+    });
+
+    it('draws in the dark theme\'s colors on a dark page', () => {
+        const { container } = drawRates({}, 'dark');
+        const colors = chartColors('dark');
+
+        expect(container.querySelector('.model-rates-bar-better')).toHaveAttribute('fill', colors.better);
+        expect(container.querySelector('.model-rates-bar-worse')).toHaveAttribute('fill', colors.worse);
+        expect(container.querySelector(`${RATES_CHART} .recharts-reference-area path`)).toHaveAttribute('fill', colors.grid);
+    });
+
+    it('reads its axis in signed numbers of the score, better up and zero in the middle, a share\'s in points', () => {
+        const loss = drawRates();
+
+        expect(ratesTicks(loss.container)).toEqual(['+0.005', '0', '−0.005']);
+        loss.unmount();
+
+        expect(ratesTicks(drawRates({ score: 'acc_up' }).container)).toEqual(['+0.5 pts', '0', '−0.5 pts']);
+    });
+
+    it('draws its lines no nearer zero than the smallest difference the table prints, however small the differences', () => {
+        const { container } = drawRates({ rows: ratesHistory([0.0006, -0.0007]) });
+
+        expect(ratesTicks(container)).toEqual(['+0.001', '0', '−0.001']);
+    });
+
+    it('describes its chart to a screen reader, with how often the rates helped', () => {
+        drawRates();
+
+        expect(screen.getByRole('img', {
+            name: 'How much better each night’s new version scored on loss with the rates than with them hidden. The rates helped on 6 of the 10 nights tested both ways, and hurt on 4. The numbers are in the table below.',
+        })).toBeInTheDocument();
+    });
+
+    it('gives each night\'s two scores in a table under its chart, oldest first, and what the rates did, its arrow alone in better\'s or worse\'s color', () => {
+        const { container } = drawRates();
+        const table = screen.getByRole('table', { name: 'Loss, each night’s test with and without the rates' });
+        const [helped, hurt] = [...container.querySelectorAll('.model-rates-test-table tbody tr')].map((row) => row.lastElementChild.firstElementChild);
+
+        expect(table.closest('.model-rates-test-scroll')).not.toBeNull();
+        expect(within(table).getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Night', 'Kind', 'With the rates', 'Without the rates', 'The rates']);
+        expect(ratesCells()).toHaveLength(10);
+        expect(ratesCells().slice(0, 3)).toEqual([
+            ['Fri Oct 2', 'Nightly update', '1.610', '1.617', '▲ 0.007 helped'],
+            ['Sat Oct 3', 'Nightly update', '1.611', '1.608', '▼ 0.003 hurt'],
+            ['Tue Oct 6', 'Nightly update', '1.612', '1.618', '▲ 0.006 helped'],
+        ]);
+        expect(within(table).getAllByRole('rowheader').pop()).toHaveTextContent(/^Thu Oct 15$/);
+        expect(helped).toHaveClass('model-gap-better');
+        expect(helped.querySelector('.model-gap-arrow')).toHaveTextContent(/^▲$/);
+        expect(hurt).toHaveClass('model-gap-worse');
+        expect(hurt.querySelector('.model-gap-arrow')).toHaveTextContent(/^▼$/);
+    });
+
+    it('names each night\'s kind as the attempts\' table does', () => {
+        drawRates({ rows: ratesHistory([0.007, 0.006, 0.005], { 0: { live: NONE, went_live: true }, 1: { kind: 'weekly' } }) });
+
+        expect(ratesCells().map((cells) => cells[1])).toEqual(['First version', 'Weekly full retrain', 'Nightly update']);
+    });
+
+    it('says the rates made no difference where the two scores print alike, with no bar, and leaves the difference out where a score is missing', () => {
+        const { container } = drawRates({ rows: ratesHistory([0.007, 0.0002, 0.003], { 2: { no_rates: NOT_HIDDEN } }) });
+
+        expect(ratesCells()).toEqual([
+            ['Fri Oct 2', 'Nightly update', '1.610', '1.617', '▲ 0.007 helped'],
+            ['Sat Oct 3', 'Nightly update', '1.611', '1.611', 'no difference'],
+            ['Tue Oct 6', 'Nightly update', '1.612', '–', ''],
+        ]);
+        expect(container.querySelectorAll('.model-rates-bar')).toHaveLength(1);
+        expect(container.querySelector('.model-rates-test-verdict')).toHaveTextContent(/^The rates helped on 1 of the 2 nights tested both ways, and made no difference on 1\.$/);
+    });
+
+    it('draws no bar for a night whose new version didn\'t read the rates, and its row says so across its three scores', () => {
+        const { container } = drawRates({ rows: ratesHistory([null, null, 0.007, -0.003], { 1: { rates: null } }) });
+        const [first] = [...container.querySelectorAll('.model-rates-test-table tbody tr')];
+
+        expect(ratesCells()).toEqual([
+            ['Fri Oct 2', 'Nightly update', 'Didn’t read the rates'],
+            ['Sat Oct 3', 'Nightly update', 'Didn’t read the rates'],
+            ['Tue Oct 6', 'Nightly update', '1.612', '1.619', '▲ 0.007 helped'],
+            ['Wed Oct 7', 'Nightly update', '1.613', '1.610', '▼ 0.003 hurt'],
+        ]);
+        expect(first.lastElementChild).toHaveAttribute('colspan', '3');
+        expect(first.lastElementChild).toHaveClass('model-rates-test-unread');
+        expect(container.querySelectorAll('.model-rates-bar')).toHaveLength(2);
+        expect(container.querySelector('.model-rates-test-verdict')).toHaveTextContent(/^The rates helped on 1 of the 2 nights tested both ways, and hurt on 1\.$/);
+        expect(ratesButtons()).toHaveLength(4);
+    });
+
+    it('follows the score picked: its numbers, its bars and its words are on the score on screen', () => {
+        const { rerender } = drawRates({ score: 'auc_up' });
+
+        expect(screen.getByRole('table', { name: 'Up/down AUC, each night’s test with and without the rates' })).toBeInTheDocument();
+        expect(ratesCells()[0]).toEqual(['Fri Oct 2', 'Nightly update', '0.550', '0.543', '▲ 0.007 helped']);
+        expect(screen.getByRole('img', { name: /^How much better each night’s new version scored on up\/down AUC with the rates than with them hidden\./ })).toBeInTheDocument();
+
+        rerender(
+            <ThemeModeContext.Provider value={{ theme: 'light' }}>
+                <RatesTestCard rows={ratesHistory()} score='loss' onPick={() => null} />
+            </ThemeModeContext.Provider>
+        );
+
+        expect(ratesCells()[0]).toEqual(['Fri Oct 2', 'Nightly update', '1.610', '1.617', '▲ 0.007 helped']);
+    });
+
+    it.each(['top10_gain', 'top10_wins'])('says there is no score without the rates on %s, which a stock model\'s history has no column for, under its line and with nothing else', (score) => {
+        const rows = ratesHistory().map((row) => ({ ...row, attempt: { ...row.attempt, top10_gain: 0.0012, top10_wins: 5.4 } }));
+        const { container } = drawRates({ rows: rows, score: score });
+        const card = container.querySelector('.model-rates-test');
+
+        expect([...card.children].map((child) => child.className)).toEqual(['model-card-head', 'model-track-none']);
+        expect(card.querySelector('.model-track-none')).toHaveTextContent(/^No score without the rates\.$/);
+        expect(card.querySelector('.model-card-sub')).toHaveTextContent(/^Each night’s new version is tested twice/);
+        expect(screen.queryByRole('table')).toBeNull();
+        expect(screen.queryByRole('group', { name: 'Nights, with and without the rates' })).toBeNull();
+    });
+
+    it('says only that no new version reads the rates yet, before one does, a night whose history says nothing of them among them', () => {
+        const { container } = drawRates({ rows: ratesHistory([null, null, null], { 2: { rates: null } }) });
+        const card = container.querySelector('.model-rates-test');
+
+        expect([...card.children].map((child) => child.className)).toEqual(['model-card-head', 'model-track-none']);
+        expect(card.querySelector('.model-track-none')).toHaveTextContent(/^No new version reads the rates yet\.$/);
+        expect(card.querySelector('.model-card-sub')).toBeNull();
+        expect(screen.getByRole('heading', { name: 'With and without the rates' })).toBeInTheDocument();
+    });
+
+    it('marks the night picked with a band across its chart, in the grid\'s gray at half, a tint on its row, and its name pressed', () => {
+        const { container } = drawRates({ picked: '2026-10-05' });
+        const band = container.querySelector(`${RATES_CHART} .recharts-reference-area path`);
+
+        expect(bandOf(container, RATES_CHART).x).toBeCloseTo(56 + 2 * BAND);
+        expect(bandOf(container, RATES_CHART).width).toBeCloseTo(BAND);
+        expect(band).toHaveAttribute('fill', chartColors('light').grid);
+        expect(band).toHaveAttribute('fill-opacity', '0.5');
+        expect(container.querySelectorAll('.model-rates-test-picked')).toHaveLength(1);
+        expect(pickedRow(container)).toBe('Tue Oct 6');
+        expect(ratesButtons().map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true', 'false', 'false', 'false', 'false', 'false', 'false', 'false']);
+    });
+
+    it('picks the newest night where none is picked, or where the one picked is none of its nights', () => {
+        const none = drawRates();
+
+        expect(pickedRow(none.container)).toBe('Thu Oct 15');
+        none.unmount();
+
+        const { container } = drawRates({ picked: '2026-09-01' });
+
+        expect(pickedRow(container)).toBe('Thu Oct 15');
+        expect(bandOf(container, RATES_CHART).x).toBeCloseTo(56 + 9 * BAND);
+    });
+
+    it('names its nights under its chart as the attempts\' are, and lays them over their names as buttons, a group of their own', () => {
+        const { container } = drawRates();
+
+        expect(namesUnder(container, RATES_CHART)[0]).toEqual(['Fri Oct 2', 'after Thu Oct 1']);
+        expect(ratesButtons()).toHaveLength(10);
+        expect(ratesButtons()[0]).toHaveAccessibleName('Fri Oct 2, after Thu Oct 1: kept back');
+        expect(screen.getByRole('group', { name: 'Nights, with and without the rates' }).closest('.model-chart-frame').querySelector(RATES_CHART)).not.toBeNull();
+        expect(screen.queryByRole('group', { name: 'Nights' })).toBeNull();
+    });
+
+    it('picks a night pressed, pointed at or tabbed to on its names', () => {
+        const onPick = jest.fn();
+
+        drawRates({ onPick: onPick });
+        fireEvent.click(ratesButtons()[3]);
+        fireEvent.mouseEnter(ratesButtons()[4]);
+        act(() => ratesButtons()[5].focus());
+
+        expect(onPick.mock.calls).toEqual([['2026-10-06'], ['2026-10-07'], ['2026-10-08']]);
+    });
+
+    it('picks the night pointed at on its chart, and none off its nights', () => {
+        const onPick = jest.fn();
+        const { container } = drawRates({ onPick: onPick });
+        const chart = container.querySelector(`${RATES_CHART} .recharts-wrapper`);
+
+        pointAtChart(chart, 20);
+
+        expect(onPick).not.toHaveBeenCalled();
+
+        pointAtChart(chart, 56 + 2.5 * BAND);
+
+        expect(onPick).toHaveBeenCalledWith('2026-10-05');
+    });
+
+    it('picks the night tapped on a phone, and none merely pointed at there', () => {
+        phoneScreen();
+
+        const onPick = jest.fn();
+        const { container } = drawRates({ onPick: onPick });
+        const chart = container.querySelector(`${RATES_CHART} .recharts-wrapper`);
+
+        pointAtChart(chart, 300);
+
+        expect(onPick).not.toHaveBeenCalled();
+
+        tapAt(chart, 40);
+
+        expect(onPick).toHaveBeenCalledWith('2026-10-01');
+    });
+});
+
+describe('the night picked on both cards (#350)', () => {
+    beforeEach(() => window.localStorage.clear());
+    afterEach(() => window.localStorage.clear());
+
+    it('draws the card with and without the rates under the attempts\', on the score picked, the newest night picked on both', () => {
+        const { container } = draw({ rows: ratesHistory(), score: 'auc_up' });
+
+        expect([...container.children].map((card) => card.className)).toEqual(['model-card model-attempts', 'model-card model-rates-test']);
+        expect(screen.getByRole('table', { name: 'Up/down AUC, each night’s test with and without the rates' })).toBeInTheDocument();
+        expect(pickedTitle(container)).toBe('Thu Oct 15 · nightly update');
+        expect(pickedRow(container)).toBe('Thu Oct 15');
+        expect(bandOf(container, RATES_CHART).x).toBeCloseTo(bandOf(container, ATTEMPTS_CHART).x);
+    });
+
+    it('picks on the attempts\' card a night pressed under the chart with and without the rates, and back', () => {
+        const { container } = draw({ rows: ratesHistory() });
+
+        fireEvent.click(ratesButtons()[2]);
+
+        expect(pickedTitle(container)).toBe('Tue Oct 6 · nightly update');
+        expect(nightButtons()[2]).toHaveAttribute('aria-pressed', 'true');
+        expect(bandOf(container, ATTEMPTS_CHART).x).toBeCloseTo(56 + 2 * BAND);
+        expect(bandOf(container, RATES_CHART).x).toBeCloseTo(56 + 2 * BAND);
+        expect(pickedRow(container)).toBe('Tue Oct 6');
+
+        fireEvent.click(nightButtons()[7]);
+
+        expect(ratesButtons()[7]).toHaveAttribute('aria-pressed', 'true');
+        expect(bandOf(container, RATES_CHART).x).toBeCloseTo(56 + 7 * BAND);
+        expect(pickedRow(container)).toBe('Tue Oct 13');
+        expect(pickedTitle(container)).toBe('Tue Oct 13 · nightly update');
+    });
+
+    it('moves the night picked on both cards by the arrow keys under the chart with and without the rates', () => {
+        const { container } = draw({ rows: ratesHistory() });
+
+        act(() => ratesButtons()[9].focus());
+        fireEvent.keyDown(ratesButtons()[9], { key: 'ArrowLeft' });
+
+        expect(document.activeElement).toBe(ratesButtons()[8]);
+        expect(pickedRow(container)).toBe('Wed Oct 14');
+        expect(pickedTitle(container)).toBe('Wed Oct 14 · nightly update');
+    });
+
+    it('picks on both cards the night pointed at on the chart with and without the rates', () => {
+        const { container } = draw({ rows: ratesHistory() });
+
+        pointAtChart(container.querySelector(`${RATES_CHART} .recharts-wrapper`), 56 + 3.5 * BAND);
+
+        expect(pickedTitle(container)).toBe('Wed Oct 7 · nightly update');
+        expect(pickedRow(container)).toBe('Wed Oct 7');
+    });
+
+    it('picks on both cards the night pointed at on the attempts\' chart', () => {
+        const { container } = draw({ rows: ratesHistory() });
+
+        pointAtChart(container.querySelector(`${ATTEMPTS_CHART} .recharts-wrapper`), 56 + 4.5 * BAND);
+
+        expect(pickedRow(container)).toBe('Thu Oct 8');
+        expect(ratesButtons()[4]).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('draws the card with and without the rates while the attempts\' card is folded, a night picked on it picked there when it opens', async () => {
+        const { container } = draw({ rows: ratesHistory() });
+
+        await userEvent.click(screen.getByRole('button', { name: TITLE }));
+
+        expect(container.querySelector('.model-attempts .model-chart')).toBeNull();
+        expect(container.querySelector(RATES_CHART)).not.toBeNull();
+
+        fireEvent.click(ratesButtons()[1]);
+        await userEvent.click(screen.getByRole('button', { name: TITLE }));
+
+        expect(pickedTitle(container)).toBe('Sat Oct 3 · nightly update');
+        expect(pickedRow(container)).toBe('Sat Oct 3');
+    });
+
+    it('folds down to its title alone, its fold kept for the next visit, and leaves the attempts\' card open', async () => {
+        const { container, unmount } = draw({ rows: ratesHistory() });
+        const title = () => screen.getByRole('button', { name: 'With and without the rates' });
+
+        expect(title()).toHaveAttribute('aria-expanded', 'true');
+
+        await userEvent.click(title());
+
+        expect(title()).toHaveAttribute('aria-expanded', 'false');
+        expect([...container.querySelector('.model-rates-test').children].map((child) => child.className)).toEqual(['model-card-head']);
+        expect(container.querySelector('.model-rates-test .model-card-sub')).toBeNull();
+        expect(readLayout('model-page', 'wide').fold).toEqual({ rates_test: true });
+        expect(screen.getByRole('button', { name: TITLE })).toHaveAttribute('aria-expanded', 'true');
+        expect(container.querySelector(ATTEMPTS_CHART)).not.toBeNull();
+        unmount();
+
+        draw({ rows: ratesHistory() });
+
+        expect(title()).toHaveAttribute('aria-expanded', 'false');
+
+        await userEvent.click(title());
+
+        expect(title()).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('table', { name: 'Loss, each night’s test with and without the rates' })).toBeInTheDocument();
+    });
+
+    it('folds away what it says before a new version reads the rates too', async () => {
+        const { container } = draw({ rows: ratesHistory([null, null]) });
+
+        expect(container.querySelector('.model-rates-test .model-track-none')).toHaveTextContent(/^No new version reads the rates yet\.$/);
+
+        await userEvent.click(screen.getByRole('button', { name: 'With and without the rates' }));
+
+        expect(container.querySelector('.model-rates-test .model-track-none')).toBeNull();
+    });
+});
+
+describe('a history that says nothing of the rates (#350)', () => {
+    beforeEach(() => window.localStorage.clear());
+    afterEach(() => window.localStorage.clear());
+
+    //
+    // a card's markup, without the number recharts gives each chart's clip,
+    // which counts up from one chart drawn to the next
+    //
+    const markupOf = (element) => element.outerHTML.replace(/recharts\d+-clip/g, 'recharts-clip');
+
+    it('is drawn as it was: the attempts\' card alone, the same card as over the one with and without the rates', () => {
+        const plain = draw({ rows: historyOf(10) });
+
+        expect(plain.container.children).toHaveLength(1);
+        expect(plain.container.querySelector('.model-rates-test')).toBeNull();
+        expect(screen.queryByText('With and without the rates')).toBeNull();
+        expect(screen.getByRole('group', { name: 'Nights' })).toBeInTheDocument();
+
+        const before = markupOf(plain.container.firstElementChild);
+
+        plain.unmount();
+
+        const rated = draw({ rows: ratesHistory() });
+
+        expect(rated.container.children).toHaveLength(2);
+        expect(markupOf(rated.container.firstElementChild)).toBe(before);
+    });
+
+    it('is drawn as it was folded too', async () => {
+        const { container } = draw({ rows: historyOf(10) });
+
+        await userEvent.click(screen.getByRole('button', { name: TITLE }));
+
+        expect(container.children).toHaveLength(1);
+        expect(container.querySelector('.model-rates-test')).toBeNull();
     });
 });
