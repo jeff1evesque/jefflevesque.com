@@ -1890,11 +1890,14 @@ describe('a home-values model\'s results, which come in by month (#350)', () => 
         );
     });
 
-    it('say when each comes in, in the same shape, without a first month, as a hold with none yet does', () => {
-        expect(firstMonthLine('12m')).toBe('No 12-month results yet. Each comes in once the values for 12 months later count, from the 20th of the month after that.');
-        expect(firstMonthLine('1m', null)).toBe('No 1-month results yet. Each comes in once the next month’s values count, from the 20th of the month after it.');
-        expect(noResultsYet(HOUSING, '12m')).toBe(firstMonthLine('12m'));
-        expect(noResultsYet(HOUSING, '3m')).toBe('No 3-month results yet. Each comes in once the values for 3 months later count, from the 20th of the month after that.');
+    it('say when each comes in without a first month, as a hold of days with none yet says it', () => {
+        expect(noResultsYet(HOUSING, '1m')).toBe('No 1-month results yet: each one comes in a month after its prediction.');
+        expect(noResultsYet(HOUSING, '3m')).toBe('No 3-month results yet: each one comes in 3 months after its prediction.');
+        expect(noResultsYet(HOUSING, '12m')).toBe('No 12-month results yet: each one comes in 12 months after its prediction.');
+        expect(firstMonthLine('1m', null)).toBe(noResultsYet(HOUSING, '1m'));
+        expect(firstMonthLine('3m')).toBe(noResultsYet(HOUSING, '3m'));
+        expect(firstMonthLine('12m')).toBe(noResultsYet(HOUSING, '12m'));
+        expect(noResultsYet(TASKS[0], 5)).toBe('No 5-day results yet: each one comes in 6 trading days after its prediction.');
     });
 
     it('say nothing of a first month for a hold of days', () => {
@@ -1921,14 +1924,8 @@ describe('the lines a home-values model\'s holds are said in (#350)', () => {
             '1-month hold: how much each ZIP code’s home value changes from the month the prediction is made with to the next. Each result '
             + 'comes in a month later, once the next month of home values counts, from the 20th of the month after it.',
         );
-        expect(holdLine(HOUSING, '3m')).toBe(
-            '3-month hold: how much each ZIP code’s home value changes over the next 3 months. Each result comes in 3 months later, once '
-            + 'the home values for that month count.',
-        );
-        expect(holdLine(HOUSING, '12m')).toBe(
-            '12-month hold: how much each ZIP code’s home value changes over the next 12 months. Each result comes in a year later, once '
-            + 'the home values for that month count.',
-        );
+        expect(holdLine(HOUSING, '3m')).toBe('3-month hold: how much each ZIP code’s home value changes over the next 3 months. Each result comes in 3 months later.');
+        expect(holdLine(HOUSING, '12m')).toBe('12-month hold: how much each ZIP code’s home value changes over the next 12 months. Each result comes in a year later.');
     });
 
     it('say in /model\'s list what each hold is, and when its results come in', () => {
