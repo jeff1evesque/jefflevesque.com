@@ -625,18 +625,29 @@ export function ratesPoints(rows, score) {
  * what the card of each night's scores with and without the rates says over
  * its chart (#350): on how many of the nights tested both ways the rates
  * helped, and on how many they hurt or made no difference -- 'The rates helped
- * on 6 of the 10 nights tested both ways, and hurt on 4.' -- or, where one
- * night alone was, what they did on it: 'The rates hurt on the one night tested
- * both ways.'
+ * on 6 of the 10 nights tested both ways, and hurt on 4.' -- or, where every
+ * night went one way, what they did on them all: 'The rates hurt on all 4
+ * nights tested both ways.', '... on both nights ...' where there were two, and
+ * '... on the one night ...' where one alone was. Nothing where no night was.
  */
 export function ratesVerdict(points) {
     const tested = points.filter((point) => point.stands !== null);
     const on = (stands) => tested.filter((point) => point.stands === stands).length;
 
-    if (tested.length === 1) {
-        return `The rates ${RATES_DID[tested[0].stands]} on the one night tested both ways.`;
+    if (!tested.length) {
+        return '';
     }
 
+    if (on(tested[0].stands) === tested.length) {
+        const all = { 1: 'the one night', 2: 'both nights' }[tested.length] || `all ${tested.length} nights`;
+
+        return `The rates ${RATES_DID[tested[0].stands]} on ${all} tested both ways.`;
+    }
+
+    //
+    // nights that went more than one way: those the rates helped on, and after
+    // them, those they hurt on, those they made no difference on, or both
+    //
     const rest = [
         on('worse') ? `hurt on ${on('worse')}` : null,
         on('level') ? `made no difference on ${on('level')}` : null,
@@ -647,7 +658,7 @@ export function ratesVerdict(points) {
         return `${helped}, ${rest[0]}, and ${rest[1]}.`;
     }
 
-    return rest.length ? `${helped}, and ${rest[0]}.` : `${helped}.`;
+    return `${helped}, and ${rest[0]}.`;
 }
 
 //
