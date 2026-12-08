@@ -75,11 +75,15 @@ jest.mock('recharts', () => require('../../test-support/model-fixtures.js').size
 jest.mock('../../import/layout/model/source.js', () => ({
     loadListing: jest.fn(),
     loadReport: jest.fn(),
+    loadZipPicks: jest.fn(),
+    PICKS_SIGNED_OUT: 'signed-out',
+    NO_PICKS: 'none',
+    PICKS_FAILED: 'failed',
 }));
 
 import { act } from '@testing-library/react';
-import { loadListing, loadReport } from '../../import/layout/model/source.js';
-import { historyOf, listingOf, trackOf } from '../../test-support/model-fixtures.js';
+import { loadListing, loadReport, loadZipPicks } from '../../import/layout/model/source.js';
+import { TASKS, historyOf, listingOf, modelOf, trackOf } from '../../test-support/model-fixtures.js';
 import model from '../../import/redux/reducer/model.jsx';
 import user from '../../import/redux/reducer/login.jsx';
 import layout from '../../import/redux/reducer/layout.jsx';
@@ -238,6 +242,35 @@ describe('the model pages (#243)', () => {
 
         expect(screen.getByRole('heading', { name: 'Model not found' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: '‹ All models' })).toHaveAttribute('href', '/model');
+    });
+
+    it('draws a home-values model\'s ZIP page at /model/<name>/zips, rather than reading it as a user (#350)', async () => {
+        //
+        // the listing with tables-housing in it, and the sign-in replaced to
+        // answer no one, so the page is a signed-out reader's: the way to sign
+        // in, and no file asked for
+        //
+        const listing = listingOf();
+
+        loadListing.mockResolvedValue({
+            ...listing,
+            tasks: TASKS.concat([{ id: 'home-values', name: 'Home values', description: 'How each ZIP code’s home value changes.' }]),
+            models: listing.models.concat([modelOf({ name: 'tables-housing', task: 'home-values', scored_days: 5, average_days: 12 })]),
+        });
+
+        await openAt('/model/tables-housing/zips');
+
+        expect(screen.getByRole('heading', { name: 'Home Value Predictions' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: '‹ tables-housing' })).toHaveAttribute('href', '/model/tables-housing');
+        expect(screen.getByRole('region', { name: 'Sign in to see the predictions' })).toBeInTheDocument();
+        expect(loadZipPicks).not.toHaveBeenCalled();
+    });
+
+    it('says a model that predicts no home values has none, on its ZIP page (#350)', async () => {
+        await openAt('/model/tables/zips');
+
+        expect(screen.getByText('tables doesn’t predict home values.')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: '‹ tables' })).toHaveAttribute('href', '/model/tables');
     });
 
     it('shares the score picked between the two, as its task\'s (#279)', async () => {
