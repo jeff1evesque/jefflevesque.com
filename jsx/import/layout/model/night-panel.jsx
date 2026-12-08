@@ -6,8 +6,9 @@
  * panel is there for the keyboard and on a phone. Of the night, it says:
  *
  *     its name and kind     the morning its test ran and the kind of attempt it
- *                           was, 'Tue Oct 27 · nightly update', and the market day
- *                           it was tested after
+ *                           was, 'Tue Oct 27 · nightly update', or from format 12
+ *                           a home-values model's 'monthly retrain' (#350), and
+ *                           the market day it was tested after
  *     three boxes           the new version's score, the version in charge's and
  *                           the simple guess's, on the score picked, and under
  *                           the version in charge's, the morning it took over
@@ -19,7 +20,8 @@
  *                           night rather than said by the rule of its day, as
  *                           older nights were decided by older rules
  *     where it started      the version that took over before it, for a nightly
- *                           update, or from scratch, with a note on what that
+ *                           update, or from scratch, as a weekly or a monthly
+ *                           retrain starts (#350), with a note on what that
  *                           means (#336)
  *     how long it took      the whole time and its parts, from format 6 its
  *                           fine-tuning among them (#324)
@@ -34,39 +36,54 @@
  *                           is for a screen reader alone (#334): on the screen it
  *                           said the strip over again
  *
+ * A home-values model's page has neither the charts nor the panel (#350): its
+ * attempts are monthly retrains, one on the first nightly run after each housing
+ * market month counts, and AttemptsByMonth draws them in their place -- a table
+ * of them, newest first, and under it the months the one picked used.
+ *
  * Note: which earlier days a night trained on, and which it stopped on, skipped,
  *       had no results for yet or didn't pick, are the trainer's to list. Until
  *       a history lists the days a night trained on, the strip is its test days
  *       alone, and the earlier days a count.
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import PropTypes from 'prop-types';
 import InfoNote from '../../general/info-note.jsx';
+import { FoldTitle, useFolds } from './parts.jsx';
 import {
     FINE_TUNE_OLDER,
     FINE_TUNE_SLACK,
     HELD_OUT,
+    HOME_VALUES,
     formatDuration,
     formatGap,
     formatScore,
     formatStarted,
+    liveNight,
+    monthsAfter,
     nightName,
+    scoreIn,
     shortDay,
+    shortMonth,
     standing,
 } from './scores.js';
 
 /**
  * what kind of attempt a night was, as its panel and its popups name it: a
  * model's first version, which had no version in charge to beat, a weekly full
- * retrain, or a nightly update.
+ * retrain, a home-values model's monthly retrain (#350), or a nightly update.
  */
 export function kindWords(point) {
     if (point.first) {
         return 'first version';
     }
 
-    return point.kind === 'weekly' ? 'weekly full retrain' : 'nightly update';
+    if (point.kind === 'weekly') {
+        return 'weekly full retrain';
+    }
+
+    return point.kind === 'monthly' ? 'monthly retrain' : 'nightly update';
 }
 
 //
@@ -107,12 +124,13 @@ export function resultWords(point) {
 }
 
 //
-// how a night's new version started: 'scratch' for a weekly full retrain and a
-// first version, 'update' for a nightly update from the version before it, and
-// null for a nightly update with no version before it
+// how a night's new version started: 'scratch' for a weekly full retrain, a
+// monthly retrain (#350) and a first version, 'update' for a nightly update
+// from the version before it, and null for a nightly update with no version
+// before it
 //
 function startOf(point) {
-    if (point.first || point.kind === 'weekly') {
+    if (point.first || point.kind === 'weekly' || point.kind === 'monthly') {
         return 'scratch';
     }
 
@@ -122,8 +140,8 @@ function startOf(point) {
 /**
  * where a night's new version started: from the version that took over before
  * it, for a nightly update -- 'Started from the version that took over Sat Oct
- * 24.' -- or from scratch, for a weekly full retrain and a first version.
- * Nothing for a nightly update with no version before it.
+ * 24.' -- or from scratch, for a weekly full retrain, a monthly retrain (#350)
+ * and a first version. Nothing for a nightly update with no version before it.
  */
 export function startedFrom(point) {
     const start = startOf(point);
@@ -136,23 +154,23 @@ export function startedFrom(point) {
 }
 
 //
-// the note on a weekly full retrain and a first version (#336), which started
-// with new weights
+// the note on a weekly full retrain, a monthly retrain (#350) and a first
+// version (#336), which started with new weights
 //
 export const SCRATCH_NOTE = 'Instead of building on an earlier version, it started with new weights.';
 
 /**
  * what where a night's new version started means (#336), as the note after the
- * line that says it. A weekly full retrain and a first version started with new
- * weights. A nightly update began with the weights of the version that took over
- * on `from`, named by its morning again: the note opens over the line that names
- * it on a phone, and its 'that version' named nothing there. Where that version
- * went live fine-tuned, the update began with its weights from before the
- * fine-tune -- the trainer starts each update from the version as it was tested,
- * since a fine-tune learns days the next night is tested on -- and the note says
- * so only then: an 'if' left the reader to work out whether it had. No count of
- * days: the strip under the line shows them, and a count goes stale when the
- * trainer changes it. Nothing where there is no line.
+ * line that says it. A weekly full retrain, a monthly retrain (#350) and a first
+ * version started with new weights. A nightly update began with the weights of
+ * the version that took over on `from`, named by its morning again: the note
+ * opens over the line that names it on a phone, and its 'that version' named
+ * nothing there. Where that version went live fine-tuned, the update began with
+ * its weights from before the fine-tune -- the trainer starts each update from
+ * the version as it was tested, since a fine-tune learns days the next night is
+ * tested on -- and the note says so only then: an 'if' left the reader to work
+ * out whether it had. No count of days: the strip under the line shows them, and
+ * a count goes stale when the trainer changes it. Nothing where there is no line.
  */
 export function startedNote(point) {
     const start = startOf(point);
@@ -609,4 +627,398 @@ NightPanel.propTypes = {
         live: PropTypes.node.isRequired,
         baseline: PropTypes.node.isRequired,
     }).isRequired,
+};
+
+//
+// a home-values model's attempts card (#350): its title, and the line under
+// it, which says what an attempt is, what it's tested on, when its new version
+// goes live, and how to see which months it used
+//
+export const MONTH_TITLE = 'Attempts by month';
+
+export const MONTH_ABOUT = 'Once a month, on the first nightly run after a new month of home values counts (from the 20th of the month '
+    + 'after it), the trainer builds a new version from scratch. It tests it on the newest 3 months whose 1-month change is known, which '
+    + 'it never trained on. The new version goes live if its loss there is lower than both simple guesses’. Other nights it does nothing. '
+    + 'Lower is better. Pick a month to see which months its attempt used.';
+
+//
+// the task the card prints its losses for, where the page hands it none: its
+// model's own, whose losses print to 4 places -- see scores.js's formatScore
+//
+const HOME_TASK = { id: HOME_VALUES };
+
+//
+// how many months an attempt's strip shows (#350): its housing market month and
+// the 12 before it
+//
+const MONTHS_SHOWN = 13;
+
+//
+// each kind of month a monthly retrain's strip marks (#350), in the order its
+// key and its lists give them: the history's list of them, `listed`, the look
+// the night strip gives its days of the kind, its name in the key and the
+// lists, and in a month's title. Its own month, the newest, is in no list: the
+// month it predicts from, whose change isn't known yet
+//
+const MONTH_KINDS = [
+    { key: 'studied', listed: 'studied_months', look: 'model-day-studied', name: 'Trained on', title: 'trained on' },
+    {
+        key: 'stopping',
+        listed: 'stopping_months',
+        look: 'model-day-stopping',
+        name: 'Used to decide when to stop',
+        title: 'used to decide when to stop',
+    },
+    { key: 'test', listed: 'held_out_months', look: 'model-day-test', name: 'Held out, to test it', title: 'held out, to test it' },
+    {
+        key: 'pending',
+        listed: null,
+        look: 'model-day-pending',
+        name: 'Newest month, its change not known yet',
+        title: 'newest month, its change not known yet',
+    },
+];
+
+//
+// why a monthly retrain's new version went live or was kept back, by the
+// history's `reason`, but for one kept back behind a simple guess -- see
+// whyWords
+//
+const WHY = {
+    ahead_of_baseline: 'Beat both simple guesses.',
+    same_for_every_zip: 'Same prediction for every ZIP code, so kept back though it beat both simple guesses.',
+};
+
+//
+// the better of the two simple guesses on a monthly retrain's test months, by
+// the name the table's columns give it: the one with the lower 1-month loss,
+// no change where the two tie, and the one with a loss where the other has
+// none. None where neither has one
+//
+function betterGuess(row) {
+    const none = scoreIn(row.no_change, 'loss');
+    const carried = scoreIn(row.carried, 'loss');
+
+    if (none === null && carried === null) {
+        return '';
+    }
+
+    return carried === null || (none !== null && none <= carried) ? 'no change' : 'carried forward';
+}
+
+/**
+ * why a monthly retrain's new version went live or was kept back (#350), in
+ * words, from the history's `reason`: 'Beat both simple guesses.'; 'Worse than
+ * no change.' or 'Worse than carried forward.', naming the better guess, the
+ * one it didn't beat; or 'Same prediction for every ZIP code, so kept back
+ * though it beat both simple guesses.' Nothing for any other reason, nor for a
+ * guess it can't name.
+ */
+export function whyWords(row) {
+    if (row.reason === 'behind_baseline') {
+        const guess = betterGuess(row);
+
+        return guess ? `Worse than ${guess}.` : '';
+    }
+
+    return WHY[row.reason] || '';
+}
+
+/**
+ * the morning a monthly retrain ran (#350), as every attempt is named for the
+ * morning it ran -- its `tested`, or the day after its own where it has none,
+ * as scores.js's liveNight gives it -- with its year, since its months run
+ * across years: 'Tue Dec 22, 2026'. Nothing for a row with no day.
+ */
+export function ranOn(row) {
+    const morning = row.tested || liveNight(row.day);
+
+    return morning ? `${nightName(morning)}, ${morning.slice(0, 4)}` : '';
+}
+
+/**
+ * the months a monthly retrain used (#350), as its strip draws them: the 13 up
+ * to its housing market month, oldest first, each { month, kind } -- its kind
+ * of MONTH_KINDS, the first whose list in the history names it, or null for a
+ * month no list names. Its own month is the newest, whose change isn't known
+ * yet.
+ */
+export function monthsUsed(row) {
+    const named = (kind) => (Array.isArray(row[kind.listed]) ? row[kind.listed] : []);
+    const newest = MONTH_KINDS.find((kind) => !kind.listed);
+
+    return Array.from({ length: MONTHS_SHOWN }, (_, at) => {
+        const month = monthsAfter(row.month, at - MONTHS_SHOWN + 1);
+        const kind = month === row.month ? newest : MONTH_KINDS.find((each) => each.listed && named(each).includes(month));
+
+        return { month: month, kind: kind || null };
+    });
+}
+
+/**
+ * months in words, oldest first, the year said once for each year they fall in
+ * (#350), as dayList says days: 'Apr, May and Jun 2026', and across years 'Nov
+ * and Dec 2026, and Jan 2027'.
+ */
+export function monthList(months) {
+    const years = [];
+
+    months.forEach((month) => {
+        const [name, year] = shortMonth(month).split(' ');
+        const last = years[years.length - 1];
+
+        if (last && last.year === year) {
+            last.names.push(name);
+        } else {
+            years.push({ year: year, names: [name] });
+        }
+    });
+
+    const said = (names) => (names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+    return years.map((each) => `${said(each.names)} ${each.year}`).join(', and ');
+}
+
+/**
+ * every month a monthly retrain trained on (#350), `studied`, oldest first, as
+ * the line under its strip says them, since the strip shows the newest few
+ * alone: 'Apr 2016 to Mar 2026: 120 months, the newest 6 shown', where `shown`
+ * is how many the strip shows. Where it shows all of them or none, the line
+ * says no more than their span and count.
+ */
+export function trainedSpan(studied, shown) {
+    const first = shortMonth(studied[0]);
+    const last = shortMonth(studied[studied.length - 1]);
+    const span = first === last ? first : `${first} to ${last}`;
+    const count = `${studied.length} ${studied.length === 1 ? 'month' : 'months'}`;
+
+    return shown > 0 && shown < studied.length ? `${span}: ${count}, the newest ${shown} shown` : `${span}: ${count}`;
+}
+
+//
+// a home-values model's monthly retrains as the table lists them (#350), newest
+// first: each its key, its row, its housing market month, the morning it ran
+// and why it went live or was kept back, and its 1-month loss on its 3 test
+// months beside the version in charge's -- 'none yet' while no attempt before
+// it has gone live -- and the two simple guesses', printed for `task`. A row
+// with no month is left out, as the table goes by month
+//
+function monthAttempts(rows, task) {
+    let wentBefore = false;
+    const loss = (scores) => formatScore(scoreIn(scores, 'loss'), 'loss', task);
+    const attempts = rows.filter((row) => row.month).map((row) => {
+        const attempt = {
+            key: row.day,
+            row: row,
+            month: shortMonth(row.month),
+            ran: ranOn(row),
+            why: whyWords(row),
+            attempt: loss(row.attempt),
+            live: scoreIn(row.live, 'loss') === null && !wentBefore ? 'none yet' : loss(row.live),
+            none: loss(row.no_change),
+            carried: loss(row.carried),
+        };
+
+        wentBefore = wentBefore || row.went_live;
+
+        return attempt;
+    });
+
+    return attempts.reverse();
+}
+
+//
+// which months the attempt picked used (#350): its housing market month's
+// values, the morning it ran and what came of it, then the 13 months up to its
+// month as a strip, each a box with its month over its year in the look of its
+// kind, the night strip's looks, and a key of the kinds drawn. Under them, every
+// month it trained on, which the strip shows only the newest of; the other
+// kinds in words are for a screen reader alone, as the strip says them on the
+// screen (#334)
+//
+function MonthsUsed({ row, ran }) {
+    const months = monthsUsed(row);
+    const drawn = MONTH_KINDS.filter((kind) => months.some((each) => each.kind === kind));
+    const studied = Array.isArray(row.studied_months) ? row.studied_months.slice().sort() : [];
+    const shown = months.filter((each) => each.kind && each.kind.key === 'studied').length;
+
+    return (
+        <div className='model-month-used'>
+            <h6 className='model-month-used-title'>Which months it used</h6>
+            <p className='model-month-used-sub'>{`${shortMonth(row.month)}’s values · ran ${ran} · ${row.went_live ? 'went live' : 'kept back'}`}</p>
+            <div className='model-day-strip' aria-hidden='true'>
+                {months.map((each) => {
+                    const [name, year] = shortMonth(each.month).split(' ');
+
+                    return (
+                        <span
+                            key={each.month}
+                            className={`model-day model-month-cell${each.kind ? ` ${each.kind.look}` : ''}`}
+                            title={each.kind ? `${shortMonth(each.month)}: ${each.kind.title}` : shortMonth(each.month)}
+                        >
+                            <span>{name}</span>
+                            <span className='model-month-year'>{year}</span>
+                        </span>
+                    );
+                })}
+            </div>
+            <ul className='model-day-legend'>
+                {drawn.map((kind) => <KeyItem key={kind.key} look={kind.look} name={kind.name} />)}
+            </ul>
+            <dl className={studied.length ? 'model-day-lists' : 'model-day-lists visually-hidden'}>
+                {studied.length
+                    ? (
+                        <div>
+                            <dt>Trained on</dt>
+                            <dd>{trainedSpan(studied, shown)}</dd>
+                        </div>
+                    ) : null}
+                {drawn.filter((kind) => kind.key !== 'studied').map((kind) => (
+                    <div key={kind.key} className='visually-hidden'>
+                        <dt>{kind.name}</dt>
+                        <dd>{monthList(months.filter((each) => each.kind === kind).map((each) => each.month))}</dd>
+                    </div>
+                ))}
+            </dl>
+        </div>
+    );
+}
+
+MonthsUsed.propTypes = {
+    row: PropTypes.shape({
+        month: PropTypes.string.isRequired,
+        went_live: PropTypes.bool.isRequired,
+        studied_months: PropTypes.arrayOf(PropTypes.string),
+    }).isRequired,
+    ran: PropTypes.string.isRequired,
+};
+
+/**
+ * a home-values model's attempts, by month (#350), in place of the attempts'
+ * charts and their night panel, from its history, `rows`, oldest first: one
+ * monthly retrain each, built from scratch on the first nightly run after a
+ * housing market month counts, and tested on the newest 3 months whose 1-month
+ * change is known.
+ *
+ * A table of them, newest first: each its housing market month, the morning it
+ * ran, whether it went live and why, and its 1-month loss on its test months
+ * beside the version in charge's -- 'none yet' for the first -- and the two
+ * simple guesses', no change and last month's change carried forward, each to
+ * 4 places as every loss of `task` prints. Its month is a button that picks it,
+ * the newest at first, and under the table, the months the one picked used --
+ * see MonthsUsed. Its title folds it, as the attempts' card does, by the same
+ * name: a page has one or the other.
+ */
+export function AttemptsByMonth({ rows, task = null }) {
+    const [folds, toggle] = useFolds('model-page');
+    const [picked, setPicked] = useState(null);
+    const attempts = monthAttempts(rows, task || HOME_TASK);
+    const shown = attempts.find((each) => each.key === picked) || attempts[0];
+    const title = (
+        <FoldTitle
+            as='h5'
+            id='model-month-attempts-title'
+            title={MONTH_TITLE}
+            folded={Boolean(folds.attempts)}
+            onFold={() => toggle('attempts')}
+        />
+    );
+
+    if (folds.attempts) {
+        return (
+            <section className='model-card model-month-attempts' aria-labelledby='model-month-attempts-title'>
+                <div className='model-card-head'>{title}</div>
+            </section>
+        );
+    }
+
+    return (
+        <section className='model-card model-month-attempts' aria-labelledby='model-month-attempts-title'>
+            <div className='model-card-head'>
+                <div className='model-attempts-top'>
+                    {title}
+                    {shown ? <p className='model-attempts-newest'>{`Newest attempt: ${attempts[0].ran}`}</p> : null}
+                </div>
+                <p className='model-card-sub'>{MONTH_ABOUT}</p>
+            </div>
+            {shown
+                ? (
+                    <>
+                        <div className='model-month-table'>
+                            <table aria-label='Each month’s attempt: its loss on the held-out months, 1-month hold'>
+                                <thead>
+                                    <tr>
+                                        <th scope='col'>Housing market month</th>
+                                        <th scope='col'>Ran on</th>
+                                        <th scope='col'>Result</th>
+                                        <th scope='col' className='model-month-why'>Why</th>
+                                        <th scope='col' className='model-month-num'>New version</th>
+                                        <th scope='col' className='model-month-num'>Version in charge</th>
+                                        <th scope='col' className='model-month-num'>No change</th>
+                                        <th scope='col' className='model-month-num'>Carried forward</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {attempts.map((each) => (
+                                        <tr key={each.key} className={each === shown ? 'model-month-picked' : null}>
+                                            <th scope='row'>
+                                                <button
+                                                    type='button'
+                                                    className='model-month-pick'
+                                                    aria-pressed={each === shown}
+                                                    onClick={() => setPicked(each.key)}
+                                                >
+                                                    {each.month}
+                                                </button>
+                                            </th>
+                                            <td>{each.ran}</td>
+                                            <td>
+                                                <span className={`model-res model-res-${each.row.went_live ? 'live' : 'kept'}`}>
+                                                    {each.row.went_live ? 'Went live' : 'Kept back'}
+                                                </span>
+                                            </td>
+                                            <td className='model-month-why'>{each.why}</td>
+                                            <td className='model-month-num'>{each.attempt}</td>
+                                            <td className='model-month-num'>{each.live}</td>
+                                            <td className='model-month-num'>{each.none}</td>
+                                            <td className='model-month-num'>{each.carried}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                        <MonthsUsed row={shown.row} ran={shown.ran} />
+                    </>
+                )
+                : <p className='model-status model-status-empty'>No monthly retrains yet.</p>}
+        </section>
+    );
+}
+
+AttemptsByMonth.propTypes = {
+    //
+    // the model's history, oldest first: one row per monthly retrain -- see
+    // worker/model/report.js
+    //
+    rows: PropTypes.arrayOf(PropTypes.shape({
+        day: PropTypes.string.isRequired,
+        tested: PropTypes.string,
+        month: PropTypes.string,
+        went_live: PropTypes.bool.isRequired,
+        reason: PropTypes.string,
+        held_out_months: PropTypes.arrayOf(PropTypes.string),
+        studied_months: PropTypes.arrayOf(PropTypes.string),
+        stopping_months: PropTypes.arrayOf(PropTypes.string),
+        attempt: PropTypes.object,
+        live: PropTypes.object,
+        no_change: PropTypes.object,
+        carried: PropTypes.object,
+    })).isRequired,
+    //
+    // the model's task, by which its losses print to 4 places, or none for its
+    // own -- see HOME_TASK
+    //
+    task: PropTypes.shape({
+        id: PropTypes.string.isRequired,
+    }),
 };
