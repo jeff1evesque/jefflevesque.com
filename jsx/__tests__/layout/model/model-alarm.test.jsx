@@ -7,6 +7,9 @@
  * own page: a name the listing does not hold says so, and a retired model has no
  * switch, only a way out for a reader who still holds its alarm.
  *
+ * For a home-values model, the page says what sets it off in months and against
+ * both simple guesses, and for every other model, as it did (#350).
+ *
  * Note: 'general/account-api.js' is mocked, as alarm.test.jsx mocks it, and each call
  *       is pending by default -- so a case that does not care sees the page as it
  *       first draws, and a case that does answers the calls it is about. The model
@@ -41,7 +44,7 @@ import {
 import { loadListing } from '../../../import/layout/model/source.js';
 import { TERMS, TERMS_VERSION } from '../../../import/general/notice-terms.jsx';
 import ModelAlarmRoute, { ModelAlarm } from '../../../import/layout/model/model-alarm.jsx';
-import { listingOf, modelOf } from '../../../test-support/model-fixtures.js';
+import { HOUSING_TASK, format12ListingOf, listingOf, modelOf } from '../../../test-support/model-fixtures.js';
 
 //
 // a call that never answers: the default, so the page stays as it first draws
@@ -192,6 +195,52 @@ describe('the page', () => {
 
         expect(screen.getByRole('link', { name: '‹ fresh' })).toHaveAttribute('href', '/model/fresh');
         expect(screen.getByRole('region', { name: 'What sets it off' })).toHaveTextContent('a new version of fresh');
+    });
+});
+
+describe('a home-values model, which counts months (#350)', () => {
+    //
+    // format 12's listing: tables-housing, of Home values, beside six models of
+    // days -- see test-support/model-fixtures.js
+    //
+    const DAY_MODELS = format12ListingOf().models
+        .filter((model) => model.task !== HOUSING_TASK.id)
+        .map((model) => model.name);
+
+    const about = () => screen.getByRole('region', { name: 'What sets it off' });
+    const firstParagraph = () => about().querySelector('p').textContent;
+    const inDays = (name) => `It emails you when a new version of ${name} goes live ahead of its previous version: on the days it was tested on, which it was not trained on, its loss is lower than both the version it replaced and the know-nothing baseline’s. Lower is better.`;
+
+    beforeEach(() => {
+        loadListing.mockResolvedValue(format12ListingOf());
+    });
+
+    it('says what sets the alarm off on the months it was tested on, against both simple guesses', async () => {
+        await openAlarm('tables-housing');
+
+        expect(firstParagraph()).toBe('It emails you when a new version of tables-housing goes live ahead of its previous version: on the months it was tested on, which it was not trained on, its loss is lower than both the version it replaced and both simple guesses’. Lower is better.');
+    });
+
+    it('says nothing of days or the baseline, and the rest as every model does', async () => {
+        await openAlarm('tables-housing');
+
+        expect(about()).not.toHaveTextContent(/\bdays?\b/);
+        expect(about()).not.toHaveTextContent('baseline');
+        expect(about()).toHaveTextContent('Not every new version that goes live beats both, so it goes off less often than a model goes live. A model’s first version never sets it off: it has no live version to beat.');
+    });
+
+    it.each(DAY_MODELS)('leaves a model of days beside it as it was: %s', async (name) => {
+        await openAlarm(name);
+
+        expect(firstParagraph()).toBe(inDays(name));
+    });
+
+    it('leaves a model of days as it was before format 12 too', async () => {
+        loadListing.mockResolvedValue(listingOf());
+
+        await openAlarm('pt-gnn');
+
+        expect(firstParagraph()).toBe(inDays('pt-gnn'));
     });
 });
 
