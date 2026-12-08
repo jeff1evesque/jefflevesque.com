@@ -777,6 +777,35 @@ describe('the history', () => {
         expect(rows[0]).toMatchObject({ went_live: true, attempt: { loss: 1.6 } });
     });
 
+    it.each([
+        ['a month that is not one', '2026-13-01'],
+        ['a day past the end of its month', '2026-02-32'],
+        ['the 30th of February', '2026-02-30'],
+        ['the 29th of February in a year with no leap day', '2026-02-29'],
+    ])('passes over a night written for %s, and keeps the others, rather than failing them all', (name, day) => {
+        const rows = run({
+            kind: 'history',
+            report: csv(header, [night(day, 'nightly', 'true', 1.5), night('2026-10-12', 'weekly', 'true', 1.6), night('2026-10-13', 'nightly', 'false', 1.7)]),
+        }).rows;
+
+        expect(rows.map((row) => [row.day, row.tested, row.charge])).toEqual([
+            ['2026-10-12', '2026-10-13', null],
+            ['2026-10-13', '2026-10-14', '2026-10-13'],
+        ]);
+    });
+
+    it('keeps the 29th of February in a leap year', () => {
+        const [row] = run({ kind: 'history', report: csv(header, [night('2028-02-29', 'nightly', 'true', 1.6)]) }).rows;
+
+        expect(row).toMatchObject({ day: '2028-02-29', tested: '2028-03-01' });
+    });
+
+    it('goes by day alone, so a history whose header names a month and no day has no nights, as before (#350)', () => {
+        ['month,kind,went_live\n2026-10-01,monthly,true\n2026-11-01,monthly,false', 'month,kind,went_live\n2026-13-01,monthly,true'].forEach((report) => {
+            expect(run({ kind: 'history', report: report }).rows).toEqual([]);
+        });
+    });
+
     it('reads an empty cell, and a row cut short, as no score rather than zero', () => {
         const rows = run({
             kind: 'history',
@@ -1924,12 +1953,13 @@ describe('a home-values model, by month, from format 12 on (#350)', () => {
             expect(last.hold_days).toEqual({ '3m': 12, '12m': 3 });
         });
 
-        it('keeps the later row of a month written twice, passes over a row with no month, and puts them oldest first', () => {
+        it('keeps the later row of a month written twice, passes over a row with no month or one not on the calendar, and puts them oldest first', () => {
             const rows = run({
                 kind: 'track-record',
                 report: csv(HOUSING_TRACK, [
                     housingMonth('2026-11-01', heldFor(26415, 0.0041, 0.005, 0.0043)),
                     housingMonth('October', heldFor(1, 9, 9, 9)),
+                    housingMonth('2026-13-01', heldFor(1, 9, 9, 9)),
                     housingMonth('2026-10-01', heldFor(26414, 0.009, 0.0049, 0.0042)),
                     housingMonth('2026-10-01', heldFor(26414, 0.004, 0.0049, 0.0042)),
                 ]),
@@ -2290,7 +2320,7 @@ describe('a home-values model\'s picks, the zip-picks kind (#350)', () => {
     });
 });
 
-describe('csv cells in quotes, as a csv writer quotes one (#350)', () => {
+describe('csv cells in quotes, read as python\'s csv module reads them (#350)', () => {
     const picked = (line) => run({ kind: 'zip-picks', report: `${ZIP_HEADER}\n${line}` }).rows[0];
 
     it('reads a quoted cell whole, the comma in it too, and keeps the columns after it in place', () => {
@@ -2308,9 +2338,24 @@ describe('csv cells in quotes, as a csv writer quotes one (#350)', () => {
             .toMatchObject({ zip: '02139', city: '', county: '', value: 905120, predicted_3m: null, predicted_12m: 0.035 });
     });
 
-    it('reads a quote that is never closed as holding the rest of the line, as written', () => {
+    it('reads a quote that is never closed as holding the rest of the line', () => {
         expect(picked('2026-12-21,2026-11-01,02139,"Cambridge,Middlesex County,MA,905120'))
-            .toMatchObject({ zip: '02139', city: '"Cambridge,Middlesex County,MA,905120', county: '', value: null });
+            .toMatchObject({ zip: '02139', city: 'Cambridge,Middlesex County,MA,905120', county: '', value: null });
+    });
+
+    it('reads a quote inside a cell that is not quoted as a quote, and the cells after it in place, as it always has', () => {
+        const [night] = run({ kind: 'history', report: 'day,kind,went_live,attempt,attempt_loss,live_loss,baseline_loss\n2026-10-26,nightly,false,pt-gnn 5" run,1.6,1.62,1.66' }).rows;
+        const [pick] = run({ kind: 'option-picks', report: 'day,hold,rank,ticker,contract,call_put,strike,chance\n2026-10-30,1,1,AAPL,AAPL 5" C,C,200,0.61' }).rows;
+
+        expect(night).toMatchObject({ version: 'pt-gnn 5" run', attempt: { loss: 1.6 }, live: { loss: 1.62 }, baseline: { loss: 1.66 } });
+        expect(pick).toMatchObject({ contract: 'AAPL 5" C', call_put: 'c', strike: 200, chance: 0.61 });
+        expect(picked('2026-12-21,2026-11-01,02139,Cambridge 5" Sq,Middlesex County,"Boston-Cambridge-Newton, MA-NH",MA,905120,0.0031,0.0042,0.0110,0.0350'))
+            .toMatchObject({ city: 'Cambridge 5" Sq', county: 'Middlesex County', metro: 'Boston-Cambridge-Newton, MA-NH', state: 'MA', value: 905120, predicted_12m: 0.035 });
+    });
+
+    it('reads on after a quoted cell\'s closing quote to the comma, and a quote after a space as a quote', () => {
+        expect(picked('2026-12-21,2026-11-01,02139,"Cambridge"port, "Middlesex, County",MA'))
+            .toMatchObject({ city: 'Cambridgeport', county: '"Middlesex', metro: 'County"', state: 'MA' });
     });
 
     it('reads a quoted cell in every report, a history\'s and a track record\'s too', () => {
@@ -2567,6 +2612,15 @@ describe('the worker as the bundle builds it', () => {
                 ].join('\n'),
             },
             { kind: 'zip-picks', report: ZIP_HEADER },
+            {
+                kind: 'zip-picks',
+                report: `${ZIP_HEADER}\n2026-12-21,2026-11-01,02139,Cambridge 5" Sq,"Middlesex"x, "Boston, MA",MA,905120,0.0031,0.0042,0.0110,0.0350`,
+            },
+            { kind: 'history', report: 'day,kind,went_live,attempt,attempt_loss,live_loss\n2026-10-26,nightly,false,pt-gnn 5" run,1.6,1.62' },
+            { kind: 'option-picks', report: 'day,hold,rank,ticker,contract,call_put,strike,chance\n2026-10-30,1,1,AAPL,AAPL 5" C,C,200,0.61' },
+            { kind: 'history', report: 'month,kind,went_live\n2026-13-01,monthly,true\n2026-11-01,monthly,false' },
+            { kind: 'history', report: 'day,kind,went_live\n2026-13-01,nightly,true\n2026-02-30,nightly,true\n2026-10-12,weekly,true\n2026-10-13,nightly,false' },
+            { kind: 'track-record', report: 'month,loss\n2026-11-01,2\n2026-13-01,9\n2026-10-01,1' },
         ];
 
         messages.forEach((data) => {
