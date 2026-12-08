@@ -1916,14 +1916,14 @@
                                 }
                               },
                               "5d": {
-                                "days": 18,
+                                "days": 17,
                                 "score": {
                                   "loss": 1.63817,
                                   "auc_up": 0.53744,
                                   "auc_beats": 0.51962,
                                   "acc_up": 0.54613,
                                   "top10_gain": 0.00512,
-                                  "top10_wins": 6.05556
+                                  "top10_wins": 6.05882
                                 },
                                 "baseline": {
                                   "loss": 1.64459,
