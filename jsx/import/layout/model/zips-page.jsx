@@ -294,15 +294,21 @@ function monthWord(month) {
 /**
  * the When card (#350): the housing market month the predictions start from,
  * the morning they were made, as the attempts name a night (#318), and the month
- * the hold ends in, with when that month's values come in to score them -- each
- * the same for every ZIP code, so the first row says them for all.
+ * the hold ends in, with when that month's values count to score them -- from
+ * the 20th of the month after it, see scores.js's countsFrom -- each the same
+ * for every ZIP code, so the first row says them for all.
  */
 export function ZipsWhen({ first, hold }) {
     const to = monthsAfter(first.month, monthsIn(hold));
     const lines = [
         { key: 'from', name: 'From', day: monthName(first.month), time: 'the housing market’s home values for that month' },
-        { key: 'made', name: 'Made', day: nightName(liveNight(first.day)), time: 'the first nightly run after they were posted' },
-        { key: 'to', name: 'To', day: monthName(to), time: `Scored in late ${monthName(monthsAfter(to, 1))}, once it’s posted` },
+        { key: 'made', name: 'Made', day: nightName(liveNight(first.day)), time: 'the first nightly run after they count' },
+        {
+            key: 'to',
+            name: 'To',
+            day: monthName(to),
+            time: `Scored in late ${monthName(monthsAfter(to, 1))}, once ${monthWord(to)}’s values count`,
+        },
     ];
 
     return (
