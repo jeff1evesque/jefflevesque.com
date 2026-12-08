@@ -566,14 +566,11 @@ export function resultName(hold) {
 /**
  * what a hold with no results yet shows in place of its figures and its chart
  * (#279, #300): 'No 5-day results yet: each one comes in 6 trading days after
- * its prediction.' A month hold's says when each comes in by month, as
- * firstMonthLine does with no first month (#350).
+ * its prediction.' A month hold's by month (#350): 'No 3-month results yet:
+ * each one comes in 3 months after its prediction.' -- see firstMonthLine for
+ * one whose first month is known.
  */
 export function noResultsYet(task, hold) {
-    if (isMonthHold(hold)) {
-        return firstMonthLine(hold);
-    }
-
     const when = hold === COMBINED ? `with its day’s 20-day result, ${comesIn(task, hold)}` : comesIn(task, hold);
 
     return `No ${resultName(hold)}s yet: each one comes in ${when}.`;
@@ -600,8 +597,7 @@ export function onThe(hold) {
  *
  * A home-values model's month hold says what it predicts and when each result
  * comes in (#350): '3-month hold: how much each ZIP code’s home value changes
- * over the next 3 months. Each result comes in 3 months later, once the home
- * values for that month count.'
+ * over the next 3 months. Each result comes in 3 months later.'
  */
 export function holdLine(task, hold) {
     if (isMonthHold(hold)) {
@@ -609,7 +605,7 @@ export function holdLine(task, hold) {
 
         return months === 1
             ? '1-month hold: how much each ZIP code’s home value changes from the month the prediction is made with to the next. Each result comes in a month later, once the next month of home values counts, from the 20th of the month after it.'
-            : `${holdName(hold)}: how much each ZIP code’s home value changes over the next ${months} months. Each result comes in ${months === 12 ? 'a year' : `${months} months`} later, once the home values for that month count.`;
+            : `${holdName(hold)}: how much each ZIP code’s home value changes over the next ${months} months. Each result comes in ${months === 12 ? 'a year' : `${months} months`} later.`;
     }
 
     if (hold === COMBINED) {
@@ -1773,9 +1769,9 @@ export function monthResultDay(month, hold) {
  * its figures and its chart (#350), from the month the first of its predictions
  * was made with, `firstMonth`: 'No 12-month results yet. The first, made with
  * October 2026’s values, comes in once October 2027’s values count, from Nov
- * 20, 2027.' Without one, when each comes in: 'No 12-month results yet. Each
- * comes in once the values for 12 months later count, from the 20th of the
- * month after that.' Nothing for a hold that is not a month hold.
+ * 20, 2027.' Without one, what noResultsYet says of any hold: 'No 12-month
+ * results yet: each one comes in 12 months after its prediction.' Nothing for a
+ * hold that is not a month hold.
  */
 export function firstMonthLine(hold, firstMonth = null) {
     const months = monthsIn(hold);
@@ -1784,17 +1780,13 @@ export function firstMonthLine(hold, firstMonth = null) {
         return '';
     }
 
-    const none = `No ${resultName(hold)}s yet.`;
-
     if (!firstMonth) {
-        return months === 1
-            ? `${none} Each comes in once the next month’s values count, from the 20th of the month after it.`
-            : `${none} Each comes in once the values for ${months} months later count, from the 20th of the month after that.`;
+        return noResultsYet(null, hold);
     }
 
     const ends = monthsAfter(firstMonth, months);
 
-    return `${none} The first, made with ${monthName(firstMonth)}’s values, comes in once ${monthName(ends)}’s values count, from ${yearDay(countsFrom(ends))}.`;
+    return `No ${resultName(hold)}s yet. The first, made with ${monthName(firstMonth)}’s values, comes in once ${monthName(ends)}’s values count, from ${yearDay(countsFrom(ends))}.`;
 }
 
 /**
