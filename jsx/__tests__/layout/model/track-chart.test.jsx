@@ -6,6 +6,9 @@
  * of a day's numbers where it is pointed at or tapped, and on a phone its values
  * inside the plot (#300).
  *
+ * A home-values model's record by month, on its 1, 3 and 12-month holds, and a
+ * rates model's card against its twin, the model without the rates (#350).
+ *
  * Note: recharts is drawn for real, in a container given a size -- see
  *       sizedRecharts in test-support/model-fixtures.js.
  */
@@ -17,21 +20,49 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import TrackChart, {
+    AgainstCard,
     DayDot,
     HEIGHT,
+    MonthEnds,
+    MonthTick,
+    MonthTrackChart,
     NotInBand,
+    ShadedBand,
     TITLE,
     TakenDownTick,
     TrackNone,
     WentLiveTick,
+    againstPoints,
+    againstVerdict,
+    gapScale,
+    monthLine,
+    monthPoints,
+    monthScale,
+    monthsNotIn,
     notIn,
     trackPoints,
     trackTitle,
 } from '../../../import/layout/model/track-chart.jsx';
-import { chartColors, trackLine } from '../../../import/layout/model/scores.js';
+import { chartColors, firstMonthLine, trackLine } from '../../../import/layout/model/scores.js';
 import { ThemeModeContext } from '../../../import/general/theme-mode.jsx';
 import { COMPARE_COLORS } from '../../../import/layout/model/scores.js';
-import { heldTrackOf, optionsTrackOf, phoneScreen, pointAt, tapAt, trackOf, wideScreen, withTop10 } from '../../../test-support/model-fixtures.js';
+import {
+    HOUSING_TASK,
+    heldTrackOf,
+    housingHistoryOf,
+    housingTrackOf,
+    optionsTrackOf,
+    phoneScreen,
+    pointAt,
+    ratesHistoryOf,
+    ratesTrackOf,
+    tapAt,
+    trackOf,
+    twinTrackOf,
+    weekdays,
+    wideScreen,
+    withTop10,
+} from '../../../test-support/model-fixtures.js';
 
 function draw(props = {}) {
     const onOther = props.onOther || jest.fn();
@@ -984,5 +1015,871 @@ describe('TrackNone (#300)', () => {
 
         expect(screen.getByRole('button', { name: 'Track record, combined: Loss' })).toHaveAttribute('aria-expanded', 'false');
         expect(container.querySelector('.model-track-none')).toBeNull();
+    });
+});
+
+describe('ShadedBand (#350)', () => {
+    const band = (props) => render(
+        <svg>
+            <ShadedBand x={400} y={12} width={100} height={200} color='#777' ink='#333' {...props} />
+        </svg>
+    );
+
+    it('lines the side toward the chart\'s other months, and centers its name at its foot', () => {
+        const { container } = band({ label: 'Not in yet', foot: true, className: 'model-not-in' });
+        const name = container.querySelector('text');
+
+        expect(container.querySelector('g')).toHaveClass('model-not-in');
+        expect(container.querySelector('rect')).toHaveAttribute('fill-opacity', '0.12');
+        expect(container.querySelector('line')).toHaveAttribute('x1', '400');
+        expect(name).toHaveTextContent('Not in yet');
+        expect(name).toHaveAttribute('x', '450');
+        expect(name).toHaveAttribute('y', '202');
+        expect(name).toHaveAttribute('text-anchor', 'middle');
+        expect(name).toHaveAttribute('fill', '#333');
+    });
+
+    it('lines its right side over the days before the others, and names them at its top', () => {
+        const { container } = band({ label: 'Before the rates', edge: 'right', width: 150 });
+
+        expect(container.querySelector('line')).toHaveAttribute('x1', '550');
+        expect(container.querySelector('text')).toHaveAttribute('y', '26');
+        expect(container.querySelector('text')).toHaveAttribute('text-anchor', 'middle');
+    });
+
+    it('sets a name too wide for it in from its far side', () => {
+        const right = band({ label: 'Not in yet', width: 40 }).container.querySelector('text');
+        const left = band({ label: 'Before the rates', edge: 'right', width: 40 }).container.querySelector('text');
+
+        expect(right).toHaveAttribute('text-anchor', 'end');
+        expect(right).toHaveAttribute('x', '436');
+        expect(left).toHaveAttribute('text-anchor', 'start');
+        expect(left).toHaveAttribute('x', '404');
+    });
+
+    it('draws no name without one, and nothing without a place to stand', () => {
+        expect(band().container.querySelector('text')).toBeNull();
+        expect(band({ x: undefined }).container.querySelector('rect')).toBeNull();
+    });
+});
+
+//
+// six monthly retrains of tables-housing (#350), October 2026 to March 2027:
+// October's and November's went live, December's to February's were kept
+// back, and March's went live -- a month past its track record's newest, so
+// scored on no hold yet
+//
+const RETRAINS = ['ahead_of_baseline', 'behind_carried', 'behind_no_change', 'same_for_every_zip', 'ahead_of_baseline'];
+
+describe('monthPoints and monthsNotIn (#350)', () => {
+    it('lay out every month from the first scored to the newest attempt\'s, each with its losses on the hold', () => {
+        const points = monthPoints(housingTrackOf(), '3m', housingHistoryOf(RETRAINS));
+
+        expect(points.map((point) => point.month)).toEqual(['2026-10-01', '2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01', '2027-03-01']);
+        expect(points[0]).toEqual({ month: '2026-10-01', model: 0.0123, noChange: 0.0141, carried: 0.0117, zips: 25488, went: true });
+        expect(points[3]).toEqual({ month: '2027-01-01', model: null, noChange: null, carried: null, zips: null, went: false });
+        expect(points[5]).toEqual({ month: '2027-03-01', model: null, noChange: null, carried: null, zips: null, went: true });
+        expect(monthsNotIn(points)).toEqual(['2027-01-01', '2027-02-01', '2027-03-01']);
+    });
+
+    it('read a month hold\'s own columns, the 1-month hold\'s the plain ones', () => {
+        const points = monthPoints(housingTrackOf(), '1m', housingHistoryOf());
+
+        expect(points[4]).toEqual({ month: '2027-02-01', model: 0.0044, noChange: 0.0053, carried: 0.0046, zips: 26418, went: null });
+        expect(monthsNotIn(points)).toEqual([]);
+    });
+
+    it('mark no month went live or kept back without a history, and leave off a night with no month', () => {
+        const rows = housingTrackOf(2);
+
+        expect(monthPoints(rows, '1m').map((point) => point.went)).toEqual([null, null]);
+        expect(monthPoints(rows, '1m', [{ month: null, went_live: true }, { month: 'soon', went_live: true }]).map((point) => point.month))
+            .toEqual(['2026-10-01', '2026-11-01']);
+    });
+
+    it('have no months for a record with none', () => {
+        expect(monthPoints([], '1m', housingHistoryOf())).toEqual([]);
+    });
+});
+
+describe('monthScale (#350)', () => {
+    it('runs from a round number under the lowest loss to one over the highest, a step past a line on its edge', () => {
+        expect(monthScale([0.004, 0.0044, null, 0.0053])).toEqual({ domain: [0.0035, 0.0055], ticks: [0.0035, 0.004, 0.0045, 0.005, 0.0055] });
+    });
+
+    it('takes no step more where the lines stand clear of its ends', () => {
+        expect(monthScale([0.0042, 0.0058])).toEqual({ domain: [0.004, 0.006], ticks: [0.004, 0.0045, 0.005, 0.0055, 0.006] });
+    });
+
+    it('steps no finer than a loss prints, for losses alike, none, or nothing to draw', () => {
+        expect(monthScale([0.0042, 0.0042])).toEqual({ domain: [0.004, 0.0044], ticks: [0.004, 0.0042, 0.0044] });
+        expect(monthScale([0, 0])).toEqual({ domain: [0, 0.0001], ticks: [0, 0.0001] });
+        expect(monthScale([])).toEqual({ domain: [0, 0.0001], ticks: [0, 0.0001] });
+    });
+});
+
+describe('monthLine (#350)', () => {
+    const month = { month: '2027-02-01', model: 0.0044, noChange: 0.0053, carried: 0.0046, zips: 26418, went: true };
+
+    it('gives a scored month\'s losses to four places, its ZIP codes, and that a new version went live', () => {
+        expect(monthLine(month, 'tables-housing', '1m', HOUSING_TASK)).toBe(
+            'Made with Feb 2027’s values, scored against Mar 2027’s: tables-housing 0.0044, no change 0.0053, last month’s change carried forward 0.0046, over 26,418 ZIP codes. A new version went live that month.'
+        );
+    });
+
+    it('says the version in charge made a month whose attempt was kept back, and nothing of one with none', () => {
+        expect(monthLine({ ...month, went: false }, 'tables-housing', '3m', HOUSING_TASK))
+            .toMatch(/scored against May 2027’s: .* The version in charge made it: that month’s attempt was kept back\.$/);
+        expect(monthLine({ ...month, went: null }, 'tables-housing', '1m', HOUSING_TASK)).toMatch(/ZIP codes\.$/);
+    });
+
+    it('leaves out a simple guess or a count of ZIP codes it does not have', () => {
+        expect(monthLine({ ...month, noChange: null, carried: null, zips: null, went: null }, 'tables-housing', '1m', HOUSING_TASK))
+            .toBe('Made with Feb 2027’s values, scored against Mar 2027’s: tables-housing 0.0044.');
+    });
+
+    it('says when a month not in yet is scored, and that a month left out was not', () => {
+        const none = { ...month, model: null, noChange: null, carried: null, zips: null };
+
+        expect(monthLine(none, 'tables-housing', '1m', HOUSING_TASK, true))
+            .toBe('Made with Feb 2027’s values: not in yet. It’s scored on Wed Apr 21, 2027, once Mar 2027’s values count.');
+        expect(monthLine(none, 'tables-housing', '1m')).toBe('Made with Feb 2027’s values: not scored.');
+    });
+});
+
+describe('MonthTick and MonthEnds (#350)', () => {
+    const colors = chartColors('light');
+    const ENDS = [{ key: 'model', label: 'tables-housing' }, { key: 'noChange', label: 'No change' }, { key: 'carried', label: 'Carried forward' }];
+    const items = (spots) => Object.keys(spots).map((key) => ({ item: { props: { dataKey: key } }, props: { points: spots[key] } }));
+
+    it('names no month without a place to stand', () => {
+        const { container } = render(<svg><MonthTick picked='2026-10-01' colors={colors} /></svg>);
+
+        expect(container.querySelector('text')).toBeNull();
+    });
+
+    it('names each line a little past its last dot, a line of text from the next', () => {
+        const { container } = render(
+            <svg>
+                <MonthEnds
+                    formattedGraphicalItems={items({ model: [{ x: 100, y: 50 }], noChange: [{ x: 100, y: 55 }], carried: [{ x: 100, y: 120 }] })}
+                    ends={ENDS}
+                    at={0}
+                    color={colors.ink}
+                />
+            </svg>
+        );
+        const names = [...container.querySelectorAll('text')];
+
+        expect(names.map((name) => [name.textContent, name.getAttribute('y')])).toEqual([['tables-housing', '54'], ['No change', '69'], ['Carried forward', '124']]);
+        expect(names[0]).toHaveAttribute('x', '110');
+        expect(names[0]).toHaveAttribute('fill', colors.ink);
+    });
+
+    it('names no line without a value that month, or that is not drawn', () => {
+        const some = render(<svg><MonthEnds formattedGraphicalItems={items({ model: [{ x: 100, y: 50 }], noChange: [{ x: 100, y: null }] })} ends={ENDS} at={0} color={colors.ink} /></svg>);
+        const none = render(<svg><MonthEnds ends={ENDS} at={0} color={colors.ink} /></svg>);
+
+        expect([...some.container.querySelectorAll('text')].map((name) => name.textContent)).toEqual(['tables-housing']);
+        expect(none.container.querySelector('text')).toBeNull();
+    });
+});
+
+describe('a home-values model\'s track record by month (#350)', () => {
+    beforeEach(() => window.localStorage.clear());
+
+    afterEach(() => {
+        window.localStorage.clear();
+        wideScreen();
+    });
+
+    //
+    // tables-housing's record, October 2026 to February 2027, as its page draws
+    // it, on `hold`
+    //
+    const ui = (props = {}) => (
+        <ThemeModeContext.Provider value={{ theme: 'light' }}>
+            <MonthTrackChart name='tables-housing' rows={housingTrackOf()} hold='1m' history={housingHistoryOf()} task={HOUSING_TASK} {...props} />
+        </ThemeModeContext.Provider>
+    );
+    const draw = (props) => render(ui(props));
+    const readout = (container) => container.querySelector('.model-month-readout');
+    const monthButton = (month) => screen.getByRole('button', { name: `Prediction made with ${month}’s values` });
+    const valueTicks = (container) => [...container.querySelectorAll('.recharts-yAxis .recharts-cartesian-axis-tick-value')].map((tick) => tick.textContent);
+
+    it('names the hold in its title, and says under it when each month is scored', () => {
+        const { container, rerender } = draw();
+
+        expect(container.querySelector('section')).toHaveClass('model-card', 'model-track', 'model-month-track');
+        expect(screen.getByRole('heading', { level: 5, name: 'Track record, 1-month hold: Loss' })).toBeInTheDocument();
+        expect(screen.getByText(`${trackLine(HOUSING_TASK, '1m')} Pick a month to see its numbers.`)).toHaveClass('model-card-sub');
+
+        rerender(ui({ hold: '3m' }));
+
+        expect(screen.getByRole('heading', { level: 5, name: 'Track record, 3-month hold: Loss' })).toBeInTheDocument();
+        expect(screen.getByText('Each month’s prediction, scored once the home values for 3 months later count, beside the two simple guesses. Pick a month to see its numbers.'))
+            .toBeInTheDocument();
+    });
+
+    it('says on the 12-month hold, in place of its chart, when its first result comes in', () => {
+        const { container } = draw({ hold: '12m' });
+
+        expect(screen.getByRole('heading', { level: 5, name: 'Track record, 12-month hold: Loss' })).toBeInTheDocument();
+        expect(container.querySelector('.model-track-none'))
+            .toHaveTextContent('No 12-month results yet. The first, made with October 2026’s values, comes in once October 2027’s values count, from Nov 20, 2027.');
+        expect(container.querySelector('.model-chart')).toBeNull();
+    });
+
+    it('says when each result comes in for a record with no months yet', () => {
+        const { container } = draw({ rows: [] });
+
+        expect(container.querySelector('.model-track-none')).toHaveTextContent(firstMonthLine('1m'));
+    });
+
+    it('draws the loss as a line with a dot each month, beside a line for each simple guess, in their colors and dashes', () => {
+        const { container } = draw();
+        const colors = chartColors('light');
+        const lines = container.querySelectorAll('.recharts-line-curve');
+        const dots = container.querySelectorAll('.recharts-line-dots circle');
+
+        expect(lines).toHaveLength(3);
+        expect(lines[0]).toHaveAttribute('stroke', colors.baseline);
+        expect(lines[0]).toHaveAttribute('stroke-dasharray', '7 5');
+        expect(lines[1]).toHaveAttribute('stroke', colors.carried);
+        expect(lines[1]).toHaveAttribute('stroke-dasharray', '2 4');
+        expect(lines[1]).toHaveAttribute('stroke-linecap', 'round');
+        expect(lines[2]).toHaveAttribute('stroke', colors.better);
+        expect(lines[2]).toHaveAttribute('stroke-width', '2.5');
+        expect(dots).toHaveLength(5);
+        expect(dots[0]).toHaveAttribute('r', '3.5');
+        expect(dots[0]).toHaveAttribute('fill', colors.better);
+        expect(dots[0]).toHaveAttribute('stroke', colors.page);
+    });
+
+    it('keys each line, the ticks and the band, and says which way its axis runs', () => {
+        const colors = chartColors('light');
+
+        draw({ hold: '3m', history: housingHistoryOf(RETRAINS) });
+
+        const items = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem');
+
+        expect(items.map((item) => item.textContent)).toEqual([
+            'tables-housing, each month',
+            'No change',
+            'Last month’s change carried forward',
+            'New version went live',
+            'Not in yet',
+            'Lower is better, so the smallest numbers are at the top.',
+        ]);
+        expect(items[0].querySelector('circle')).toHaveAttribute('fill', colors.better);
+        expect(items[1].querySelector('line')).toHaveAttribute('stroke-dasharray', '6 4');
+        expect(items[2].querySelector('line')).toHaveAttribute('stroke', colors.carried);
+        expect(items[2].querySelector('line')).toHaveAttribute('stroke-linecap', 'round');
+    });
+
+    it('stands a tick at the foot of each month whose attempt went live, one not scored yet too', () => {
+        const { container } = draw({ history: housingHistoryOf(RETRAINS) });
+
+        expect(container.querySelectorAll('.model-went-live')).toHaveLength(3);
+        expect(container.querySelector('.model-went-live')).toHaveAttribute('stroke', chartColors('light').live);
+    });
+
+    it('has no ticks, nor a key for them, while the history is not in', () => {
+        const { container } = draw({ history: undefined });
+
+        expect(container.querySelector('.model-went-live')).toBeNull();
+        expect(screen.queryByText('New version went live')).toBeNull();
+    });
+
+    it('lays a "Not in yet" band over the months up to the newest attempt\'s not scored on the hold', () => {
+        const { container, rerender } = draw();
+
+        expect(container.querySelector('.model-not-in')).toBeNull();
+        expect(screen.queryByText('Not in yet')).toBeNull();
+
+        rerender(ui({ history: housingHistoryOf(RETRAINS) }));
+
+        expect(container.querySelectorAll('.model-not-in')).toHaveLength(1);
+        expect(container.querySelector('.model-not-in text')).toHaveTextContent('Not in yet');
+
+        rerender(ui({ hold: '3m', history: housingHistoryOf(RETRAINS) }));
+
+        //
+        // January to March 2027, half of the six months, to the plot's right
+        // edge, 110px in from the chart's for the lines' names
+        //
+        const band = container.querySelector('.model-not-in rect');
+
+        expect(Number(band.getAttribute('x')) + Number(band.getAttribute('width'))).toBeCloseTo(490);
+        expect(Number(band.getAttribute('width'))).toBeCloseTo(434 / 2);
+    });
+
+    it('prints every loss to four places: on its axis, in the line under it and in its numbers', async () => {
+        const { container } = draw();
+
+        expect(valueTicks(container)).toEqual(['0.0035', '0.0040', '0.0045', '0.0050', '0.0055']);
+        expect(readout(container)).toHaveTextContent(
+            'Made with Feb 2027’s values, scored against Mar 2027’s: tables-housing 0.0044, no change 0.0053, last month’s change carried forward 0.0046, over 26,418 ZIP codes.'
+        );
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        const table = screen.getByRole('table', { name: 'Loss, 1-month hold, track record' });
+        const rows = within(table).getAllByRole('row');
+
+        expect(within(rows[0]).getAllByRole('columnheader').map((cell) => cell.textContent))
+            .toEqual(['Made with', 'Scored against', 'tables-housing', 'No change', 'Carried forward', 'ZIP codes', 'New version']);
+        expect(within(rows[1]).getAllByRole('cell').map((cell) => cell.textContent))
+            .toEqual(['Feb 2027', 'Mar 2027', '0.0044', '0.0053', '0.0046', '26,418', '']);
+        expect(within(rows[5]).getAllByRole('cell').map((cell) => cell.textContent))
+            .toEqual(['Oct 2026', 'Nov 2026', '0.0040', '0.0049', '0.0042', '26,382', 'went live']);
+    });
+
+    it('prints its losses to four places whatever task it is handed, and is drawn on 1 month where handed no month hold', () => {
+        const { container } = draw({ hold: null, task: undefined });
+
+        expect(screen.getByRole('heading', { level: 5, name: 'Track record, 1-month hold: Loss' })).toBeInTheDocument();
+        expect(readout(container)).toHaveTextContent('tables-housing 0.0044');
+    });
+
+    it('lists a month not in yet as such in its numbers, and leaves out the column of new versions where none went live', async () => {
+        draw({ hold: '3m', history: [] });
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        const rows = within(screen.getByRole('table', { name: 'Loss, 3-month hold, track record' })).getAllByRole('row');
+
+        expect(within(rows[0]).queryByText('New version')).toBeNull();
+        expect(within(rows[1]).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['Feb 2027', 'May 2027', 'not in yet', '', '', '']);
+    });
+
+    it('tints the month picked: the newest scored on the hold, until the reader picks another', () => {
+        const { container } = draw({ hold: '3m' });
+        const tint = container.querySelector('.model-month-picked .recharts-reference-area-rect');
+
+        expect(monthButton('Dec 2026')).toHaveAttribute('aria-pressed', 'true');
+        expect(tint).toHaveAttribute('fill', chartColors('light').better);
+        expect(tint).toHaveAttribute('fill-opacity', '0.08');
+    });
+
+    it('names each month under the chart, its year under the first and each January, the month picked in bold', () => {
+        const { container } = draw();
+        const ticks = [...container.querySelectorAll('.model-month-tick')];
+
+        expect(ticks.map((tick) => tick.textContent)).toEqual(['Oct2026', 'Nov', 'Dec', 'Jan2027', 'Feb']);
+        expect(ticks[4].querySelector('text')).toHaveAttribute('font-weight', '600');
+        expect(ticks[0].querySelector('text')).toHaveAttribute('font-weight', '400');
+    });
+
+    it('says of each month picked by its button what made its prediction', async () => {
+        const { container } = draw({ hold: '3m', history: housingHistoryOf(RETRAINS) });
+
+        expect(readout(container)).toHaveTextContent(
+            'Made with Dec 2026’s values, scored against Mar 2027’s: tables-housing 0.0117, no change 0.0137, last month’s change carried forward 0.0115, over 25,542 ZIP codes. The version in charge made it: that month’s attempt was kept back.'
+        );
+
+        await userEvent.click(monthButton('Nov 2026'));
+
+        expect(monthButton('Nov 2026')).toHaveAttribute('aria-pressed', 'true');
+        expect(readout(container)).toHaveTextContent('tables-housing 0.0120, no change 0.0136, last month’s change carried forward 0.0119, over 25,515 ZIP codes. A new version went live that month.');
+
+        await userEvent.click(monthButton('Mar 2027'));
+
+        expect(readout(container)).toHaveTextContent('Made with Mar 2027’s values: not in yet. It’s scored on Wed Jul 21, 2027, once Jun 2027’s values count.');
+    });
+
+    it('moves along the months from the keyboard, as one stop on the page\'s way through', async () => {
+        draw();
+
+        expect(monthButton('Feb 2027')).toHaveAttribute('tabindex', '0');
+        expect(monthButton('Jan 2027')).toHaveAttribute('tabindex', '-1');
+
+        await userEvent.click(monthButton('Nov 2026'));
+        await userEvent.keyboard('{ArrowLeft}');
+
+        expect(monthButton('Oct 2026')).toHaveAttribute('aria-pressed', 'true');
+        expect(monthButton('Oct 2026')).toHaveFocus();
+
+        await userEvent.keyboard('{ArrowLeft}');
+
+        expect(monthButton('Oct 2026')).toHaveAttribute('aria-pressed', 'true');
+
+        await userEvent.keyboard('{End}');
+
+        expect(monthButton('Feb 2027')).toHaveAttribute('aria-pressed', 'true');
+
+        await userEvent.keyboard('{Home}');
+        await userEvent.keyboard('{ArrowRight}');
+        await userEvent.keyboard('a');
+
+        expect(monthButton('Nov 2026')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('picks the month pointed at on a wide screen, and nothing for a point off the plot', () => {
+        const { container } = draw();
+
+        pointAt(container.querySelector('.recharts-wrapper'), 273);
+
+        expect(monthButton('Dec 2026')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('keeps its month where the pointer is off the plot', () => {
+        const { container } = draw();
+
+        pointAt(container.querySelector('.recharts-wrapper'), 20);
+
+        expect(monthButton('Feb 2027')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('picks the month tapped on a phone, its months\' buttons from the card\'s edge as its chart is', () => {
+        phoneScreen();
+
+        const { container } = draw();
+
+        tapAt(container.querySelector('.recharts-wrapper'), 294);
+
+        expect(monthButton('Dec 2026')).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('group', { name: 'Months the predictions were made with' })).toHaveStyle({ right: '12px' });
+    });
+
+    it('starts again from the newest month scored on each hold picked over the page', async () => {
+        const { rerender } = draw();
+
+        await userEvent.click(monthButton('Oct 2026'));
+
+        rerender(ui({ hold: '3m' }));
+
+        expect(monthButton('Dec 2026')).toHaveAttribute('aria-pressed', 'true');
+
+        rerender(ui({ hold: '1m' }));
+
+        expect(monthButton('Feb 2027')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('says a month the record has no row for was not scored, and lists it with no loss', async () => {
+        const rows = housingTrackOf();
+        const { container } = draw({ rows: rows.slice(0, 2).concat(rows.slice(3)) });
+
+        await userEvent.click(monthButton('Dec 2026'));
+
+        expect(readout(container)).toHaveTextContent('Made with Dec 2026’s values: not scored.');
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        const dec = within(screen.getByRole('table')).getAllByRole('row')[3];
+
+        expect(within(dec).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['Dec 2026', 'Jan 2027', '', '', '', '', '']);
+    });
+
+    it('names each line at its end on a wide screen, in room kept at the chart\'s right, and leaves the names to the line under it on a phone', () => {
+        const { container, unmount } = draw();
+        const names = [...container.querySelectorAll('.model-month-ends text')];
+
+        expect(names.map((name) => name.textContent).sort()).toEqual(['Carried forward', 'No change', 'tables-housing']);
+        expect(names[0]).toHaveAttribute('fill', chartColors('light').ink);
+        expect(screen.getByRole('group', { name: 'Months the predictions were made with' })).toHaveStyle({ right: '110px' });
+
+        unmount();
+        phoneScreen();
+
+        expect(draw().container.querySelector('.model-month-ends')).toBeNull();
+    });
+
+    it('keeps the lines\' names a line of text apart where their lines end together', () => {
+        const { container } = draw({ rows: housingTrackOf(5, undefined, { carried: (at) => 0.004 + at * 0.0001 }) });
+        const ys = [...container.querySelectorAll('.model-month-ends text')].map((name) => Number(name.getAttribute('y'))).sort((a, b) => a - b);
+
+        expect(ys).toHaveLength(3);
+        expect(ys[1] - ys[0]).toBeGreaterThanOrEqual(15);
+        expect(ys[2] - ys[1]).toBeGreaterThanOrEqual(15);
+    });
+
+    it('describes its chart in words, for the predictions it draws', () => {
+        const { container, rerender } = draw({ hold: '3m' });
+
+        expect(container.querySelector('.model-chart')).toHaveAttribute(
+            'aria-label',
+            'Loss of tables-housing and the two simple guesses on the 3-month hold, for the predictions made with Oct 2026’s to Dec 2026’s values. Lower is better. The numbers are in the table below.'
+        );
+
+        rerender(ui({ rows: housingTrackOf(1) }));
+
+        expect(container.querySelector('.model-chart')).toHaveAttribute(
+            'aria-label',
+            'Loss of tables-housing and the two simple guesses on the 1-month hold, for the prediction made with Oct 2026’s values. Lower is better. The numbers are in the table below.'
+        );
+    });
+
+    it('folds down to its title, as the track record of days does', async () => {
+        const { container } = draw();
+
+        await userEvent.click(screen.getByRole('button', { name: 'Track record, 1-month hold: Loss' }));
+
+        expect(screen.getByRole('button', { name: 'Track record, 1-month hold: Loss' })).toHaveAttribute('aria-expanded', 'false');
+        expect(readout(container)).toBeNull();
+        expect(screen.queryByRole('list', { name: 'Legend' })).toBeNull();
+    });
+});
+
+//
+// a rates model's days beside its twin's (#350), shaped as the worker hands
+// them: a weekday from Mon Nov 2 for each of `gaps`, the model that much better
+// than its twin on `key` that day, each predicted by a version that read the
+// rates, but where `reads` says not. Its scores are of no hold, as a model's
+// before format 5 are, so the card is handed none
+//
+function pairOf(gaps, { reads = gaps.map(() => true), key = 'loss' } = {}) {
+    const days = weekdays(gaps.length, '2026-11-02');
+    const theirs = key === 'loss' ? 1.65 : 0.55;
+
+    return {
+        rows: days.map((day, at) => ({
+            day: day,
+            version: reads[at] ? 'with-rates' : 'without-rates',
+            score: { [key]: key === 'loss' ? theirs - gaps[at] : theirs + gaps[at] },
+        })),
+        twinRows: days.map((day) => ({ day: day, score: { [key]: theirs } })),
+        history: [{ version: 'with-rates', rates: true }, { version: 'without-rates', rates: false }],
+        hold: null,
+    };
+}
+
+describe('againstPoints, againstVerdict and gapScale (#350)', () => {
+    it('line up the days both were scored on, oldest first, averaging each model over the last `days` of them', () => {
+        const { rows, twinRows, history } = pairOf([0.004, -0.002, 0.006]);
+        const points = againstPoints(rows.slice().reverse(), twinRows.slice(1), history, 'loss', null, 2);
+
+        expect(points.map((point) => point.day)).toEqual(['2026-11-03', '2026-11-04']);
+        expect(points[0]).toMatchObject({ count: 1, stands: 'worse', rates: true });
+        expect(points[0].bar).toBeCloseTo(-0.002);
+        expect(points[1].count).toBe(2);
+        expect(points[1].mineAverage).toBeCloseTo((1.652 + 1.644) / 2);
+        expect(points[1].theirsAverage).toBeCloseTo(1.65);
+    });
+
+    it('give a level day no bar, and say nothing where no day read the rates', () => {
+        const { rows, twinRows, history } = pairOf([0.0004], { reads: [false] });
+        const points = againstPoints(rows, twinRows, history, 'loss');
+
+        expect(points[0]).toMatchObject({ stands: 'level', bar: null, rates: false });
+        expect(againstVerdict(points, 'tables-gnn', 'loss')).toBeNull();
+    });
+
+    it('name zero and a round number each way on the bars\' axis, never finer than the score prints', () => {
+        expect(gapScale([{ bar: 0.006 }, { bar: -0.002 }, { bar: null }], 'loss')).toEqual({ reach: 0.0069, ticks: [-0.005, 0, 0.005] });
+        expect(gapScale([{ bar: null }], 'loss')).toEqual({ reach: 0.00115, ticks: [-0.001, 0, 0.001] });
+        expect(gapScale([{ bar: 0.03 }], 'top10_wins').ticks).toEqual([-0.1, 0, 0.1]);
+        expect(gapScale([{ bar: 0.0003 }], 'loss', HOUSING_TASK).ticks).toEqual([-0.0002, 0, 0.0002]);
+    });
+});
+
+describe('Against tables-gnn, a rates model beside its twin (#350)', () => {
+    beforeEach(() => window.localStorage.clear());
+
+    afterEach(() => {
+        window.localStorage.clear();
+        wideScreen();
+    });
+
+    //
+    // tables-gnn-rates' card, as its page draws it on the 1-day hold: its
+    // versions read the rates from Fri Nov 20, the 4 days before predicted
+    // without them -- see ratesTrackOf
+    //
+    const ui = (props = {}) => (
+        <ThemeModeContext.Provider value={{ theme: 'light' }}>
+            <AgainstCard
+                name='tables-gnn-rates'
+                twin='tables-gnn'
+                rows={ratesTrackOf()}
+                twinRows={twinTrackOf()}
+                history={ratesHistoryOf()}
+                score='loss'
+                hold={1}
+                days={20}
+                {...props}
+            />
+        </ThemeModeContext.Provider>
+    );
+    const draw = (props) => render(ui(props));
+    const verdict = (container) => container.querySelector('.model-verdict');
+    const charts = (container) => container.querySelectorAll('.recharts-wrapper');
+    const tips = (container) => container.querySelectorAll('.recharts-tooltip-wrapper .model-chart-tip');
+    const READING = { rows: ratesTrackOf({ reading: 25 }), history: ratesHistoryOf({ reading: 25 }) };
+
+    it('says over its charts on how many of the last 20 scored days it beat its twin, and by how much on average', () => {
+        const { container } = draw(READING);
+
+        expect(container.querySelector('section')).toHaveClass('model-card', 'model-against');
+        expect(screen.getByRole('heading', { level: 5, name: 'Against tables-gnn' })).toBeInTheDocument();
+        expect(screen.getByText('tables-gnn-rates is tables-gnn with the rates added. Both are scored on the same days.'))
+            .toHaveClass('model-card-sub');
+        expect(verdict(container)).toHaveTextContent('Beat tables-gnn on 13 of the last 20 scored days, by 0.002 on average.');
+    });
+
+    it('counts every scored day so far, until there are 20, and leaves out those predicted before the rates', () => {
+        const { container } = draw();
+
+        expect(verdict(container)).toHaveTextContent('Beat tables-gnn on 6 of its 9 scored days so far, by 0.002 on average.');
+    });
+
+    it('counts the last 20 scored days once there are 20, tinting none behind the bars until one falls outside them', () => {
+        const gaps = Array.from({ length: 20 }, (_, at) => (at < 13 ? 0.004 : -0.002));
+        const { container } = draw(pairOf(gaps));
+
+        expect(verdict(container)).toHaveTextContent('Beat tables-gnn on 13 of the last 20 scored days, by 0.002 on average.');
+        expect(container.querySelector('.model-against-window')).toBeNull();
+    });
+
+    it('says where it did worse on average, or level, and a single day as a day', () => {
+        const worse = draw(pairOf([-0.004, 0.001, -0.003]));
+
+        expect(verdict(worse.container)).toHaveTextContent('Beat tables-gnn on 1 of its 3 scored days so far, but did 0.002 worse on average.');
+
+        worse.unmount();
+
+        const level = draw(pairOf([0.002, -0.002]));
+
+        expect(verdict(level.container)).toHaveTextContent('Beat tables-gnn on 1 of its 2 scored days so far, and the two were level on average.');
+
+        level.unmount();
+
+        expect(verdict(draw(pairOf([0.003])).container)).toHaveTextContent('Beat tables-gnn on 1 of its 1 scored day so far, by 0.003 on average.');
+    });
+
+    it('shades the days predicted before the rates in both charts, names them over the lines, and keys them', () => {
+        const { container } = draw();
+        const bands = container.querySelectorAll('.model-before-rates');
+
+        expect(bands).toHaveLength(2);
+        expect(bands[0].querySelector('text')).toHaveTextContent('Before the rates');
+        expect(bands[1].querySelector('text')).toBeNull();
+        expect(within(screen.getByRole('list', { name: 'Legend, against tables-gnn' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+            'tables-gnn-rates',
+            'tables-gnn',
+            'Before the rates',
+            'Each line is the average of the last 20 days both were scored. Lower is better, so the smallest numbers are at the top.',
+        ]);
+    });
+
+    it('shades each run of days before the rates on its own', () => {
+        const { container } = draw(pairOf([0.004, 0.004, 0.004, 0.004], { reads: [false, true, false, true] }));
+
+        expect(container.querySelectorAll('.model-before-rates')).toHaveLength(4);
+        expect(verdict(container)).toHaveTextContent('Beat tables-gnn on 2 of its 2 scored days so far, by 0.004 on average.');
+    });
+
+    it('says, in place of its charts, where no scored day was predicted with the rates', () => {
+        const { container } = draw({ rows: ratesTrackOf({ reading: 0 }), history: ratesHistoryOf({ reading: 0 }) });
+
+        expect(container.querySelector('.model-track-none')).toHaveTextContent('No scored day was predicted with the rates yet.');
+        expect(container.querySelector('.model-chart')).toBeNull();
+        expect(verdict(container)).toBeNull();
+    });
+
+    it('says so while its twin\'s track record is on its way, and where it could not be had', () => {
+        const { container, rerender } = draw({ twinRows: undefined });
+
+        expect(container.querySelector('.model-note')).toHaveTextContent('Loading tables-gnn’s track record…');
+        expect(container.querySelector('.model-chart')).toBeNull();
+
+        rerender(ui({ twinRows: null }));
+
+        expect(container.querySelector('.model-note')).toHaveTextContent('The track record of tables-gnn could not be loaded.');
+    });
+
+    it('follows the hold picked, as the track record does', () => {
+        const { container } = draw({ hold: 5 });
+
+        expect(verdict(container)).toHaveTextContent('Beat tables-gnn on 3 of its 4 scored days so far, by 0.003 on average.');
+        expect(container.querySelector('.model-chart')).toHaveAttribute('aria-label', expect.stringMatching(/^Loss on the 5-day hold of tables-gnn-rates and tables-gnn on the same 8 scored days/));
+    });
+
+    it('follows the score picked, higher better on a score where it is', () => {
+        const { container } = draw({ ...pairOf([0.004, -0.003, 0.002], { key: 'auc_up' }), score: 'auc_up' });
+        const ticks = yTicks(charts(container)[0]);
+        const top = ticks.reduce((a, b) => (a.y < b.y ? a : b));
+        const bottom = ticks.reduce((a, b) => (a.y > b.y ? a : b));
+
+        expect(verdict(container)).toHaveTextContent('Beat tables-gnn on 2 of its 3 scored days so far, by 0.001 on average.');
+        expect(screen.getByText(/^Each line is the average of the last 20 days both were scored\. Higher is better\.$/)).toHaveClass('model-legend-note');
+        expect(top.value).toBeGreaterThan(bottom.value);
+    });
+
+    it('draws each model\'s average as a line, its own in blue over its twin\'s in gray', () => {
+        const { container } = draw();
+        const colors = chartColors('light');
+        const [theirs, mine] = container.querySelectorAll('.recharts-line-curve');
+
+        expect(theirs).toHaveAttribute('stroke', colors.muted);
+        expect(theirs).toHaveAttribute('stroke-width', '2');
+        expect(mine).toHaveAttribute('stroke', colors.better);
+        expect(mine).toHaveAttribute('stroke-width', '2.5');
+    });
+
+    it('draws a bar each day, blue where it did better, red where worse, and none where the two were level', () => {
+        const { container } = draw(pairOf([0.004, -0.003, 0.0004]));
+        const colors = chartColors('light');
+
+        expect(container.querySelectorAll('.model-gap-bar-better')).toHaveLength(1);
+        expect(container.querySelector('.model-gap-bar-better')).toHaveAttribute('fill', colors.better);
+        expect(container.querySelectorAll('.model-gap-bar-worse')).toHaveLength(1);
+        expect(container.querySelector('.model-gap-bar-worse')).toHaveAttribute('fill', colors.worse);
+        expect(container.querySelector('.model-gap-bar-level')).toBeNull();
+        expect(screen.getByRole('heading', { level: 6, name: 'How far tables-gnn-rates beat or missed tables-gnn each day' })).toHaveClass('model-card-minor');
+    });
+
+    it('names zero and a round number each way on the bars\' axis', () => {
+        const { container } = draw(READING);
+        const bars = charts(container)[1];
+
+        expect([...bars.querySelectorAll('.recharts-yAxis .recharts-cartesian-axis-tick-value')].map((tick) => tick.textContent)).toEqual(['−0.005', '0', '+0.005']);
+    });
+
+    it('tints and keys the last 20 scored days behind the bars once there are more, and keys better and worse alone until then', () => {
+        const { container, unmount } = draw(READING);
+        const key = () => within(screen.getByRole('list', { name: 'Legend, each day' })).getAllByRole('listitem').map((item) => item.textContent);
+
+        expect(charts(container)[1].querySelector('.model-against-window')).not.toBeNull();
+        expect(key()).toEqual(['Better than tables-gnn', 'Worse than tables-gnn', 'The last 20 scored days']);
+
+        unmount();
+
+        const before = draw();
+
+        expect(before.container.querySelector('.model-against-window')).toBeNull();
+        expect(key()).toEqual(['Better than tables-gnn', 'Worse than tables-gnn']);
+    });
+
+    it('gives each day\'s averages and how it stood in a table, the newest first, and which days read the rates', async () => {
+        draw();
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        const rows = within(screen.getByRole('table', { name: 'Loss on the 1-day hold, against tables-gnn' })).getAllByRole('row');
+        const cells = (row) => within(row).getAllByRole('cell').map((cell) => cell.textContent);
+
+        expect(within(rows[0]).getAllByRole('columnheader').map((cell) => cell.textContent))
+            .toEqual(['Day', 'tables-gnn-rates, 20 days', 'tables-gnn, 20 days', 'Against tables-gnn', 'Predicted']);
+        expect(cells(rows[1])[0]).toBe('Dec 3');
+        expect(cells(rows[1]).slice(3)).toEqual(['▲ 0.004 better', 'with the rates']);
+        expect(rows[1].querySelector('.model-gap-better .model-gap-arrow')).toHaveTextContent('▲');
+        expect(cells(rows[13])[0]).toBe('Nov 16');
+        expect(cells(rows[13]).slice(3)).toEqual(['▼ 0.003 worse', 'before the rates']);
+        expect(rows[13].querySelector('.model-gap-worse .model-gap-arrow')).toHaveTextContent('▼');
+    });
+
+    it('leaves the column of which days read the rates out of its table where every day did', async () => {
+        draw(pairOf([0.004, 0.0004]));
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        const table = screen.getByRole('table', { name: 'Loss, against tables-gnn' });
+
+        expect(within(table).queryByText('Predicted')).toBeNull();
+        expect(within(table).getAllByRole('row')[1]).toHaveTextContent('level');
+    });
+
+    it('describes its charts in words', () => {
+        const { container } = draw();
+        const [lines, bars] = container.querySelectorAll('.model-chart');
+
+        expect(lines).toHaveAttribute(
+            'aria-label',
+            'Loss on the 1-day hold of tables-gnn-rates and tables-gnn on the same 13 scored days, as averages of the last 20 days. Beat tables-gnn on 6 of its 9 scored days so far, by 0.002 on average. The numbers are in the table below.'
+        );
+        expect(bars).toHaveAttribute('aria-label', 'How much better or worse tables-gnn-rates scored than tables-gnn each day. 8 of 13 days were better.');
+    });
+
+    it('averages over 20 days, on no hold, where it is handed neither', () => {
+        const { rows, twinRows, history } = pairOf([0.004, -0.001]);
+
+        render(<AgainstCard name='tables-gnn-rates' twin='tables-gnn' rows={rows} twinRows={twinRows} history={history} score='loss' />);
+
+        expect(screen.getByText(/^Each line is the average of the last 20 days both were scored\./)).toHaveClass('model-legend-note');
+        expect(screen.getByText('Beat tables-gnn on 1 of its 2 scored days so far, by 0.002 on average.')).toHaveClass('model-verdict');
+    });
+
+    it('says a single day as a day in its charts\' words', () => {
+        const { container } = draw(pairOf([0.003]));
+        const [lines, bars] = container.querySelectorAll('.model-chart');
+
+        expect(lines).toHaveAttribute('aria-label', expect.stringContaining('on the same 1 scored day, as averages'));
+        expect(bars).toHaveAttribute('aria-label', expect.stringMatching(/1 of 1 day was better\.$/));
+    });
+
+    it('shows each model\'s average over the lines for the day pointed at', () => {
+        const { container } = draw();
+
+        pointAt(charts(container)[0], 567);
+
+        const tip = tips(container)[0];
+
+        expect(tip.querySelector('.model-tip-title')).toHaveTextContent('Thu, Dec 3, 2026');
+        expect([...tip.querySelectorAll('.model-tip-name')].map((name) => name.textContent)).toEqual(['tables-gnn-rates, last 13 days', 'tables-gnn, last 13 days']);
+        expect(tip.querySelector('.model-tip-foot')).toBeNull();
+        expect(tips(container)).toHaveLength(1);
+    });
+
+    it('says of a day predicted before the rates that it is left out of the count', () => {
+        const { container } = draw();
+
+        pointAt(charts(container)[0], 76);
+
+        const tip = tips(container)[0];
+
+        expect([...tip.querySelectorAll('.model-tip-name')].map((name) => name.textContent)).toEqual(['tables-gnn-rates, last day', 'tables-gnn, last day']);
+        expect(tip.querySelector('.model-tip-foot')).toHaveTextContent('Predicted before the rates: left out of the count');
+    });
+
+    it('shows how far it beat or missed its twin over the bars, and both models\' scores that day', () => {
+        const { container } = draw(pairOf([0.004, -0.003, 0.0004]));
+        const colors = chartColors('light');
+
+        pointAt(charts(container)[1], 145, 40);
+
+        const tip = tips(container)[0];
+
+        expect([...tip.querySelectorAll('.model-tip-name')].map((name) => name.textContent)).toEqual(['0.004 better than tables-gnn', 'tables-gnn-rates', 'tables-gnn']);
+        expect(tip.querySelector('.model-tip-row rect')).toHaveAttribute('fill', colors.better);
+        expect([...tip.querySelectorAll('.model-tip-value')].map((value) => value.textContent)).toEqual(['', '1.646', '1.650']);
+    });
+
+    it('says a day the two were level is level, and marks a worse one in red', async () => {
+        const { container } = draw(pairOf([0.004, -0.003, 0.0004]));
+        const colors = chartColors('light');
+
+        pointAt(charts(container)[1], 500, 40);
+
+        expect(tips(container)[0].querySelector('.model-tip-name')).toHaveTextContent('Level with tables-gnn');
+        expect(tips(container)[0].querySelector('.model-tip-row rect')).toBeNull();
+
+        await act(async () => new Promise((done) => setTimeout(done, 40)));
+
+        pointAt(charts(container)[1], 322, 40);
+
+        expect(tips(container)[0].querySelector('.model-tip-name')).toHaveTextContent('0.003 worse than tables-gnn');
+        expect(tips(container)[0].querySelector('.model-tip-row rect')).toHaveAttribute('fill', colors.worse);
+    });
+
+    it('opens a day\'s popup on a phone where it is tapped', () => {
+        phoneScreen();
+
+        const { container } = draw();
+
+        tapAt(charts(container)[0], 300);
+
+        expect(tips(container)).toHaveLength(1);
+    });
+
+    it('folds down to its title, as the page\'s other cards do', async () => {
+        const { container } = draw();
+
+        await userEvent.click(screen.getByRole('button', { name: 'Against tables-gnn' }));
+
+        expect(screen.getByRole('button', { name: 'Against tables-gnn' })).toHaveAttribute('aria-expanded', 'false');
+        expect(verdict(container)).toBeNull();
+        expect(container.querySelector('.model-card-sub')).toBeNull();
+        expect(JSON.stringify(window.localStorage)).toMatch(/against/);
     });
 });
