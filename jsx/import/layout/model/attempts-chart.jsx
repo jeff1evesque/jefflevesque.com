@@ -46,6 +46,13 @@
  * its attempts are the 1-day hold's scores, and the line under the title says the
  * hold picker does not move them.
  *
+ * A model whose history says which nights' new versions read the rates (#350)
+ * has a second card under this one, "With and without the rates" -- see
+ * RatesTestCard. Each such night's new version takes its test again with the
+ * three rates hidden, and that card sets its two scores side by side, a bar a
+ * night, on the nights of the charts here, and with the night picked here: a
+ * night picked on either card is picked on both.
+ *
  * Note: what takes over is decided by loss alone. On another score, a new
  *       version kept back can still be better than the simple guess, and the
  *       chart says so under its second title rather than leaving it to look
@@ -73,7 +80,7 @@ import {
 import { ThemeModeContext } from '../../general/theme-mode.jsx';
 import InfoNote from '../../general/info-note.jsx';
 import NightPanel, { kindWords } from './night-panel.jsx';
-import { FoldTitle, Legend, Mark, Numbers, axisNote, axisStyle, popupOf, tickGap, useFolds, usePopup, valueAxis } from './parts.jsx';
+import { FoldTitle, Legend, Mark, Numbers, axisNote, axisStyle, popupOf, tickGap, useFolds, usePhone, usePopup, valueAxis } from './parts.jsx';
 import {
     HELD_OUT,
     PAGE_DASH,
@@ -84,10 +91,12 @@ import {
     formatDuration,
     formatGap,
     formatScore,
+    formatSignedTick,
     formatStarted,
     formatTick,
     newestTest,
     nightName,
+    readsRates,
     scoreIn,
     scoreOf,
     standing,
@@ -143,6 +152,33 @@ const PICKED_OPACITY = 0.1;
 //       drawn 2px into each band rather than in its middle
 //
 const NO_BARS = <Bar dataKey='none' isAnimationActive={false} legendType='none' />;
+
+//
+// the card under this one, of each night's scores with and without the rates
+// (#350) -- see RatesTestCard: its title, the line under it, and what its
+// chart's axis is, over it
+//
+const RATES_TITLE = 'With and without the rates';
+const RATES_ABOUT = 'Each night’s new version is tested twice, as it is and with the three rates hidden, so any difference comes from the rates.';
+const RATES_AXIS = 'How much better each night’s test scored with the rates than without them · better is up';
+
+//
+// how tall that card's chart of bars is, in px, over the nights' names under it
+//
+const RATES_HEIGHT = 150;
+
+//
+// the night picked, on that card's chart (#350): a band of the grid's gray at
+// half, the page's lightest gray in either theme, '$gray-1', which the night's
+// name under the chart is tinted in too -- see '.model-rates-test .model-night'
+// in '_model.scss'
+//
+const RATES_PICKED_OPACITY = 0.5;
+
+//
+// what the rates did on a night, as its row and the card's verdict say it
+//
+const RATES_DID = { better: 'helped', worse: 'hurt', level: 'made no difference' };
 
 /**
  * a new version's mark, as the chart draws it at (cx, cy): a dot, or a diamond
@@ -403,6 +439,33 @@ NightTick.propTypes = {
     short: PropTypes.bool,
 };
 
+//
+// a chart's axis of the nights' names (#318), `nights` being its points by day:
+// each the morning its test ran over the market day it was tested after, or
+// `short`, the morning alone, further apart on a phone. A name is measured by
+// its longer line, so a crowded axis leaves out as many as it must for the rest
+// to stand clear of each other
+//
+function namesAxis(nights, colors, phone, short = false) {
+    return {
+        ...axisStyle(colors),
+        height: short ? TOOK_AXIS_HEIGHT : AXIS_HEIGHT,
+        minTickGap: tickGap(phone),
+        tick: (props) => <NightTick {...props} nights={nights} colors={colors} short={short} />,
+        tickFormatter: (day) => (short ? nightName(nights[day] ? nights[day].tested : null) : `after ${nightName(day)}`),
+    };
+}
+
+//
+// what kind of attempt a night was, as a table's cell names it: 'Nightly
+// update', 'Weekly full retrain' or 'First version' -- see kindWords
+//
+function kindName(point) {
+    const kind = kindWords(point);
+
+    return `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
+}
+
 /**
  * the nights as buttons, over their names under the attempts' chart (#318):
  * each picks its night under the pointer, at a tap or a click, and from the
@@ -410,8 +473,12 @@ NightTick.propTypes = {
  * arrow keys, Home and End -- one stop on the page's way through, however many
  * nights there are. Each is as wide as its night's band in the chart over it,
  * and the one picked is tinted under its name as its band is in each chart.
+ *
+ * The same nights under the chart of their scores with and without the rates
+ * (#350) are a group of their own, `label` naming it, so a screen reader can
+ * tell the two apart.
  */
-export function NightAxis({ points, picked, onPick }) {
+export function NightAxis({ points, picked, onPick, label = 'Nights' }) {
     const buttons = useRef([]);
     const at = points.findIndex((point) => point.day === picked);
 
@@ -434,7 +501,7 @@ export function NightAxis({ points, picked, onPick }) {
     };
 
     return (
-        <div className='model-nights' role='group' aria-label='Nights'>
+        <div className='model-nights' role='group' aria-label={label}>
             {points.map((point, index) => (
                 <button
                     key={point.day}
@@ -464,6 +531,7 @@ NightAxis.propTypes = {
     })).isRequired,
     picked: PropTypes.string.isRequired,
     onPick: PropTypes.func.isRequired,
+    label: PropTypes.string,
 };
 
 //
@@ -512,6 +580,302 @@ export function TookValue({ seconds, note = '' }) {
 TookValue.propTypes = {
     seconds: PropTypes.number,
     note: PropTypes.string,
+};
+
+/**
+ * each night as the card of its scores with and without the rates draws it
+ * (#350): its name, its kind and what came of it, as attemptPoints gives them,
+ * and whether its new version read the rates, `read` -- the history's `rates`,
+ * true -- with its score on `score` as it is, `withRates`, and with the three
+ * rates hidden, `withoutRates`, the history's `no_rates`. Neither for a night
+ * whose new version didn't read them: its score is not one with the rates.
+ *
+ * `gap` is how much better it scored with the rates than without them,
+ * positive where they helped, whichever way the score runs, and `stands`
+ * whether they helped, hurt or made no difference, as the page prints the two
+ * -- 'better', 'worse' or 'level' -- each none for a night not tested both ways
+ * on the score. `bar` is the gap as its bar draws it: none where it is level,
+ * as two scores printed alike have no difference to draw.
+ */
+export function ratesPoints(rows, score) {
+    return attemptPoints(rows, score).map((point, at) => {
+        const read = rows[at].rates === true;
+        const withRates = read ? point.attempt : null;
+        const withoutRates = read ? scoreIn(rows[at].no_rates, score) : null;
+        const gap = betterBy(withRates, withoutRates, score);
+        const stands = gap === null ? null : standing(gap, score);
+
+        return {
+            day: point.day,
+            tested: point.tested,
+            kind: point.kind,
+            went_live: point.went_live,
+            first: point.first,
+            read: read,
+            withRates: withRates,
+            withoutRates: withoutRates,
+            gap: gap,
+            stands: stands,
+            bar: stands === 'better' || stands === 'worse' ? gap : null,
+        };
+    });
+}
+
+/**
+ * what the card of each night's scores with and without the rates says over
+ * its chart (#350): on how many of the nights tested both ways the rates
+ * helped, and on how many they hurt or made no difference -- 'The rates helped
+ * on 6 of the 10 nights tested both ways, and hurt on 4.' -- or, where one
+ * night alone was, what they did on it: 'The rates hurt on the one night tested
+ * both ways.'
+ */
+export function ratesVerdict(points) {
+    const tested = points.filter((point) => point.stands !== null);
+    const on = (stands) => tested.filter((point) => point.stands === stands).length;
+
+    if (tested.length === 1) {
+        return `The rates ${RATES_DID[tested[0].stands]} on the one night tested both ways.`;
+    }
+
+    const rest = [
+        on('worse') ? `hurt on ${on('worse')}` : null,
+        on('level') ? `made no difference on ${on('level')}` : null,
+    ].filter(Boolean);
+    const helped = `The rates helped on ${on('better')} of the ${tested.length} nights tested both ways`;
+
+    if (rest.length === 2) {
+        return `${helped}, ${rest[0]}, and ${rest[1]}.`;
+    }
+
+    return rest.length ? `${helped}, and ${rest[0]}.` : `${helped}.`;
+}
+
+//
+// how far the axis of the bars of each night's scores with and without the
+// rates reaches either way of zero, and where its line each side of zero is
+// (#350): past the tallest bar, so zero sits in the middle, and at a round
+// number of the smallest step the score is printed in -- 0.001 of a loss, 0.01
+// of a point of the top 10's gain -- so each line is named as the table would
+// print its number, and none smaller, which would be named as the step
+//
+function ratesReach(points, score) {
+    const step = [0.000001, 0.00001, 0.0001, 0.001, 0.01, 0.1, 1].find((each) => formatSignedTick(each, score) !== '0');
+    const reach = Math.max(step, ...points.map((point) => Math.abs(point.bar || 0))) * 1.15;
+    const lines = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].map((times) => step * times).filter((each) => each <= reach);
+
+    return { reach: reach, tick: lines[lines.length - 1] };
+}
+
+//
+// what a night's row says the rates did (#350): after the arrow every better
+// and worse carries, by how much, '▲ 0.007 helped' or '▼ 0.003 hurt' -- only
+// the arrow in better's or worse's color, as on /model's list, see parts.jsx's
+// gapWords -- or 'no difference', and nothing for a night not tested both ways
+//
+function ratesWords(point, score) {
+    if (point.stands === null) {
+        return '';
+    }
+
+    if (point.stands === 'level') {
+        return 'no difference';
+    }
+
+    return (
+        <span className={`model-gap-${point.stands}`}>
+            <span className='model-gap-arrow'>{point.stands === 'better' ? '▲' : '▼'}</span>
+            {` ${formatGap(point.gap, score)} ${RATES_DID[point.stands]}`}
+        </span>
+    );
+}
+
+/**
+ * "With and without the rates" (#350): the card under the attempts' on the page
+ * of a model whose history says which nights' new versions read the rates --
+ * see scores.js's readsRates -- drawn there by AttemptsChart. Each such night's
+ * new version is tested twice on the same days, as it is and with the three
+ * rates hidden, and the card sets its two scores side by side on the score
+ * picked: as the attempts do, it follows the score picker, not the hold picker.
+ *
+ * Over its chart, on how many nights the rates helped and on how many they
+ * hurt; in it, a bar a night tested both ways, of how much better it scored
+ * with the rates, up in better's blue where they helped and down in worse's red
+ * where they hurt, as the attempts' bars are; and under it, a table of each
+ * night's two scores. A night whose new version didn't read the rates has no
+ * bar, and its row says so.
+ *
+ * Before any night's new version has read the rates, the card says only that,
+ * and on a score the history has none of without them -- a stock model's top
+ * 10's two -- it says there is none.
+ *
+ * The night picked, `picked`, by its day, is the attempts' card's, and
+ * `onPick(day)` picks another on both cards: on the nights' names under the
+ * chart, as under the attempts, by pointing at it on the chart, or by tapping it
+ * on a phone. A band across the chart and a tint on its row mark it. Where
+ * `picked` names none of the nights, the newest is picked, as the attempts'
+ * card picks it first.
+ */
+export function RatesTestCard({ rows, score, picked = null, onPick }) {
+    const { theme } = useContext(ThemeModeContext);
+    const colors = chartColors(theme);
+    const phone = usePhone();
+
+    //
+    // the card folded down to its title by the reader, kept between visits on
+    // every model's page, as the attempts' card's fold is -- see useFolds
+    //
+    const [folds, toggle] = useFolds('model-page');
+    const folded = Boolean(folds.rates_test);
+
+    //
+    // the card about `body`: its title, which folds it, and the line under it,
+    // `about`, but where all it says is that no new version reads the rates yet
+    //
+    const card = (body, about = true) => (
+        <section className='model-card model-rates-test' aria-labelledby='model-rates-test-title'>
+            <div className='model-card-head'>
+                <FoldTitle as='h5' id='model-rates-test-title' title={RATES_TITLE} folded={folded} onFold={() => toggle('rates_test')} />
+                {about && !folded ? <p className='model-card-sub'>{RATES_ABOUT}</p> : null}
+            </div>
+            {folded ? null : body}
+        </section>
+    );
+
+    if (!rows.some((row) => row.rates === true)) {
+        return card(<p className='model-track-none'>No new version reads the rates yet.</p>, false);
+    }
+
+    const points = ratesPoints(rows, score);
+
+    if (points.every((point) => point.stands === null)) {
+        return card(<p className='model-track-none'>No score without the rates.</p>);
+    }
+
+    const nights = {};
+
+    points.forEach((point) => {
+        nights[point.day] = point;
+    });
+
+    const day = nights[picked] ? picked : points[points.length - 1].day;
+    const verdict = ratesVerdict(points);
+    const { reach, tick } = ratesReach(points, score);
+    const { label } = scoreOf(score);
+
+    //
+    // the night under the pointer picked on a computer, and the one tapped on a
+    // phone, as on the attempts' charts -- and none off the chart's nights
+    //
+    const pickAt = (state) => {
+        if (state.activeLabel) {
+            onPick(state.activeLabel);
+        }
+    };
+
+    return card(
+        <>
+            <p className='model-rates-test-verdict'>{verdict}</p>
+            <Legend
+                label='Legend, with and without the rates'
+                items={[
+                    { key: 'helped', kind: 'bar', color: colors.better, label: 'The rates helped: better with them' },
+                    { key: 'hurt', kind: 'bar', color: colors.worse, label: 'The rates hurt: worse with them' },
+                ]}
+            />
+            <p className='model-axis-label'>{RATES_AXIS}</p>
+            <div className='model-chart-frame'>
+                <div
+                    className='model-chart model-chart-rates'
+                    role='img'
+                    aria-label={`How much better each night’s new version scored on ${label.charAt(0).toLowerCase()}${label.slice(1)} with the rates than with them hidden. ${verdict} The numbers are in the table below.`}
+                >
+                    <ResponsiveContainer width='100%' height={RATES_HEIGHT + AXIS_HEIGHT}>
+                        <BarChart data={points} margin={{ top: 8, right: 12, bottom: 4, left: 0 }} {...(phone ? { onClick: pickAt } : { onMouseMove: pickAt })}>
+                            <ReferenceArea
+                                className='model-rates-test-band'
+                                x1={day}
+                                x2={day}
+                                fill={colors.grid}
+                                fillOpacity={RATES_PICKED_OPACITY}
+                                stroke='none'
+                            />
+                            <CartesianGrid stroke={colors.grid} vertical={false} />
+                            <XAxis dataKey='day' {...namesAxis(nights, colors, phone)} />
+                            <YAxis
+                                {...valueAxis(phone, colors)}
+                                domain={[-reach, reach]}
+                                ticks={[-tick, 0, tick]}
+                                interval={0}
+                                tickFormatter={(value) => formatSignedTick(value, score)}
+                            />
+                            <ReferenceLine y={0} stroke={colors.muted} />
+                            <Bar dataKey='bar' maxBarSize={24} radius={2} isAnimationActive={false}>
+                                {points.map((each) => (
+                                    <Cell
+                                        key={each.day}
+                                        className={`model-rates-bar model-rates-bar-${each.stands}`}
+                                        fill={each.stands === 'worse' ? colors.worse : colors.better}
+                                    />
+                                ))}
+                            </Bar>
+                        </BarChart>
+                    </ResponsiveContainer>
+                </div>
+                <NightAxis points={points} picked={day} onPick={onPick} label='Nights, with and without the rates' />
+            </div>
+            <div className='model-rates-test-scroll'>
+                <table className='model-rates-test-table' aria-label={`${label}, each night’s test with and without the rates`}>
+                    <thead>
+                        <tr>
+                            <th scope='col' className='model-rates-test-text'>Night</th>
+                            <th scope='col' className='model-rates-test-text'>Kind</th>
+                            <th scope='col'>With the rates</th>
+                            <th scope='col'>Without the rates</th>
+                            <th scope='col'>The rates</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {points.map((each) => (
+                            <tr key={each.day} className={each.day === day ? 'model-rates-test-picked' : null}>
+                                <th scope='row' className='model-rates-test-text'>{nightName(each.tested)}</th>
+                                <td className='model-rates-test-text'>{kindName(each)}</td>
+                                {each.read
+                                    ? (
+                                        <>
+                                            <td>{formatScore(each.withRates, score)}</td>
+                                            <td>{formatScore(each.withoutRates, score)}</td>
+                                            <td>{ratesWords(each, score)}</td>
+                                        </>
+                                    )
+                                    : <td colSpan={3} className='model-rates-test-text model-rates-test-unread'>Didn’t read the rates</td>}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        </>
+    );
+}
+
+RatesTestCard.propTypes = {
+    //
+    // the model's history, oldest first -- see AttemptsChart -- its rows
+    // saying whether each night's new version read the rates, and its scores
+    // with them hidden, where it did (#350)
+    //
+    rows: PropTypes.arrayOf(PropTypes.shape({
+        day: PropTypes.string.isRequired,
+        tested: PropTypes.string,
+        kind: PropTypes.string.isRequired,
+        went_live: PropTypes.bool.isRequired,
+        rates: PropTypes.bool,
+        attempt: PropTypes.object.isRequired,
+        no_rates: PropTypes.object,
+        live: PropTypes.object.isRequired,
+    })).isRequired,
+    score: PropTypes.string.isRequired,
+    picked: PropTypes.string,
+    onPick: PropTypes.func.isRequired,
 };
 
 function AttemptsChart({ rows, score, held = false }) {
@@ -711,18 +1075,9 @@ function AttemptsChart({ rows, score, held = false }) {
     // them; none under the bars of how far each beat or missed the simple guess,
     // just under them; and under how long each took, the morning alone. Each
     // chart's nights are bands of one width, so a night sits over its name, and
-    // its band is tinted where it is picked -- see NO_BARS.
+    // its band is tinted where it is picked -- see NO_BARS and namesAxis
     //
-    // A name is measured by its longer line, so a crowded axis leaves out as
-    // many as it must for the rest to stand clear of each other
-    //
-    const nameAxis = (short) => ({
-        ...axisStyle(colors),
-        height: short ? TOOK_AXIS_HEIGHT : AXIS_HEIGHT,
-        minTickGap: tickGap(popup.phone),
-        tick: (props) => <NightTick {...props} nights={nights} colors={colors} short={short} />,
-        tickFormatter: (day) => (short ? nightName(nights[day] ? nights[day].tested : null) : `after ${nightName(day)}`),
-    });
+    const nameAxis = (short) => namesAxis(nights, colors, popup.phone, short);
 
     //
     // the legend's marks: each one the chart draws, in the better color, filled
@@ -740,8 +1095,22 @@ function AttemptsChart({ rows, score, held = false }) {
         { key: 'baseline', kind: 'dashed', color: colors.baseline, label: 'Simple guess from averages (the baseline)' },
     ];
 
+    //
+    // the card, and under it, where the history says which nights' new
+    // versions read the rates, their scores with and without them (#350), on
+    // the night picked here: a night picked on either card is picked on both.
+    // A history that doesn't say is drawn as it was, this card alone
+    //
+    const withRates = (card) => (readsRates(rows)
+        ? (
+            <>
+                {card}
+                <RatesTestCard rows={rows} score={score} picked={picked.day} onPick={pick} />
+            </>
+        ) : card);
+
     if (folds.attempts) {
-        return (
+        return withRates(
             <section className='model-card model-attempts' aria-labelledby='model-attempts-title'>
                 <div className='model-card-head'>
                     <FoldTitle as='h5' id='model-attempts-title' title={TITLE} folded onFold={() => toggle('attempts')} />
@@ -750,7 +1119,7 @@ function AttemptsChart({ rows, score, held = false }) {
         );
     }
 
-    return (
+    return withRates(
         <section className='model-card model-attempts' aria-labelledby='model-attempts-title'>
             <div className='model-card-head'>
                 <div className='model-attempts-top'>
@@ -942,12 +1311,11 @@ function AttemptsChart({ rows, score, held = false }) {
                 ]}
                 rows={points.slice().reverse().map((each) => {
                     const stands = standing(each.baselineGap, score);
-                    const kind = kindWords(each);
 
                     return {
                         key: each.day,
                         night: <NightName point={each} />,
-                        kind: `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`,
+                        kind: kindName(each),
                         attempt: formatScore(each.attempt, score),
                         live: formatScore(each.live, score),
                         baseline: formatScore(each.baseline, score),
@@ -990,6 +1358,12 @@ AttemptsChart.propTypes = {
         attempt: PropTypes.object.isRequired,
         live: PropTypes.object.isRequired,
         baseline: PropTypes.object.isRequired,
+        //
+        // a rates model's (#350): whether the night's new version read the
+        // rates, and its scores with them hidden -- see RatesTestCard
+        //
+        rates: PropTypes.bool,
+        no_rates: PropTypes.object,
     })).isRequired,
     score: PropTypes.string.isRequired,
     //
