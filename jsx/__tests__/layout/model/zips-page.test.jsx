@@ -540,8 +540,8 @@ describe('the When card', () => {
 
         expect(whenRows()).toEqual([
             ['From', 'October 2026', 'the housing market’s home values for that month'],
-            ['Made', 'Sat Nov 21', 'the first nightly run after they were posted'],
-            ['To', 'November 2026', 'Scored in late December 2026, once it’s posted'],
+            ['Made', 'Sat Nov 21', 'the first nightly run after they count'],
+            ['To', 'November 2026', 'Scored in late December 2026, once November’s values count'],
         ]);
     });
 
@@ -551,11 +551,11 @@ describe('the When card', () => {
 
         await pick('3 months');
 
-        expect(whenRows()[2]).toEqual(['To', 'January 2027', 'Scored in late February 2027, once it’s posted']);
+        expect(whenRows()[2]).toEqual(['To', 'January 2027', 'Scored in late February 2027, once January’s values count']);
 
         await pick('12 months');
 
-        expect(whenRows()[2]).toEqual(['To', 'October 2027', 'Scored in late November 2027, once it’s posted']);
+        expect(whenRows()[2]).toEqual(['To', 'October 2027', 'Scored in late November 2027, once October’s values count']);
         expect(whenRows()[0][1]).toBe('October 2026');
     });
 
