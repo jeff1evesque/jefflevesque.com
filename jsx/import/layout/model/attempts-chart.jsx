@@ -664,15 +664,19 @@ export function ratesVerdict(points) {
 //
 // how far the axis of the bars of each night's scores with and without the
 // rates reaches either way of zero, and where its line each side of zero is
-// (#350): past the tallest bar, so zero sits in the middle, and at a round
-// number of the smallest step the score is printed in -- 0.001 of a loss, 0.01
-// of a point of the top 10's gain -- so each line is named as the table would
-// print its number, and none smaller, which would be named as the step
+// (#350): past the tallest bar, so zero sits in the middle, and at the largest
+// round number under it -- 1, 2 or 5 times a power of ten of the smallest step
+// the score is printed in, 0.001 of a loss, 0.01 of a point of the top 10's
+// gain -- so each line is named as the table would print its number, and none
+// smaller, which would be named as the step. A night the rates moved by 76.57
+// points of the top 10's gain has its lines at 50 points, not crowded at 10
 //
 function ratesReach(points, score) {
     const step = [0.000001, 0.00001, 0.0001, 0.001, 0.01, 0.1, 1].find((each) => formatSignedTick(each, score) !== '0');
     const reach = Math.max(step, ...points.map((point) => Math.abs(point.bar || 0))) * 1.15;
-    const lines = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].map((times) => step * times).filter((each) => each <= reach);
+    const lines = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+        .flatMap((power) => [1, 2, 5].map((times) => step * times * 10 ** power))
+        .filter((each) => each <= reach);
 
     return { reach: reach, tick: lines[lines.length - 1] };
 }
