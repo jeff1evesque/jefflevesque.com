@@ -430,7 +430,7 @@ export const ATTEMPTS_NOTE = `Each night’s attempt is tested on the newest ${H
 // the same for a home-values model (#350): its attempts are judged on the
 // 1-month hold, whichever hold is picked
 //
-export const MONTH_ATTEMPTS_NOTE = 'Each attempt is tested on the newest 3 months whose 1-month change is known. Their 3 and 12-month changes aren’t known yet, so attempts are judged on the 1-month hold, and the hold picker doesn’t change this card.';
+export const MONTH_ATTEMPTS_NOTE = 'Attempts are judged on the 1-month hold, so the hold picker doesn’t change this card.';
 
 /**
  * the Attempts card's rows on a wide screen (#267), as liveRows gives them: how
@@ -1852,8 +1852,10 @@ class ModelPage extends Component {
     // tables-housing's page, a home-values model's (#350) -- see the top of this
     // file -- in a daily model's order, in months, under its name a tag naming
     // its task, and under its description, the housing market credited and a
-    // link to each ZIP code's predictions. `task` stands in for a task the
-    // listing doesn't name, so its loss is still to 4 places and its notes its own
+    // link to each ZIP code's predictions -- a space between them, so they read
+    // apart where the stylesheet's gap doesn't, as in copied text. `task` stands
+    // in for a task the listing doesn't name, so its loss is still to 4 places
+    // and its notes its own
     //
     monthPage(model, listed) {
         const { onHold } = this.props;
@@ -1873,6 +1875,7 @@ class ModelPage extends Component {
                     <span className='model-lede'>{ledeOf(listed, model)}</span>
                     <p className='model-intro-links'>
                         <span className='model-intro-credit'>{HOUSING_CREDIT}</span>
+                        {' '}
                         <Link to={`/model/${encodeURIComponent(model.name)}/zips`}>See each ZIP code’s predictions, for signed-in readers &rsaquo;</Link>
                     </p>
                 </div>
