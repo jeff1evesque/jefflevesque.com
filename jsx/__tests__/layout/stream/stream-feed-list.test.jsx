@@ -283,6 +283,15 @@ describe('StreamFocus with feeds', () => {
         expect(focus.querySelectorAll('.stream-feed')).toHaveLength(12);
     });
 
+    it('sets them last in its own column, where a phone\'s order reaches them -- see \'.stream-focus .stream-feeds\' in \'_stream.scss\'', () => {
+        render(<StreamFocus row={row(HOUSING)} rate='day' feeds={feeds(HOUSING)} />);
+
+        const focus = document.querySelector('.stream-focus');
+
+        expect(focus.querySelector('.stream-feeds').parentElement).toBe(focus);
+        expect(focus.lastElementChild).toHaveClass('stream-feeds');
+    });
+
     it('colors each feed\'s Health as it colors its own', () => {
         const given = feeds(RATES).map((feed, index) => ({ ...feed, figures: { health: index === 0 ? '80.00%' : '99.00%' } }));
 
