@@ -8,7 +8,9 @@
 // button. A model's page is one column: its name, the score picker -- and an
 // options model's hold picker beside it -- three figures, and two charts, each
 // in a card. An options model's picks have a page of their own (#290): the hold
-// picker, two cards side by side, the picks' card, and how to read them.
+// picker, two cards side by side, the picks' card, and how to read them. A
+// rates model's page has three cards more, tables-housing's row and page count
+// months, and its ZIP page is laid out as the picks' page is (#350).
 //
 // Note: a series' color is only ever a mark's. The words beside it -- a model's
 //       name in a legend, a score better or worse than the baseline -- are in
@@ -3819,5 +3821,1250 @@ $day-fold-key: #8a8a8a;
   #bootstrap-override .model-layout .control-tray .control-button:visited {
     height: 2.75rem;
     width: 2.75rem;
+  }
+}
+
+//
+// a home-values model's row on /model, and the Home values list it sits in
+// (#350): a row that counts months. Under its description, its newest scored
+// month and where its numbers come from; in its score's place, its loss over
+// the two simple guesses' lines, then the months it takes in. Its trend line,
+// its dots and its box are a score's row's -- see model-row.jsx
+//
+
+//
+// the newest month scored on the hold picked, in the page's dark gray at the
+// description's 14px, and under it where the numbers come from, in a 13px gray
+// (#350): 'Newest scored month: February 2027, 26,418 ZIP codes' over 'Home
+// values: housing market'
+//
+.model-newest {
+  color: $gray-7;
+  font-size: 14px;
+  margin: 0;
+}
+
+.model-credit {
+  color: $gray-6;
+  font-size: 13px;
+  margin: 0;
+}
+
+//
+// the two simple guesses' lines in the baseline's line's place, between the
+// loss and the months it takes in, one over the other 2px apart, as the
+// score's own lines are (#350): '▲ 0.0009 better than no change, 0.0051' over
+// '▲ 0.0002 better than carried forward, 0.0044'
+//
+.model-guesses {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  order: 1;
+}
+
+//
+// Home values' list gives a row's score the room a list of loss's parts gives
+// them, for the guesses' lines (#350): a row on two lines until the list is as
+// wide as the filters folded leave it on a computer, the score beside the model
+// at three times a figure's share, and from there on one line. With a figure's
+// share, each guess's line wrapped onto two.
+//
+// Note: the class twice, as '.model-part-cells-centered' has it, so the rule
+//       beats a list of scores' one line from 880px -- see
+//       '.model-list:not(.model-list-parts) .model-row' -- which it comes after
+//
+@container (min-width: 880px) {
+  .model-list.model-list-wide .model-row {
+    grid-template-areas:
+      'compare model score'
+      '. trend since';
+    grid-template-columns: auto minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
+@container (min-width: 1150px) {
+  .model-list.model-list-wide .model-row {
+    grid-template-areas: 'compare model score trend since';
+    grid-template-columns: auto minmax(0, 2fr) minmax(0, 3fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+//
+// a phone's card (#350): the newest month and the credit in the description's
+// 13px, and the guesses' lines under the loss and its months, where a score's
+// card has how it stands against the baseline
+//
+@media (max-width: 767.98px) {
+  .model-newest,
+  .model-credit {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .model-guesses {
+    grid-area: gap;
+  }
+}
+
+//
+// a rates model's two cards of bars (#350): "With and without the rates" under
+// the attempts' card -- see attempts-chart.jsx's RatesTestCard -- and "Against
+// tables-gnn" under the track record -- see track-chart.jsx's AgainstCard.
+// Each is a card as the attempts' and the track record's are, and its bars are
+// the attempts' bars: up in the charts' blue where the rates helped, or where
+// the rates model did better than its twin, and down in their red where they
+// hurt or it did worse, in chartColors' pair for the theme
+//
+
+//
+// what each card says over its chart, in 15px type in the figures' ink: 'The
+// rates helped on 6 of the 10 nights tested both ways, and hurt on 4.' and
+// 'Beat tables-gnn on 13 of the last 20 scored days, by 0.002 on average.' In
+// the page's grays whichever way it went, as every word beside a mark is
+//
+.model-verdict,
+.model-rates-test-verdict {
+  color: $gray-9;
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+}
+
+//
+// the night picked on "With and without the rates", tinted under its name as
+// its band is across the chart: the grid's gray at half, which is '$gray-1' on
+// the card in either theme -- see attempts-chart.jsx's RATES_PICKED_OPACITY --
+// where the attempts' own nights take the better color at a tenth.
+//
+// Note: a wash of the ink that comes out '$gray-1' over the card in each
+//       theme, rather than '$gray-1' itself. The button lies over the night's
+//       name, which the chart draws under it, and a solid tint hid the name
+//
+.model-rates-test .model-night[aria-pressed='true'] {
+  background-color: rgba(var(--ink-rgb), 0.067);
+
+  @include dark {
+    background-color: rgba(var(--ink-rgb), 0.053);
+  }
+}
+
+//
+// each night's two scores, under its chart: a light rule over each row, the
+// night and its kind read from the left, and its two scores and what the rates
+// did from the right, in the page's dark gray, under a head in 13px muted gray.
+// Its five columns 1, 1.3, 1, 1 and 1.2 parts of its width. In a box of its
+// own that scrolls sideways where the card is narrower than the table's 640px,
+// as a phone's is, rather than the page
+//
+.model-rates-test-scroll {
+  overflow-x: auto;
+}
+
+.model-rates-test-table {
+  border-collapse: collapse;
+  color: $gray-7;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  min-width: 640px;
+  width: 100%;
+
+  th,
+  td {
+    border-top: 1px solid $gray-1;
+    font-weight: normal;
+    padding: 7px 10px;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  thead th {
+    border-top: 0;
+    color: $gray-6;
+    font-size: 13px;
+    vertical-align: bottom;
+    width: 18%;
+  }
+
+  thead th:nth-child(2) {
+    width: 24%;
+  }
+
+  thead th:nth-child(5) {
+    width: 22%;
+  }
+
+  .model-rates-test-text {
+    text-align: left;
+  }
+}
+
+//
+// the night picked, its row washed in the charts' blue, as the hold picked is
+// in Scores by hold -- see '.model-holds-picked'
+//
+.model-rates-test-picked > th,
+.model-rates-test-picked > td {
+  background-color: color-mix(in srgb, var(--stream-shade-0) 6%, transparent);
+}
+
+//
+// a night whose new version didn't read the rates, said across the columns of
+// its two scores and what the rates did, in the muted gray
+//
+.model-rates-test-unread {
+  color: $gray-6;
+}
+
+//
+// the key of the Against card's bars, under their heading and set in as far as
+// it is, as the attempts' key of how long each took is
+//
+.model-page .model-against-days {
+  margin-left: 56px;
+}
+
+//
+// the last 20 days the Against card's count is over, behind its bars, once a
+// day predicted with the rates falls before them: a block of the charts' blue
+// at 6%, the hold picked's wash. In the key, the same block in a rule of the
+// blue at 15%, so it stands off the page -- see track-chart.jsx's WindowBand
+//
+.model-against-window {
+  fill: var(--stream-shade-0);
+  fill-opacity: 0.06;
+}
+
+.model-mark .model-against-window {
+  stroke: var(--stream-shade-0);
+  stroke-opacity: 0.15;
+}
+
+@media (max-width: 767.98px) {
+  //
+  // no key over either card's bars on a phone, as the attempts' key of how
+  // long each took is left out: every chart's keys are, and an empty list
+  // still took the card's 12px gap -- see '.model-page .model-legend'
+  //
+  .model-page .model-rates-test > .model-legend,
+  .model-page .model-against-days {
+    display: none;
+  }
+
+  //
+  // 'Before the rates' 4px lower on a phone, clear of the value at the top of
+  // the Against card's chart: a phone's values sit inside the plot at its left,
+  // where the band of the days before the rates always starts, and the name
+  // touched the top one -- see parts.jsx's valueAxis
+  //
+  .model-before-rates text {
+    transform: translateY(4px);
+  }
+}
+
+//
+// the rates a rates model's newest predictions read, its page's card under the
+// Against card (#350) -- see model-page.jsx's RatesCard: a row for each rate, a
+// light rule over each, its name over whose it is and how often it comes, its
+// level and its changes over 1 and 4 weeks read from the right in the figures'
+// ink, as the checks' counts are, and when it was known over what its week
+// counts for or when its day's was posted. The head in 13px muted gray. In a
+// box of its own that scrolls sideways where the card is narrower than the
+// table's 680px, as a phone's is, rather than the page. Under it, what the
+// changes are in and whose the rates are, in the muted gray, as the checks'
+// note is
+//
+.model-rates-scroll {
+  overflow-x: auto;
+}
+
+.model-rates-table {
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  min-width: 680px;
+  width: 100%;
+
+  th,
+  td {
+    border-top: 1px solid $gray-1;
+    color: $gray-9;
+    padding: 9px 10px;
+    text-align: right;
+    vertical-align: top;
+  }
+
+  thead th {
+    border-top: 0;
+    color: $gray-6;
+    font-size: 13px;
+    font-weight: normal;
+    vertical-align: bottom;
+  }
+
+  tbody th {
+    font-weight: 600;
+  }
+
+  //
+  // the rate's name and when it was known read from the left, as words do,
+  // their headings over them
+  //
+  .model-rates-name,
+  .model-rates-when {
+    text-align: left;
+  }
+}
+
+//
+// a line of its own under a rate's name, and under when it was known, in the
+// muted gray and a size smaller, the name's weight left off
+//
+.model-rates-sub {
+  color: $gray-6;
+  display: block;
+  font-size: 13px;
+  font-weight: normal;
+}
+
+.model-rates-note {
+  color: $gray-6;
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0;
+}
+
+//
+// while the version in charge reads no rates, said where the table would be,
+// as the cards over it say a rates model has nothing to show yet -- see
+// '.model-track-none'
+//
+.model-rates-none {
+  background-color: color-mix(in srgb, $gray-1 45%, $white-1);
+  border-radius: 6px;
+  color: $gray-7;
+  font-size: 15px;
+  margin: 0;
+  padding: 28px 16px;
+  text-align: center;
+}
+
+//
+// a home-values model's own page (#350) -- see model-page.jsx's monthPage: a
+// daily model's page, in months. Its task's name in a pill beside its status;
+// under its description, the housing market credited and the link to each ZIP
+// code's predictions; the hold picker, its only one; its three figures, drawn
+// as a daily model's are, a card each and a phone's row of boxes; and at its
+// foot, how it works, a card of two paragraphs that folds as the others do.
+// Last, a phone's menu while the listing is on its way, which every model's
+// page draws before it knows the model's task
+//
+
+//
+// the housing market credited, in the figures' ink, and the link to each ZIP
+// code's predictions after it: on one line under the description, 24px apart,
+// and one over the other, 6px apart, where the line has no room for both
+//
+.model-intro-links {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  margin: 0;
+}
+
+.model-intro-credit {
+  color: $gray-9;
+  font-weight: 600;
+}
+
+//
+// how it works, at the page's foot: two paragraphs in the page's dark gray, as
+// wide as the card, 12px apart as the card's parts are
+//
+.model-how-text {
+  color: $gray-7;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+@media (max-width: 767.98px) {
+  //
+  // the task's pill on a line of its own under the name on a phone, after a
+  // break as wide as the heading, so the bell keeps to the name's line beside
+  // the status, as #300 keeps it. Before the bell, the pill left it no room
+  // there, and it wrapped onto a line of its own; after the bell, a wider
+  // phone drew the pill beside it. Pulled up by the heading's row gap, which
+  // the break's empty line adds a second time
+  //
+  .model-page .model-heading:has(> .model-pill-task)::after {
+    content: '';
+    flex-basis: 100%;
+  }
+
+  .model-page .model-heading > .model-pill-task {
+    margin-top: -0.5rem;
+    order: 1;
+  }
+
+  //
+  // the hold's menu across the line on a phone, as a picker on its own is: a
+  // Hold menu takes half the line beside a Score menu, and this page has none,
+  // so its menu stood beside an empty half
+  //
+  .model-page .model-controls > .model-holds:only-child {
+    grid-column: 1 / -1;
+  }
+
+  //
+  // under the boxes, how the loss stands against each simple guess, a line
+  // each, 4px apart as on a wide screen's card, so the two read as one, where
+  // the details' own 10px set the second apart as a line of its own
+  //
+  .model-summary-details > .model-score-line + .model-score-line {
+    margin-top: -6px;
+  }
+}
+
+//
+// a home-values model's two cards by month (#350) -- see night-panel.jsx's
+// AttemptsByMonth and track-chart.jsx's MonthTrackChart: its attempts as a
+// table, newest first, over the months the one picked used, in place of the
+// attempts' charts and their night panel; and its track record, the month
+// picked under its chart as the attempts' nights are, and its numbers in a box
+// under the chart
+//
+
+//
+// the attempts' table, inside a light rule, in a box that scrolls sideways
+// where the card is too narrow for it, as Scores by hold's does: a row for each
+// attempt, 7px over and under its cells and 12px between them, under a header
+// in 13px on a light gray, a light rule between the rows and a darker one under
+// the header. The columns are as wide as #350 lays them out -- the month 96px,
+// when it ran 132px, the result 104px and each loss 84px -- and why it went
+// live or was kept back takes the rest, never under 200px
+//
+.model-month-table {
+  border: 1px solid $gray-2;
+  border-radius: 6px;
+  overflow-x: auto;
+
+  table {
+    border-collapse: collapse;
+    color: $gray-7;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+    min-width: 976px;
+    table-layout: fixed;
+    width: 100%;
+  }
+
+  th,
+  td {
+    border-bottom: 1px solid $gray-1;
+    font-weight: normal;
+    padding: 7px 6px;
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  th:first-child {
+    padding-left: 12px;
+  }
+
+  th:last-child,
+  td:last-child {
+    padding-right: 12px;
+  }
+
+  tbody tr:last-child > th,
+  tbody tr:last-child > td {
+    border-bottom: 0;
+  }
+
+  thead th {
+    background-color: color-mix(in srgb, $gray-1 55%, $white-1);
+    border-bottom-color: $gray-2;
+    color: $gray-7;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  //
+  // each column's width, from the header's cells: its content's and the 12px
+  // between it and the next, and the row's 12px at either end
+  //
+  thead th:nth-child(1) {
+    width: 114px;
+  }
+
+  thead th:nth-child(2) {
+    width: 144px;
+  }
+
+  thead th:nth-child(3) {
+    width: 116px;
+  }
+
+  thead .model-month-num {
+    width: 96px;
+  }
+
+  thead .model-month-num:last-child {
+    width: 102px;
+  }
+
+  //
+  // each loss at its column's right, so their places line up down it
+  //
+  .model-month-num {
+    text-align: right;
+  }
+}
+
+//
+// an attempt's month, a button that picks it: in the charts' better blue and
+// underlined, as a link is, and the one picked filled with that blue, its month
+// in the page's color. Its padding hangs into its cell's, so the month lines up
+// with the header's name over it
+//
+.model-month-pick {
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: var(--stream-shade-0);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  margin-left: -6px;
+  padding: 2px 6px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+
+  &[aria-pressed='true'] {
+    background-color: var(--stream-shade-0);
+    color: $white-1;
+    text-decoration: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $focus;
+    outline-offset: -2px;
+  }
+}
+
+//
+// the row picked, in the light wash of the better blue the hold picked is in
+// Scores by hold. The chart of the track record tints its month picked by the
+// same name, in its own fill, so the rule keeps to the table's card
+//
+.model-month-attempts .model-month-picked > th,
+.model-month-attempts .model-month-picked > td {
+  background-color: color-mix(in srgb, var(--stream-shade-0) 6%, transparent);
+}
+
+//
+// whether an attempt went live, a pill in 13px type: went live with a dot in
+// the green of a Live model's pill, on a light wash of it, and kept back with a
+// gray ring, on the page's light gray
+//
+.model-res {
+  align-items: center;
+  border-radius: 999px;
+  display: inline-flex;
+  font-size: 13px;
+  gap: 6px;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+
+.model-res::before {
+  border-radius: 50%;
+  box-sizing: border-box;
+  content: '';
+  flex: none;
+}
+
+.model-res-live {
+  background-color: color-mix(in srgb, $green-6 13%, $white-1);
+  color: $gray-9;
+}
+
+.model-res-live::before {
+  background-color: $green-6;
+  height: 7px;
+  width: 7px;
+}
+
+.model-res-kept {
+  background-color: $gray-1;
+  color: $gray-7;
+}
+
+.model-res-kept::before {
+  border: 1.5px solid $gray-6;
+  height: 8px;
+  width: 8px;
+}
+
+//
+// which months the attempt picked used, under the table: on a tint a step off
+// the card inside a light rule, as the night panel is, its title in 15px over
+// the month it predicts from, when it ran and what came of it, then the 13
+// months as a strip, the key of their kinds and the months it trained on in
+// words, 10px apart
+//
+.model-month-used {
+  background-color: $white-2;
+  border: 1px solid $gray-2;
+  border-radius: 8px;
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.model-page .model-month-used-title {
+  color: $gray-9;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.model-month-used-sub {
+  color: $gray-6;
+  margin: 0;
+}
+
+//
+// a month of the strip: a night's day box, wider and taller, its short name
+// over its year in 11px. Its kind's look is a day's -- see '.model-day-studied'
+// -- and the two classes together outrank '.model-day' wherever this rule falls
+//
+.model-day.model-month-cell {
+  align-content: center;
+  display: inline-grid;
+  height: 42px;
+  justify-items: center;
+  line-height: 1.15;
+  width: 46px;
+}
+
+.model-month-year {
+  font-size: 11px;
+  font-weight: 400;
+}
+
+//
+// the line under the track record's chart, naming the month picked's numbers,
+// in a box of its own on the tint the night panel sits on
+//
+.model-month-readout {
+  background-color: $white-2;
+  border: 1px solid $gray-2;
+  border-radius: 6px;
+  color: $gray-7;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0;
+  padding: 8px 12px;
+}
+
+//
+// the months' buttons over their names under the chart, laid out as the
+// attempts' nights are -- see '.model-nights' -- each a little rounder
+//
+.model-months .model-month {
+  border-radius: 6px;
+}
+
+//
+// a phone's panel of months closer to its edge, as the night panel is, 12px in
+// as the card is, and its 13 months six to a row, each no wider than a wide
+// screen's: the 6 trained on, then the 3 it decided when to stop by and its 3
+// test months, then its own. Left to wrap, a 390px phone's rows were 5, 5 and
+// 3, a row mixing kinds
+//
+@media (max-width: 767.98px) {
+  .model-month-used {
+    padding: 12px;
+  }
+
+  .model-month-used .model-day-strip {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 46px));
+  }
+
+  .model-day.model-month-cell {
+    width: auto;
+  }
+}
+
+//
+// a home-values model's ZIP page (#350) -- see zips-page.jsx: under the way
+// back, its title and the line under it, the hold picker, the When card beside
+// the ZIP code's card, the two top-10 lists, By state, and the page's foot. It
+// wears the picks page's classes, and stands its parts in one column 22px
+// apart, as a model's page does (#300), none with a margin of its own -- and so
+// do the gray bars that stand in for them while the predictions are on their
+// way
+//
+.model-zips-page,
+.model-zips-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.model-zips-page > .model-back {
+  align-self: flex-start;
+  font-size: 14px;
+  margin: 0;
+  text-decoration: none;
+}
+
+.model-zips-page > .model-intro,
+.model-zips-page > .model-controls,
+.model-zips-page > .model-card,
+.model-zips-page > .model-status,
+.model-zips-pending > .model-controls,
+.model-zips-pending > .model-card {
+  margin: 0;
+}
+
+//
+// the title at 28px over a 15px line, as a model's page has them (#300)
+//
+.model-zips-page .model-intro {
+  gap: 8px;
+}
+
+.model-zips-page .model-heading h4 {
+  color: $gray-9;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.model-zips-page .model-lede {
+  color: $gray-7;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+//
+// the When card beside the ZIP code's, a third and two thirds, 12px apart, and
+// one over the other on a page narrower than 1000px, where two thirds of it is
+// too narrow for the ZIP code's five facts in a row
+//
+.model-zips-page .model-zips-summary {
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  margin: 0;
+}
+
+@media (max-width: 999.98px) {
+  .model-zips-page .model-zips-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+//
+// the When card as #350 draws it, a step roomier than the picks page's own:
+// its three lines 10px apart, each named at 11px in a column 52px wide, 12px
+// from its month or day at 16px, and what that means under it at 13px
+//
+.model-zips-page .model-picks-when-rows {
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.model-zips-page .model-picks-when-row {
+  column-gap: 12px;
+  grid-template-columns: 52px minmax(0, 1fr);
+}
+
+.model-zips-page .model-picks-when-name {
+  font-size: 11px;
+}
+
+.model-zips-page .model-picks-when-day {
+  font-size: 16px;
+}
+
+.model-zips-page .model-picks-when-time {
+  font-size: 13px;
+}
+
+//
+// the ZIP code's card: 16px inside, 12px between its parts, which keep to its
+// top however tall the When card beside it stands, under a 17px title
+//
+.model-zips-page .model-zips-card {
+  align-content: start;
+  gap: 12px;
+  margin: 0;
+  padding: 16px 16px 14px;
+}
+
+.model-zips-card .model-card-head h5 {
+  color: $gray-9;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+//
+// the box a ZIP code is typed in, at the title's other end: named as the hold
+// picker is, as tall as the picker's buttons in their frame and as round as
+// the picks page's box, with Clear beside it once there is something to clear.
+// As tall while the predictions are on their way, so the box takes its bar's
+// place without moving the card
+//
+.model-zips-box {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 36px;
+}
+
+.model-zips-box > .model-control-label {
+  font-size: 12px;
+  font-weight: normal;
+  letter-spacing: 0.04em;
+}
+
+.model-zips-box input {
+  background-color: $white-1;
+  border: 1px solid $gray-3;
+  border-radius: 999px;
+  color: $gray-8;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  height: 36px;
+  padding: 0 14px;
+  width: 136px;
+}
+
+.model-zips-box input:focus-visible {
+  outline: 2px solid $focus;
+  outline-offset: -2px;
+}
+
+.model-zips-box .model-clear {
+  height: 30px;
+  padding: 0 13px;
+}
+
+.model-zips-missing {
+  color: $gray-7;
+  margin: 0;
+}
+
+//
+// where the ZIP code is and its home value, five facts in a row, the home value
+// the widest, each a small gray name over its value in the figures' ink. A
+// metro area's long name breaks where it has to
+//
+.model-zips-facts {
+  display: grid;
+  gap: 10px 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.4fr);
+  margin: 0;
+}
+
+.model-zips-facts > div {
+  align-content: start;
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.model-zips-facts dt {
+  color: $gray-6;
+  font-size: 12px;
+  font-weight: normal;
+}
+
+.model-zips-facts dd {
+  color: $gray-9;
+  font-weight: 600;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.model-zips-change-head {
+  color: $gray-7;
+  font-weight: 600;
+  margin: 0;
+}
+
+//
+// the three changes side by side, each a box on a step off the card: its name,
+// the change at 22px, and what it comes to under it. The model's own on the
+// card's white inside a darker rule, its name in the figures' ink, so it reads
+// first; the two simple guesses named in the muted gray. The three share their
+// rows by subgrid, as a model page's cards do (#267), so the changes stand on
+// one line where a name runs to two, and each name sits on its change, as a
+// table's headings sit on their numbers
+//
+.model-zips-guesses {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.model-zips-guess {
+  background-color: $white-2;
+  border: 1px solid $gray-2;
+  border-radius: 6px;
+  display: grid;
+  gap: 2px;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  min-width: 0;
+  padding: 10px 12px;
+}
+
+.model-zips-guess-model {
+  background-color: $white-1;
+  border-color: $gray-5;
+}
+
+.model-zips-guess-name {
+  align-self: end;
+  color: $gray-6;
+  font-size: 13px;
+}
+
+.model-zips-guess-model .model-zips-guess-name {
+  color: $gray-7;
+  font-weight: 600;
+}
+
+.model-zips-guess-value {
+  color: $gray-9;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.model-zips-guess-detail,
+.model-zips-guess-note {
+  color: $gray-7;
+  font-size: 13px;
+}
+
+.model-zips-guess-note {
+  margin: 0;
+}
+
+//
+// the page's foot under a rule: what a prediction is, whose numbers they are in
+// the figures' ink, and that none of it is advice
+//
+.model-zips-foot {
+  border-top: 1px solid $gray-2;
+  color: $gray-7;
+  display: grid;
+  gap: 4px;
+  padding-top: 14px;
+}
+
+.model-zips-foot p {
+  margin: 0;
+}
+
+.model-zips-credit {
+  color: $gray-9;
+  font-weight: 600;
+}
+
+//
+// a phone: the parts 18px apart, the title at 24px, the hold picker's menu
+// across the page, the ZIP code's box on a line of its own under the title,
+// running to the card's edge at a finger's height and in type a phone won't
+// zoom into, its facts two to a row and its three changes one over another
+//
+@media (max-width: 767.98px) {
+  .model-zips-page,
+  .model-zips-pending {
+    gap: 18px;
+  }
+
+  .model-zips-page .model-heading h4 {
+    font-size: 24px;
+  }
+
+  .model-zips-page .model-controls > .model-scores.model-holds {
+    grid-column: 1 / -1;
+  }
+
+  .model-zips-box {
+    min-height: 44px;
+    width: 100%;
+  }
+
+  .model-zips-box input {
+    flex: 1 1 128px;
+    font-size: 16px;
+    height: 44px;
+    min-width: 0;
+    width: auto;
+  }
+
+  .model-zips-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .model-zips-guesses {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+//
+// a home-values model's ZIP page (#350), under its two cards -- see
+// zips-page.jsx: the ZIP codes it expects to rise most beside those it expects
+// to fall most, a card each, and By state, each of the biggest states' middle
+// prediction as a bar either side of zero. On a phone the lists stack, as the
+// picks page's cards do
+//
+
+//
+// the two lists side by side, as many across as fit at 420px or more, 12px
+// apart, as the two cards over them are
+//
+.model-zips-tops {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+}
+
+//
+// each list, and By state, a card as the ZIP code's is: 16px inside and 14px
+// at its foot, 12px between its parts, kept at its top, and its title at 17px
+// over a line in the page's gray
+//
+.model-zips-top,
+.model-zips-states {
+  align-content: start;
+  gap: 12px;
+  margin: 0;
+  padding: 16px 16px 14px;
+}
+
+.model-zips-top > .model-card-head,
+.model-zips-states > .model-card-head {
+  gap: 4px;
+
+  h5 {
+    color: $gray-9;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+}
+
+//
+// a list's rows, as the picks' table draws its own (#290): the rank in the
+// muted gray and the ZIP code in the figures' ink -- the picks' rank and stock
+// -- then the place, and the change read from the right. Each column as wide
+// in both lists, so their columns line up, the place taking what is left, and
+// each cell on its row's last line where a place or a heading takes two. No
+// room left of the rank, so 10 fits its column and lines up with the 9 over it
+//
+.model-zips-table {
+  border-collapse: collapse;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  min-width: 400px;
+  table-layout: fixed;
+  width: 100%;
+
+  th,
+  td {
+    border-bottom: 1px solid $gray-1;
+    padding: 7px 10px;
+    text-align: left;
+    vertical-align: bottom;
+  }
+
+  th {
+    border-bottom-color: $gray-3;
+    color: $gray-7;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  td {
+    white-space: nowrap;
+  }
+
+  .model-pick-rank {
+    color: $gray-6;
+    padding-left: 0;
+    text-align: right;
+    width: 32px;
+  }
+
+  .model-zips-zip {
+    width: 80px;
+  }
+
+  .model-zips-place {
+    color: $gray-7;
+    white-space: normal;
+  }
+
+  .model-zips-change {
+    text-align: right;
+    width: 152px;
+  }
+
+  td.model-zips-change {
+    color: $gray-9;
+    font-weight: 600;
+  }
+}
+
+//
+// By state: a row for each state, its name with how many of its ZIP codes
+// beside it, the bar, and the change, no wider than 760px however wide the card
+//
+.model-zips-state-list {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  max-width: 760px;
+  padding: 0;
+}
+
+.model-zips-state {
+  align-items: center;
+  column-gap: 12px;
+  display: grid;
+  grid-template-columns: 232px minmax(80px, 1fr) 64px;
+}
+
+.model-zips-state-name {
+  align-items: baseline;
+  color: $gray-9;
+  column-gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.model-zips-state-count {
+  color: $gray-6;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.model-zips-state-value {
+  color: $gray-9;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+}
+
+//
+// the bar, 14px tall across its column, from the zero line in its middle: green
+// for a rise and red for a fall, as the record's bars on the picks page (#290)
+// -- the theme's green and a miss's red in either theme -- and the zero line in
+// the gray a pick's gain guess marks its zero in
+//
+.model-zips-state-bar {
+  display: block;
+  height: 14px;
+  width: 100%;
+}
+
+.model-zips-state-zero {
+  fill: $gray-5;
+}
+
+.model-zips-state-up {
+  fill: $green-6;
+}
+
+.model-zips-state-down {
+  fill: var(--stream-missed);
+}
+
+//
+// the bars' key under them, a swatch before each of its two words
+//
+.model-zips-key {
+  color: $gray-7;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  gap: 4px 18px;
+}
+
+.model-zips-key-item {
+  align-items: center;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.model-zips-swatch {
+  border-radius: 2px;
+  display: inline-block;
+  height: 10px;
+  width: 12px;
+}
+
+.model-zips-swatch-up {
+  background-color: $green-6;
+}
+
+.model-zips-swatch-down {
+  background-color: var(--stream-missed);
+}
+
+@media (max-width: 767.98px) {
+  //
+  // a phone's lists one over the other, as the picks page's cards stack, each
+  // still a table: its columns narrower and closer, so a list fits a phone's
+  // card without scrolling, and the change's heading on two lines
+  //
+  .model-zips-tops {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .model-zips-table {
+    min-width: 272px;
+  }
+
+  .model-zips-table th,
+  .model-zips-table td {
+    padding: 7px 6px;
+  }
+
+  .model-zips-table .model-pick-rank {
+    width: 28px;
+  }
+
+  .model-zips-table .model-zips-zip {
+    width: 60px;
+  }
+
+  .model-zips-table .model-zips-change {
+    width: 84px;
+  }
+
+  //
+  // By state's names in 128px, a state's count under its name where the two
+  // don't fit on one line
+  //
+  .model-zips-state {
+    grid-template-columns: 128px minmax(40px, 1fr) 56px;
   }
 }
