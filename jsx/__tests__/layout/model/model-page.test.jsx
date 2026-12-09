@@ -81,6 +81,8 @@ import {
     housingModelOf,
     housingTrackOf,
     listingOf,
+    minutesListingOf,
+    minutesTrackOf,
     modelOf,
     olderTrackOf,
     optionsHistoryOf,
@@ -3841,5 +3843,24 @@ describe('a daily model\'s page, from format 11 on (#350)', () => {
         const after = await open('tables-gnn');
 
         expect(after.container.textContent).toBe(before);
+    });
+
+    it('shows tables-minutes\' page as before, its 5, 15 and 30-minute holds read as none: 1 day, with 5 and 20 days and Combined grayed out, none of what is new, its own two reports, and loss to 3 places', async () => {
+        const track = minutesTrackOf();
+
+        loadListing.mockResolvedValue(minutesListingOf());
+        loadReport.mockImplementation((name, kind) => Promise.resolve(kind === 'history' ? historyOf() : track));
+        await open('tables-minutes');
+
+        const loss = cardOf('Loss, 17 days so far');
+
+        expect(picker('Hold').map((button) => button.textContent)).toEqual(['1 day', '5 days', '20 days', 'Combined']);
+        expect(picker('Hold').map((button) => button.disabled)).toEqual([false, true, true, true]);
+        expect(pressed('Hold')).toEqual(['1 day']);
+        expect(document.querySelector('.model-pill-task, .model-intro-links, .model-month-attempts, .model-month-track, .model-rates, .model-rates-test, .model-against, .model-how')).toBeNull();
+        expect(cardsInOrder()).toEqual(['model-attempts', 'model-track']);
+        expect(loadReport.mock.calls).toEqual([['tables-minutes', 'history', 20], ['tables-minutes', 'track-record', 20]]);
+        expect(loss.querySelector('.model-stat-value').textContent).toBe('1.385');
+        expect(loss.querySelector('.model-stat-detail').textContent).toBe('▲ 0.001 better than baseline, 1.386');
     });
 });
