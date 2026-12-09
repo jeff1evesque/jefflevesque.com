@@ -269,7 +269,8 @@ function noTrendWhy(rows, months, scored) {
  * A home-values model's line (#350), `task` its task or itself, is of months: its
  * 12-month average, with a dot on each month, beside the better simple guess's,
  * dashed, on an axis of months. Its box names the month, and its loss to four
- * places.
+ * places. On a hold's first scored month the guess's line is a single month,
+ * which a dash cannot draw, so it has a dot of its own.
  *
  * `rows` is the model's track record: undefined while it is on its way, null
  * where it could not be had.
@@ -320,6 +321,13 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
     }
 
     const label = `${scoreOf(score).label}${namedHold(on, true)}`;
+
+    //
+    // a home-values model's guess with a single month on the line (#350): a dot
+    // in the guess's color, where its dashed line would draw nothing, and
+    // recharts, on an axis of one month, a dot of its own filled in white
+    //
+    const lone = months && data.filter((point) => point.baseline !== null).length === 1;
 
     //
     // the box of the day under the pointer, or tapped, as the model page's
@@ -395,7 +403,7 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
                     stroke={colors.baseline}
                     strokeWidth={1.5}
                     strokeDasharray={BASELINE_DASH}
-                    dot={false}
+                    dot={lone ? { r: MONTH_DOT, fill: colors.baseline, stroke: 'none' } : false}
                     activeDot={showing ? { r: 2.5, fill: colors.baseline, stroke: 'none' } : false}
                     isAnimationActive={false}
                     connectNulls
