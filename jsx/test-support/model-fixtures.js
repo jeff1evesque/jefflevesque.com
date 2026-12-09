@@ -1726,6 +1726,123 @@ export function format12ListingOf() {
 }
 
 //
+// what the worker answers for one message (#350), run in this process as
+// worker/model-report.test.js runs it: it assigns self.onmessage, and the
+// handler is handed a synthetic event
+//
+function workerAnswer(data) {
+    const run = jest.requireActual('../import/worker/model/report.js').default;
+    const posted = [];
+    const realPostMessage = self.postMessage;
+
+    self.postMessage = (answer) => posted.push(answer);
+
+    try {
+        run();
+        self.onmessage({ data: data });
+    } finally {
+        self.postMessage = realPostMessage;
+        self.onmessage = null;
+    }
+
+    return posted[0];
+}
+
+//
+// the task of 5-minute moves as a format 12 listing names it (#350): each
+// stock's move over the next 5, 15 and 30 minutes, scored on the stock scores,
+// so the pages draw its model as a stock model's
+//
+const MINUTES_TASK = {
+    id: 'next-5-minutes',
+    name: '5-minute moves',
+    description: 'Each S&P 500 stock’s move over the next 5 minutes, and over 15 and 30, predicted every 5 minutes, scored once the day’s minutes are in.',
+    scores: STOCK_SCORES.slice(),
+};
+
+//
+// tables-minutes' stock scores on a day, made up (#350): the model's beside a
+// loss of `loss`, or the baseline's
+//
+function minutesScoresAt(loss, baseline = false) {
+    return baseline
+        ? { loss: loss, auc_up: 0.5, auc_beats: 0.5, acc_up: 0.527, top10_gain: -0.0015, top10_wins: 2.5 }
+        : { loss: loss, auc_up: 0.515, auc_beats: 0.501, acc_up: 0.522, top10_gain: -0.0021, top10_wins: 2.2 };
+}
+
+//
+// tables-minutes as the api's listing gives it, before the worker reads it
+// (#350): see minutesListingOf. Its holds are `5m`, `15m` and `30m`, the
+// 5-minute hold's its own scores again, as a stock model's `1d` is
+//
+function minutesEntry() {
+    const held = (loss, baseline) => ({ days: 17, score: minutesScoresAt(loss), baseline: minutesScoresAt(baseline, true) });
+
+    return {
+        name: 'tables-minutes',
+        task: MINUTES_TASK.id,
+        description: 'Graph neural network that predicts, every 5 minutes, each S&P 500 stock’s move over the next 5, 15 and 30 minutes',
+        started: '2026-11-12',
+        retired: null,
+        scored_days: 17,
+        live: { since: '2026-12-07', kind: 'nightly', days: { training: 20, stopping: 3, first: '2026-10-28', last: '2026-12-02' }, fine_tune: null },
+        attempts: { total: 21, went_live: 12 },
+        score: minutesScoresAt(1.3854),
+        baseline: minutesScoresAt(1.3861, true),
+        holds: { '5m': held(1.3854, 1.3861), '15m': held(1.3876, 1.3863), '30m': held(1.3904, 1.3872) },
+        down: null,
+        behind: behindOf(null, null, null),
+    };
+}
+
+//
+// tables-minutes' track record as its csv's cells (#350): see minutesTrackOf
+//
+function minutesTrackCells() {
+    return tradingDays(17, '2026-12-07').map((day, at) => {
+        const cells = { day: day };
+        const write = (set, end, scores) => Object.keys(scores).forEach((score) => {
+            cells[`${set}${score}${end}`] = textIn(scores[score]);
+        });
+
+        ['', '_15m', '_30m'].forEach((end, longer) => {
+            write('', end, minutesScoresAt(fixed(1.384 + (at % 3) * 0.001 + longer * 0.002)));
+            write('baseline_', end, minutesScoresAt(fixed(1.386 + longer * 0.001), true));
+        });
+
+        return cells;
+    });
+}
+
+/**
+ * a format 12 listing of tables-minutes alone (#350), as the page gets it: the
+ * real worker's reading of the api's json, with the task of 5-minute moves,
+ * scored on the stock scores. Made up: 17 scored days, so New, and a loss of
+ * 1.3854 against the baseline's 1.3861. The api gives its holds as `5m`,
+ * `15m` and `30m`, minutes, which the worker reads as none, as the pages have
+ * no hold of minutes.
+ */
+export function minutesListingOf() {
+    const read = workerAnswer({ kind: 'list', report: { format_version: 12, average_days: 20, tasks: [MINUTES_TASK], models: [minutesEntry()] } });
+
+    return { tasks: read.tasks, models: read.models, average_days: read.average_days };
+}
+
+/**
+ * tables-minutes' track record (#350), as the page gets it: the real worker's
+ * reading of the api's csv, over 20 days. A row for each of its 17 scored
+ * trading days, Thu Nov 12 to Mon Dec 7, with its stock scores and the
+ * baseline's on its 5-minute hold, its own columns, and again on its 15 and
+ * 30-minute holds, ending `_15m` and `_30m`, which the worker reads no score
+ * from.
+ */
+export function minutesTrackOf() {
+    const cells = minutesTrackCells();
+
+    return workerAnswer({ kind: 'track-record', report: csvOf(Object.keys(cells[0]), cells), name: 'tables-minutes', average_days: 20 }).rows;
+}
+
+//
 // tables-housing's newest predictions (#350): made on the night of Mon Dec
 // 21, from November 2026's values
 //
