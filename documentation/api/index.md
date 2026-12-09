@@ -11,7 +11,7 @@ own between any of them.
 | [Datalake](datalake.md) | `https://api.jefflevesque.com/v1/public/datalake` | `/data` |
 | [Knowledge graph](knowledge-graph.md) | `https://api.jefflevesque.com/v1/public/knowledge-graph` | `/graph`, `/` |
 | [Knowledge graph tables](knowledge-graph.md#response-the-tables) | `https://api.jefflevesque.com/v1/public/knowledge-graph/tables/<question>` | `/graph/retrieval` — see below |
-| [Model](model.md) | `https://api.jefflevesque.com/v1/public/model`, and `/v1/private/model` for the picks | `/model`, `/model/:model`, `/model/:model/picks` |
+| [Model](model.md) | `https://api.jefflevesque.com/v1/public/model`, and `/v1/private/model` for the picks | `/model`, `/model/:model`, `/model/:model/picks`, `/model/:model/zips` |
 | [Account](account.md) | `https://api.jefflevesque.com/v1/private/notifications` | `/stream/:stream/alarm`, `/stream`, `/model/:model/alarm`, `/model`, `/model/:model`, `/:user/settings` |
 
 ## What they share
