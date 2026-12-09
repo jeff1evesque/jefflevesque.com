@@ -1893,6 +1893,22 @@ describe('the card with and without the rates (#350)', () => {
         expect(ratesTicks(drawRates({ score: 'acc_up' }).container)).toEqual(['+0.5 pts', '0', '−0.5 pts']);
     });
 
+    it('draws its lines at a round number however far its bars reach, far enough apart to read: tables-options-rates\' night the rates hurt by 76.57 points of the top 10\'s gain at 50', () => {
+        const rows = ratesHistory([0.007, 0.007]).map((row, at) => ({
+            ...row,
+            attempt: { ...row.attempt, top10_gain: [0.012, -0.36686][at] },
+            no_rates: { ...row.no_rates, top10_gain: [0.01, 0.39886][at] },
+        }));
+        const { container } = drawRates({ rows: rows, score: 'top10_gain' });
+        const ys = [...container.querySelectorAll(`${RATES_CHART} .recharts-yAxis .recharts-cartesian-axis-tick text`)]
+            .map((text) => Number(text.getAttribute('y')))
+            .sort((a, b) => a - b);
+
+        expect(ratesCells()[1]).toEqual(['Sat Oct 3', 'Nightly update', '−36.69%', '39.89%', '▼ 76.57 pts hurt']);
+        expect(ratesTicks(container)).toEqual(['+50 pts', '0', '−50 pts']);
+        expect(ys[1] - ys[0]).toBeGreaterThan(24);
+    });
+
     it('draws its lines no nearer zero than the smallest difference the table prints, however small the differences', () => {
         const { container } = drawRates({ rows: ratesHistory([0.0006, -0.0007]) });
 
