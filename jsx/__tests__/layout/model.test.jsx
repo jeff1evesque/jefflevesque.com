@@ -1940,6 +1940,23 @@ describe('a format 12 listing: the rates models and Home values (#350)', () => {
         expect(rowOf('tables-gnn-rates').querySelector('.model-cell-parts')).not.toBeNull();
     });
 
+    it('ticks each rates model with the others of its task', async () => {
+        await twelve();
+        await userEvent.click(box('tables-gnn'));
+        await userEvent.click(box('tables-gnn-rates'));
+
+        expect(box('tables-gnn-rates')).toBeChecked();
+        expect(window.location.search).toBe('?compare=tables-gnn,tables-gnn-rates');
+        expect(screen.getByRole('heading', { name: 'Comparing tables-gnn and tables-gnn-rates' })).toBeInTheDocument();
+    });
+
+    it('counts tables-housing under New in the Status filter, so leaving New out leaves Home values with no list', async () => {
+        await twelve();
+        await userEvent.click(within(screen.getByRole('region', { name: 'Status' })).getByRole('button', { name: /^New/ }));
+
+        expect(screen.queryByRole('list', { name: 'Home values models' })).toBeNull();
+    });
+
     it('offers Home values\' list Loss alone, and holds of 1, 3 and 12 months, on 1 month, the 12 grayed out, with its line and note in months', async () => {
         await twelve();
 
