@@ -28,6 +28,14 @@
  * is picked. Each list's hold is kept as its score is, but apart from a model
  * page's -- see redux/container/model.jsx.
  *
+ * From format 12 a task of Home values comes last, in the filters and the
+ * lists, after the daily tasks in the listing's order (#350), though the listing
+ * names it first. Its model counts months: its list's hold picker is of 1, 3 and
+ * 12 months, its rows' trend lines are drawn on an axis of months of their own,
+ * apart from the days every other row shares, and it has no loss parts. No other
+ * model predicts home values, so its box is never ticked -- see scores.js's
+ * compareBlocked.
+ *
  * Ticking two or three models of one task draws their track records on one chart
  * over the lists, on the score its list shows; see model/compare-chart.jsx. A
  * model of another task can be ticked beside them only on a score of what each
@@ -69,6 +77,7 @@ import { GUIDES } from '../general/api-url.js';
 import { loadListing, loadReport } from './model/source.js';
 import {
     STATUSES,
+    TREND_MONTHS,
     averageDays,
     chosenScore,
     compareBlocked,
@@ -77,7 +86,9 @@ import {
     holdNote,
     holdsAmong,
     holdsFor,
+    inMonths,
     listLine,
+    orderTasks,
     recentDays,
     scoreOnHold,
     scoresFor,
@@ -273,7 +284,7 @@ class ModelLayout extends Component {
         //
         // the hold each task's list is on, by its id, and the way to choose
         // another (#300): the store's, kept apart from a model page's. A task
-        // with none is on 1 day
+        // with none is on 1 day, and Home values on 1 month, '1m' (#350)
         //
         holds: PropTypes.objectOf(PropTypes.oneOfType([PropTypes.number, PropTypes.string])),
         onHold: PropTypes.func,
@@ -474,10 +485,11 @@ class ModelLayout extends Component {
     // listing gives any of its models' scores on -- and before then, the task's
     // own (#311): an options task's three, whose scores each row reads from its
     // model's track record, as the model's own page does (#279), and a stock
-    // task's three and Combined. And the one it is on: the one picked for the
-    // task, where it is offered, and the first otherwise, 1 day. A hold none of
-    // its models has a result on yet, `empty`, is offered grayed out until one
-    // comes in -- see scores.js's emptyHolds
+    // task's three and Combined -- or Home values' 1, 3 and 12 months (#350).
+    // And the one it is on: the one picked for the task, where it is offered,
+    // and the first otherwise, 1 day or 1 month. A hold none of its models has a
+    // result on yet, `empty`, is offered grayed out until one comes in -- see
+    // scores.js's emptyHolds
     //
     holdFor(task) {
         const models = this.state.listing.models.filter((model) => model.task === task.id);
@@ -619,7 +631,8 @@ class ModelLayout extends Component {
     }
 
     //
-    // the two sets of filters the column holds once the listing is in
+    // the two sets of filters the column holds once the listing is in, the
+    // tasks in the order of their lists, Home values last (#350)
     //
     filterSets() {
         const { listing, hidden_tasks, hidden_statuses } = this.state;
@@ -649,7 +662,7 @@ class ModelLayout extends Component {
                 <section className='model-filter-set' aria-label='What it predicts'>
                     <h6>What it predicts</h6>
                     <ul>
-                        {tasks.map((task) => row(
+                        {orderTasks(tasks).map((task) => row(
                             task.id,
                             task.name,
                             models.filter((model) => model.task === task.id).length,
@@ -747,7 +760,8 @@ class ModelLayout extends Component {
     //
     // one list per task the filters leave, each sorted, and none for a task
     // they leave no model of. Each under a score picker of its own, of the
-    // scores its task has (#279)
+    // scores its task has (#279), in the listing's order, and Home values last
+    // (#350)
     //
     groups(shown) {
         const { listing, records, picked, subscribed } = this.state;
@@ -757,19 +771,22 @@ class ModelLayout extends Component {
 
         //
         // the axis every row's trend line is drawn on: the last 60 days any of
-        // the track records in so far holds
+        // the track records in so far holds -- and apart from it, the last 24
+        // months any home-values model's holds, which its rows are drawn on
+        // (#350). A month's row is keyed by its first day, and would otherwise
+        // have stood among the days, every daily row's line drawn up to it
         //
-        const held = {};
+        const held = { days: {}, months: {} };
 
-        Object.keys(records).forEach((name) => {
-            if (records[name]) {
-                held[name] = records[name];
+        listing.models.forEach((model) => {
+            if (records[model.name]) {
+                held[inMonths(model) ? 'months' : 'days'][model.name] = records[model.name];
             }
         });
 
-        const axis = recentDays(held);
+        const axes = { days: recentDays(held.days), months: recentDays(held.months, TREND_MONTHS) };
 
-        return listing.tasks.map((task, index) => {
+        return orderTasks(listing.tasks).map((task, index) => {
             const models = shown.filter((model) => model.task === task.id);
 
             if (!models.length) {
@@ -778,7 +795,22 @@ class ModelLayout extends Component {
 
             const { holds, hold, empty } = this.holdFor(task);
             const score = this.scoreFor(task);
-            const parts = showsParts(score);
+            const months = inMonths(task);
+
+            //
+            // loss's parts on Loss (#283), and never for a home-values model,
+            // whose loss has none (#350): its list lays out a score's row, with
+            // the room #350 gives its score for the two simple guesses' lines --
+            // see '.model-list-wide' in '_model.scss'
+            //
+            const parts = showsParts(score) && !months;
+            let list = 'model-list';
+
+            if (parts) {
+                list = 'model-list model-list-parts';
+            } else if (months) {
+                list = 'model-list model-list-wide';
+            }
 
             //
             // a list as #300 lays it out: the task's name over what it predicts,
@@ -798,7 +830,7 @@ class ModelLayout extends Component {
                         <HoldPicker hold={hold} onHold={(key) => onHold(task.id, key)} holds={holds} disabled={empty} note={holdNote(task, empty.length > 0)} />
                     </div>
                     <p className='model-hold-line'>{listLine(task, hold)}</p>
-                    <div className={parts ? 'model-list model-list-parts' : 'model-list'}>
+                    <div className={list}>
                         <div role='list' aria-label={`${task.name} models`}>
                             {sortModels(models, 'score', score, hold, records).map((model) => {
                                 const tick = picked.find((each) => each.name === model.name);
@@ -811,7 +843,7 @@ class ModelLayout extends Component {
                                         score={score}
                                         hold={hold}
                                         rows={records[model.name]}
-                                        axis={axis}
+                                        axis={months ? axes.months : axes.days}
                                         picked={tick ? tick.slot : null}
                                         blocked={compareBlocked(model, chosen, compared, listing.tasks)}
                                         onPick={this.pick}

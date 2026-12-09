@@ -6,8 +6,9 @@
  * shows, by task, kept apart from it.
  *
  * A score the pages do not know is not taken, so the store never holds one no
- * picker has a button for; neither is a hold that is none of the four, nor a
- * score or a list's hold for no task.
+ * picker has a button for; neither is a hold that is none of the seven -- 1, 5
+ * and 20 days, Combined, and 1, 3 and 12 months (#350) -- nor a score or a
+ * list's hold for no task.
  *
  */
 

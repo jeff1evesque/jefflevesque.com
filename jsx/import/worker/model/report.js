@@ -1,6 +1,7 @@
 /**
  * report.js: web-worker for the model api's answers (#243): the listing of models,
- * a model's two reports, and an options model's picks (#279).
+ * a model's two reports, an options model's picks (#279), and a home-values
+ * model's predictions (#350).
  *
  *     list            the listing, as the api's json: every task, every model
  *                     with its latest scores, and which layout every model report
@@ -10,23 +11,32 @@
  *                     format 4, how many scored days a model's scores average
  *                     (#293), why a live version was taken down, and what it
  *                     learned from (#295). From format 5, each model's scores on
- *                     each of its holds (#300)
+ *                     each of its holds (#300). From format 12, a home-values
+ *                     model's on its holds of 1, 3 and 12 months, and the rates a
+ *                     rates model's newest predictions read (#350)
  *     history         a model's csv, one row per nightly training attempt: the
  *                     attempt's scores, the live version's and the know-nothing
  *                     baseline's, on the same held-out days, and from 2026-10-15
  *                     on, when the attempt started and how long it took. Each
  *                     names the days it was tested on, the morning its test ran,
- *                     and how long a second pass trained from format 6 (#318)
+ *                     and how long a second pass trained from format 6 (#318).
+ *                     From format 12, whether a rates model's attempt reads the
+ *                     rates, and its scores with them hidden, and a home-values
+ *                     model's monthly retrains (#350)
  *     track-record    a model's csv, one row per day it predicted, written once
  *                     that day is scored: its scores and the baseline's, with each
  *                     day's averages worked out here, over the days it is sent
  *                     with. From format 2 on, the check that took the live version
  *                     down, on the day whose score set it off (#263), and the hold
- *                     it ran on where the model has holds (#300)
+ *                     it ran on where the model has holds (#300). From format 12,
+ *                     a home-values model's, one row per month (#350)
  *
  *     option-picks    an options model's csv of its nightly picks (#279): each
  *                     hold's top 10, or one stock's options best first, up to
  *                     100 for each hold
+ *     zip-picks       a home-values model's csv of its newest predictions (#350):
+ *                     a row per ZIP code, with the change in its home value the
+ *                     model predicts over the next 1, 3 and 12 months
  *
  * It is handed { kind, report, name, average_days } -- `report` as the api's
  * envelope held it, and `average_days` the listing's, for a track record -- and
@@ -62,6 +72,15 @@
  * the newest rows of a longer hold are always empty, and its average over the
  * record's last 20 rows was of 15 days, or of none.
  *
+ * From format 12 a home-values model counts months where the others count days
+ * (#350) -- see HOME_VALUES. Its track record has a row per month, keyed by
+ * `month` where the others have `day`, and a month is read as a day, its first,
+ * so whatever goes by day goes by month too. Its holds are 1, 3 and 12 months,
+ * and its averages take in its latest 12 scored months, whatever the listing's
+ * `average_days`. Its baseline is the better of two simple guesses, and it
+ * carries each guess's scores too: no change, and last month's change carried
+ * forward.
+ *
  * Note: everything this needs is written inside the exported function. A worker
  *       is built from the function's TEXT -- see web-worker.js -- so a helper
  *       outside it, or one the build adds, is not there when it runs. That rules
@@ -69,10 +88,13 @@
  *       or `typeof x === 'object'` -- see model-report.test.js, which builds this
  *       file as the bundle does and runs the function's text on its own.
  *
- * Note: the csvs are read here rather than through papaparse. They hold dates,
- *       times, words and numbers, and an option's contract, whose name holds
- *       spaces -- nothing quoted, and no comma inside a cell -- and a worker
- *       cannot import the parser.
+ * Note: the csvs are read here rather than through papaparse, which a worker
+ *       cannot import. They hold dates, times, words and numbers, and an
+ *       option's contract, whose name holds spaces. A home-values model's picks
+ *       hold the names of places too, and a metro's often holds a comma, so its
+ *       cell is quoted, as a csv writer quotes any cell that holds a comma or a
+ *       quote (#350) -- see cellsOf. A line with no quote splits on every comma,
+ *       as before.
  */
 
 export default () => {
@@ -100,7 +122,16 @@ export default () => {
     //
     const HOLDS = ['_1d', '_5d', '_20d'];
     const COMBINED = '_combined';
-    const HOLD_ENDS = HOLDS.concat([COMBINED]);
+
+    //
+    // the endings of a home-values model's longer holds' columns, from format 12
+    // (#350): its predicted changes over 3 and 12 months. Its 1-month hold's are
+    // its plain columns, as a stock model's 1-day hold's are. The `m` is months:
+    // neither ends any of the minutes model's `_5m`, `_15m` or `_30m` columns,
+    // minutes, which are read for no score, as before
+    //
+    const MONTH_ENDS = ['_3m', '_12m'];
+    const HOLD_ENDS = HOLDS.concat(MONTH_ENDS, [COMBINED]);
 
     //
     // the scores a set carries only where the report gives them (#279): an
@@ -113,7 +144,11 @@ export default () => {
     // too, loss's three parts among them, and the four and the parts again as
     // `<score>_combined` (#300): the average of the day's 1, 5 and 20-day ones.
     // The top 10 has none of those, a 20-day gain and a 1-day gain not being the
-    // same kind of number
+    // same kind of number.
+    //
+    // From format 12 a home-values model gives its loss again for its 3 and
+    // 12-month holds, as `loss_3m` and `loss_12m`, and so does each set of
+    // scores beside it (#350)
     //
     const TRADES = ['profit_auc', 'top10_gain', 'top10_wins'];
     const MORE = TRADES.slice();
@@ -127,7 +162,7 @@ export default () => {
     //
     const OPTION_PARTS = ['profit_log_loss', 'gain_pinball'];
 
-    HOLDS.forEach(function (hold) {
+    HOLDS.concat(MONTH_ENDS).forEach(function (hold) {
         READ.concat(TRADES, OPTION_PARTS).forEach(function (score) {
             MORE.push(score + hold);
         });
@@ -144,6 +179,31 @@ export default () => {
     const HOLD_KEYS = ['1d', '5d', '20d', 'combined'];
 
     //
+    // the keys the listing gives a home-values model's holds under, from format
+    // 12 (#350): 1, 3 and 12 months. They are read for a home-values model
+    // alone, and its holds are read under no other key
+    //
+    const MONTH_KEYS = ['1m', '3m', '12m'];
+
+    //
+    // the task of the model that predicts, once a month, how each ZIP code's
+    // home value changes (#350), and how many of its latest scored months each
+    // of its averages takes in -- the listing's, and each month's in its track
+    // record -- whatever the listing's `average_days` says
+    //
+    const HOME_VALUES = 'home-values';
+    const MONTHS = 12;
+
+    //
+    // the two simple guesses a home-values model is scored against, from format
+    // 12 (#350): every ZIP code's home value stays the same, and each keeps
+    // changing as it did over its newest month. Its reports give each guess's
+    // scores as `no_change_<score>` and `carried_<score>`, and its baseline's are
+    // the better guess's
+    //
+    const GUESSES = ['no_change', 'carried'];
+
+    //
     // how many of a model's scored days an average takes in, where the listing
     // does not say: before format 4, which gives it as `average_days` (#293)
     //
@@ -151,9 +211,10 @@ export default () => {
 
     //
     // how a live version came to be live: the model's first version, a nightly
-    // update, or a weekly retrain
+    // update, or a weekly retrain, and from format 12 a home-values model's
+    // monthly retrain (#350)
     //
-    const LIVE_KINDS = ['first', 'nightly', 'weekly'];
+    const LIVE_KINDS = ['first', 'nightly', 'weekly', 'monthly'];
 
     //
     // why the trainer took a live version down, from format 4 on (#295) -- see
@@ -161,7 +222,27 @@ export default () => {
     //
     const REASONS = ['worse', 'not_ahead', 'track_record'];
 
+    //
+    // why a night's new version went live or was kept back, as a history gives
+    // it from format 11 on, and from format 12 a home-values model's kept back
+    // for giving every ZIP code the same prediction (#350) -- see history
+    //
+    const NIGHT_REASONS = [
+        'first',
+        'ahead_of_baseline',
+        'behind_baseline',
+        'ahead_of_live',
+        'behind_live',
+        'same_for_every_stock',
+        'same_for_every_zip',
+    ];
+
     const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+
+    //
+    // a ZIP code: 5 digits, kept as text, so 02139 keeps its leading zero
+    //
+    const ZIP = /^[0-9]{5}$/;
 
     function isRecord(value) {
         return value !== null && value !== undefined && value === Object(value) && !Array.isArray(value);
@@ -177,6 +258,13 @@ export default () => {
 
     function textOf(value) {
         return typeof value === 'string' ? value.trim() : '';
+    }
+
+    //
+    // a csv cell's text, or null for an empty one
+    //
+    function nameOf(value) {
+        return textOf(value) || null;
     }
 
     //
@@ -237,6 +325,14 @@ export default () => {
         const parsed = numberOf(value);
 
         return parsed !== null && Math.round(parsed) === parsed && parsed >= 1 ? parsed : null;
+    }
+
+    //
+    // a csv cell's count, a whole number of 0 or more, or null for an empty cell
+    // and anything that is not one
+    //
+    function countCellOf(value) {
+        return wholeOf(numberOf(value), 0);
     }
 
     //
@@ -345,6 +441,38 @@ export default () => {
     }
 
     //
+    // the rates a rates model's newest predictions read, from format 12 (#350):
+    // `day`, the day whose 3:40 PM prices they were made from, and for each rate
+    // `series`, which it is -- the 30 and 15-year mortgage rates, `apor_30y` and
+    // `apor_15y`, or the prime rate, `prime` -- its `level`, in percent, its
+    // changes over 1 and 4 weeks, in percentage points, and the day it is of,
+    // `date`, each a number or a day, or null. A rate that names no series is
+    // passed over. The listing leaves `rates` out until the version in charge
+    // reads them, so none where it gives none, gives no day, or gives no rate
+    //
+    function ratesOf(value) {
+        if (!isRecord(value) || !dayOf(value.day) || !Array.isArray(value.rates)) {
+            return null;
+        }
+
+        const rates = value.rates
+            .filter(function (rate) {
+                return isRecord(rate) && textOf(rate.series) !== '';
+            })
+            .map(function (rate) {
+                return {
+                    series: textOf(rate.series),
+                    level: numberOf(rate.level),
+                    change_1w: numberOf(rate.change_1w),
+                    change_4w: numberOf(rate.change_4w),
+                    date: dayOf(rate.date),
+                };
+            });
+
+        return rates.length ? { day: dayOf(value.day), rates: rates } : null;
+    }
+
+    //
     // how close each of the trainer's checks is to taking the live version down,
     // as of the newest scored day (#263): `days`, `in_a_row` -- how many scored
     // days in a row it has been worse, or null until it has enough days -- and
@@ -415,16 +543,17 @@ export default () => {
     // many scored days the hold has, and `score` and `baseline`, its scores
     // averaged over its own latest `average_days` of them, each read as the
     // listing's own are, or null before the first. Only the holds the listing
-    // gives, under HOLD_KEYS, and none for one before format 5, which gives none
+    // gives under `keys` -- HOLD_KEYS, or a home-values model's MONTH_KEYS
+    // (#350) -- and none for one before format 5, which gives none
     //
-    function holdScoresOf(value) {
+    function holdScoresOf(value, keys) {
         if (!isRecord(value)) {
             return null;
         }
 
         const holds = {};
 
-        HOLD_KEYS.forEach(function (key) {
+        keys.forEach(function (key) {
             const hold = value[key];
 
             if (isRecord(hold)) {
@@ -440,7 +569,38 @@ export default () => {
     }
 
     //
-    // a csv's rows, each an object keyed by the header
+    // each of `readers`' columns that a csv row has, read by its reader into
+    // `target` under the column's name. A report written before a column has
+    // none, and reads as it did (#350)
+    //
+    function withColumns(target, row, readers) {
+        Object.keys(readers).forEach(function (column) {
+            if (has(row, column)) {
+                target[column] = readers[column](row[column]);
+            }
+        });
+
+        return target;
+    }
+
+    //
+    // each set of scores in `sets` that a csv row has, read as scoresOf reads
+    // one off the columns named `<set>_<score>`, into `target` under the set's
+    // name: only where the csv has the set's loss, so a report written before
+    // it reads as it did (#350)
+    //
+    function withScores(target, row, sets) {
+        sets.forEach(function (set) {
+            if (has(row, set + '_loss')) {
+                target[set] = scoresOf(row, set + '_');
+            }
+        });
+
+        return target;
+    }
+
+    //
+    // a csv's rows, each an object keyed by the header -- see cellsOf
     //
     function rowsOf(csv) {
         const lines = String(csv).split(/\r?\n/).filter(function (line) {
@@ -451,12 +611,12 @@ export default () => {
             return [];
         }
 
-        const header = lines[0].split(',').map(function (name) {
+        const header = cellsOf(lines[0]).map(function (name) {
             return name.trim();
         });
 
         return lines.slice(1).map(function (line) {
-            const cells = line.split(',');
+            const cells = cellsOf(line);
             const row = {};
 
             header.forEach(function (name, at) {
@@ -468,16 +628,86 @@ export default () => {
     }
 
     //
-    // one row per day, oldest first. A day written twice keeps the later row, as
-    // a rerun night writes its day again
+    // a csv line's cells, read as python's csv module reads them (#350). A cell
+    // whose first character is a quote is quoted, as a csv writer quotes one
+    // that holds a comma or a quote: it is read up to the quote that closes it,
+    // commas and all, each two quotes in a row inside it read as one, and on
+    // to the next comma as written. A quote anywhere else is a character like
+    // any other, so a cell that holds one but is not quoted reads as it did,
+    // and a quote that is never closed holds the rest of the line. A line with
+    // no quote splits on every comma, as before
     //
-    function byDay(rows, read) {
+    function cellsOf(line) {
+        if (line.indexOf('"') < 0) {
+            return line.split(',');
+        }
+
+        const cells = [];
+        let cell = '';
+        let start = 0;
+        let quoted = false;
+
+        for (let at = 0; at < line.length; at += 1) {
+            const char = line.charAt(at);
+
+            if (quoted && char === '"' && line.charAt(at + 1) === '"') {
+                cell += '"';
+                at += 1;
+            } else if (quoted && char === '"') {
+                quoted = false;
+            } else if (quoted) {
+                cell += char;
+            } else if (char === ',') {
+                cells.push(cell);
+                cell = '';
+                start = at + 1;
+            } else if (char === '"' && at === start) {
+                quoted = true;
+            } else {
+                cell += char;
+            }
+        }
+
+        cells.push(cell);
+
+        return cells;
+    }
+
+    //
+    // whether a track record goes by month, as a home-values model's does from
+    // format 12 (#350): its header names a `month` and no `day`. Only a track
+    // record does: a history goes by day, whatever its header names
+    //
+    function byMonth(rows) {
+        return rows.length > 0 && has(rows[0], 'month') && !has(rows[0], 'day');
+    }
+
+    //
+    // whether a day is one on the calendar. '2026-13-01' and '2026-02-30' are
+    // written as days, but a date made of the first is invalid, and of the
+    // second is invalid in one browser and the 2nd of March in another; a day
+    // a row is keyed on goes into such a date -- see testedOn
+    //
+    function onCalendar(day) {
+        const at = new Date(day + 'T12:00:00Z');
+
+        return isFinite(at.getTime()) && at.toISOString().slice(0, 10) === day;
+    }
+
+    //
+    // one row per day, oldest first, each keyed by its `key` column: `day`, or
+    // a track record's `month`, read as a day (#350) -- see byMonth. A day
+    // written twice keeps the later row, as a rerun night writes its day again,
+    // and a row whose day is not on the calendar is passed over, as is one with
+    // no day
+    //
+    function byDay(rows, read, key) {
         const days = {};
 
         rows.forEach(function (row) {
-            const day = dayOf(row.day);
+            const day = dayOf(row[key]);
 
-            if (day) {
+            if (day && onCalendar(day)) {
                 days[day] = read(row, day);
             }
         });
@@ -516,7 +746,13 @@ export default () => {
     // names is left out, having nothing to list. A task keeps the scores it names
     // from format 3 on (#279). Every model carries the listing's `average_days`
     // (#293), so whatever has a model has its number, and from format 5 its
-    // scores on each hold, where the listing gives them (#300)
+    // scores on each hold, where the listing gives them (#300).
+    //
+    // From format 12 (#350) a home-values model's scores average its latest
+    // MONTHS scored months, so it carries that number instead, and its holds
+    // are read in months alone -- see MONTH_KEYS. A rates model carries the
+    // rates its newest predictions read, where the listing gives them -- see
+    // ratesOf
     //
     function listing(report) {
         if (!isRecord(report) || !Array.isArray(report.models)) {
@@ -539,9 +775,11 @@ export default () => {
                 return;
             }
 
+            const months = task === HOME_VALUES;
             const live = isRecord(entry.live) ? entry.live : {};
             const attempts = isRecord(entry.attempts) ? entry.attempts : {};
-            const holds = holdScoresOf(entry.holds);
+            const holds = holdScoresOf(entry.holds, months ? MONTH_KEYS : HOLD_KEYS);
+            const rates = ratesOf(entry.rates);
 
             seen[name] = true;
 
@@ -552,7 +790,7 @@ export default () => {
                 started: dayOf(entry.started),
                 retired: dayOf(entry.retired),
                 scored_days: countOf(entry.scored_days),
-                average_days: averageDays,
+                average_days: months ? MONTHS : averageDays,
                 live: {
                     since: dayOf(live.since),
                     kind: LIVE_KINDS.indexOf(live.kind) >= 0 ? live.kind : null,
@@ -571,6 +809,10 @@ export default () => {
 
             if (holds) {
                 model.holds = holds;
+            }
+
+            if (rates) {
+                model.rates = rates;
             }
 
             models.push(model);
@@ -614,8 +856,9 @@ export default () => {
 
     //
     // the history: every nightly attempt, and whether it went live. A night is a
-    // weekly retrain only where it says so, and went live only where it says so --
-    // in either spelling, since a trainer writing its csv from python writes True.
+    // weekly retrain, or a monthly one, only where it says so -- see kindOf --
+    // and went live only where it says so -- in either spelling, since a trainer
+    // writing its csv from python writes True.
     //
     // From 2026-10-15 on, a night also says when it started, kept as the text it
     // is, and how long it took in seconds: training, and the whole attempt. An
@@ -623,8 +866,8 @@ export default () => {
     // none: either way, each is null
     //
     // From the trainer's format 6 (#315), a night says whether its attempt
-    // trained again with its held-out days -- see trainedAgain -- and how long
-    // that second pass trained (#318) -- see secondsOf.
+    // trained again with its held-out days -- see flagOf -- and how long that
+    // second pass trained (#318) -- see secondsOf.
     //
     // Each night also says which days it was tested on, `held_out_days`, and how
     // many earlier days it studied or used to decide when to stop, `training_days`
@@ -647,17 +890,33 @@ export default () => {
     // (#334): the same newest earlier night that went live, the version the
     // night's new one was tested against, for a weekly retrain as for a nightly
     // update -- or none, where no night before it went live, as on a model's first
-    // night
+    // night.
+    //
+    // A night names its new version, `version` -- the history's `attempt`, the
+    // name the track record gives the version that predicted each day -- and
+    // from format 11 on says why it went live or was kept back, `reason` -- see
+    // NIGHT_REASONS. From format 12 (#350) a rates model's night says whether
+    // its new version reads the rates, `rates`, as trained_again says yes or no,
+    // and gives that version's scores with the rates hidden, `no_rates`, on the
+    // same test days: empty where it does not read them. A home-values model's
+    // night is a monthly retrain, which starts from scratch as a weekly retrain
+    // does, so it has no `from`. It names the month its new version predicts
+    // from, `month`, and its months as a daily model's night names its days --
+    // `held_out_months`, `training_months`, `studied_months` and
+    // `stopping_months` -- how many ZIP codes each hold scored, `zips`,
+    // `zips_3m` and `zips_12m`, the 1-month hold's counted once for each test
+    // month, and the two simple guesses' scores beside the
+    // baseline's, `no_change` and `carried`. Each is there only where the
+    // history has its column, so one written before it reads as it did
     //
     function history(csv) {
         const rows = byDay(rowsOf(csv), function (row, day) {
             const started = textOf(row.started) || null;
-
-            return {
+            const night = {
                 day: day,
-                kind: String(row.kind).toLowerCase() === 'weekly' ? 'weekly' : 'nightly',
+                kind: kindOf(row.kind),
                 went_live: /^(true|1)$/i.test(String(row.went_live)),
-                trained_again: trainedAgain(row.trained_again),
+                trained_again: flagOf(row.trained_again),
                 started: started,
                 tested: testedOn(started, day),
                 held_out_days: daysIn(row.held_out_days),
@@ -675,7 +934,26 @@ export default () => {
                 live: scoresOf(row, 'live_'),
                 baseline: scoresOf(row, 'baseline_'),
             };
-        });
+
+            if (has(row, 'attempt')) {
+                night.version = nameOf(row.attempt);
+            }
+
+            withColumns(night, row, {
+                reason: reasonOf,
+                rates: flagOf,
+                month: dayOf,
+                held_out_months: daysIn,
+                training_months: wholeCellOf,
+                studied_months: daysIn,
+                stopping_months: daysIn,
+                zips: countCellOf,
+                zips_3m: countCellOf,
+                zips_12m: countCellOf,
+            });
+
+            return withScores(night, row, ['no_rates'].concat(GUESSES));
+        }, 'day');
         let tookOver = null;
         let tunedOver = false;
 
@@ -691,6 +969,27 @@ export default () => {
         });
 
         return rows;
+    }
+
+    //
+    // what a night's attempt was: a weekly retrain, or from format 12 a
+    // home-values model's monthly retrain (#350), only where it says so, in
+    // capitals or not, and a nightly update otherwise
+    //
+    function kindOf(value) {
+        const kind = String(value).toLowerCase();
+
+        return kind === 'weekly' || kind === 'monthly' ? kind : 'nightly';
+    }
+
+    //
+    // why a night's new version went live or was kept back, from format 11 on:
+    // one of NIGHT_REASONS, or null for an empty cell and one this does not know
+    //
+    function reasonOf(value) {
+        const reason = textOf(value);
+
+        return NIGHT_REASONS.indexOf(reason) >= 0 ? reason : null;
     }
 
     //
@@ -730,7 +1029,8 @@ export default () => {
     //
     // the days a cell lists (#318), as `held_out_days` lists a night's test days:
     // each a day, a space between them, oldest first. Anything that is not a day
-    // is passed over, and an empty cell lists none
+    // is passed over, and an empty cell lists none. A home-values model's months
+    // are listed alike, each as its first day (#350)
     //
     function daysIn(value) {
         return textOf(value).split(/\s+/)
@@ -752,14 +1052,18 @@ export default () => {
     }
 
     //
-    // whether a night's attempt trained again with its held-out days, from the
-    // trainer's format 6 (#315): true where it passed and trained again, false
-    // where it was kept back or did not, in either spelling, as went_live is. A
-    // night before format 6 has an empty cell, and a history written before the
-    // column has none: either way it is null, a night the live version's loss
-    // judged too
+    // a cell that says yes or no, as went_live does: true or false, in either
+    // spelling, or null for an empty cell and anything else.
     //
-    function trainedAgain(value) {
+    // A night's `trained_again`, from the trainer's format 6 (#315), says
+    // whether its attempt trained again with its held-out days: true where it
+    // passed and trained again, false where it was kept back or did not. A night
+    // before format 6 has an empty cell, and a history written before the
+    // column has none: either way it is null, a night the live version's loss
+    // judged too. A rates model's `rates`, from format 12 (#350), says whether
+    // the night's new version reads the rates
+    //
+    function flagOf(value) {
         const text = textOf(value);
 
         if (/^(true|1)$/i.test(text)) {
@@ -833,11 +1137,24 @@ export default () => {
     // version down says which check, as the listing's `down` does (#263), and from
     // format 3 the hold whose scores set it off, for a model that has holds. Every
     // other day's cells are empty, and a track record written before the columns
-    // has none: either way, each is null
+    // has none: either way, each is null.
+    //
+    // A day names the version that predicted it, `version`, where the track
+    // record has the column (#350). From format 12 a home-values model's has a
+    // row per month -- see byMonth -- each keyed by its month, its `day` and its
+    // `month` alike, with how many ZIP codes each hold scored, `zips`, `zips_3m`
+    // and `zips_12m`, and the two simple guesses' scores beside the baseline's,
+    // `no_change` and `carried`, each averaged as the baseline's are, as
+    // `no_change_average` and `carried_average`. Its averages take in its latest
+    // MONTHS rows, and each hold's its latest MONTHS scored months, whatever
+    // `averageDays` says
     //
     function trackRecord(csv, averageDays) {
-        const rows = byDay(rowsOf(csv), function (row, day) {
-            return {
+        const written = rowsOf(csv);
+        const monthly = byMonth(written);
+        const averageOver = monthly ? MONTHS : averageDays;
+        const rows = byDay(written, function (row, day) {
+            const scored = {
                 day: day,
                 score: scoresOf(row, ''),
                 baseline: scoresOf(row, 'baseline_'),
@@ -845,7 +1162,17 @@ export default () => {
                 down_in_a_row: wholeCellOf(row.down_in_a_row),
                 down_hold: wholeCellOf(row.down_hold),
             };
-        });
+
+            withColumns(scored, row, {
+                month: dayOf,
+                version: nameOf,
+                zips: countCellOf,
+                zips_3m: countCellOf,
+                zips_12m: countCellOf,
+            });
+
+            return withScores(scored, row, GUESSES);
+        }, monthly ? 'month' : 'day');
 
         //
         // the days each hold has its result on so far, oldest first
@@ -858,11 +1185,18 @@ export default () => {
         });
 
         rows.forEach(function (row, at) {
-            const recent = rows.slice(Math.max(0, at - averageDays + 1), at + 1);
+            const recent = rows.slice(Math.max(0, at - averageOver + 1), at + 1);
+            const guesses = GUESSES.filter(function (set) {
+                return has(row, set);
+            });
 
             row.days = recent.length;
             row.average = averageOf(recent, 'score');
             row.baseline_average = averageOf(recent, 'baseline');
+
+            guesses.forEach(function (set) {
+                row[set + '_average'] = averageOf(recent, set);
+            });
 
             if (!ends.length) {
                 return;
@@ -875,10 +1209,15 @@ export default () => {
                     held[end].push(row);
                 }
 
-                const latest = held[end].slice(-averageDays);
+                const latest = held[end].slice(-averageOver);
 
                 averageHold(latest, 'score', end, row.average);
                 averageHold(latest, 'baseline', end, row.baseline_average);
+
+                guesses.forEach(function (set) {
+                    averageHold(latest, set, end, row[set + '_average']);
+                });
+
                 row.hold_days[end.slice(1)] = latest.length;
             });
         });
@@ -932,6 +1271,50 @@ export default () => {
         return rows.length ? rows : null;
     }
 
+    //
+    // a home-values model's newest predictions (#350): a row per ZIP code, in
+    // ZIP code order. A row names its ZIP code, 5 digits kept as text, so 02139
+    // keeps its leading zero; one without is passed over. It also names the
+    // night the predictions were made, `day`, and the month they start from,
+    // `month`; the housing market's names for the place, `city`, `county`,
+    // `metro` and `state`, any of them empty; its home value, `value`, in
+    // dollars, and how much it changed over the month before, `last_change`;
+    // and the change the model predicts over the next 1, 3 and 12 months,
+    // `predicted_1m`, `predicted_3m` and `predicted_12m`. Each change is a
+    // share, 0.012 for +1.2%, and null -- never 0 -- for a hold the version in
+    // charge does not predict.
+    //
+    // Note: a metro's name often holds a comma, so its cell is quoted -- see
+    //       cellsOf
+    //
+    function zipPicks(csv) {
+        const rows = rowsOf(csv)
+            .filter(function (row) {
+                return ZIP.test(textOf(row.zip));
+            })
+            .map(function (row) {
+                return {
+                    day: dayOf(row.day),
+                    month: dayOf(row.month),
+                    zip: textOf(row.zip),
+                    city: textOf(row.city),
+                    county: textOf(row.county),
+                    metro: textOf(row.metro),
+                    state: textOf(row.state),
+                    value: numberOf(row.value),
+                    last_change: numberOf(row.last_change),
+                    predicted_1m: numberOf(row.predicted_1m),
+                    predicted_3m: numberOf(row.predicted_3m),
+                    predicted_12m: numberOf(row.predicted_12m),
+                };
+            })
+            .sort(function (a, b) {
+                return Number(a.zip) - Number(b.zip);
+            });
+
+        return rows.length ? rows : null;
+    }
+
     self.onmessage = (event) => {
         const asked = isRecord(event.data) ? event.data : {};
         const answer = { kind: asked.kind, name: asked.name || null };
@@ -955,6 +1338,8 @@ export default () => {
             answer.rows = typeof csv === 'string' ? trackRecord(csv, averageDaysOf(asked.average_days)) : null;
         } else if (asked.kind === 'option-picks') {
             answer.rows = typeof csv === 'string' ? optionPicks(csv) : null;
+        } else if (asked.kind === 'zip-picks') {
+            answer.rows = typeof csv === 'string' ? zipPicks(csv) : null;
         } else {
             answer.rows = null;
         }

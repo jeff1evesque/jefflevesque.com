@@ -34,8 +34,9 @@
  *
  * The model container is the exception to both (#243). It maps what the model
  * pages share, the score they show for each task and a model page's hold (#279),
- * and each of /model's lists' holds (#300), and binds its creators properly, so
- * what a page hands onScore or onHold is the action's.
+ * which the picks page and the ZIP page share too (#290, #350), and each of
+ * /model's lists' holds (#300), and binds its creators properly, so what a page
+ * hands onScore or onHold is the action's.
  */
 
 import React from 'react';
@@ -72,6 +73,7 @@ jest.mock('../../import/content/login.jsx', () => mockProbe('login'));
 jest.mock('../../import/layout/model.jsx', () => mockProbe('model'));
 jest.mock('../../import/layout/model/model-page.jsx', () => mockProbe('model-page'));
 jest.mock('../../import/layout/model/picks-page.jsx', () => mockProbe('picks-page'));
+jest.mock('../../import/layout/model/zips-page.jsx', () => mockProbe('zips-page'));
 jest.mock('../../import/layout/page.jsx', () => mockProbe('page'));
 jest.mock('../../import/navigation/menu-items/register.jsx', () => mockProbe('register-link'));
 jest.mock('../../import/layout/register/content/webform.jsx', () => mockProbe('register'));
@@ -87,7 +89,7 @@ import HeaderMenuState from '../../import/redux/container/header-menu.jsx';
 import HomePageState from '../../import/redux/container/home-page.jsx';
 import LoginLinkState from '../../import/redux/container/login-link.jsx';
 import LoginState from '../../import/redux/container/login.jsx';
-import ModelLayoutState, { ModelPageState, ModelPicksState } from '../../import/redux/container/model.jsx';
+import ModelLayoutState, { ModelPageState, ModelPicksState, ModelZipsState } from '../../import/redux/container/model.jsx';
 import PageLayoutState from '../../import/redux/container/page.jsx';
 import RegisterLinkState from '../../import/redux/container/register-link.jsx';
 import RegisterState from '../../import/redux/container/register.jsx';
@@ -370,6 +372,65 @@ describe('the model container\'s hold, for an options model\'s picks page (#290)
 
     it('hands it 1 day while the store keeps Combined, which an options model has none of (#300)', () => {
         expect(propsOf(ModelPicksState, { model: { scores: {}, hold: 'combined' } }, 'picks-page').props.hold).toBe(1);
+    });
+
+    it('hands it 1 day while the store keeps a home-values model\'s month hold, which an options model has none of (#350)', () => {
+        expect(propsOf(ModelPicksState, { model: { scores: {}, hold: '3m' } }, 'picks-page').props.hold).toBe(1);
+        expect(propsOf(ModelPicksState, { model: { scores: {}, hold: '12m' } }, 'picks-page').props.hold).toBe(1);
+    });
+});
+
+describe('the model container\'s hold, for a home-values model\'s ZIP page (#350)', () => {
+    it('maps the ZIP page the hold and the way to pick one, and nothing else, as the picks page', () => {
+        const { props } = propsOf(ModelZipsState, { user: { name: 'jeff' } }, 'zips-page');
+
+        expect(Object.keys(props).sort()).toEqual(['hold', 'onHold']);
+    });
+
+    it('hands it the month hold the model\'s page holds, so a hold picked on one is the other\'s', () => {
+        expect(propsOf(ModelZipsState, { model: { scores: {}, hold: '3m' } }, 'zips-page').props.hold).toBe('3m');
+        expect(propsOf(ModelZipsState, { model: { scores: {}, hold: '12m' } }, 'zips-page').props.hold).toBe('12m');
+        expect(propsOf(ModelZipsState, { model: { scores: {}, hold: '1m' } }, 'zips-page').props.hold).toBe('1m');
+
+        const store = realStore();
+
+        render(<Provider store={store}><ModelZipsState /></Provider>);
+        act(() => mockSeen['zips-page'].onHold('12m'));
+
+        expect(store.getState().model).toEqual({ scores: {}, hold: '12m', holds: {} });
+        expect(mockSeen['zips-page'].hold).toBe('12m');
+    });
+
+    it('hands it 1 month on a store with none, or while it keeps a hold of days or Combined, which it has none of', () => {
+        expect(propsOf(ModelZipsState, {}, 'zips-page').props.hold).toBe('1m');
+        expect(propsOf(ModelZipsState, { model: { scores: {}, hold: 20 } }, 'zips-page').props.hold).toBe('1m');
+        expect(propsOf(ModelZipsState, { model: { scores: {}, hold: 'combined' } }, 'zips-page').props.hold).toBe('1m');
+    });
+
+    it('hands it 1 month for tables-minutes\' 5m, which is minutes and no hold of months', () => {
+        expect(propsOf(ModelZipsState, { model: { scores: {}, hold: '5m' } }, 'zips-page').props.hold).toBe('1m');
+    });
+
+    it('dispatches the month hold onHold is handed, the same action as a model\'s page\'s', () => {
+        const { props, dispatched } = propsOf(ModelZipsState, {}, 'zips-page');
+
+        act(() => props.onHold('3m'));
+
+        expect(dispatched[dispatched.length - 1]).toEqual({ type: 'SET-MODEL-HOLD', hold: '3m' });
+    });
+
+    it('and a month hold picked there is the picks page\'s 1 day, while a hold of days picked on the picks page is the ZIP page\'s 1 month', () => {
+        const store = realStore();
+
+        render(<Provider store={store}><ModelZipsState /><ModelPicksState /></Provider>);
+        act(() => mockSeen['zips-page'].onHold('3m'));
+
+        expect(mockSeen['picks-page'].hold).toBe(1);
+
+        act(() => mockSeen['picks-page'].onHold(5));
+
+        expect(mockSeen['zips-page'].hold).toBe('1m');
+        expect(mockSeen['picks-page'].hold).toBe(5);
     });
 });
 

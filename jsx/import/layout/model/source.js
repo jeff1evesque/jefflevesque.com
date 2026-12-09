@@ -2,13 +2,16 @@
  * source.js: where the model pages get what they draw (#243): the listing of
  * models, and a model's history and track record, from the model api, and an
  * options model's picks (#279), from its private path, for a signed-in reader
- * (#290).
+ * (#290), as a home-values model's predictions for every ZIP code are (#350).
  *
  *     GET <model>                                              -> { report: { tasks: [...], models: [...] } }
  *     GET <model>?Model=<name>&Report=history                  -> { report: '<csv>' }
  *     GET <model>?Model=<name>&Report=track-record             -> { report: '<csv>' }
  *     GET <private model>?Model=<name>&Report=picks[&Ticker=AAPL]
  *         with the reader's ID token                           -> { report: '<csv>' }
+ *
+ * A home-values model's picks are asked for with no Ticker: the api takes none
+ * for one (#350).
  *
  * Each answer is read in a worker -- see worker/model/report.js -- which hands
  * back what the pages draw: the listing's tasks and models, and how many scored
@@ -38,7 +41,8 @@ const MODEL = ENDPOINTS.model;
 //
 // what loadOptionPicks resolves to where it has no picks to hand back (#290): a
 // reader signed out, or whose session the api no longer takes; a model or a
-// stock with none; and picks that could not be read
+// stock with none; and picks that could not be read. loadZipPicks says the same
+// three of a home-values model's predictions (#350)
 //
 export const PICKS_SIGNED_OUT = 'signed-out';
 export const NO_PICKS = 'none';
@@ -115,6 +119,27 @@ export function loadReport(name, kind, averageDays = null, base = MODEL) {
         .catch((e) => logged(`${base} Model=${name} Report=${kind}`, e));
 }
 
+//
+// what the worker makes of picks the private path answered, `answered` as
+// readAsReader resolves it, read as `kind`: their rows, or PICKS_SIGNED_OUT for
+// no answer, NO_PICKS for an answer with no rows, and PICKS_FAILED where the
+// worker could not read it. `what` is the request, as a failure is logged
+//
+function picksIn(answered, kind, name, what) {
+    if (answered === null) {
+        return PICKS_SIGNED_OUT;
+    }
+
+    return readInWorker(kind, answered.report, name).then((read) => {
+        if (!read) {
+            logged(what, 'what the worker could not read');
+            return PICKS_FAILED;
+        }
+
+        return Array.isArray(read.rows) ? read.rows : NO_PICKS;
+    });
+}
+
 /**
  * an options model's picks (#279), from the model api's private path, asked as
  * the signed-in reader (#290): each hold's top 10, or with `ticker` that stock's
@@ -138,20 +163,7 @@ export function loadOptionPicks(name, ticker = null, base = MODEL_PICKS) {
     //
     return Promise.resolve()
         .then(() => readAsReader(modelPicksUrl(name, ticker, base)))
-        .then((answered) => {
-            if (answered === null) {
-                return PICKS_SIGNED_OUT;
-            }
-
-            return readInWorker('option-picks', answered.report, name).then((read) => {
-                if (!read) {
-                    logged(what, 'what the worker could not read');
-                    return PICKS_FAILED;
-                }
-
-                return Array.isArray(read.rows) ? read.rows : NO_PICKS;
-            });
-        })
+        .then((answered) => picksIn(answered, 'option-picks', name, what))
         .catch((e) => {
             logged(what, e);
 
@@ -160,6 +172,38 @@ export function loadOptionPicks(name, ticker = null, base = MODEL_PICKS) {
             }
 
             return e.status === 404 ? NO_PICKS : PICKS_FAILED;
+        });
+}
+
+/**
+ * a home-values model's newest predictions (#350), tables-housing's: a row for
+ * every ZIP code, in ZIP code order, as the worker's 'zip-picks' reads them. The
+ * model api serves them on the private path, to the signed-in reader alone, as
+ * an options model's picks are served -- see loadOptionPicks -- answering
+ * Report=picks with no Ticker, the whole of the month's file at once. Where it
+ * has none to hand back, which of three:
+ *
+ *     PICKS_SIGNED_OUT   no reader signed in, or a session the api no longer
+ *                        takes. Signed out, nothing is asked at all
+ *     NO_PICKS           none yet: the api answers a 404 until the model's first
+ *                        predictions, or an answer with no rows
+ *     PICKS_FAILED       anything else: the request never landed, the api failed,
+ *                        or the worker could not read its answer
+ */
+export function loadZipPicks(name, base = MODEL_PICKS) {
+    const what = `${base} Model=${name} Report=picks`;
+
+    //
+    // the url built inside the chain, as the option picks' is, so a name that
+    // modelPicksUrl refuses is a failure rather than a throw
+    //
+    return Promise.resolve()
+        .then(() => readAsReader(modelPicksUrl(name, null, base)))
+        .then((answered) => picksIn(answered, 'zip-picks', name, what))
+        .catch((e) => {
+            logged(what, e);
+
+            return e instanceof AccountError && e.status === 404 ? NO_PICKS : PICKS_FAILED;
         });
 }
 

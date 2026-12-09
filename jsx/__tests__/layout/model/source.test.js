@@ -1,7 +1,8 @@
 /**
  * source.test.js: where the model pages get what they draw (#243): the model
- * api's listing and a model's two reports, each read in a worker, and an options
- * model's picks, asked as the signed-in reader on its private path (#290).
+ * api's listing and a model's two reports, each read in a worker, an options
+ * model's picks, asked as the signed-in reader on its private path (#290), and a
+ * home-values model's predictions for every ZIP code, asked the same way (#350).
  *
  * fetch is replaced, so each case says what the api answers. The worker is the
  * real one, run in this process: WorkerBuilder is replaced by a stand-in that
@@ -64,6 +65,7 @@ import {
     loadListing,
     loadOptionPicks,
     loadReport,
+    loadZipPicks,
     readInWorker,
 } from '../../../import/layout/model/source.js';
 import { ENDPOINTS, MODEL_PICKS } from '../../../import/general/api-url.js';
@@ -319,6 +321,107 @@ describe('an options model\'s picks, for a signed-in reader (#279, #290)', () =>
         await loadOptionPicks('pt-options', null, 'https://example.test/model');
 
         expect(asked()).toEqual(['https://example.test/model?Model=pt-options&Report=picks']);
+    });
+});
+
+describe('a home-values model\'s predictions for every ZIP code, for a signed-in reader (#350)', () => {
+    //
+    // the issue's made-up row, whose metro holds a comma and so is quoted, and a
+    // ZIP code before it, the file being in ZIP code order
+    //
+    const CSV = [
+        'day,month,zip,city,county,metro,state,value,last_change,predicted_1m,predicted_3m,predicted_12m',
+        '2026-12-21,2026-11-01,78704,Austin,Travis County,"Austin-Round Rock-San Marcos, TX",TX,598200,-0.003,-0.004,-0.014,',
+        '2026-12-21,2026-11-01,02139,Cambridge,Middlesex County,"Boston-Cambridge-Newton, MA-NH",MA,905120,0.0031,0.0042,0.0110,0.0350',
+    ].join('\n');
+
+    it('are asked of the model api\'s private path by the model\'s name, with no Ticker, as the option picks are', async () => {
+        answers({ report: CSV });
+
+        await loadZipPicks('tables-housing');
+
+        expect(asked()).toEqual([`${MODEL_PICKS}?Model=tables-housing&Report=picks`]);
+        expect(global.fetch.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    });
+
+    it('resolve to their rows, read as zip-picks: in ZIP code order, 02139 with its zero, its metro one cell', async () => {
+        answers({ report: CSV });
+
+        const rows = await loadZipPicks('tables-housing');
+
+        expect(rows.map((row) => row.zip)).toEqual(['02139', '78704']);
+        expect(rows[0]).toEqual({
+            day: '2026-12-21',
+            month: '2026-11-01',
+            zip: '02139',
+            city: 'Cambridge',
+            county: 'Middlesex County',
+            metro: 'Boston-Cambridge-Newton, MA-NH',
+            state: 'MA',
+            value: 905120,
+            last_change: 0.0031,
+            predicted_1m: 0.0042,
+            predicted_3m: 0.011,
+            predicted_12m: 0.035,
+        });
+        expect(rows[1].predicted_12m).toBeNull();
+    });
+
+    it('are not asked for at all signed out, and are signed out where the api no longer takes the session', async () => {
+        amplifyCurrentUser.mockResolvedValue(null);
+        answers({ report: CSV });
+
+        expect(await loadZipPicks('tables-housing')).toBe(PICKS_SIGNED_OUT);
+        expect(global.fetch).not.toHaveBeenCalled();
+
+        amplifyCurrentUser.mockResolvedValue(TOKEN);
+        answers({ message: 'Unauthorized' }, false, 401);
+
+        expect(await loadZipPicks('tables-housing')).toBe(PICKS_SIGNED_OUT);
+    });
+
+    it('are none, and say why, while the api answers a 404, as it does until the model\'s first predictions', async () => {
+        answers({ report: { error: 'No predictions for tables-housing yet.' } }, false, 404);
+
+        expect(await loadZipPicks('tables-housing')).toBe(NO_PICKS);
+        expect(logged).toHaveBeenCalledWith(`Error: ${MODEL_PICKS} Model=tables-housing Report=picks returned status 404`);
+    });
+
+    it('are none where the answer holds none, or no row with a ZIP code', async () => {
+        answers({ report: null });
+        expect(await loadZipPicks('tables-housing')).toBe(NO_PICKS);
+
+        answers({ report: 'day,month,zip,city\n2026-12-21,2026-11-01,2139,Cambridge' });
+        expect(await loadZipPicks('tables-housing')).toBe(NO_PICKS);
+    });
+
+    it('failed where the request never lands, the api fails, or the worker cannot read what it answered', async () => {
+        global.fetch = jest.fn(() => Promise.reject(new TypeError('offline')));
+        expect(await loadZipPicks('tables-housing')).toBe(PICKS_FAILED);
+
+        answers({ report: { error: 'The predictions of tables-housing could not be read.' } }, false, 502);
+        expect(await loadZipPicks('tables-housing')).toBe(PICKS_FAILED);
+
+        answers({ report: CSV });
+        global.__model_worker_fails = true;
+        expect(await loadZipPicks('tables-housing')).toBe(PICKS_FAILED);
+        expect(logged).toHaveBeenCalledWith(`Error: ${MODEL_PICKS} Model=tables-housing Report=picks returned what the worker could not read`);
+    });
+
+    it('failed, and nothing is asked, for no model at all, which the url refuses', async () => {
+        answers({ report: CSV });
+
+        expect(await loadZipPicks('')).toBe(PICKS_FAILED);
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(logged.mock.calls[0][0]).toMatch(/Report=picks returned Error: modelPicksUrl/);
+    });
+
+    it('can be asked of another base', async () => {
+        answers({ report: CSV });
+
+        await loadZipPicks('tables-housing', 'https://example.test/model');
+
+        expect(asked()).toEqual(['https://example.test/model?Model=tables-housing&Report=picks']);
     });
 });
 

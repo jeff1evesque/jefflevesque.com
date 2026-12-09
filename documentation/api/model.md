@@ -4,9 +4,10 @@
 
 The models trained every night, and how each one scores. `/model` lists them, and
 `/model/<name>` draws one model's nightly attempts and its track record. It serves
-scores to anyone, and an options model's nightly picks to signed-in readers alone, on a
-path of their own: see [Signed-in readers: the picks](#signed-in-readers-the-picks).
-Nothing here says how a model is built.
+scores to anyone, and to signed-in readers alone, on a path of their own, an options
+model's nightly picks and a home-values model's predictions for each ZIP code: see
+[Signed-in readers: the picks](#signed-in-readers-the-picks). Nothing here says how a
+model is built.
 
 Each model has a task, what it predicts. A stock model predicts the same three things
 about each of the roughly 500 stocks in the S&P 500 for the next trading day, the three
@@ -16,8 +17,11 @@ stock, and how far it moves. From format 5 it predicts them for three holds: fro
 trading day to 3:40 PM 5 or 20 trading days later. An options model predicts, for every
 S&P 500 option, the chance it makes money if bought at 9:40 AM on the next trading day
 and sold at 3:40 PM 1, 5 or 20 trading days later, after the gap between the buy and
-sell prices, and how much it makes. The api serves how those predictions score, and to
-a signed-in reader, each night's picks of an options model: the options it ranks best.
+sell prices, and how much it makes. From format 12, a home-values model predicts, once a
+month, how each US ZIP code's home value changes over the next 1, 3 and 12 months: the
+housing market's home value. It counts months where the others count days. The api
+serves how those predictions score, and to a signed-in reader, each night's picks of an
+options model, the options it ranks best, and a home-values model's newest predictions.
 
 Each night the trainer builds a new version of every model, then scores it and the
 live version on the same held-out days. The new version goes live only if its loss is
@@ -26,10 +30,12 @@ then trains again with the held-out days before it predicts. Each day a model
 predicts is scored once that day's prices are in, an
 options model's once each hold's sell day is, and from format 5 a stock model's 5 and
 20-day holds once their last day is. A new version is still judged on its 1-day hold
-alone.
+alone. A home-values model's new version is built from scratch once a month instead,
+and goes live when its 1-month loss beats the better of two simple guesses.
 
 A model that keeps doing worse than the baseline has its live version taken down, and
-predicts nothing until a new version beats the baseline.
+predicts nothing until a new version beats the baseline. A home-values model is never
+taken down.
 
 !!! note "Built after the pages that read it"
 
@@ -44,8 +50,8 @@ One path, four calls:
 |---|---|---|
 | The listing | none | JSON: every task, and every model with its latest scores |
 | A model's summary | `Model=<name>&Report=summary` | JSON: one model's summary |
-| A model's history | `Model=<name>&Report=history` | CSV: one row per nightly attempt |
-| A model's track record | `Model=<name>&Report=track-record` | CSV: one row per day it predicted |
+| A model's history | `Model=<name>&Report=history` | CSV: one row per nightly attempt, or a home-values model's monthly retrain |
+| A model's track record | `Model=<name>&Report=track-record` | CSV: one row per day it predicted, or a home-values model's month |
 
 | Parameter | Values | The application sends |
 |---|---|---|
@@ -53,8 +59,8 @@ One path, four calls:
 | `Report` | `summary`, `history`, `track-record` | `history` for a model's page; `track-record` for its page, its trend line, a comparison, and an options model's picks page. No page asks for `summary` yet |
 
 `Model` and `Report` go together: either one alone is answered with a 400. This path
-answers `Report=picks` with a 403: the picks are for signed-in readers, on the path
-below.
+answers `Report=picks` with a 403: an options model's picks, and a home-values model's
+predictions, are for signed-in readers, on the path below.
 
 ## The scores
 
@@ -108,6 +114,33 @@ that knows nothing about any stock would score. For `top10_gain` and `top10_wins
 the average of everything the model could have picked: what a random pick got. Those
 two are of what following each model's picks would have made, so `/model` compares
 models of different tasks on them.
+
+A home-values model's, from format 12, is `loss` alone: how far the predicted change in
+each ZIP code's home value was from the real one, averaged over the ZIP codes, as a log
+change. `0.0042` means off by about 0.42% of the home value. Lower is better. It has no
+know-nothing baseline. It is scored against two simple guesses instead:
+
+| Simple guess | Its loss | What it says |
+|---|---|---|
+| No change | `no_change_loss` | every ZIP code's home value stays the same |
+| Last month's change, carried forward | `carried_loss` | each ZIP code keeps changing as it did over its newest month, and over 3 months, 3 times that |
+
+Its baseline is the better guess, the one with the lower loss, as `baseline_loss`. It
+predicts three holds, in months, each scored on its own beside both guesses:
+
+| Hold | From a month's home values to | Its result comes in |
+|---|---|---|
+| `1m` | the next month's | once the next month's values count |
+| `3m` | those 3 months later | once the third month's values count |
+| `12m` | those 12 months later | once the twelfth month's values count |
+
+Here `m` means months, unlike the 5-minute task's `5m`, `15m` and `30m`. A month's
+values count from the 20th of the month after it: October 2026's from Nov 20, 2026. If
+tables-housing's first version goes live, its first `1m` result, October 2026's, comes
+in the run on Tue Dec 22, 2026, for Mon Dec 21, the first after November 2026's values
+count on Dec 20. Its first `3m` result comes once January 2027 counts, from
+Feb 20, 2027, and its first `12m` result once October 2027 counts, from Nov 20, 2027.
+Home values: housing market.
 
 A stock model's `loss` is not a single log loss. It is three scores added up, each
 lower-is-better:
@@ -170,13 +203,16 @@ plain scores do, and in a track record for each hold alone, as its loss's parts 
 `report` is an object of `tasks` and `models`, and from 2026-10-15 on, `format_version`.
 From format 4 it also has `average_days`: how many of a model's latest scored days its
 `score` and `baseline` average, and how many it needs before it is no longer New. A
-listing before format 4 has none, and both are 20. It also has `updated`, when it was
-written, in UTC with its offset, e.g. `2026-10-30T10:58:39+00:00`.
+listing before format 4 has none, and both are 20. A home-values model averages its
+latest 12 scored months instead, whatever `average_days` says, and is New until it has
+12. It also has `updated`, when it was written, in UTC with its offset, e.g.
+`2026-10-30T10:58:39+00:00`.
 
 A **task** is what a model predicts, and `/model` draws one list per task, in the
 listing's order: `id`, the name a model gives it; `name`; `description`, one line on
 what is predicted and when it is scored; and from format 3, `scores`, the names of its
-models' scores, in the order `/model` offers them.
+models' scores, in the order `/model` offers them. The listing sorts tasks by `id`, so
+from format 12 Home values, `home-values`, comes first. `/model` lists it last.
 
 A **model** has:
 
@@ -188,18 +224,57 @@ A **model** has:
 | `started` | the first day it predicted, as `YYYY-MM-DD` |
 | `retired` | the day it stopped being trained, or `null` while it still is |
 | `scored_days` | the rows of its track record. Under `average_days`, the model is New |
-| `live` | the version making its predictions: `since`, the night it went live, and `kind`, `first` while its first version is still live, or `nightly` or `weekly` for the update or retrain that made it. For a retired model, or one whose live version was taken down, the last version that predicted. From format 4, `days`, what it learned from, or `null` where the trainer has no record of it: `training`, how many days it trained on, `stopping`, how many decided when it stopped, and `first` and `last`, the oldest and newest of all those days. From format 6, a version that trained again with its held-out days counts every day it trained on, held-out days included, and its `stopping` is 0. Also from format 6, `fine_tune`, the trainer's check of that second run, on the 3 days its first run stopped on, which the second run never trained on: `passed`, whether it passed; `by`, the first run's loss on those days less the second run's, above 0 where the second run did better; and `slack`, how much worse it may do and still pass. A second run that fails leaves the first run live. `null` where there was no check, as for a version from before format 6. From format 10, `held_out`, how the version did on the held-out days its go-live was decided on, which it never trained on: `days`, those days; `loss`, its loss on them, as it was tested, before any second run; `replaced_loss`, the loss of the version it replaced on the same days, `null` for a first version; and `baseline_loss`, the know-nothing baseline's. `null` for a version with no row in its history |
+| `live` | the version making its predictions: `since`, the night it went live, and `kind`, `first` while its first version is still live, or `nightly` or `weekly` for the update or retrain that made it, or from format 12 `monthly`, a home-values model's monthly retrain. For a retired model, or one whose live version was taken down, the last version that predicted. From format 4, `days`, what it learned from, or `null` where the trainer has no record of it: `training`, how many days it trained on, `stopping`, how many decided when it stopped, and `first` and `last`, the oldest and newest of all those days. From format 6, a version that trained again with its held-out days counts every day it trained on, held-out days included, and its `stopping` is 0. Also from format 6, `fine_tune`, the trainer's check of that second run, on the 3 days its first run stopped on, which the second run never trained on: `passed`, whether it passed; `by`, the first run's loss on those days less the second run's, above 0 where the second run did better; and `slack`, how much worse it may do and still pass. A second run that fails leaves the first run live. `null` where there was no check, as for a version from before format 6. From format 10, `held_out`, how the version did on the held-out days its go-live was decided on, which it never trained on: `days`, those days; `loss`, its loss on them, as it was tested, before any second run; `replaced_loss`, the loss of the version it replaced on the same days, `null` for a first version; and `baseline_loss`, the know-nothing baseline's. `null` for a version with no row in its history. From format 11, `held_out` also has `reason`, why it went live, as its row of the history says: `ahead_of_baseline`, or for a version that went live before format 11, `ahead_of_live` or `first` |
 | `attempts` | the rows of its history: `total`, and `went_live`, those that replaced the live version |
 | `score` | each score averaged over the last `average_days` rows of its track record, or all of them while it has fewer; `null` while it has none. `loss`, `auc_up`, `auc_beats` and `acc_up` are always there, `null` where its task has none of them, and from format 3 `profit_auc`, `top10_gain` and `top10_wins` where it has them. An options model's are its 1-day hold's, and from format 5 a stock model's too |
 | `baseline` | the baseline's scores averaged over the same days |
-| `holds` | from format 5, the model's scores on each hold: `1d`, `5d` and `20d`, and for a stock model `combined`. Each has `days`, how many scored days it has, and `score` and `baseline`: its task's scores averaged over its own latest `average_days` scored days, or all of them while it has fewer, and `null` before its first. `combined` has no top 10 scores. The model's own `score` and `baseline` are its `1d`'s |
+| `holds` | from format 5, the model's scores on each hold: `1d`, `5d` and `20d`, and for a stock model `combined`. Each has `days`, how many scored days it has, and `score` and `baseline`: its task's scores averaged over its own latest `average_days` scored days, or all of them while it has fewer, and `null` before its first. `combined` has no top 10 scores. The model's own `score` and `baseline` are its `1d`'s. From format 12, a home-values model's are `1m`, `3m` and `12m` instead, below |
 | `down` | `null` while its live version is live. Otherwise `since`, the night it was taken down, and the check that did it: `days`, 1 for each scored day on its own or 5 or 20 for an average over its latest scored days, and `in_a_row`, how many scored days in a row it was worse. From format 3, `hold`: for an options model, the hold the check ran on, in trading days, and from format 5 for a stock model too. From format 4, `reason`: `worse`, a check as above; `not_ahead`, its live version went live without beating the baseline; or `track_record`, its track record showed nothing better than the baseline. For the last two, no check did it, and `days` and `in_a_row` are `null`. From format 5, a take-down for `worse` or `track_record` names its `hold`, and one for `not_ahead` none, since an attempt is judged on the 1-day hold |
 | `behind` | one entry per check, as of the newest scored day: `days`; `in_a_row`, how many scored days in a row it has been worse, or `null` until it has enough days; and `limit`, the count that takes the live version down. From format 3, `hold`, as in `down`: an options model has every check for each hold, and from format 5 a stock model too |
+| `rates` | from format 12, a rates model's: the three rates its newest predictions read, below. Left out until the model's live version reads the rates |
 
 The checks today: each day 5 days in a row, the 5-day average 10 days in a row, and the
 20-day average 5 days in a row. A version goes live again only if it beats the baseline
 on the days it was tested on. `down` and `behind` are there from `format_version` 2. A
 `hold` of `null`, or none at all, is a check of a model with no holds.
+
+From format 12, a **rates model** is tables-gnn or tables-options plus three rates: the
+30 and 15-year mortgage rates and the prime rate. tables-gnn-rates is a stock model, and
+tables-options-rates an options model. Its `rates` has `day`, the day whose 3:40 PM
+prices its newest predictions used, and `rates`, one entry per rate:
+
+| Field | |
+|---|---|
+| `series` | which rate: `apor_30y` or `apor_15y`, the 30 or 15-year mortgage rate, or `prime`, the prime rate. An APOR is the CFPB's weekly average of the rates lenders offer |
+| `level` | the rate, in percent: `6.08` is 6.08% |
+| `change_1w`, `change_4w` | how much it changed over 1 week and over 4 weeks, in percentage points |
+| `date` | for a mortgage rate, the first day of the week it covers. For the prime rate, two business days before `day`: a day's prime rate is posted at 4:15 PM the next business day, after that day's 3:40 PM prices |
+
+```json
+"rates": {"day": "2026-12-04", "rates": [
+    {"series": "apor_30y", "level": 6.08, "change_1w": -0.04, "change_4w": -0.13, "date": "2026-11-30"},
+    {"series": "apor_15y", "level": 5.41, "change_1w": -0.03, "change_4w": -0.11, "date": "2026-11-30"},
+    {"series": "prime", "level": 6.75, "change_1w": 0, "change_4w": -0.25, "date": "2026-12-02"}]}
+```
+
+Mortgage rates: the CFPB. Prime rate: the Federal Reserve.
+
+From format 12, a **home-values model**'s entry counts months:
+
+- `scored_days` counts its scored months: those whose 1-month hold is scored.
+- `score` and `baseline` are its `1m` hold's: `loss` alone, the other three `null`,
+  averaged over its latest 12 scored months. `baseline` is the better simple guess's
+  loss.
+- `live.kind` is `first`, then `monthly`. `live.days` counts months, each as its first
+  day, `YYYY-MM-01`: the version made from October 2026's values has `last`
+  `2026-06-01`, the last month it used to decide when to stop. Its `held_out.days` are
+  its 3 test months, `["2026-07-01", "2026-08-01", "2026-09-01"]`, and its
+  `baseline_loss` is the better simple guess's.
+- `live.fine_tune` and `down` are always `null`, and `behind` is always empty: it is
+  never fine-tuned or taken down.
+- `holds` are `1m`, `3m` and `12m`, each with `loss` alone, averaged over the hold's own
+  latest 12 scored months. A hold is `{"days": 0, "score": null, "baseline": null}`
+  until it is scored.
 
 **`format_version`** is a whole number: the layout every model report follows. A listing
 without it is format 0.
@@ -217,6 +292,8 @@ without it is format 0.
 | 8 | a history's `studied_days`, `stopping_days`, `skipped_days`, `pending_days` and `trained_again_days` |
 | 9 | a history's `unpicked_days`, and its `skipped_days` counted from the attempt's oldest day to learn from, not its first day to train or stop on |
 | 10 | `live`'s `held_out` |
+| 11 | a history's `reason`, and `live`'s `held_out`'s: why an attempt went live or was kept back, worked out for older rows too |
+| 12 | the home-values task, `home-values`: its model's entry and reports by month, `live`'s `kind` `monthly`, and the `reason` `same_for_every_zip`; a rates model's `rates`, and its history's `rates` and `no_rates_<score>`; and a home-values model's predictions, for signed-in readers |
 
 It goes up with any change to the reports' keys or columns, or to what a value means,
 added columns included. A listing is published after every model's reports, so its
@@ -232,7 +309,8 @@ not listed here.
 A CSV string with a header row, oldest night first. Each row is one nightly attempt:
 
 - `day`, the night it was trained;
-- `kind`, `nightly` for a nightly update or `weekly` for a weekly retrain;
+- `kind`, `nightly` for a nightly update or `weekly` for a weekly retrain, or from
+  format 12, `monthly`, a home-values model's monthly retrain;
 - `went_live`, `true` when it replaced the live version;
 - `attempt`, the attempt's name: its night and the model's, e.g. `20261029_pt-gnn`;
 - `held_out_days`, the days it was tested on, the newest whose results were known,
@@ -295,11 +373,64 @@ from format 9, `skipped_days` counts from the attempt's oldest day to learn from
 first of those 100 days, rather than from its first day to train or stop on. For a
 model with holds, the lists are its 1-day hold's.
 
+From format 11, `reason`, after `went_live`: why the attempt went live or was kept
+back.
+
+| `reason` | The attempt |
+|---|---|
+| `ahead_of_baseline` | went live: its loss was 0.0005 or more below the baseline's |
+| `behind_baseline` | was kept back: it wasn't ahead of the baseline |
+| `same_for_every_stock` | was kept back: it was ahead of the baseline, but gave every stock the same answer |
+| `same_for_every_zip` | from format 12, a home-values model's: was kept back, though it beat the better simple guess, for giving every ZIP code the same prediction for one of its holds |
+
+Rows from before format 11 have a `reason` too, worked out from their losses. Where the
+rule then decided otherwise, they have what it decided: `ahead_of_live`, it went live for
+beating the live version, not the baseline; `behind_live`, it was kept back for losing
+to the live version, though ahead of the baseline; or `first`, a model's first version,
+which went live though not ahead of the baseline.
+
+From format 12, a rates model's history has `rates`, just before the `no_rates_<score>`
+columns: `true` when the night's new version reads the three rates, and `false` when it
+doesn't. Its last columns are four `no_rates_<score>`: four of its `attempt_<score>`
+scores again, with the three rates hidden, set to zero as on a day without them. Each
+scores the same new version on the same held-out days, so the two show what the rates
+add. They are empty where `rates` is `false`. tables-gnn-rates has `no_rates_loss`,
+`no_rates_auc_up`, `no_rates_auc_beats` and `no_rates_acc_up`, and tables-options-rates
+`no_rates_loss`, `no_rates_profit_auc`, `no_rates_top10_gain` and `no_rates_top10_wins`.
+
+From format 12, a home-values model's history has a row per **monthly retrain**: a new
+version built from scratch on the first nightly run after a new housing market month
+counts, from the 20th of the month after it. October 2026 counts from Nov 20, 2026. Its
+columns, in order:
+
+| Columns | |
+|---|---|
+| `day` | as above |
+| `month` | the housing market month the new version predicts from, as `YYYY-MM-01`: `2026-10-01` for the first |
+| `kind`, `went_live`, `reason`, `attempt` | as above. `kind` is always `monthly` |
+| `held_out_months` | its 3 test months, each `YYYY-MM-01` with a space between them, the newest whose 1-month change was known, which it never trained on |
+| `training_months`, `studied_months`, `stopping_months` | as `training_days`, `studied_days` and `stopping_days`, in months |
+| `started`, `training_seconds`, `total_seconds` | as above |
+| `zips` | how many ZIP codes the 1-month hold was scored on, counted once for each test month: about 3 times one month's count |
+| `zips_3m`, `zips_12m` | the same for the 3 and 12-month holds |
+| `attempt_loss`, `attempt_loss_3m`, `attempt_loss_12m` | the new version's loss on the test months, on the 1, 3 and 12-month holds |
+| `live_loss`, `live_loss_3m`, `live_loss_12m` | the same for the version in charge, empty for the first |
+| `baseline_loss`, `baseline_loss_3m`, `baseline_loss_12m` | the better simple guess's |
+| `no_change_loss`, `no_change_loss_3m`, `no_change_loss_12m`, `carried_loss`, `carried_loss_3m`, `carried_loss_12m` | each simple guess's |
+
+Its `reason` is `ahead_of_baseline` where its 1-month loss on the test months beat the
+better simple guess's, and it went live; `behind_baseline` where it didn't, and it was
+kept back; or `same_for_every_zip`. The `_3m` columns cover only the oldest test month:
+July's change to October, for the retrain made from October 2026's values. So `zips_3m`
+is one month's count. The `_12m` columns are always empty, since no test month's
+12-month change is known yet.
+
 ## Response: a track record
 
 A CSV string with a header row, oldest day first. Each row is one day the model
-predicted, written once that day is scored: `day`, each score as `<score>`, loss's
-three parts among them, and the baseline's as `baseline_<score>`. A day the model was
+predicted, written once that day is scored: `day`; `version`, the version that
+predicted it, as the history names it in `attempt`; each score as `<score>`, loss's
+three parts among them; and the baseline's as `baseline_<score>`. A day the model was
 not running has no row.
 
 From format 2, `down_days` and `down_in_a_row` are the check that took the live version
@@ -337,12 +468,31 @@ their results are in, 6 and 21 trading days after the day, and its Combined colu
 until its 20-day result is, about a month after the day. The top 10 has no Combined: a
 20-day gain and a 1-day gain aren't the same kind of number.
 
+From format 12, a home-values model's track record has a row per predicted month,
+oldest first, keyed by `month` where the others have `day`. A month's row is added once
+its 1-month change is scored: October 2026's in the run on Tue Dec 22, 2026, for
+Mon Dec 21, the first after November 2026's values count on Dec 20. Its columns:
+
+| Columns | |
+|---|---|
+| `month` | the housing market month it predicted from, as `YYYY-MM-01` |
+| `version` | the version that predicted it, as the history names it in `attempt` |
+| `zips` | how many ZIP codes were scored for the month |
+| `loss` | how far the predicted change was from the real one, averaged over those ZIP codes, as a log change |
+| `baseline_loss` | the lower of the two simple guesses' losses |
+| `no_change_loss`, `carried_loss` | each simple guess's loss |
+| the last five again, each ending `_3m`, and again `_12m` | the 3 and 12-month hold's, empty until that hold is scored |
+
+The plain columns are the 1-month hold's. It has no `down_days` or `down_in_a_row`,
+since a home-values model is never taken down.
+
 The pages work out each day's average themselves, over the model's own last
 `average_days` rows, so a day it was not running neither counts nor shortens the window.
 Loss's three parts are averaged over the same rows, so on a model's page they add up to
 its average loss. A hold's columns are averaged over its own latest `average_days` days
 with its result in, as the listing's `holds` are, since a longer hold's newest days are
-always empty.
+always empty. A home-values model's are averaged over its latest 12 rows, whatever
+`average_days` says, and each hold's over its own latest 12 months with its result in.
 
 An empty cell is a score the day does not have, and is left out of an average rather
 than read as zero.
@@ -351,10 +501,12 @@ than read as zero.
 
 `GET https://api.jefflevesque.com/v1/private/model?Model=<name>&Report=picks`
 
-An options model's picks are served to signed-in readers alone, on a path of their own,
-as the [Account API](account.md) serves a reader's subscriptions. `/model/<name>/picks`
-shows them. Each request carries the reader's ID token, as a bearer token. A signed-in
-reader can copy theirs from Account Settings, under API access:
+An options model's picks, and from format 12 a home-values model's predictions, are
+served to signed-in readers alone, on a path of their own, as the
+[Account API](account.md) serves a reader's subscriptions. `/model/<name>/picks` shows
+the picks, and `/model/<name>/zips` the predictions. Each request carries the reader's
+ID token, as a bearer token. A signed-in reader can copy theirs from Account Settings,
+under API access:
 
 ```
 Authorization: Bearer <ID token>
@@ -385,12 +537,46 @@ together, best first. Each row is one option:
 Days are `YYYY-MM-DD`. Each hold's rows are ranked by how far `chance` is above
 `usual_chance`. They are the model's guesses, not trading advice.
 
+### A home-values model's predictions
+
+From format 12, the same request answers a home-values model's newest predictions, with
+no `Ticker`: `Model=tables-housing&Report=picks`. A CSV string with a header row, one
+row per ZIP code, about 30,000, in ZIP code order. The file is rewritten each time the
+model predicts a new month. Each row is one ZIP code:
+
+- `day`, the night that made the predictions, as in the history;
+- `month`, the housing market month they start from, as `YYYY-MM-01`;
+- `zip`, the ZIP code: 5 digits, as text, so `02139` keeps its leading zero;
+- `city`, `county`, `metro` and `state`, the housing market's names, any of them empty;
+- `value`, the housing market's home value, in dollars;
+- `last_change`, how much it changed over the month before, as a share: September to
+  October, in a file for October. `0.004` is +0.4%;
+- `predicted_1m`, `predicted_3m` and `predicted_12m`, the predicted changes over the
+  next 1, 3 and 12 months, as shares: `0.012` is +1.2%. Each is empty for a hold the
+  live version doesn't predict.
+
+Many metro names hold a comma, so the file quotes any cell that holds a comma or a
+quote, as standard CSV does:
+
+```
+day,month,zip,city,county,metro,state,value,last_change,predicted_1m,predicted_3m,predicted_12m
+2026-12-21,2026-11-01,02139,Cambridge,Middlesex County,"Boston-Cambridge-Newton, MA-NH",MA,905120,0.0031,0.0042,0.0110,0.0350
+2026-12-21,2026-11-01,04945,Jackman,Somerset County,,ME,148210,-0.0012,0.0006,0.0021,0.0118
+2026-12-21,2026-11-01,07030,Hoboken,Hudson County,"New York-Newark-Jersey City, NY-NJ-PA",NJ,781430,0.0019,0.0027,0.0079,0.0291
+```
+
+Home values: housing market.
+
+### Answers
+
+The private path answers the picks and the predictions alike:
+
 | Status | When |
 |---|---|
-| 200 | the picks, as above, with `Cache-Control: private, no-store`: no cache keeps them |
+| 200 | the picks or the predictions, as above, with `Cache-Control: private, no-store`: no cache keeps them |
 | 400 | `Report` other than `picks`, a `Ticker` that is not a stock's symbol, or any other parameter |
 | 401 | no valid ID token: none, a malformed one, or one past its hour. Most are refused before they reach the API, with `{"message": "Unauthorized", ...}` |
-| 404 | a model with no picks, as no stock model has, or a stock it has none for |
+| 404 | a model with no picks, as no stock model has, or a stock it has none for; or a home-values model before its first prediction |
 
 ## Errors
 
@@ -411,15 +597,18 @@ for a model the listing names. A 404 means only that no model has that name.
   [`jsx/import/general/api-url.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/general/api-url.js),
   which refuses `Model` without `history` or `track-record`, the reports the pages
   read, rather than sending it. The picks are built by `modelPicksUrl`, beside it,
-  which refuses a `Ticker` that is not a stock's symbol.
-- Fetched by `loadListing`, `loadReport` and `loadOptionPicks`, in
+  which refuses a `Ticker` that is not a stock's symbol. A home-values model's
+  predictions are the same request, with no `Ticker`.
+- Fetched by `loadListing`, `loadReport`, `loadOptionPicks` and `loadZipPicks`, in
   [`jsx/import/layout/model/source.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/layout/model/source.js).
-  The picks are asked as the signed-in reader, by `readAsReader` in
+  The picks and the predictions are asked as the signed-in reader, by `readAsReader` in
   [`jsx/import/general/account-api.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/general/account-api.js),
   which makes no request at all while signed out.
 - Read in a web worker,
   [`jsx/import/worker/model/report.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/worker/model/report.js),
-  which also works out each day's averages, over the listing's `average_days`.
+  which also works out each day's averages, over the listing's `average_days`, or a
+  home-values model's over its latest 12 months. It reads the predictions' quoted cells
+  whole, and keeps each ZIP code as text.
 
 ## Try it
 

@@ -9,6 +9,11 @@
  * version never sets it off, since it has no live version to beat. The account api
  * judges the emails; nothing here does.
  *
+ * A home-values model counts months where the others count days (#350), and is
+ * set beside two simple guesses in place of the baseline: its alarm goes off
+ * when, on the months it was tested on, its loss is lower than both the version
+ * it replaced and both simple guesses'. See scores.js's inMonths.
+ *
  * The page is the stream alarm page's subscribing and no more -- see
  * layout/stream/alarm.jsx, whose archive, workflows and performance summary are a
  * stream's. Under the model's name, which leads back to its page, and a heading:
@@ -44,7 +49,7 @@ import {
 } from '../../general/account-api.js';
 import { emailSettingsPath } from '../../general/settings-path.js';
 import { loadListing } from './source.js';
-import { shortDay, statusOf } from './scores.js';
+import { inMonths, shortDay, statusOf } from './scores.js';
 
 class ModelAlarm extends Component {
     static propTypes = {
@@ -300,14 +305,18 @@ class ModelAlarm extends Component {
     }
 
     //
-    // what sets the alarm off, in words, for a model that can still go live
+    // what sets the alarm off, in words, for a model that can still go live: a
+    // home-values model's on the months it was tested on, and against both simple
+    // guesses in place of the baseline (#350)
     //
     explained(model) {
+        const months = inMonths(model);
+
         return (
             <section className='model-alarm-about' aria-labelledby='model-alarm-about'>
                 <h5 id='model-alarm-about'>What sets it off</h5>
                 <p>
-                    {`It emails you when a new version of ${model.name} goes live ahead of its previous version: on the days it was tested on, which it was not trained on, its loss is lower than both the version it replaced and the know-nothing baseline’s. Lower is better.`}
+                    {`It emails you when a new version of ${model.name} goes live ahead of its previous version: on the ${months ? 'months' : 'days'} it was tested on, which it was not trained on, its loss is lower than both the version it replaced and ${months ? 'both simple guesses’' : 'the know-nothing baseline’s'}. Lower is better.`}
                 </p>
                 <p>
                     {'Not every new version that goes live beats both, so it goes off less often than a model goes live. A model’s first version never sets it off: it has no live version to beat.'}

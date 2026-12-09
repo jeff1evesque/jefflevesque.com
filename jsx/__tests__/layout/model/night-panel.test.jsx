@@ -1,6 +1,7 @@
 /**
  * night-panel.test.jsx: the night picked on a model's attempts' charts, in a
- * panel under them (#318).
+ * panel under them (#318), and a home-values model's attempts by month, in
+ * their place (#350).
  *
  * Note: each night is attempts-chart.jsx's attemptPoints' of a history, as the
  *       chart hands it to the panel, so the real nights of pt-options and pt-gnn
@@ -9,22 +10,39 @@
 
 import React from 'react';
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import NightPanel, {
+    AttemptsByMonth,
+    MONTH_ABOUT,
+    MONTH_TITLE,
     SCRATCH_NOTE,
     TUNED,
     chargeWords,
     dayList,
     daysDrawn,
     kindWords,
+    monthList,
+    monthsUsed,
+    ranOn,
     resultWords,
     startedFrom,
     startedNote,
     tookWords,
+    trainedSpan,
     tunedDays,
+    whyWords,
 } from '../../../import/layout/model/night-panel.jsx';
 import { attemptPoints } from '../../../import/layout/model/attempts-chart.jsx';
-import { historyOf, ptGnnHistory, ptOptionsHistory, timedHistoryOf } from '../../../test-support/model-fixtures.js';
+import { readLayout } from '../../../import/general/layout-preference.js';
+import {
+    HOUSING_TASK,
+    historyOf,
+    housingHistoryOf,
+    ptGnnHistory,
+    ptOptionsHistory,
+    timedHistoryOf,
+} from '../../../test-support/model-fixtures.js';
 
 //
 // pt-options' nights on `score`: its first version, Oct 21, its Oct 26 night,
@@ -54,6 +72,46 @@ const MARKS = {
 
 function draw(point, score = 'loss') {
     return render(<NightPanel point={point} score={score} marks={MARKS} />);
+}
+
+//
+// the month `count` months after `month`, or before it where `count` is below
+// zero, and `count` months from `first`, each 'YYYY-MM-01'
+//
+function monthShift(month, count) {
+    const date = new Date(`${month}T12:00:00Z`);
+
+    date.setUTCMonth(date.getUTCMonth() + count);
+
+    return date.toISOString().slice(0, 10);
+}
+
+function monthsFrom(first, count) {
+    return Array.from({ length: count }, (_, at) => monthShift(first, at));
+}
+
+//
+// tables-housing's first four monthly retrains (#350), as the worker hands its
+// history over: October 2026's values made its first version, run on the night
+// of Mon Dec 7, which went live, beating both simple guesses; November's was
+// kept back behind last month's change carried forward, December's behind no
+// change, and January 2027's, though it beat both, for giving every ZIP code
+// the same prediction
+//
+function housingHistory() {
+    return housingHistoryOf(['behind_carried', 'behind_no_change', 'same_for_every_zip']);
+}
+
+//
+// tables-housing's monthly retrains as attempts-chart.jsx's attemptPoints draws
+// any history's nights, on loss
+//
+function monthlyNight(at) {
+    return attemptPoints(housingHistory(), 'loss')[at];
+}
+
+function drawMonths(rows = housingHistory(), task = HOUSING_TASK) {
+    return render(<AttemptsByMonth rows={rows} task={task} />);
 }
 
 //
@@ -141,6 +199,12 @@ describe('kindWords', () => {
         expect(kindWords(optionsNight(2))).toBe('weekly full retrain');
         expect(kindWords(optionsNight(3))).toBe('nightly update');
     });
+
+    it('calls a home-values model\'s monthly retrain so, never a nightly update, and its first version so (#350)', () => {
+        expect(kindWords(monthlyNight(1))).toBe('monthly retrain');
+        expect(kindWords(monthlyNight(3))).toBe('monthly retrain');
+        expect(kindWords(monthlyNight(0))).toBe('first version');
+    });
 });
 
 describe('resultWords', () => {
@@ -185,6 +249,11 @@ describe('startedFrom', () => {
     it('says nothing for a nightly update with no version before it', () => {
         expect(startedFrom({ ...optionsNight(3), from: null })).toBe('');
     });
+
+    it('says a monthly retrain was built from scratch, as every one is, whatever version came before it (#350)', () => {
+        expect(startedFrom(monthlyNight(1))).toBe('Built from scratch.');
+        expect(startedFrom({ ...monthlyNight(1), from: '2026-12-08' })).toBe('Built from scratch.');
+    });
 });
 
 describe('startedNote (#336)', () => {
@@ -205,6 +274,11 @@ describe('startedNote (#336)', () => {
         expect(SCRATCH_NOTE).toBe(SCRATCH);
         expect(startedNote(optionsNight(2))).toBe(SCRATCH);
         expect(startedNote(optionsNight(0))).toBe(SCRATCH);
+    });
+
+    it('notes that a monthly retrain started with new weights too, never with an earlier version\'s (#350)', () => {
+        expect(startedNote(monthlyNight(1))).toBe(SCRATCH);
+        expect(startedNote({ ...monthlyNight(1), from: '2026-12-08', fromTuned: true })).toBe(SCRATCH);
     });
 
     it('notes nothing for a nightly update with no version before it, as there is no line', () => {
@@ -681,5 +755,393 @@ describe('NightPanel\'s full strip, once the history lists the days (#318)', () 
         expect([...container.querySelectorAll('.model-day-lists dt')].map((name) => name.textContent)).toEqual(['Training and validation', 'Test']);
         expect(container.querySelector('.model-day-tuned')).toBeNull();
         expect(screen.queryByText('Fine-tuned on after the test')).toBeNull();
+    });
+});
+
+describe('NightPanel, for a monthly retrain and beside one (#350)', () => {
+    it('names a monthly retrain so, never a nightly update, and says it was built from scratch', () => {
+        const { container } = draw(monthlyNight(1));
+
+        expect(screen.getByRole('heading', { name: 'Tue Dec 22 · monthly retrain' })).toHaveClass('model-night-title');
+        expect(container.querySelector('.model-night-from .model-noted')).toHaveTextContent(/^Built from scratch\.$/);
+        expect(container.querySelector('.model-night-from .model-noted')).toHaveAccessibleDescription(SCRATCH_NOTE);
+        expect(container.textContent).not.toMatch(/nightly update/);
+    });
+
+    it('leaves a daily model\'s nights as they were: a nightly update started from the version before it, a weekly retrain from scratch', () => {
+        expect(kindWords(optionsNight(3))).toBe('nightly update');
+        expect(kindWords(optionsNight(2))).toBe('weekly full retrain');
+        expect(startedFrom(optionsNight(3))).toBe('Started from the version that took over Sat Oct 24.');
+        expect(startedFrom(optionsNight(2))).toBe('Built from scratch.');
+    });
+
+    it('says no reason a daily night went live or was kept back, though its history gives one, and reads as it did without it', () => {
+        const reasoned = ptOptionsHistory().map((row) => ({ ...row, reason: row.went_live ? 'ahead_of_live' : 'behind_baseline' }));
+        const said = draw(attemptPoints(reasoned, 'loss')[4]).container.textContent;
+        const plain = draw(optionsNight(4)).container.textContent;
+
+        expect(said).toBe(plain);
+        expect(said).not.toMatch(/Worse than|simple guesses|behind_baseline|ahead_of_live/);
+    });
+});
+
+describe('AttemptsByMonth (#350)', () => {
+    // a fold is kept, as a reader's is: none is left for the cases after these
+    beforeEach(() => window.localStorage.clear());
+    afterEach(() => window.localStorage.clear());
+
+    //
+    // the table's column names, and its rows, each its cells' words, the
+    // housing market month's first
+    //
+    const headersOf = (container) => [...container.querySelectorAll('.model-month-table thead th')].map((cell) => cell.textContent);
+    const rowsOf = (container) => [...container.querySelectorAll('.model-month-table tbody tr')]
+        .map((row) => [...row.children].map((cell) => cell.textContent));
+
+    //
+    // the months the attempt picked used: each box's title, the month and the
+    // year in it, and its kind's class
+    //
+    const stripOfMonths = (container) => [...container.querySelectorAll('.model-month-used .model-month-cell')].map((cell) => ({
+        title: cell.getAttribute('title'),
+        words: [...cell.children].map((part) => part.textContent),
+        look: cell.className.replace('model-day model-month-cell', '').trim(),
+    }));
+
+    const pick = (month) => userEvent.click(screen.getByRole('button', { name: month }));
+
+    it('is a card of its own, titled, with the morning the newest attempt ran beside its title, and what an attempt is under it', () => {
+        const { container } = drawMonths();
+        const card = screen.getByRole('region', { name: MONTH_TITLE });
+
+        expect(MONTH_TITLE).toBe('Attempts by month');
+        expect(card).toHaveClass('model-card', 'model-month-attempts');
+        expect(screen.getByRole('heading', { level: 5, name: 'Attempts by month' })).toHaveClass('model-fold-title');
+        expect(container.querySelector('.model-attempts-top .model-attempts-newest')).toHaveTextContent(/^Newest attempt: Tue Feb 23, 2027$/);
+        expect(container.querySelector('.model-card-sub')).toHaveTextContent(MONTH_ABOUT);
+        expect(MONTH_ABOUT).toBe(
+            'One attempt a month, built from scratch on the first nightly run after a month of home values counts. Each is tested on '
+            + 'the newest 3 months whose 1-month change is known. Lower is better. Pick a month to see which months it used.',
+        );
+    });
+
+    it('lists the attempts newest first, each its housing market month, the morning it ran, what came of it and why', () => {
+        const { container } = drawMonths();
+
+        expect(screen.getByRole('table', { name: 'Each month’s attempt: its loss on the held-out months, 1-month hold' }))
+            .toBe(container.querySelector('.model-month-table table'));
+        expect(headersOf(container)).toEqual([
+            'Housing market month', 'Ran on', 'Result', 'Why', 'New version', 'Version in charge', 'No change', 'Carried forward',
+        ]);
+        expect(rowsOf(container).map((row) => row.slice(0, 4))).toEqual([
+            ['Jan 2027', 'Tue Feb 23, 2027', 'Kept back', 'Same prediction for every ZIP code, so kept back though it beat both simple guesses.'],
+            ['Dec 2026', 'Thu Jan 21, 2027', 'Kept back', 'Worse than no change.'],
+            ['Nov 2026', 'Tue Dec 22, 2026', 'Kept back', 'Worse than carried forward.'],
+            ['Oct 2026', 'Tue Dec 8, 2026', 'Went live', 'Beat both simple guesses.'],
+        ]);
+    });
+
+    it('gives each attempt\'s 1-month loss on its test months to 4 places, beside the version in charge\'s, none yet for the first, and both simple guesses\'', () => {
+        const { container } = drawMonths();
+
+        expect(rowsOf(container).map((row) => row.slice(4))).toEqual([
+            ['0.0046', '0.0045', '0.0064', '0.0047'],
+            ['0.0052', '0.0049', '0.0050', '0.0051'],
+            ['0.0048', '0.0045', '0.0059', '0.0046'],
+            ['0.0046', 'none yet', '0.0056', '0.0048'],
+        ]);
+        expect([...container.querySelectorAll('.model-month-table tbody td.model-month-num')]).toHaveLength(16);
+    });
+
+    it('prints the losses to 4 places for its own model where the page hands it no task', () => {
+        [null, undefined].forEach((task) => {
+            const { container, unmount } = render(<AttemptsByMonth rows={housingHistory()} task={task} />);
+
+            expect(rowsOf(container)[3].slice(4)).toEqual(['0.0046', 'none yet', '0.0056', '0.0048']);
+            unmount();
+        });
+    });
+
+    it('says none yet only while no attempt before it has gone live, and a dash for a version in charge\'s loss the history lacks', () => {
+        const rows = housingHistory();
+
+        rows[0] = { ...rows[0], went_live: false, reason: 'behind_baseline' };
+        rows[2] = { ...rows[2], live: { loss: null } };
+
+        const { container } = drawMonths(rows);
+
+        expect(rowsOf(container).map((row) => row[5])).toEqual(['0.0045', 'none yet', '0.0045', 'none yet']);
+        rows[0] = { ...rows[0], went_live: true };
+
+        const { container: again } = drawMonths(rows);
+
+        expect(rowsOf(again).map((row) => row[5])).toEqual(['0.0045', '–', '0.0045', 'none yet']);
+    });
+
+    it('marks what came of each attempt in a pill of its own', () => {
+        const { container } = drawMonths();
+        const pills = [...container.querySelectorAll('.model-month-table tbody .model-res')];
+
+        expect(pills.map((pill) => [pill.textContent, pill.className])).toEqual([
+            ['Kept back', 'model-res model-res-kept'],
+            ['Kept back', 'model-res model-res-kept'],
+            ['Kept back', 'model-res model-res-kept'],
+            ['Went live', 'model-res model-res-live'],
+        ]);
+    });
+
+    it('picks the newest attempt at first, its month pressed and its row lit, and shows the months it used', () => {
+        const { container } = drawMonths();
+        const picked = container.querySelectorAll('.model-month-picked');
+
+        expect(picked).toHaveLength(1);
+        expect(picked[0].querySelector('th')).toHaveTextContent(/^Jan 2027$/);
+        expect(screen.getByRole('button', { name: 'Jan 2027' })).toHaveAttribute('aria-pressed', 'true');
+        ['Dec 2026', 'Nov 2026', 'Oct 2026'].forEach((month) => expect(screen.getByRole('button', { name: month })).toHaveAttribute('aria-pressed', 'false'));
+        expect(within(container.querySelector('.model-month-used')).getByRole('heading', { level: 6, name: 'Which months it used' }))
+            .toHaveClass('model-month-used-title');
+        expect(container.querySelector('.model-month-used-sub')).toHaveTextContent(/^Jan 2027’s values · ran Tue Feb 23, 2027 · kept back$/);
+        expect(stripOfMonths(container).map((cell) => cell.title)).toEqual([
+            'Jan 2026: trained on', 'Feb 2026: trained on', 'Mar 2026: trained on', 'Apr 2026: trained on', 'May 2026: trained on',
+            'Jun 2026: trained on', 'Jul 2026: used to decide when to stop', 'Aug 2026: used to decide when to stop',
+            'Sep 2026: used to decide when to stop', 'Oct 2026: held out, to test it', 'Nov 2026: held out, to test it',
+            'Dec 2026: held out, to test it', 'Jan 2027: newest month, its change not known yet',
+        ]);
+    });
+
+    it('shows the 13 months up to a picked attempt\'s month, each marked as its history lists it, the first version\'s from Oct 2025', async () => {
+        const { container } = drawMonths();
+
+        await pick('Oct 2026');
+
+        const strip = stripOfMonths(container);
+
+        expect(screen.getByRole('button', { name: 'Oct 2026' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Jan 2027' })).toHaveAttribute('aria-pressed', 'false');
+        expect(container.querySelector('.model-month-picked th')).toHaveTextContent(/^Oct 2026$/);
+        expect(container.querySelector('.model-month-used-sub')).toHaveTextContent(/^Oct 2026’s values · ran Tue Dec 8, 2026 · went live$/);
+        expect(strip).toHaveLength(13);
+        expect(strip.map((cell) => cell.words)).toEqual([
+            ['Oct', '2025'], ['Nov', '2025'], ['Dec', '2025'], ['Jan', '2026'], ['Feb', '2026'], ['Mar', '2026'], ['Apr', '2026'],
+            ['May', '2026'], ['Jun', '2026'], ['Jul', '2026'], ['Aug', '2026'], ['Sep', '2026'], ['Oct', '2026'],
+        ]);
+        expect(strip.map((cell) => cell.look)).toEqual([
+            ...Array(6).fill('model-day-studied'), ...Array(3).fill('model-day-stopping'), ...Array(3).fill('model-day-test'), 'model-day-pending',
+        ]);
+        expect(strip.map((cell) => cell.title)).toEqual([
+            'Oct 2025: trained on', 'Nov 2025: trained on', 'Dec 2025: trained on', 'Jan 2026: trained on', 'Feb 2026: trained on',
+            'Mar 2026: trained on', 'Apr 2026: used to decide when to stop', 'May 2026: used to decide when to stop',
+            'Jun 2026: used to decide when to stop', 'Jul 2026: held out, to test it', 'Aug 2026: held out, to test it',
+            'Sep 2026: held out, to test it', 'Oct 2026: newest month, its change not known yet',
+        ]);
+        expect(container.querySelector('.model-month-used .model-day-strip')).toHaveAttribute('aria-hidden', 'true');
+        expect([...container.querySelectorAll('.model-month-cell')].map((cell) => cell.lastChild.className)).toEqual(Array(13).fill('model-month-year'));
+    });
+
+    it('keys the kinds of month it draws, each after a swatch of its look the key hides from a screen reader', () => {
+        const { container } = drawMonths();
+        const key = [...container.querySelectorAll('.model-month-used .model-day-legend li')];
+
+        expect(key.map((item) => item.textContent)).toEqual([
+            'Trained on', 'Used to decide when to stop', 'Held out, to test it', 'Newest month, its change not known yet',
+        ]);
+        expect(key.map((item) => item.querySelector('.model-day-swatch').className.replace('model-day-swatch ', ''))).toEqual([
+            'model-day-studied', 'model-day-stopping', 'model-day-test', 'model-day-pending',
+        ]);
+        key.forEach((item) => expect(item.querySelector('.model-day-swatch')).toHaveAttribute('aria-hidden', 'true'));
+        expect(container.querySelector('.model-month-used .model-noted')).toBeNull();
+    });
+
+    it('says every month the attempt trained on under the strip, which shows only the newest, and the other months in words to a screen reader alone', async () => {
+        const { container } = drawMonths();
+
+        await pick('Oct 2026');
+
+        const lists = container.querySelector('.model-month-used .model-day-lists');
+        const [trained, ...rest] = lists.children;
+
+        expect(lists).not.toHaveClass('visually-hidden');
+        expect(trained).not.toHaveClass('visually-hidden');
+        expect([trained.querySelector('dt').textContent, trained.querySelector('dd').textContent])
+            .toEqual(['Trained on', 'Apr 2016 to Mar 2026: 120 months, the newest 6 shown']);
+        expect(rest.map((line) => [line.className, line.querySelector('dt').textContent, line.querySelector('dd').textContent])).toEqual([
+            ['visually-hidden', 'Used to decide when to stop', 'Apr, May and Jun 2026'],
+            ['visually-hidden', 'Held out, to test it', 'Jul, Aug and Sep 2026'],
+            ['visually-hidden', 'Newest month, its change not known yet', 'Oct 2026'],
+        ]);
+    });
+
+    it('draws a month no list names plain and keys no kind for it, and leaves out what the history doesn\'t list', () => {
+        const rows = housingHistory();
+
+        rows[3] = { ...rows[3], studied_months: undefined, stopping_months: ['2026-08-01', '2026-09-01'] };
+
+        const { container } = drawMonths(rows);
+        const strip = stripOfMonths(container);
+
+        expect(strip.map((cell) => cell.look)).toEqual([
+            ...Array(7).fill(''), 'model-day-stopping', 'model-day-stopping', ...Array(3).fill('model-day-test'), 'model-day-pending',
+        ]);
+        expect(strip[0].title).toBe('Jan 2026');
+        expect(strip[6].title).toBe('Jul 2026');
+        expect([...container.querySelectorAll('.model-month-used .model-day-legend li')].map((item) => item.textContent))
+            .toEqual(['Used to decide when to stop', 'Held out, to test it', 'Newest month, its change not known yet']);
+        expect(container.querySelector('.model-month-used .model-day-lists')).toHaveClass('visually-hidden');
+        expect([...container.querySelectorAll('.model-month-used .model-day-lists dt')].map((name) => name.textContent))
+            .toEqual(['Used to decide when to stop', 'Held out, to test it', 'Newest month, its change not known yet']);
+        expect(container.querySelector('.model-month-used .model-day-lists dd')).toHaveTextContent(/^Aug and Sep 2026$/);
+    });
+
+    it('keeps the attempt picked as the history is drawn again, and goes back to the newest once it is gone', async () => {
+        const { container, rerender } = drawMonths();
+
+        await pick('Nov 2026');
+        rerender(<AttemptsByMonth rows={housingHistory()} task={HOUSING_TASK} />);
+
+        expect(container.querySelector('.model-month-used-sub')).toHaveTextContent(/^Nov 2026’s values/);
+        rerender(<AttemptsByMonth rows={housingHistory().filter((row) => row.month !== '2026-11-01')} task={HOUSING_TASK} />);
+
+        expect(container.querySelector('.model-month-used-sub')).toHaveTextContent(/^Jan 2027’s values/);
+        expect(screen.getByRole('button', { name: 'Jan 2027' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('leaves out a history row with no month, and says so where none has one', () => {
+        const rows = housingHistory();
+
+        rows[1] = { ...rows[1], month: null };
+
+        const some = drawMonths(rows);
+
+        expect(rowsOf(some.container).map((row) => row[0])).toEqual(['Jan 2027', 'Dec 2026', 'Oct 2026']);
+        some.unmount();
+
+        const { container } = drawMonths(rows.map((row) => ({ ...row, month: undefined })));
+
+        expect(container.querySelector('.model-status-empty')).toHaveTextContent(/^No monthly retrains yet\.$/);
+        expect(container.querySelector('.model-month-table')).toBeNull();
+        expect(container.querySelector('.model-month-used')).toBeNull();
+        expect(container.querySelector('.model-attempts-newest')).toBeNull();
+        expect(container.querySelector('.model-card-sub')).toHaveTextContent(MONTH_ABOUT);
+    });
+
+    it('folds down to its title, by the name the attempts card folds by, and opens again', async () => {
+        const { container } = drawMonths();
+        const title = () => screen.getByRole('button', { name: MONTH_TITLE });
+
+        expect(title()).toHaveAttribute('aria-expanded', 'true');
+        await userEvent.click(title());
+
+        expect(title()).toHaveAttribute('aria-expanded', 'false');
+        expect(container.querySelector('.model-month-table')).toBeNull();
+        expect(container.querySelector('.model-month-used')).toBeNull();
+        expect(container.querySelector('.model-card-sub')).toBeNull();
+        expect(container.querySelector('.model-attempts-newest')).toBeNull();
+        expect(screen.getByRole('region', { name: MONTH_TITLE })).toHaveClass('model-card', 'model-month-attempts');
+        expect(readLayout('model-page', 'wide').fold).toEqual({ attempts: true });
+
+        await userEvent.click(title());
+
+        expect(title()).toHaveAttribute('aria-expanded', 'true');
+        expect(container.querySelector('.model-month-table')).not.toBeNull();
+    });
+});
+
+describe('whyWords (#350)', () => {
+    it('says a new version that went live beat both simple guesses', () => {
+        expect(whyWords({ reason: 'ahead_of_baseline' })).toBe('Beat both simple guesses.');
+    });
+
+    it('names the better simple guess, the one with the lower loss, where a new version didn\'t beat it', () => {
+        expect(whyWords({ reason: 'behind_baseline', no_change: { loss: 0.005 }, carried: { loss: 0.0051 } })).toBe('Worse than no change.');
+        expect(whyWords({ reason: 'behind_baseline', no_change: { loss: 0.0057 }, carried: { loss: 0.0047 } })).toBe('Worse than carried forward.');
+    });
+
+    it('names no change where the two tie, and the one with a loss where the other has none', () => {
+        expect(whyWords({ reason: 'behind_baseline', no_change: { loss: 0.005 }, carried: { loss: 0.005 } })).toBe('Worse than no change.');
+        expect(whyWords({ reason: 'behind_baseline', no_change: { loss: 0.005 }, carried: { loss: null } })).toBe('Worse than no change.');
+        expect(whyWords({ reason: 'behind_baseline', carried: { loss: 0.0047 } })).toBe('Worse than carried forward.');
+    });
+
+    it('says nothing where it can name neither guess', () => {
+        expect(whyWords({ reason: 'behind_baseline', no_change: { loss: null } })).toBe('');
+        expect(whyWords({ reason: 'behind_baseline' })).toBe('');
+    });
+
+    it('says a new version that gave every ZIP code the same prediction was kept back though it beat both', () => {
+        expect(whyWords({ reason: 'same_for_every_zip' }))
+            .toBe('Same prediction for every ZIP code, so kept back though it beat both simple guesses.');
+    });
+
+    it('says nothing for a reason a monthly retrain doesn\'t give, nor for none', () => {
+        ['first', 'ahead_of_live', 'behind_live', 'same_for_every_stock', null, undefined].forEach((reason) => expect(whyWords({ reason: reason })).toBe(''));
+    });
+});
+
+describe('ranOn (#350)', () => {
+    it('names a monthly retrain for the morning it ran, with its year', () => {
+        expect(ranOn({ day: '2026-12-21', tested: '2026-12-22' })).toBe('Tue Dec 22, 2026');
+        expect(ranOn({ day: '2026-12-31', tested: '2027-01-01' })).toBe('Fri Jan 1, 2027');
+    });
+
+    it('takes the day after its own where the history names no morning, and gives nothing with no day', () => {
+        expect(ranOn({ day: '2026-11-20', tested: null })).toBe('Sat Nov 21, 2026');
+        expect(ranOn({})).toBe('');
+    });
+});
+
+describe('monthsUsed (#350)', () => {
+    it('gives the 13 months up to an attempt\'s month, oldest first, each of the first kind whose list names it', () => {
+        const months = monthsUsed(housingHistoryOf(Array(4).fill('ahead_of_baseline'))[4]);
+
+        expect(months.map((each) => each.month)).toEqual(monthsFrom('2026-02-01', 13));
+        expect(months.map((each) => each.kind.key)).toEqual([
+            ...Array(6).fill('studied'), ...Array(3).fill('stopping'), ...Array(3).fill('test'), 'pending',
+        ]);
+    });
+
+    it('marks its own month the newest whatever a list says, a month listed twice as the first of its kinds, and one none lists as none', () => {
+        const months = monthsUsed({
+            month: '2026-10-01',
+            studied_months: ['2026-01-01', '2026-10-01'],
+            stopping_months: ['2026-01-01'],
+            held_out_months: 'not a list',
+        });
+
+        expect(months[3]).toEqual(expect.objectContaining({ month: '2026-01-01', kind: expect.objectContaining({ key: 'studied' }) }));
+        expect(months[12].kind.key).toBe('pending');
+        expect(months.filter((each) => each.kind === null)).toHaveLength(11);
+    });
+});
+
+describe('monthList (#350)', () => {
+    it('names months of one year by the year once', () => {
+        expect(monthList(['2026-04-01', '2026-05-01', '2026-06-01'])).toBe('Apr, May and Jun 2026');
+        expect(monthList(['2026-04-01', '2026-05-01'])).toBe('Apr and May 2026');
+        expect(monthList(['2026-10-01'])).toBe('Oct 2026');
+    });
+
+    it('names the year once for each year they fall in, where they cross one', () => {
+        expect(monthList(['2026-11-01', '2026-12-01', '2027-01-01'])).toBe('Nov and Dec 2026, and Jan 2027');
+    });
+
+    it('names none for no months', () => {
+        expect(monthList([])).toBe('');
+    });
+});
+
+describe('trainedSpan (#350)', () => {
+    const TEN_YEARS = monthsFrom('2016-04-01', 120);
+
+    it('gives the span and count of the months an attempt trained on, and how many the strip shows', () => {
+        expect(trainedSpan(TEN_YEARS, 6)).toBe('Apr 2016 to Mar 2026: 120 months, the newest 6 shown');
+    });
+
+    it('gives the span and count alone where the strip shows all of them or none', () => {
+        expect(trainedSpan(TEN_YEARS, 0)).toBe('Apr 2016 to Mar 2026: 120 months');
+        expect(trainedSpan(TEN_YEARS.slice(-6), 6)).toBe('Oct 2025 to Mar 2026: 6 months');
+    });
+
+    it('gives one month as itself', () => {
+        expect(trainedSpan(['2026-03-01'], 1)).toBe('Mar 2026: 1 month');
     });
 });

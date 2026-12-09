@@ -11,6 +11,7 @@
  *                         and one path per question            Text, Uri, Symbol
  *     model             read by /model and /model/:model       Model, Report
  *                       its picks, read by /model/:model/picks Model, Report, Ticker
+ *                         and /model/:model/zips (#350)        Model, Report
  *     alarms            read by /stream/:stream/alarm          stream
  *                         and /model/:model/alarm              model
  *     account           read by both alarm pages, /stream,     (the stream or the
@@ -22,7 +23,8 @@
  * is under '/v1/private' rather than beside the others in ENDPOINTS. The list of
  * alarms that can be subscribed to is the same for everyone, and is public. The
  * model api has a private path too (#290): an options model's picks, which it
- * serves to a signed-in reader alone.
+ * serves to a signed-in reader alone, and on the same path a home-values model's
+ * predictions for every ZIP code (#350), asked for with no Ticker.
  *
  * The knowledge graph has two shapes. It answers what a build IS on two paths
  * taking their id in the path, and what the published tables CONTAIN on more, one
@@ -78,9 +80,10 @@ const ENDPOINTS = {
 const NOTIFICATIONS = 'https://api.jefflevesque.com/v1/private/notifications';
 
 //
-// the model api's private path (#290): an options model's picks, which it serves
-// only to a signed-in reader, as the account api serves a reader's own data. Apart
-// from ENDPOINTS for the same reason.
+// the model api's private path (#290): an options model's picks, and a home-values
+// model's predictions for every ZIP code (#350), which it serves only to a
+// signed-in reader, as the account api serves a reader's own data. Apart from
+// ENDPOINTS for the same reason.
 //
 const MODEL_PICKS = 'https://api.jefflevesque.com/v1/private/model';
 
@@ -350,7 +353,7 @@ export function knowledgeGraphTablesUrl(operation, values = {}, base = ENDPOINTS
 // nightly training attempt, and one row per day it predicted (#243). The api
 // answers a summary too, which no page asks for yet (#245). An options model's
 // picks are on the private path, for a signed-in reader alone -- see modelPicksUrl
-// (#290)
+// (#290) -- and so are a home-values model's predictions for every ZIP code (#350)
 //
 const MODEL_REPORTS = ['history', 'track-record'];
 
@@ -389,6 +392,11 @@ export function modelUrl(model = null, report = null, base = ENDPOINTS.model) {
  * an options model's picks, on the model api's private path (#290): each hold's
  * top 10 or, with `ticker`, one stock's options, best first. Asked as the
  * signed-in reader, whose ID token the request carries -- see account-api.js.
+ *
+ * The same request with no `ticker` serves a home-values model's predictions
+ * (#350), tables-housing's: its newest month's, a row for every ZIP code, read
+ * by /model/:model/zips. The api takes no Ticker for such a model, and the page
+ * never sends one.
  *
  * Note: a model, and a ticker that is a stock's symbol, or none. Anything else
  *       throws here rather than being sent, as modelUrl refuses what the api

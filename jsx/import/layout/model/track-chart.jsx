@@ -25,6 +25,18 @@
  * score, the line under it says when each day is scored, and the legend says
  * which way the axis runs.
  *
+ * A home-values model's record goes by month (#350) -- see MonthTrackChart: a
+ * line with a dot for each month's loss on the hold picked, beside a line for
+ * each of the two simple guesses it is set against, a tick under the axis at
+ * each month whose attempt went live, and a light band over the months not
+ * scored on the hold yet. A month is picked under the chart, and the line under
+ * it gives its numbers.
+ *
+ * A rates model's page sets its record beside the model it adds the rates to
+ * (#350) -- see AgainstCard: each one's average over the days both were scored,
+ * and under them a bar for each day, the days predicted before the rates shaded
+ * and left out of the count.
+ *
  * Note: the baseline is the model's own, its record's average (#263).
  *       Each model's track record carries the baseline's scores on its own
  *       days, and they differ from one record to the next -- on 2026-10-15 the
@@ -32,12 +44,16 @@
  *       the trainer judges each model against its own.
  */
 
-import React, { useContext } from 'react';
+import React, { useContext, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import ClickAwayListener from '@mui/material/ClickAwayListener';
 import {
+    Bar,
+    BarChart,
     CartesianGrid,
+    Cell,
     ComposedChart,
+    Customized,
     Line,
     ReferenceArea,
     ReferenceLine,
@@ -48,26 +64,56 @@ import {
     YAxis,
 } from 'recharts';
 import { ThemeModeContext } from '../../general/theme-mode.jsx';
-import { FAINT_OPACITY, FoldTitle, Legend, Mark, Numbers, axisNote, axisStyle, popupOf, tickGap, useFolds, usePopup, valueAxis } from './parts.jsx';
+import {
+    FAINT_OPACITY,
+    FoldTitle,
+    Legend,
+    Mark,
+    Numbers,
+    axisNote,
+    axisStyle,
+    gapWords,
+    popupOf,
+    tickGap,
+    useFolds,
+    usePhone,
+    usePopup,
+    valueAxis,
+} from './parts.jsx';
 import {
     COMBINED,
     COMPARE_COLORS,
+    HOME_VALUES,
+    MONTH_HOLDS,
     PAGE_DASH,
     WINDOW,
     alignDays,
+    betterBy,
     chartColors,
     checkWords,
     columnOf,
+    firstMonthLine,
+    formatGap,
     formatScore,
+    formatSignedTick,
     formatTick,
     holdsOf,
+    isMonthHold,
     longDay,
+    monthResultDay,
+    monthsAfter,
+    monthsIn,
     namedHold,
+    nightName,
     onThe,
     resultName,
     scoreIn,
     scoreOf,
     shortDay,
+    shortMonth,
+    standing,
+    trackLine,
+    withRatesDays,
 } from './scores.js';
 
 //
@@ -592,6 +638,1220 @@ TrackChart.propTypes = {
     // trackLine
     //
     about: PropTypes.string,
+};
+
+//
+// bars of nothing, under a chart's lines (#350), so its days or months are laid
+// out as bands, as a chart of bars lays them out -- see attempts-chart.jsx's
+// NO_BARS: the month picked is tinted across its band, and each day of the
+// Against card's lines stands over its bar in the chart under them
+//
+const BANDS = <Bar dataKey='none' isAnimationActive={false} legendType='none' />;
+
+/**
+ * a light band over days or months a chart sets apart (#350), as NotInBand lies
+ * over the days not in yet: a line down its side toward the chart's other days,
+ * `edge`, and its name, `label`, centered at its top -- or, `foot`, at its foot
+ * -- or, where the band is too narrow for it, set in from its far side.
+ * Recharts hands it the whole area of the days it lies over.
+ */
+export function ShadedBand({ x, y, width, height, label = '', color, ink, edge = 'left', foot = false, className = '' }) {
+    if (![x, y, width, height].every(Number.isFinite)) {
+        return null;
+    }
+
+    const side = edge === 'left' ? x : x + width;
+    const fits = label.length * LABEL_CHAR + 8 <= width;
+    const far = edge === 'left' ? { x: x + width - 4, anchor: 'end' } : { x: x + 4, anchor: 'start' };
+
+    return (
+        <g className={className}>
+            <rect x={x} y={y} width={width} height={height} fill={color} fillOpacity={0.12} />
+            <line x1={side} x2={side} y1={y} y2={y + height} stroke={color} strokeOpacity={0.4} />
+            {label
+                ? (
+                    <text
+                        x={fits ? x + width / 2 : far.x}
+                        y={foot ? y + height - 10 : y + 14}
+                        textAnchor={fits ? 'middle' : far.anchor}
+                        fill={ink}
+                        fontSize={12}
+                    >
+                        {label}
+                    </text>
+                ) : null}
+        </g>
+    );
+}
+
+ShadedBand.propTypes = {
+    x: PropTypes.number,
+    y: PropTypes.number,
+    width: PropTypes.number,
+    height: PropTypes.number,
+    label: PropTypes.string,
+    color: PropTypes.string.isRequired,
+    ink: PropTypes.string.isRequired,
+    edge: PropTypes.oneOf(['left', 'right']),
+    foot: PropTypes.bool,
+    className: PropTypes.string,
+};
+
+//
+// a home-values model's record by month (#350): how tall its months' names are
+// under its chart, over two lines as the attempts' nights' names are, with the
+// months' buttons over them -- see MonthAxis
+//
+const MONTH_AXIS_HEIGHT = 40;
+
+//
+// the ticks of the months whose attempt went live, under the month chart's
+// axis (#350): each 9px long and 4px under the axis, in a band 30px tall over
+// the months' names -- see MonthWentLiveTick. The band is taken from the plot,
+// so the chart is no taller and its names no lower on the page: they stand 30px
+// further from the axis than the 2px recharts sets an axis's names off it
+//
+const MONTH_TICK_GAP = 4;
+const MONTH_TICK_LENGTH = 9;
+const MONTH_TICK_ROOM = 30;
+
+//
+// the two simple guesses' lines, beside the model's (#350): no change dashed as
+// the baseline's line is, and last month's change carried forward dotted with
+// round ends -- and on their legend's shorter marks, shorter dashes
+//
+const CARRIED_DASH = '2 4';
+const NO_CHANGE_MARK = '6 4';
+const CARRIED_MARK = '2 3';
+
+//
+// how much of the better color tints the month picked, in the chart (#350):
+// lighter than the attempts' night picked, as it lies under three lines rather
+// than a column of marks -- see '.model-month-picked'
+//
+const MONTH_PICKED_OPACITY = 0.08;
+
+//
+// the name at the end of each line (#350): how far it stands from the line's
+// last dot, and from the next name over or under it, and the room the chart
+// keeps at its right for them on a wide screen, past the longest name, in px
+//
+const END_GAP = 10;
+const END_SPACING = 15;
+const END_ROOM = 12;
+
+//
+// the chart's right margin where no name stands past its lines: the track
+// record's own
+//
+const RIGHT_MARGIN = 12;
+
+//
+// the least step of the month chart's values' axis (#350): a home-values loss
+// prints to four places, so a smaller step would name two values alike
+//
+const LOSS_STEP = 0.0001;
+
+//
+// a history's month, 'YYYY-MM-DD' (#350): a row whose month is not one is left
+// off the chart, rather than stretching its months without end
+//
+const MONTH = /^\d{4}-\d{2}-\d{2}$/;
+
+//
+// a number rid of the trace floating point leaves on it: 0.0042, not
+// 0.004200000000000001
+//
+function rounded(value) {
+    return Number(value.toFixed(8));
+}
+
+/**
+ * each month of a home-values model's track record as its chart draws it
+ * (#350), oldest first: every month from the first scored to the newest its
+ * history has an attempt for, each with its loss on `hold`, `model`, and the two
+ * simple guesses', `noChange` and `carried`, how many ZIP codes it was scored
+ * over, `zips`, and whether that month's attempt went live, `went` -- true or
+ * false, or null for a month without one. A month not scored on the hold has no
+ * loss. None for a record with no months.
+ */
+export function monthPoints(rows, hold, history = null) {
+    const column = columnOf('loss', hold);
+    const zips = columnOf('zips', hold);
+    const nights = Array.isArray(history) ? history.filter((row) => MONTH.test(row.month)) : [];
+    const months = rows.map((row) => row.day).sort();
+
+    if (!months.length) {
+        return [];
+    }
+
+    const newest = months.concat(nights.map((row) => row.month)).sort().pop();
+    const axis = [months[0]];
+
+    while (axis[axis.length - 1] < newest) {
+        axis.push(monthsAfter(axis[axis.length - 1], 1));
+    }
+
+    return axis.map((month) => {
+        const row = rows.find((each) => each.day === month);
+        const attempts = nights.filter((each) => each.month === month);
+
+        return {
+            month: month,
+            model: row ? scoreIn(row.score, column) : null,
+            noChange: row ? scoreIn(row.no_change, column) : null,
+            carried: row ? scoreIn(row.carried, column) : null,
+            zips: row && Number.isFinite(row[zips]) ? row[zips] : null,
+            went: attempts.length ? attempts.some((each) => each.went_live === true) : null,
+        };
+    });
+}
+
+/**
+ * the months at the end of a home-values model's chart not scored on its hold
+ * yet (#350): every month after the last one scored, up to the newest attempt's,
+ * or none where the newest is scored.
+ */
+export function monthsNotIn(points) {
+    const last = points.map((point) => point.model !== null).lastIndexOf(true);
+
+    return points.slice(last + 1).map((point) => point.month);
+}
+
+/**
+ * the month chart's values' axis (#350): from a round number under its lowest
+ * loss to one over its highest, a step further where a line would run along the
+ * chart's edge, in steps of 1, 2 or 5 of a power of ten -- never under the
+ * 0.0001 a loss prints to -- so each value it names is one it stands at.
+ * `ticks` are the values it names, `domain` its two ends.
+ */
+export function monthScale(values) {
+    const drawn = values.filter(Number.isFinite);
+
+    if (!drawn.length) {
+        return { domain: [0, LOSS_STEP], ticks: [0, LOSS_STEP] };
+    }
+
+    const low = Math.min(...drawn);
+    const high = Math.max(...drawn);
+    const rough = Math.max(high - low, high / 10, LOSS_STEP) / 4;
+    const power = 10 ** Math.floor(Math.log10(rough));
+    const step = Math.max(LOSS_STEP, rounded([1, 2, 5, 10].map((each) => each * power).find((each) => each >= rough)));
+    let from = Math.floor(low / step + 1e-9) * step;
+    let to = Math.ceil(high / step - 1e-9) * step;
+
+    if (low - from < step / 5) {
+        from = Math.max(from - step, 0);
+    }
+
+    if (to - high < step / 5) {
+        to += step;
+    }
+
+    const ticks = [];
+
+    for (let at = rounded(from); at <= to + step / 2; at = rounded(at + step)) {
+        ticks.push(at);
+    }
+
+    return { domain: [rounded(from), rounded(to)], ticks: ticks };
+}
+
+/**
+ * what the line under the month chart says of the month picked, `point`
+ * (#350): what its prediction was made with and scored against, its loss and
+ * the two simple guesses', over how many ZIP codes, and whether a new version
+ * went live that month; or, where its result on `hold` is not in yet,
+ * `waiting`, the morning it is scored. Each loss to four places, as a
+ * home-values `task`'s prints.
+ */
+export function monthLine(point, name, hold, task = null, waiting = false) {
+    const made = `Made with ${shortMonth(point.month)}’s values`;
+    const ends = shortMonth(monthsAfter(point.month, monthsIn(hold)));
+
+    if (point.model === null) {
+        if (!waiting) {
+            return `${made}: not scored.`;
+        }
+
+        const day = monthResultDay(point.month, hold);
+
+        return `${made}: not in yet. It’s scored on ${nightName(day)}, ${day.slice(0, 4)}, once ${ends}’s values count.`;
+    }
+
+    const loss = (value) => formatScore(value, 'loss', task);
+    const scores = [
+        `${name} ${loss(point.model)}`,
+        point.noChange === null ? null : `no change ${loss(point.noChange)}`,
+        point.carried === null ? null : `last month’s change carried forward ${loss(point.carried)}`,
+    ].filter(Boolean).join(', ');
+    const zips = point.zips === null ? '' : `, over ${point.zips.toLocaleString('en-US')} ZIP codes`;
+    let went = '';
+
+    if (point.went !== null) {
+        went = point.went ? ' A new version went live that month.' : ' The version in charge made it: that month’s attempt was kept back.';
+    }
+
+    return `${made}, scored against ${ends}’s: ${scores}${zips}.${went}`;
+}
+
+/**
+ * a month's name under the month chart (#350), in the middle of its band: its
+ * short name, in bold where it is the month `picked`, and its year under the
+ * first and under each January.
+ */
+export function MonthTick({ x, y, index, payload, picked, colors }) {
+    if (!payload || !Number.isFinite(x) || !Number.isFinite(y)) {
+        return null;
+    }
+
+    const [short, year] = shortMonth(payload.value).split(' ');
+
+    return (
+        <g className='model-month-tick'>
+            <text x={x} y={y} dy={11} textAnchor='middle' fill={colors.ink} fontSize={12} fontWeight={payload.value === picked ? 600 : 400}>
+                {short}
+            </text>
+            {index === 0 || payload.value.slice(5, 7) === '01'
+                ? <text x={x} y={y} dy={26} textAnchor='middle' fill={colors.muted} fontSize={11}>{year}</text>
+                : null}
+        </g>
+    );
+}
+
+MonthTick.propTypes = {
+    x: PropTypes.number,
+    y: PropTypes.number,
+    index: PropTypes.number,
+    payload: PropTypes.object,
+    picked: PropTypes.string.isRequired,
+    colors: PropTypes.object.isRequired,
+};
+
+/**
+ * the tick for a month whose attempt went live (#350): a short upright line
+ * hanging under the foot of the plot, between its axis and the month's name,
+ * where a night's stands on the foot inside the plot -- see FootTick.
+ */
+export function MonthWentLiveTick({ x1, y1, y2, color }) {
+    if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(y2)) {
+        return null;
+    }
+
+    const top = Math.max(y1, y2) + MONTH_TICK_GAP;
+
+    return (
+        <line
+            className='model-went-live'
+            x1={x1}
+            x2={x1}
+            y1={top}
+            y2={top + MONTH_TICK_LENGTH}
+            stroke={color}
+            strokeWidth={2}
+            strokeLinecap='round'
+        />
+    );
+}
+
+MonthWentLiveTick.propTypes = WentLiveTick.propTypes;
+
+/**
+ * the months as buttons, over their names under the month chart (#350), as the
+ * attempts' nights are -- see attempts-chart.jsx's NightAxis: each picks its
+ * month under the pointer, at a tap or a click, and from the keyboard, which
+ * reaches the month picked by Tab and moves along them by the arrow keys, Home
+ * and End. Each is as wide as its month's band in the chart over it, to the
+ * chart's right margin, `right`, and the one picked is tinted.
+ */
+export function MonthAxis({ months, picked, onPick, right }) {
+    const buttons = useRef([]);
+    const at = months.indexOf(picked);
+
+    const move = (event) => {
+        const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: months.length - 1 }[event.key];
+
+        if (to === undefined) {
+            return;
+        }
+
+        event.preventDefault();
+
+        const next = Math.min(Math.max(to, 0), months.length - 1);
+
+        onPick(months[next]);
+        buttons.current[next].focus();
+    };
+
+    return (
+        <div className='model-nights model-months' role='group' aria-label='Months the predictions were made with' style={{ right: right }}>
+            {months.map((month, index) => (
+                <button
+                    key={month}
+                    ref={(button) => {
+                        buttons.current[index] = button;
+                    }}
+                    type='button'
+                    className='model-night model-month'
+                    tabIndex={index === at ? 0 : -1}
+                    aria-pressed={index === at}
+                    aria-label={`Prediction made with ${shortMonth(month)}’s values`}
+                    onClick={() => onPick(month)}
+                    onFocus={() => onPick(month)}
+                    onMouseEnter={() => onPick(month)}
+                    onKeyDown={move}
+                />
+            ))}
+        </div>
+    );
+}
+
+MonthAxis.propTypes = {
+    months: PropTypes.arrayOf(PropTypes.string).isRequired,
+    picked: PropTypes.string.isRequired,
+    onPick: PropTypes.func.isRequired,
+    right: PropTypes.number.isRequired,
+};
+
+//
+// a line of the month chart as its legend draws it (#350): the model's, with
+// its dot, and each simple guess's, its dashes shorter on the shorter mark
+//
+function GuessMark({ kind, colors }) {
+    const shapes = {
+        model: (
+            <>
+                <line x1='1' y1='6' x2='17' y2='6' stroke={colors.better} strokeWidth='2.5' />
+                <circle cx='9' cy='6' r='3' fill={colors.better} />
+            </>
+        ),
+        noChange: <line x1='1' y1='6' x2='17' y2='6' stroke={colors.baseline} strokeWidth='2' strokeDasharray={NO_CHANGE_MARK} />,
+        carried: <line x1='1' y1='6' x2='17' y2='6' stroke={colors.carried} strokeWidth='2' strokeDasharray={CARRIED_MARK} strokeLinecap='round' />,
+    };
+
+    return (
+        <svg className='model-mark' width='18' height='12' viewBox='0 0 18 12' aria-hidden='true'>
+            {shapes[kind]}
+        </svg>
+    );
+}
+
+GuessMark.propTypes = {
+    kind: PropTypes.oneOf(['model', 'noChange', 'carried']).isRequired,
+    colors: PropTypes.object.isRequired,
+};
+
+/**
+ * each line's name at its end, beside the last month scored, `at` (#350), as
+ * the chart's own key: the model's, 'No change' and 'Carried forward', each a
+ * little past its line's last dot, and no nearer the next one over or under it
+ * than a line of text. Recharts hands it where it drew each line, in
+ * `formattedGraphicalItems`; a line with no value that month has no name.
+ */
+export function MonthEnds({ formattedGraphicalItems = [], ends, at, color }) {
+    const spots = ends
+        .map((end) => {
+            const drawn = formattedGraphicalItems.find((item) => item.item.props.dataKey === end.key);
+            const spot = drawn ? drawn.props.points[at] : null;
+
+            return spot && Number.isFinite(spot.y) ? { key: end.key, label: end.label, x: spot.x, y: spot.y } : null;
+        })
+        .filter(Boolean)
+        .sort((a, b) => a.y - b.y);
+    const placed = spots.reduce((done, spot) => {
+        const over = done[done.length - 1];
+
+        return done.concat([{ ...spot, y: over && spot.y - over.y < END_SPACING ? over.y + END_SPACING : spot.y }]);
+    }, []);
+
+    return (
+        <g className='model-month-ends'>
+            {placed.map((spot) => (
+                <text key={spot.key} x={spot.x + END_GAP} y={spot.y + 4} fill={color} fontSize={12}>
+                    {spot.label}
+                </text>
+            ))}
+        </g>
+    );
+}
+
+MonthEnds.propTypes = {
+    formattedGraphicalItems: PropTypes.array,
+    ends: PropTypes.arrayOf(PropTypes.shape({
+        key: PropTypes.string.isRequired,
+        label: PropTypes.string.isRequired,
+    })).isRequired,
+    at: PropTypes.number.isRequired,
+    color: PropTypes.string.isRequired,
+};
+
+/**
+ * a home-values model's track record, by month, on its own page (#350), in
+ * place of the track record of days: under a title naming the hold, as 'Track
+ * record, 3-month hold: Loss', each month's loss on the hold as a line with a
+ * dot, beside a line for each simple guess, on an axis of months from its first
+ * scored to its newest attempt's. A tick hangs under the axis at each month
+ * whose attempt went live, over its name, and the months not scored on the
+ * hold yet lie under a light band, 'Not in yet'. The month picked -- the
+ * newest scored on the hold, until the reader points at, taps or tabs to
+ * another -- is tinted, and the line under the chart gives its numbers, each
+ * loss to four places.
+ *
+ * Where no month is scored on the hold, the card says when the first comes in
+ * in place of its chart, as the page does before it hands the card a record.
+ */
+export function MonthTrackChart({ name, rows, hold, history = null, task = null }) {
+    const { theme } = useContext(ThemeModeContext);
+    const colors = chartColors(theme);
+    const phone = usePhone();
+    const [folds, toggle] = useFolds('model-page');
+
+    //
+    // the hold it is drawn on: one of its months, and the first where it is
+    // handed another, as the page's own is; and its losses printed to four
+    // places, as a home-values task's are, whatever task it is handed
+    //
+    const held = isMonthHold(hold) ? hold : MONTH_HOLDS[0].days;
+    const home = task || { id: HOME_VALUES };
+
+    //
+    // the month the reader picked, and the hold they picked it on: a hold
+    // picked over the page starts again from its own newest month, so the
+    // reader's month is let go as the page moves to another
+    //
+    const [chosen, setChosen] = useState({ hold: held, month: null });
+
+    if (chosen.hold !== held) {
+        setChosen({ hold: held, month: null });
+    }
+    const points = monthPoints(rows, held, history);
+    const scored = points.filter((point) => point.model !== null);
+    const title = trackTitle('loss', held);
+
+    if (!scored.length) {
+        return <TrackNone title={title} message={firstMonthLine(held, points.length ? points[0].month : null)} />;
+    }
+
+    const months = points.map((point) => point.month);
+    const newest = scored[scored.length - 1];
+
+    //
+    // the month picked: the reader's, while it is on the chart, and the newest
+    // scored on the hold otherwise
+    //
+    const picked = months.includes(chosen.month) ? chosen.month : newest.month;
+    const pick = (month) => {
+        if (month && month !== picked) {
+            setChosen({ hold: held, month: month });
+        }
+    };
+
+    //
+    // the month under the pointer picked on a wide screen, and the month tapped
+    // on a phone, as the attempts' nights are: the line under the chart, rather
+    // than a popup, says its numbers
+    //
+    const events = phone
+        ? { onClick: (state) => pick(state.activeLabel) }
+        : { onMouseMove: (state) => pick(state.activeLabel) };
+
+    const waiting = monthsNotIn(points);
+    const went = points.filter((point) => point.went).map((point) => point.month);
+    const scale = monthScale(points.flatMap((point) => [point.model, point.noChange, point.carried]));
+    const loss = (value) => (value === null ? '' : formatScore(value, 'loss', home));
+
+    //
+    // each line's name at its end, on a wide screen, in room kept for the
+    // longest at the chart's right -- see MonthEnds. A phone's chart, narrow,
+    // names them in the line under it
+    //
+    const ends = [
+        { key: 'model', label: name },
+        { key: 'noChange', label: 'No change' },
+        { key: 'carried', label: 'Carried forward' },
+    ];
+    const right = phone ? RIGHT_MARGIN : END_ROOM + Math.ceil(Math.max(...ends.map((end) => end.label.length)) * LABEL_CHAR);
+
+    const span = scored.length === 1
+        ? `the prediction made with ${shortMonth(newest.month)}’s values`
+        : `the predictions made with ${shortMonth(scored[0].month)}’s to ${shortMonth(newest.month)}’s values`;
+
+    return (
+        <section className='model-card model-track model-month-track' aria-labelledby='model-track-title'>
+            <div className='model-card-head'>
+                <div className='model-card-title'>
+                    <FoldTitle as='h5' id='model-track-title' title={title} folded={Boolean(folds.track)} onFold={() => toggle('track')} />
+                </div>
+                {folds.track ? null : (
+                    <>
+                        <p className='model-card-sub'>{`${trackLine(home, held)} Pick a month to see its numbers.`}</p>
+                        <ul className='model-legend' aria-label='Legend'>
+                            <li>
+                                <GuessMark kind='model' colors={colors} />
+                                <span>{`${name}, each month`}</span>
+                            </li>
+                            <li>
+                                <GuessMark kind='noChange' colors={colors} />
+                                <span>No change</span>
+                            </li>
+                            <li>
+                                <GuessMark kind='carried' colors={colors} />
+                                <span>Last month’s change carried forward</span>
+                            </li>
+                            {went.length
+                                ? (
+                                    <li>
+                                        <Mark kind='tick' color={colors.live} />
+                                        <span>New version went live</span>
+                                    </li>
+                                ) : null}
+                            {waiting.length
+                                ? (
+                                    <li>
+                                        <Mark kind='band' color={colors.muted} />
+                                        <span>Not in yet</span>
+                                    </li>
+                                ) : null}
+                            <li className='model-legend-note'>{axisNote('loss')}</li>
+                        </ul>
+                    </>
+                )}
+            </div>
+            {folds.track ? null : (
+                <>
+                    <div className='model-chart-frame'>
+                        <div
+                            className='model-chart'
+                            role='img'
+                            aria-label={`Loss of ${name} and the two simple guesses${onThe(held)}, for ${span}. Lower is better. The numbers are in the table below.`}
+                        >
+                            <ResponsiveContainer width='100%' height={HEIGHT + MONTH_AXIS_HEIGHT}>
+                                <ComposedChart data={points} margin={{ top: 12, right: right, bottom: 4, left: 0 }} {...events}>
+                                    <CartesianGrid stroke={colors.grid} vertical={false} />
+                                    <XAxis
+                                        dataKey='month'
+                                        {...axisStyle(colors)}
+                                        height={MONTH_TICK_ROOM + MONTH_AXIS_HEIGHT}
+                                        tickMargin={2 + MONTH_TICK_ROOM}
+                                        minTickGap={tickGap(phone)}
+                                        tick={(props) => <MonthTick {...props} picked={picked} colors={colors} />}
+                                        tickFormatter={(month) => shortMonth(month).split(' ')[0]}
+                                    />
+                                    <YAxis
+                                        {...valueAxis(phone, colors)}
+                                        domain={scale.domain}
+                                        ticks={scale.ticks}
+                                        interval={0}
+                                        reversed
+                                        tickFormatter={(value) => formatScore(value, 'loss', home)}
+                                    />
+                                    {BANDS}
+                                    <ReferenceArea
+                                        className='model-month-picked'
+                                        x1={picked}
+                                        x2={picked}
+                                        fill={colors.better}
+                                        fillOpacity={MONTH_PICKED_OPACITY}
+                                        stroke='none'
+                                    />
+                                    {waiting.length
+                                        ? (
+                                            <ReferenceArea
+                                                x1={waiting[0]}
+                                                x2={waiting[waiting.length - 1]}
+                                                shape={(props) => <ShadedBand {...props} className='model-not-in' label='Not in yet' color={colors.muted} ink={colors.ink} foot />}
+                                            />
+                                        ) : null}
+                                    <Line
+                                        dataKey='noChange'
+                                        stroke={colors.baseline}
+                                        strokeWidth={2}
+                                        strokeDasharray={PAGE_DASH}
+                                        dot={false}
+                                        isAnimationActive={false}
+                                        connectNulls
+                                    />
+                                    <Line
+                                        dataKey='carried'
+                                        stroke={colors.carried}
+                                        strokeWidth={2}
+                                        strokeDasharray={CARRIED_DASH}
+                                        strokeLinecap='round'
+                                        dot={false}
+                                        isAnimationActive={false}
+                                        connectNulls
+                                    />
+                                    <Line
+                                        dataKey='model'
+                                        stroke={colors.better}
+                                        strokeWidth={2.5}
+                                        strokeLinejoin='round'
+                                        dot={{ r: 3.5, fill: colors.better, stroke: colors.page, strokeWidth: 1.5 }}
+                                        isAnimationActive={false}
+                                        connectNulls
+                                    />
+                                    {went.map((month) => (
+                                        <ReferenceLine
+                                            key={month}
+                                            x={month}
+                                            shape={(props) => <MonthWentLiveTick {...props} color={colors.live} />}
+                                        />
+                                    ))}
+                                    {phone ? null : <Customized component={<MonthEnds ends={ends} at={points.indexOf(newest)} color={colors.ink} />} />}
+                                </ComposedChart>
+                            </ResponsiveContainer>
+                        </div>
+                        <MonthAxis months={months} picked={picked} onPick={pick} right={right} />
+                    </div>
+                    <p className='model-month-readout' aria-live='polite'>
+                        {monthLine(points.find((point) => point.month === picked), name, held, home, waiting.includes(picked))}
+                    </p>
+                    <Numbers
+                        label={`Loss${namedHold(held)}, track record`}
+                        columns={[
+                            { key: 'made', label: 'Made with', text: true },
+                            { key: 'against', label: 'Scored against', text: true },
+                            { key: 'model', label: name },
+                            { key: 'noChange', label: 'No change' },
+                            { key: 'carried', label: 'Carried forward' },
+                            { key: 'zips', label: 'ZIP codes' },
+                            ...(went.length ? [{ key: 'went', label: 'New version', text: true }] : []),
+                        ]}
+                        rows={points.slice().reverse().map((point) => ({
+                            key: point.month,
+                            made: shortMonth(point.month),
+                            against: shortMonth(monthsAfter(point.month, monthsIn(held))),
+                            model: point.model === null && waiting.includes(point.month) ? 'not in yet' : loss(point.model),
+                            noChange: loss(point.noChange),
+                            carried: loss(point.carried),
+                            zips: point.zips === null ? '' : point.zips.toLocaleString('en-US'),
+                            went: point.went ? 'went live' : '',
+                        }))}
+                    />
+                </>
+            )}
+        </section>
+    );
+}
+
+MonthTrackChart.propTypes = {
+    name: PropTypes.string.isRequired,
+    //
+    // the model's track record, a row per month, oldest first -- see
+    // worker/model/report.js
+    //
+    rows: PropTypes.array.isRequired,
+    //
+    // the month hold picked over the page: '1m', '3m' or '12m'
+    //
+    hold: PropTypes.string,
+    //
+    // its history, for the months whose attempt went live: undefined while it
+    // is on its way, and null where it could not be had
+    //
+    history: PropTypes.array,
+    //
+    // its task, Home values, whose losses print to four places
+    //
+    task: PropTypes.object,
+};
+
+//
+// the Against card's two charts' heights, in px (#350): its lines' with the
+// days' names under them, and its bars' with none
+//
+const AGAINST_HEIGHT = 250;
+const AGAINST_GAP_HEIGHT = 110;
+
+//
+// the Against card's two charts are one axis of days: pointing at a day on one
+// points at it on the other
+//
+const AGAINST_SYNC = 'model-against';
+
+//
+// each day's bar about two-thirds as wide as its day, and no wider than 20px
+// (#350), its corners rounded 2px as every bar on the model pages is -- see
+// attempts-chart.jsx
+//
+const BAR_GAP = '36%';
+const BAR_WIDEST = 20;
+
+//
+// how much of the better color tints the last days the card's count is over,
+// behind its bars (#350) -- see '.model-against-window'
+//
+const WINDOW_OPACITY = 0.08;
+
+//
+// what a day predicted before the rates says in its popups (#350)
+//
+const BEFORE_NOTE = 'Predicted before the rates: left out of the count';
+
+/**
+ * the days a rates model, `rows`, and its twin, `twinRows`, were both scored on
+ * `score` on `hold` (#350), oldest first: each with both models' scores, `mine`
+ * and `theirs`, and their averages over the last `days` such days, over `count`
+ * of them, `mineAverage` and `theirsAverage`; how much better this one did,
+ * `gap`, and how it stands, `stands` -- better, worse or level, as the pages
+ * print it -- with its bar, `bar`, none where the two were level; and whether
+ * the version that predicted it read the rates, `rates`, from its night in the
+ * model's history, `history`.
+ */
+export function againstPoints(rows, twinRows, history, score, hold = null, days = WINDOW, task = null) {
+    const column = columnOf(score, hold);
+    const reading = withRatesDays(rows, history);
+    const theirs = {};
+
+    twinRows.forEach((row) => {
+        theirs[row.day] = scoreIn(row.score, column);
+    });
+
+    const both = rows
+        .filter((row) => scoreIn(row.score, column) !== null && Number.isFinite(theirs[row.day]))
+        .sort((a, b) => a.day.localeCompare(b.day));
+    const mine = both.map((row) => scoreIn(row.score, column));
+    const their = both.map((row) => theirs[row.day]);
+    const average = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+
+    return both.map((row, at) => {
+        const from = Math.max(0, at + 1 - days);
+        const gap = betterBy(mine[at], their[at], score);
+        const stands = standing(gap, score, task);
+
+        return {
+            day: row.day,
+            mine: mine[at],
+            theirs: their[at],
+            count: at + 1 - from,
+            mineAverage: average(mine.slice(from, at + 1)),
+            theirsAverage: average(their.slice(from, at + 1)),
+            gap: gap,
+            stands: stands,
+            bar: stands === 'level' ? null : gap,
+            rates: reading.includes(row.day),
+        };
+    });
+}
+
+/**
+ * what the Against card says over its charts (#350): on how many of the last
+ * `days` scored days predicted with the rates this model beat its twin, `twin`,
+ * and by how much on average -- 'Beat tables-gnn on 13 of the last 20 scored
+ * days, by 0.002 on average.' once there are `days` of them, and on how many of
+ * all of them while there are fewer. Null where no day was predicted with the
+ * rates.
+ */
+export function againstVerdict(points, twin, score, days = WINDOW, task = null) {
+    const read = points.filter((point) => point.rates);
+    const counted = read.slice(-days);
+
+    if (!counted.length) {
+        return null;
+    }
+
+    const wins = counted.filter((point) => point.stands === 'better').length;
+    const average = counted.reduce((sum, point) => sum + point.gap, 0) / counted.length;
+    const size = formatGap(average, score, task);
+    const of = read.length >= days
+        ? `the last ${days} scored days`
+        : `its ${counted.length} scored ${counted.length === 1 ? 'day' : 'days'} so far`;
+    const tail = {
+        better: `, by ${size} on average.`,
+        worse: `, but did ${size} worse on average.`,
+        level: ', and the two were level on average.',
+    }[standing(average, score, task)];
+
+    return `Beat ${twin} on ${wins} of ${of}${tail}`;
+}
+
+//
+// the least difference a score prints as more than level (#350): 0.001 of a
+// loss, a tenth of a point of a share, a tenth of a count -- so the bars' axis
+// never names one value as another
+//
+function printedStep(score, task) {
+    return [0.0001, 0.001, 0.01, 0.1, 1].find((step) => standing(step, score, task) !== 'level');
+}
+
+/**
+ * the axis of the Against card's bars (#350): as far above zero as below, a
+ * little past its tallest bar, `reach`, and naming zero and a round number each
+ * way, `ticks` -- 1, 2 or 5 of a power of ten, and never less than the score
+ * prints to.
+ */
+export function gapScale(points, score, task = null) {
+    const unit = printedStep(score, task);
+    const rough = Math.max(unit, ...points.map((point) => Math.abs(point.bar)));
+    const power = 10 ** Math.floor(Math.log10(rough) + 1e-9);
+    const tick = Math.max(unit, rounded([5, 2, 1].map((each) => each * power).find((each) => each <= rough)));
+
+    return { reach: rounded(rough * 1.15), ticks: [-tick, 0, tick] };
+}
+
+//
+// the runs of days in a row predicted before the rates (#350), each from its
+// first day, `from`, to its last, `to`, for a band over each
+//
+function beforeRuns(points) {
+    return points.reduce((runs, point, at) => {
+        if (point.rates) {
+            return runs;
+        }
+
+        const last = runs[runs.length - 1];
+
+        if (last && last.end === at - 1) {
+            return runs.slice(0, -1).concat([{ ...last, end: at, to: point.day }]);
+        }
+
+        return runs.concat([{ from: point.day, to: point.day, end: at }]);
+    }, []);
+}
+
+//
+// the light block behind the Against card's bars over the last days its count
+// is over (#350), tinted as '.model-against-window' says, and in a faint better
+// color before the stylesheet is in
+//
+function WindowBand({ x, y, width, height, color }) {
+    return <rect className='model-against-window' x={x} y={y} width={width} height={height} fill={color} fillOpacity={WINDOW_OPACITY} />;
+}
+
+WindowBand.propTypes = {
+    x: PropTypes.number,
+    y: PropTypes.number,
+    width: PropTypes.number,
+    height: PropTypes.number,
+    color: PropTypes.string.isRequired,
+};
+
+//
+// the same block in the legend under the bars (#350)
+//
+function WindowMark({ color }) {
+    return (
+        <svg className='model-mark' width='16' height='12' viewBox='0 0 16 12' aria-hidden='true'>
+            <rect className='model-against-window' x='1' y='1' width='14' height='10' fill={color} fillOpacity={WINDOW_OPACITY} />
+        </svg>
+    );
+}
+
+WindowMark.propTypes = {
+    color: PropTypes.string.isRequired,
+};
+
+/**
+ * a rates model's record against its twin's, under its track record (#350):
+ * 'Against tables-gnn', the model named as it is without `-rates`. Over the
+ * charts, on how many of the last days predicted with the rates it beat its
+ * twin, and by how much on average; then a line of each model's average over
+ * the last `days` days both were scored, and under them a bar for each day, up
+ * in blue where this model did better and down in red where it did worse. Days
+ * predicted before the rates are shaded 'Before the rates', and left out of the
+ * count. It follows both pickers, `score` and `hold`, as the track record does.
+ *
+ * The twin's track record, `twinRows`, is undefined while it is on its way and
+ * null where it could not be had, and the card says so in place of its charts,
+ * in the track record's words. Where no day was predicted with the rates, the
+ * card says so in place of its charts.
+ */
+export function AgainstCard({ name, twin, rows, twinRows, history, score, hold = null, days = WINDOW, task = null }) {
+    const { theme } = useContext(ThemeModeContext);
+    const colors = chartColors(theme);
+    const { label, lower } = scoreOf(score);
+
+    //
+    // which chart shows its popup of a day's numbers, and for which day -- see
+    // usePopup -- and whether the reader has folded the card down to its title
+    // (#300)
+    //
+    const popup = usePopup();
+    const [folds, toggle] = useFolds('model-page');
+
+    const card = (body) => (
+        <section className='model-card model-against' aria-labelledby='model-against-title'>
+            <div className='model-card-head'>
+                <div className='model-card-title'>
+                    <FoldTitle
+                        as='h5'
+                        id='model-against-title'
+                        title={`Against ${twin}`}
+                        folded={Boolean(folds.against)}
+                        onFold={() => toggle('against')}
+                    />
+                </div>
+                {folds.against
+                    ? null
+                    : <p className='model-card-sub'>{`${name} is ${twin} with the rates added. Both are scored on the same days.`}</p>}
+            </div>
+            {folds.against ? null : body}
+        </section>
+    );
+
+    if (twinRows === undefined) {
+        return card(<p className='model-note'>{`Loading ${twin}’s track record…`}</p>);
+    }
+
+    if (twinRows === null) {
+        return card(<p className='model-note'>{`The track record of ${twin} could not be loaded.`}</p>);
+    }
+
+    const points = againstPoints(rows, twinRows, history, score, hold, days, task);
+    const verdict = againstVerdict(points, twin, score, days, task);
+
+    if (!verdict) {
+        return card(<p className='model-track-none'>No scored day was predicted with the rates yet.</p>);
+    }
+
+    //
+    // the last `days` days predicted with the rates tinted behind the bars only
+    // once some such day falls outside them: until then the days counted are
+    // every day not shaded as before the rates
+    //
+    const read = points.filter((point) => point.rates);
+    const windowed = read.length > days;
+    const before = beforeRuns(points);
+    const scale = gapScale(points, score, task);
+    const better = points.filter((point) => point.stands === 'better').length;
+    const lastDays = (count) => (count === 1 ? 'last day' : `last ${count} days`);
+
+    //
+    // what a chart's popup says of a day: over the lines, each model's average
+    // that day, and over the bars, how far this one beat or missed its twin,
+    // and both models' scores that day; under either, a day predicted before
+    // the rates is said to be left out of the count
+    //
+    const tipOf = (chart, day) => {
+        const point = points.find((each) => each.day === day);
+
+        if (!point) {
+            return null;
+        }
+
+        const foot = point.rates ? null : BEFORE_NOTE;
+
+        if (chart === 'against') {
+            return {
+                title: longDay(point.day),
+                rows: [
+                    {
+                        key: 'mine',
+                        mark: <Mark kind='line' color={colors.better} />,
+                        name: `${name}, ${lastDays(point.count)}`,
+                        value: formatScore(point.mineAverage, score, task),
+                    },
+                    {
+                        key: 'theirs',
+                        mark: <Mark kind='line' color={colors.muted} />,
+                        name: `${twin}, ${lastDays(point.count)}`,
+                        value: formatScore(point.theirsAverage, score, task),
+                    },
+                ],
+                foot: foot,
+            };
+        }
+
+        return {
+            title: longDay(point.day),
+            rows: [
+                {
+                    key: 'gap',
+                    mark: point.bar === null ? null : <Mark kind='bar' color={point.stands === 'better' ? colors.better : colors.worse} />,
+                    name: point.bar === null ? `Level with ${twin}` : `${formatGap(point.gap, score, task)} ${point.stands} than ${twin}`,
+                    value: null,
+                },
+                { key: 'mine', mark: null, name: name, value: formatScore(point.mine, score, task) },
+                { key: 'theirs', mark: null, name: twin, value: formatScore(point.theirs, score, task) },
+            ],
+            foot: foot,
+        };
+    };
+
+    const tooltipOf = (chart, cursor) => (
+        <Tooltip
+            content={popupOf(popup, chart, (day) => tipOf(chart, day))}
+            cursor={cursor}
+            isAnimationActive={false}
+            wrapperStyle={{ zIndex: 10, pointerEvents: 'none' }}
+            {...popup.tooltip(chart)}
+        />
+    );
+
+    //
+    // the days predicted before the rates, shaded in both charts, and named
+    // over the lines
+    //
+    const shaded = (named) => before.map((run) => (
+        <ReferenceArea
+            key={`before-${run.from}`}
+            x1={run.from}
+            x2={run.to}
+            shape={(props) => (
+                <ShadedBand
+                    {...props}
+                    className='model-before-rates'
+                    label={named ? 'Before the rates' : ''}
+                    color={colors.muted}
+                    ink={colors.ink}
+                    edge='right'
+                />
+            )}
+        />
+    ));
+
+    return card(
+        <>
+            <p className='model-verdict'>{verdict}</p>
+            <Legend
+                label={`Legend, against ${twin}`}
+                items={[
+                    { key: 'mine', kind: 'line', color: colors.better, label: <span className='model-legend-name'>{name}</span> },
+                    { key: 'theirs', kind: 'line', color: colors.muted, label: <span className='model-legend-name'>{twin}</span> },
+                    ...(before.length ? [{ key: 'before', kind: 'band', color: colors.muted, label: 'Before the rates' }] : []),
+                ]}
+                note={`Each line is the average of the last ${days} days both were scored. ${axisNote(score)}`}
+            />
+            <ClickAwayListener onClickAway={popup.away('against')}>
+                <div
+                    className='model-chart'
+                    role='img'
+                    aria-label={`${label}${onThe(hold)} of ${name} and ${twin} on the same ${points.length} scored ${points.length === 1 ? 'day' : 'days'}, as averages of the last ${days} days. ${verdict} The numbers are in the table below.`}
+                >
+                    <ResponsiveContainer width='100%' height={AGAINST_HEIGHT}>
+                        <ComposedChart data={points} syncId={AGAINST_SYNC} margin={{ top: 12, right: 12, bottom: 4, left: 0 }} {...popup.events('against')}>
+                            <CartesianGrid stroke={colors.grid} vertical={false} />
+                            <XAxis dataKey='day' tickFormatter={shortDay} minTickGap={tickGap(popup.phone)} {...axisStyle(colors)} />
+                            <YAxis
+                                {...valueAxis(popup.phone, colors)}
+                                domain={['auto', 'auto']}
+                                reversed={lower}
+                                tickFormatter={(value) => formatTick(value, score, task)}
+                            />
+                            {BANDS}
+                            {shaded(true)}
+                            {tooltipOf('against', { stroke: colors.muted, strokeWidth: 1 })}
+                            <Line dataKey='theirsAverage' stroke={colors.muted} strokeWidth={2} dot={false} isAnimationActive={false} />
+                            <Line dataKey='mineAverage' stroke={colors.better} strokeWidth={2.5} dot={false} isAnimationActive={false} />
+                        </ComposedChart>
+                    </ResponsiveContainer>
+                </div>
+            </ClickAwayListener>
+            <h6 className='model-card-minor'>{`How far ${name} beat or missed ${twin} each day`}</h6>
+            <ul className='model-legend model-against-days' aria-label='Legend, each day'>
+                <li>
+                    <Mark kind='bar' color={colors.better} />
+                    <span>{`Better than ${twin}`}</span>
+                </li>
+                <li>
+                    <Mark kind='bar' color={colors.worse} />
+                    <span>{`Worse than ${twin}`}</span>
+                </li>
+                {windowed
+                    ? (
+                        <li>
+                            <WindowMark color={colors.better} />
+                            <span>{`The last ${days} scored days`}</span>
+                        </li>
+                    ) : null}
+            </ul>
+            <ClickAwayListener onClickAway={popup.away('against-gap')}>
+                <div
+                    className='model-chart model-chart-gap'
+                    role='img'
+                    aria-label={`How much better or worse ${name} scored than ${twin} each day. ${better} of ${points.length} ${points.length === 1 ? 'day was' : 'days were'} better.`}
+                >
+                    <ResponsiveContainer width='100%' height={AGAINST_GAP_HEIGHT}>
+                        <BarChart
+                            data={points}
+                            syncId={AGAINST_SYNC}
+                            barCategoryGap={BAR_GAP}
+                            margin={{ top: 8, right: 12, bottom: 4, left: 0 }}
+                            {...popup.events('against-gap')}
+                        >
+                            <CartesianGrid stroke={colors.grid} vertical={false} />
+                            <XAxis dataKey='day' hide />
+                            <YAxis
+                                {...valueAxis(popup.phone, colors)}
+                                domain={[-scale.reach, scale.reach]}
+                                ticks={scale.ticks}
+                                interval={0}
+                                tickFormatter={(value) => formatSignedTick(value, score, task)}
+                            />
+                            {windowed
+                                ? (
+                                    <ReferenceArea
+                                        x1={read[read.length - days].day}
+                                        x2={points[points.length - 1].day}
+                                        shape={(props) => <WindowBand {...props} color={colors.better} />}
+                                    />
+                                ) : null}
+                            {shaded(false)}
+                            {tooltipOf('against-gap', { fill: colors.muted, fillOpacity: 0.1 })}
+                            <ReferenceLine y={0} stroke={colors.muted} />
+                            <Bar dataKey='bar' maxBarSize={BAR_WIDEST} radius={2} isAnimationActive={false}>
+                                {points.map((point) => (
+                                    <Cell
+                                        key={point.day}
+                                        className={`model-gap-bar model-gap-bar-${point.stands}`}
+                                        fill={point.stands === 'worse' ? colors.worse : colors.better}
+                                    />
+                                ))}
+                            </Bar>
+                        </BarChart>
+                    </ResponsiveContainer>
+                </div>
+            </ClickAwayListener>
+            <Numbers
+                label={`${label}${onThe(hold)}, against ${twin}`}
+                columns={[
+                    { key: 'day', label: 'Day', text: true },
+                    { key: 'mine', label: `${name}, ${days} days` },
+                    { key: 'theirs', label: `${twin}, ${days} days` },
+                    { key: 'gap', label: `Against ${twin}`, text: true },
+                    ...(before.length ? [{ key: 'rates', label: 'Predicted', text: true }] : []),
+                ]}
+                rows={points.slice().reverse().map((point) => ({
+                    key: point.day,
+                    day: shortDay(point.day),
+                    mine: formatScore(point.mineAverage, score, task),
+                    theirs: formatScore(point.theirsAverage, score, task),
+                    gap: <span className={`model-gap-${point.stands}`}>{gapWords(point.gap, score, '', 'level', task)}</span>,
+                    rates: point.rates ? 'with the rates' : 'before the rates',
+                }))}
+            />
+        </>
+    );
+}
+
+AgainstCard.propTypes = {
+    name: PropTypes.string.isRequired,
+    //
+    // the model it is set beside, named as it is without `-rates` -- see
+    // scores.js's withoutRates
+    //
+    twin: PropTypes.string.isRequired,
+    //
+    // the two models' track records, oldest first: the twin's undefined while
+    // it is on its way, and null where it could not be had
+    //
+    rows: PropTypes.array.isRequired,
+    twinRows: PropTypes.array,
+    //
+    // the model's history, whose nights say which versions read the rates
+    //
+    history: PropTypes.array,
+    score: PropTypes.string.isRequired,
+    //
+    // the hold the page is on, as the track record's, or none
+    //
+    hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED])]),
+    //
+    // how many scored days each average takes in, and the count is over: the
+    // listing's `average_days` (#293)
+    //
+    days: PropTypes.number,
+    task: PropTypes.object,
 };
 
 export default TrackChart;

@@ -68,6 +68,26 @@
  * Beside the name, its bell leads to its alarm page, and rings for a reader who
  * holds the alarm (#255); a retired model has none. See parts.jsx's AlarmBell.
  *
+ * A rates model, tables-gnn or tables-options with three interest rates added,
+ * has three cards more once its history says which nights' versions read them
+ * (#350): each night's test with and without the rates, which the attempts'
+ * chart draws -- see attempts-chart.jsx's RatesTestCard -- then under the track
+ * record, how it did against the model without the rates, its twin, asked for
+ * as the track record's menu asks for another model -- see track-chart.jsx's
+ * AgainstCard -- and the rates its newest predictions read. A twin the listing
+ * doesn't hold has no card.
+ *
+ * tables-housing, the Home values task's model, counts months where the others
+ * count days (#350). Its page is laid out as theirs: a tag naming its task
+ * beside its status, the housing market credited under its description beside a
+ * link to each ZIP code's predictions, its holds of 1, 3 and 12 months its only
+ * picker, each of them picked with or without a result, and its three cards in
+ * months, its loss to 4 places beside both simple guesses'. Its attempts and its
+ * track record are by month -- see night-panel.jsx's AttemptsByMonth and
+ * track-chart.jsx's MonthTrackChart -- and how it works closes the page. What
+ * doesn't apply to it isn't drawn: loss's parts, the fine-tune and take-down
+ * checks, Scores by hold, and when results come in.
+ *
  * Note: the model api is built after this page (#243). Until it answers, the
  *       page says it has no models to show, as /model does.
  */
@@ -80,7 +100,8 @@ import ErrorFallback from '../../formatter/boundary-error.jsx';
 import FigureBoxes from '../../general/figure-boxes.jsx';
 import InfoNote from '../../general/info-note.jsx';
 import AttemptsChart, { HEIGHT as ATTEMPTS_HEIGHT, TITLE as ATTEMPTS_TITLE, TookValue } from './attempts-chart.jsx';
-import TrackChart, { HEIGHT as TRACK_HEIGHT, TITLE as TRACK_TITLE, TrackNone, trackTitle } from './track-chart.jsx';
+import TrackChart, { AgainstCard, HEIGHT as TRACK_HEIGHT, MonthTrackChart, TITLE as TRACK_TITLE, TrackNone, trackTitle } from './track-chart.jsx';
+import { AttemptsByMonth, MONTH_TITLE } from './night-panel.jsx';
 import { AlarmBell, FoldTitle, HoldPicker, ScorePicker, StatusPill, gapWords, modelsHeld, partGap, useFolds } from './parts.jsx';
 import { loadListing, loadReport } from './source.js';
 import { PendingChart, PendingLines, PendingPicker, PendingSummary, STAGGER } from './pending.jsx';
@@ -91,6 +112,9 @@ import {
     DEFAULT_HOLD,
     DEFAULT_SCORE,
     HELD_OUT,
+    HOUSING_CREDIT,
+    MONTH_HOLDS,
+    RATES_CREDIT,
     attemptSeconds,
     averageDays,
     betterBy,
@@ -102,23 +126,30 @@ import {
     comesInLine,
     emptyHolds,
     fineTuneWords,
+    firstMonthLine,
     formatScore,
     formatStarted,
     heldOut,
     holdLabel,
     holdLine,
+    holdName,
     holdNote,
     holdsFor,
     holdsOf,
+    inMonths,
+    isMonthHold,
     listedHolds,
+    liveKind,
     liveNight,
     lossParts,
     namedHold,
     newYorkToday,
+    nextBusinessDay,
     nightName,
     noResultsYet,
     noteOf,
     predictsLine,
+    readsRates,
     resultLag,
     scoreIn,
     scoreOf,
@@ -127,6 +158,7 @@ import {
     scoresFor,
     scoresOn,
     shortDay,
+    shortMonth,
     sortModels,
     standing,
     statusOf,
@@ -136,6 +168,7 @@ import {
     trainedOn,
     twoPasses,
     whenRows,
+    withoutRates,
 } from './scores.js';
 
 //
@@ -168,6 +201,12 @@ export const IN_CHARGE_SHORT = 'in charge';
 //
 const ATTEMPTS_CARD = { title: ATTEMPTS_TITLE, height: ATTEMPTS_HEIGHT };
 const TRACK_CARD = { title: TRACK_TITLE, height: TRACK_HEIGHT };
+
+//
+// a home-values model's attempts' card, as its placeholder draws it while its
+// history is on its way (#350) -- see night-panel.jsx's AttemptsByMonth
+//
+const MONTH_ATTEMPTS_CARD = { title: MONTH_TITLE, height: ATTEMPTS_HEIGHT };
 
 //
 // 1st, 2nd, 3rd, 4th ... 11th, 12th, 13th ... 21st
@@ -214,7 +253,9 @@ export function placeAmong(model, models, task, score, hold = null) {
  * is the model's first -- or, for one the trainer took down, when, and the check
  * that did it (#263). A version an update or a retrain made says no more than
  * when: 'nightly update' and 'weekly retrain' are the trainer's words, and meant
- * nothing to a reader (#315).
+ * nothing to a reader (#315). A home-values model's is named, 'a monthly
+ * retrain', as /model's row names it (#350): each is built from scratch, once a
+ * month.
  *
  * When is the morning the version ran, 'Wed Oct 28', as the Attempts card's Last
  * attempt and the attempts' chart name it from the model's `history` (#320). By
@@ -247,7 +288,7 @@ export function liveFigure(model, history = null) {
 
     return {
         value: since || '–',
-        detail: '',
+        detail: model.live.kind === 'monthly' ? `a ${liveKind(model.live.kind)}` : '',
     };
 }
 
@@ -322,6 +363,34 @@ export function liveRows(model, predicts = '') {
 }
 
 /**
+ * a home-values model's Live version card's rows on a wide screen (#350), as
+ * liveRows gives a daily model's:
+ *
+ *     Made on                  the morning the run that made the live version
+ *                              ran, as the card's day names it, with its year:
+ *                              'Tue Dec 22, 2026'
+ *     Housing market month     the month of home values it predicts from, its
+ *                              night's in `history`: 'Oct 2026'
+ *     Trained on               the months it learned from, with their years, the
+ *                              3 it used to decide when to stop among them:
+ *                              'Apr 2016 – Jun 2026' -- see scores.js's trainedOn
+ *
+ * A row with nothing to say is left out: Made on with no live version, the month
+ * while the history is on its way or names no month, and Trained on where the
+ * listing says nothing of it.
+ */
+export function monthLiveRows(model, history = null) {
+    const made = liveNight(model.live.since, history);
+    const night = Array.isArray(history) ? history.find((row) => row.day === model.live.since) : null;
+
+    return [
+        { key: 'made', name: 'Made on', value: made ? `${nightName(made)}, ${made.slice(0, 4)}` : '' },
+        { key: 'month', name: 'Housing market month', value: night ? shortMonth(night.month) : '' },
+        { key: 'trained', name: 'Trained on', value: trainedOn(model.live, true) },
+    ].filter((row) => row.value);
+}
+
+/**
  * the take-down checks of a model still trained, as a table (#300) -- see
  * scores.js's checksTable -- or null for a retired one, or a listing that gives
  * none, as before format 2.
@@ -337,6 +406,13 @@ export function checksOf(model) {
 export const ATTEMPTS_LINE = 'of every nightly update and weekly retrain';
 
 //
+// the same for a home-values model (#350), which makes one attempt a month, a
+// new version built from scratch each time, and a phone's note on its box
+//
+export const MONTH_ATTEMPTS_LINE = 'one a month, each built from scratch';
+export const MONTH_WENT_NOTE = 'Of every monthly retrain, how many went live and replaced the version in charge.';
+
+//
 // the line under the score card's figure, and under a phone's score line
 // (#318): its score is how the model's published predictions did, scored once
 // their results came in -- not a new version's test before it took over, which
@@ -350,14 +426,22 @@ export const SCORED_LINE = 'How its published predictions did, scored after the 
 //
 export const ATTEMPTS_NOTE = `Each night’s attempt is tested on the newest ${HELD_OUT} days, which don’t have 5 or 20-day results yet. The longer holds are judged on their real scored days, by the take-down checks.`;
 
+//
+// the same for a home-values model (#350): its attempts are judged on the
+// 1-month hold, whichever hold is picked
+//
+export const MONTH_ATTEMPTS_NOTE = 'Attempts are judged on the 1-month hold, so the hold picker doesn’t change this card.';
+
 /**
  * the Attempts card's rows on a wide screen (#267), as liveRows gives them: how
  * many nightly updates and weekly retrains went live, of how many, '3 of 7 went
- * live' -- a kind with no attempts has no row -- then the newest night, named for
+ * live' -- or a home-values model's monthly retrains (#350) -- a kind with no
+ * attempts has no row -- then the newest night, named for
  * the morning its test ran (#318), 'Wed Oct 28, took over', and when it started,
  * its day before its time (#327), 'Wed Oct 28, 4:43 AM ET', and how long it
  * took, where the history has its times. Last, for a model with holds, `held`,
- * that attempts are judged on the 1-day hold. None where there is no history.
+ * that attempts are judged on the 1-day hold -- or on the hold `held` names, a
+ * home-values model's 1-month hold (#350). None where there is no history.
  *
  * Its time is the whole attempt (#318): from format 6 the new version's
  * fine-tuning counts too, and the info icon after it says what the time is made
@@ -376,7 +460,7 @@ export function attemptRows(history, held = false) {
 
     const rows = [];
 
-    [['nightly', 'Nightly updates'], ['weekly', 'Weekly retrains']].forEach(([kind, name]) => {
+    [['nightly', 'Nightly updates'], ['weekly', 'Weekly retrains'], ['monthly', 'Monthly retrains']].forEach(([kind, name]) => {
         const nights = history.filter((row) => row.kind === kind);
 
         if (nights.length) {
@@ -394,7 +478,7 @@ export function attemptRows(history, held = false) {
     return rows.concat(
         [{ key: 'last', name: 'Last attempt', value: `${nightName(last.tested)}, ${last.went_live ? 'took over' : 'kept back'}` }],
         more.filter((row) => row.value),
-        held ? [{ key: 'judged', name: 'Judged on', value: 'the 1-day hold' }] : [],
+        held ? [{ key: 'judged', name: 'Judged on', value: `the ${holdName(held === true ? DEFAULT_HOLD : held)}` }] : [],
     );
 }
 
@@ -794,6 +878,229 @@ WhenCard.propTypes = {
     })).isRequired,
 };
 
+//
+// the rates a rates model reads (#350), a row each, in this order whatever the
+// listing's: the 30 and 15-year mortgage rates, the CFPB's weekly average rates
+// lenders offer (APOR), and the prime rate, which the Federal Reserve posts each
+// business day. Under each name, whose it is and how often it comes
+//
+const RATE_ROWS = [
+    { series: 'apor_30y', name: '30-year mortgage rate (APOR)', from: 'CFPB, each week' },
+    { series: 'apor_15y', name: '15-year mortgage rate (APOR)', from: 'CFPB, each week' },
+    { series: 'prime', name: 'Prime rate', from: 'Federal Reserve (H.15), each business day' },
+];
+
+//
+// what the rates card says under its table (#350): what its changes are in,
+// what each rate counts for, and whose they are -- and in place of its table,
+// where the listing gives none: the live version doesn't read them yet
+//
+export const RATES_NOTE = `Changes are in percentage points. A mortgage rate counts for its own week. The prime rate is posted at 4:15 PM the next business day, so a prediction made from 3:40 PM prices uses the prime rate from two business days back. ${RATES_CREDIT}`;
+export const NO_RATES = 'The version in charge doesn’t read the rates yet.';
+
+//
+// a rate's level in percent, '6.08%', and a change in percentage points, signed
+// with a true minus, '−0.13' or '+0.05', and '0.00' where it prints as none
+// (#350). A dash for either where the listing gives none
+//
+function rateLevel(level) {
+    return Number.isFinite(level) ? `${level.toFixed(2)}%` : '–';
+}
+
+function rateChange(change) {
+    if (!Number.isFinite(change)) {
+        return '–';
+    }
+
+    const size = Math.abs(change).toFixed(2);
+
+    if (Number(size) === 0) {
+        return size;
+    }
+
+    return `${change > 0 ? '+' : '−'}${size}`;
+}
+
+//
+// when a rate was known, as its row says it (#350): a mortgage rate's week,
+// 'Week of Nov 30', which it counts for, and the prime rate's day and when it
+// was posted, at 4:15 PM the next business day: 'Wed Dec 2’s rate,' over
+// 'posted Thu Dec 3 at 4:15 PM'. A dash where the listing gives no date
+//
+function rateKnown(series, date) {
+    if (!date) {
+        return { when: '–', sub: '' };
+    }
+
+    if (series === 'prime') {
+        return { when: `${nightName(date)}’s rate,`, sub: `posted ${nightName(nextBusinessDay(date))} at 4:15 PM` };
+    }
+
+    return { when: `Week of ${shortDay(date)}`, sub: 'counts for its own week' };
+}
+
+/**
+ * the rates a rates model's newest predictions read (#350), its page's card under
+ * the Against card: the day whose 3:40 PM prices they were made from, then a row
+ * for each rate, its level, its change over 1 and over 4 weeks, and when it was
+ * known, then what the changes are in, what each rate counts for, and whose they
+ * are. All from the listing's `rates` -- see worker/model/report.js. No picker
+ * moves it.
+ *
+ * Where the listing gives no rates, or none of the three, as while the version
+ * in charge doesn't read them, it says only so. Its title folds it, as every
+ * section of the page does.
+ */
+export function RatesCard({ rates = null }) {
+    const [folds, toggle] = useFolds('model-page');
+    const given = rates ? rates.rates : [];
+    const rows = RATE_ROWS
+        .map((row) => ({ ...row, rate: given.find((each) => each.series === row.series) }))
+        .filter((row) => row.rate);
+    const read = rows.length > 0;
+    const body = read
+        ? (
+            <>
+                <div className='model-rates-scroll'>
+                    <table className='model-rates-table'>
+                        <thead>
+                            <tr>
+                                <th scope='col' className='model-rates-name'>Rate</th>
+                                <th scope='col'>Level</th>
+                                <th scope='col'>Change over 1 week</th>
+                                <th scope='col'>Change over 4 weeks</th>
+                                <th scope='col' className='model-rates-when'>When it was known</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {rows.map((row) => {
+                                const known = rateKnown(row.series, row.rate.date);
+
+                                return (
+                                    <tr key={row.series}>
+                                        <th scope='row' className='model-rates-name'>
+                                            {row.name}
+                                            <span className='model-rates-sub'>{` ${row.from}`}</span>
+                                        </th>
+                                        <td>{rateLevel(row.rate.level)}</td>
+                                        <td>{rateChange(row.rate.change_1w)}</td>
+                                        <td>{rateChange(row.rate.change_4w)}</td>
+                                        <td className='model-rates-when'>
+                                            {known.when}
+                                            {known.sub ? <span className='model-rates-sub'>{` ${known.sub}`}</span> : null}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+                <p className='model-rates-note'>{RATES_NOTE}</p>
+            </>
+        ) : <p className='model-rates-none'>{NO_RATES}</p>;
+
+    return (
+        <section className='model-card model-rates' aria-labelledby='model-rates-title'>
+            <div className='model-card-head'>
+                <FoldTitle
+                    as='h5'
+                    id='model-rates-title'
+                    title='The rates it reads'
+                    folded={Boolean(folds.rates)}
+                    onFold={() => toggle('rates')}
+                />
+                {read && !folds.rates
+                    ? <p className='model-card-sub'>{`What its newest predictions read: those made from ${nightName(rates.day)}’s 3:40 PM prices.`}</p>
+                    : null}
+            </div>
+            {folds.rates ? null : body}
+        </section>
+    );
+}
+
+RatesCard.propTypes = {
+    rates: PropTypes.shape({
+        day: PropTypes.string.isRequired,
+        rates: PropTypes.arrayOf(PropTypes.shape({
+            series: PropTypes.string.isRequired,
+            level: PropTypes.number,
+            change_1w: PropTypes.number,
+            change_4w: PropTypes.number,
+            date: PropTypes.string,
+        })).isRequired,
+    }),
+};
+
+//
+// how a home-values model works, its page's last card (#350): when a month of
+// home values counts, when a new version is built and when it goes live, and
+// what its loss and the two simple guesses are
+//
+export const HOW_IT_WORKS = [
+    'A housing market month counts from the 20th of the next month: October 2026 from Nov 20, 2026. The first nightly run after that builds a new version from scratch. It goes live if, on the newest 3 months whose 1-month change is known, its 1-month loss beats both simple guesses’ and it doesn’t give every ZIP code the same prediction. It’s never taken down.',
+    'Loss is how far the predicted change was from the real one, averaged over the ZIP codes, as a log change: 0.0042 means off by about 0.42% of the home value. The simple guesses are no change (every ZIP code’s value stays the same) and last month’s change carried forward (each ZIP code keeps changing as it did last month, and over 3 months, 3 times that).',
+];
+
+/**
+ * how a home-values model works (#350), closing its page: a paragraph each of
+ * HOW_IT_WORKS. Its title folds it, as every section of the page does.
+ */
+export function HowItWorks() {
+    const [folds, toggle] = useFolds('model-page');
+
+    return (
+        <section className='model-card model-how' aria-labelledby='model-how-title'>
+            <div className='model-card-head'>
+                <FoldTitle
+                    as='h5'
+                    id='model-how-title'
+                    title='How it works'
+                    folded={Boolean(folds.how)}
+                    onFold={() => toggle('how')}
+                />
+            </div>
+            {folds.how ? null : HOW_IT_WORKS.map((text) => <p key={text} className='model-how-text'>{text}</p>)}
+        </section>
+    );
+}
+
+//
+// the two simple guesses a home-values model's loss is set beside (#350), by
+// their scores' names in its track record's rows -- see worker/model/report.js
+// -- and as a line names each: '▲ 0.0009 better than no change, 0.0051'
+//
+const GUESSES = [
+    { key: 'no_change', than: 'no change' },
+    { key: 'carried', than: 'carried forward' },
+];
+
+//
+// the month a home-values model's first published predictions were made with
+// (#350), which a hold with no result yet names: its track record's oldest, or
+// while none is scored, the month of the first night in its history whose
+// version went live. None before either is in, or before a version went live
+//
+function firstMonthOf(track, history) {
+    if (Array.isArray(track) && track.length) {
+        return track[0].month;
+    }
+
+    const first = Array.isArray(history) ? history.find((row) => row.went_live) : null;
+
+    return first ? first.month : null;
+}
+
+//
+// the line under a model's name: what its task predicts, in its task's own
+// sentence or from its name (#251), then what the model is
+//
+function ledeOf(task, model) {
+    return [
+        task ? task.description || `Predicts ${task.name.charAt(0).toLowerCase()}${task.name.slice(1)}.` : '',
+        model.description,
+    ].filter(Boolean).join(' ');
+}
+
 class ModelPage extends Component {
     static propTypes = {
         //
@@ -805,11 +1112,13 @@ class ModelPage extends Component {
         // as /model's lists are (#279), and the hold the page is on, and the way
         // to choose another: 1, 5 or 20 days, or from format 5 Combined (#300),
         // which a page without it reads as 1 day -- the store's, see
-        // redux/container/model.jsx
+        // redux/container/model.jsx. Or a home-values model's 1, 3 or 12
+        // months, '3m' (#350), which a daily model's page reads as its first
+        // hold, as a home-values model's page reads a hold of days as 1 month
         //
         scores: PropTypes.objectOf(PropTypes.string),
         onScore: PropTypes.func,
-        hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED])]),
+        hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED].concat(MONTH_HOLDS.map((each) => each.days)))]),
         onHold: PropTypes.func,
     }
 
@@ -835,6 +1144,9 @@ class ModelPage extends Component {
             // record, as the others are
             other: null,
             other_rows: undefined,
+            // a rates model's twin's record, the model without the rates, for
+            // the Against card (#350), as the others are
+            twin_rows: undefined,
             // whether the reader holds the model's alarm, which rings its bell:
             // not until their subscriptions arrive, and never signed out
             held: false,
@@ -855,6 +1167,7 @@ class ModelPage extends Component {
 
             if (listing && this.model(listing)) {
                 const days = averageDays(this.model(listing));
+                const twin = withoutRates(this.model(listing), listing.models);
 
                 ['history', 'track'].forEach((field) => {
                     loadReport(this.props.name, field === 'track' ? 'track-record' : field, days).then((rows) => {
@@ -863,6 +1176,19 @@ class ModelPage extends Component {
                         }
                     });
                 });
+
+                //
+                // a rates model's twin's track record, for the Against card
+                // (#350): asked for beside the model's own reports, as the
+                // track record's menu asks for another model's
+                //
+                if (twin) {
+                    this.loadTrack(twin.name, listing).then((rows) => {
+                        if (this.alive) {
+                            this.setState({ twin_rows: rows });
+                        }
+                    });
+                }
             }
         });
 
@@ -890,6 +1216,15 @@ class ModelPage extends Component {
     }
 
     //
+    // another model's track record, over the listing's average days: one picked
+    // from the track record's menu, and a rates model's twin's, for the Against
+    // card (#350), which is asked for as the menu asks
+    //
+    loadTrack(name, listing = this.state.listing) {
+        return loadReport(name, 'track-record', averageDays(listing));
+    }
+
+    //
     // another model picked from the track record's menu, or none. Its record is
     // asked for each time it is picked, and one that lands after another was
     // picked is let go
@@ -901,7 +1236,7 @@ class ModelPage extends Component {
             return;
         }
 
-        loadReport(name, 'track-record', averageDays(this.state.listing)).then((rows) => {
+        this.loadTrack(name).then((rows) => {
             if (this.alive && this.state.other === name) {
                 this.setState({ other_rows: rows });
             }
@@ -1240,6 +1575,15 @@ class ModelPage extends Component {
     }
 
     //
+    // the hold the track record is drawn on: the page's, where the record has
+    // its columns, and none otherwise (#279) -- and a rates model's Against
+    // card's, which follows both pickers as the track record does (#350)
+    //
+    trackHold(holds) {
+        return holdsOf(this.state.track).some((each) => each.days === holds.hold) ? holds.hold : null;
+    }
+
+    //
     // the track record's chart, or a line saying why there is none: no day
     // scored yet, or none on the hold picked (#279) -- an options model's
     // results are in a trading day after its sell day, and a stock model's on
@@ -1248,7 +1592,7 @@ class ModelPage extends Component {
     //
     trackRecord(model, task, score, holds) {
         const { history, track, other, other_rows } = this.state;
-        const hold = holdsOf(track).some((each) => each.days === holds.hold) ? holds.hold : null;
+        const hold = this.trackHold(holds);
 
         if (!track.length) {
             return <p className='model-status model-status-empty'>No days scored yet.</p>;
@@ -1279,6 +1623,271 @@ class ModelPage extends Component {
                 onOther={this.pickOther}
                 wentLive={Array.isArray(history) ? history.filter((row) => row.went_live).map((row) => row.day) : []}
             />
+        );
+    }
+
+    //
+    // a rates model's cards under its track record (#350), once its history says
+    // which nights' versions read the rates: how it did against its twin, the
+    // model without the rates, where the listing holds one and the track record
+    // is in, then the rates its newest predictions read. Neither for a history
+    // that says nothing of the rates, as every other model's doesn't
+    //
+    ratesCards(model, task, score, holds) {
+        const { history, listing, track, twin_rows } = this.state;
+        const twin = withoutRates(model, listing.models);
+
+        if (!readsRates(history)) {
+            return null;
+        }
+
+        return (
+            <>
+                {twin && Array.isArray(track)
+                    ? (
+                        <AgainstCard
+                            name={model.name}
+                            twin={twin.name}
+                            rows={track}
+                            twinRows={twin_rows}
+                            history={history}
+                            score={score}
+                            hold={this.trackHold(holds)}
+                            days={averageDays(model)}
+                            task={task}
+                        />
+                    ) : null}
+                <RatesCard rates={model.rates} />
+            </>
+        );
+    }
+
+    //
+    // the hold a home-values model's page is on (#350): the one picked, where it
+    // is one of its 1, 3 or 12 months -- with or without a result, as each of
+    // them can be picked -- and otherwise 1 month, as on a hold of days kept from
+    // a daily model's page
+    //
+    monthHold() {
+        return isMonthHold(this.props.hold) ? this.props.hold : MONTH_HOLDS[0].days;
+    }
+
+    //
+    // a home-values model's three figures on `hold` (#350), drawn as a daily
+    // model's are -- see summary -- in months: when its live version went live,
+    // a monthly retrain, made from which month of home values and trained on
+    // which months; its monthly retrains, judged on the 1-month hold; and its
+    // loss to 4 places on the hold, over its latest 12 scored months from the
+    // listing, beside each simple guess's over the same months, from the track
+    // record's newest month. A hold with no month scored yet says when its first
+    // result comes in. No loss parts, checks or fine-tune check, which it hasn't,
+    // and no place among its task's models, as nothing is compared with it
+    //
+    monthSummary(model, task, hold) {
+        const { history, track } = this.state;
+        const status = statusOf(model);
+        const live = liveFigure(model, history);
+        const line = liveLine(model, history);
+        const inCharge = status === 'live' || status === 'new';
+        const liveBox = inCharge ? { shortValue: shortDay(liveNight(model.live.since, history)) || live.value, sub: IN_CHARGE_SHORT } : {};
+        const went = `${model.attempts.went_live} of ${model.attempts.total}`;
+        const trained = trainedOn(model.live, true);
+
+        //
+        // the loss on the hold, and the better simple guess's, the listing's
+        // baseline, over the hold's latest 12 scored months, or those so far
+        //
+        const on = scoresOn(model, hold);
+        const value = scoreIn(on.score, DEFAULT_SCORE);
+        const stands = standing(betterBy(value, scoreIn(on.baseline, DEFAULT_SCORE), DEFAULT_SCORE), DEFAULT_SCORE, task);
+        const waiting = !on.days;
+        const months = averageDays(model);
+        const named = `${scoreOf(DEFAULT_SCORE).label}${namedHold(hold)}`;
+        let scoreName = named;
+
+        if (!waiting) {
+            scoreName = status !== 'retired' && on.days < months
+                ? `${named}, ${on.days} ${on.days === 1 ? 'month' : 'months'} so far`
+                : `${named}, last ${months} months`;
+        }
+
+        //
+        // how the loss stands against each simple guess's, after the list's
+        // arrow: '▲ 0.0009 better than no change, 0.0051', each guess's from the
+        // track record's newest month, where it is averaged over the same months.
+        // None while the record is on its way, or where it has no guess's scores
+        //
+        const newest = Array.isArray(track) && track.length ? track[track.length - 1] : null;
+        const guesses = waiting || !newest ? [] : GUESSES.map((guess) => {
+            const theirs = scoreIn(newest[`${guess.key}_average`], columnOf(DEFAULT_SCORE, hold));
+            const gap = betterBy(value, theirs, DEFAULT_SCORE);
+            const words = (
+                <>
+                    {gapWords(gap, DEFAULT_SCORE, ` than ${guess.than}`, `level with ${guess.than}`, task)}
+                    {`, ${formatScore(theirs, DEFAULT_SCORE, task)}`}
+                </>
+            );
+
+            return { key: guess.key, stands: standing(gap, DEFAULT_SCORE, task), words: gap === null ? null : words };
+        }).filter((guess) => guess.words);
+
+        //
+        // the lines under the figure: when the hold's first result comes in,
+        // where it has none, or how it stands against each guess. A phone says
+        // the score's name before them, or its figure where there is neither
+        //
+        const first = { key: 'first', stands: 'level', words: firstMonthLine(hold, firstMonthOf(track, history)) };
+        let lines = guesses;
+
+        if (waiting) {
+            lines = [first];
+        } else if (!guesses.length) {
+            lines = [{ key: 'value', stands: stands, words: formatScore(value, DEFAULT_SCORE, task) }];
+        }
+
+        const scoreRows = [
+            { key: 'days', name: 'Scored months on this hold', value: on.days ? String(on.days) : 'none yet' },
+            { key: 'in', name: 'Each result comes in', value: resultLag(task, hold) },
+        ];
+
+        return (
+            <section className='model-summary' aria-label='Summary'>
+                <div className='model-summary-cards'>
+                    <div className='model-stat'>
+                        <div className='model-stat-head'>
+                            <span className='model-stat-label'>Live version</span>
+                            <span className='model-stat-value'>{live.value}</span>
+                            {inCharge ? <span className='model-stat-detail'>{IN_CHARGE}</span> : null}
+                            {line ? <span className='model-stat-detail'>{line}</span> : null}
+                        </div>
+                        <CardRows rows={monthLiveRows(model, history)} />
+                    </div>
+                    <div className='model-stat'>
+                        <div className='model-stat-head'>
+                            <span className='model-stat-label'>Attempts that went live</span>
+                            <span className='model-stat-value'>{went}</span>
+                            <span className='model-stat-detail'>{MONTH_ATTEMPTS_LINE}</span>
+                        </div>
+                        <CardRows rows={attemptRows(history, MONTH_HOLDS[0].days)}>
+                            {Array.isArray(history) && history.length ? <p className='model-stat-note'>{MONTH_ATTEMPTS_NOTE}</p> : null}
+                        </CardRows>
+                    </div>
+                    <div className='model-stat'>
+                        <div className='model-stat-head'>
+                            <InfoNote note={noteOf(DEFAULT_SCORE, task, hold)} className='model-stat-label model-noted'>{scoreName}</InfoNote>
+                            <span className='model-stat-value'>{formatScore(value, DEFAULT_SCORE, task)}</span>
+                            {(waiting ? [first] : guesses).map((each) => (
+                                <span key={each.key} className={`model-stat-detail model-gap-${each.stands}`}>{each.words}</span>
+                            ))}
+                            <span className='model-stat-scored'>{SCORED_LINE}</span>
+                        </div>
+                        <CardRows rows={scoreRows} />
+                    </div>
+                </div>
+                <div className='model-summary-boxes'>
+                    <FigureBoxes
+                        figures={[
+                            {
+                                key: 'live',
+                                label: 'Live version',
+                                note: sentence(live.detail),
+                                value: live.value,
+                                ...liveBox,
+                            },
+                            {
+                                key: 'went',
+                                label: 'Attempts that went live',
+                                short: 'Went live',
+                                note: MONTH_WENT_NOTE,
+                                value: went,
+                                tone: 'total',
+                            },
+                            {
+                                key: 'score',
+                                label: scoreName,
+                                short: `${scoreOf(DEFAULT_SCORE).label}, ${holdLabel(hold).toLowerCase()}`,
+                                note: noteOf(DEFAULT_SCORE, task, hold),
+                                value: formatScore(value, DEFAULT_SCORE, task),
+                                tone: { better: 'good', worse: 'bad' }[stands],
+                            },
+                        ]}
+                    />
+                    <div className='model-summary-details'>
+                        {lines.map((each, at) => (
+                            <p key={each.key} className={`model-score-line model-gap-${each.stands}`}>
+                                {waiting || at ? null : `${scoreName}: `}
+                                {each.words}
+                            </p>
+                        ))}
+                        <p className='model-score-scored'>{SCORED_LINE}</p>
+                        {trained
+                            ? (
+                                <p className='model-trained-line'>
+                                    <span className='model-trained-name'>Trained on</span>
+                                    <span className='model-trained-value'>{trained}</span>
+                                </p>
+                            ) : null}
+                    </div>
+                </div>
+            </section>
+        );
+    }
+
+    //
+    // a home-values model's track record, by month, on the hold picked (#350) --
+    // see track-chart.jsx's MonthTrackChart -- or where no month is scored on it
+    // yet, when its first result comes in, under a title naming the hold
+    //
+    monthRecord(model, task, hold) {
+        const { history, track } = this.state;
+
+        if (!track.some((row) => scoreIn(row.score, columnOf(DEFAULT_SCORE, hold)) !== null)) {
+            return <TrackNone title={trackTitle(DEFAULT_SCORE, hold)} message={firstMonthLine(hold, firstMonthOf(track, history))} />;
+        }
+
+        return <MonthTrackChart name={model.name} rows={track} hold={hold} history={history} task={task} />;
+    }
+
+    //
+    // tables-housing's page, a home-values model's (#350) -- see the top of this
+    // file -- in a daily model's order, in months, under its name a tag naming
+    // its task, and under its description, the housing market credited and a
+    // link to each ZIP code's predictions -- a space between them, so they read
+    // apart where the stylesheet's gap doesn't, as in copied text. `task` stands
+    // in for a task the listing doesn't name, so its loss is still to 4 places
+    // and its notes its own
+    //
+    monthPage(model, listed) {
+        const { onHold } = this.props;
+        const { history, track } = this.state;
+        const task = listed || { id: model.task };
+        const hold = this.monthHold();
+
+        return (
+            <>
+                <div className='model-intro'>
+                    <div className='model-heading'>
+                        <h4>{model.name}</h4>
+                        <StatusPill model={model} />
+                        {listed ? <span className='model-pill model-pill-task'>{listed.name}</span> : null}
+                        <AlarmBell model={model} held={this.state.held} />
+                    </div>
+                    <span className='model-lede'>{ledeOf(listed, model)}</span>
+                    <p className='model-intro-links'>
+                        <span className='model-intro-credit'>{HOUSING_CREDIT}</span>
+                        {' '}
+                        <Link to={`/model/${encodeURIComponent(model.name)}/zips`}>See each ZIP code’s predictions, for signed-in readers &rsaquo;</Link>
+                    </p>
+                </div>
+                <div className='model-controls'>
+                    <HoldPicker hold={hold} onHold={onHold} holds={MONTH_HOLDS} note={holdNote(task)} />
+                </div>
+                <p className='model-hold-line'>{holdLine(task, hold)}</p>
+                {this.monthSummary(model, task, hold)}
+                {this.report(history, 'monthly retrains', MONTH_ATTEMPTS_CARD, () => <AttemptsByMonth rows={history} task={task} />)}
+                {this.report(track, 'track record', TRACK_CARD, () => this.monthRecord(model, task, hold))}
+                <HowItWorks />
+            </>
         );
     }
 
@@ -1331,6 +1940,11 @@ class ModelPage extends Component {
         }
 
         const task = listing.tasks.find((each) => each.id === model.task);
+
+        if (inMonths(model)) {
+            return this.monthPage(model, task);
+        }
+
         const holds = this.holds(model, task);
 
         //
@@ -1357,12 +1971,7 @@ class ModelPage extends Component {
                         <StatusPill model={model} />
                         <AlarmBell model={model} held={this.state.held} />
                     </div>
-                    <span className='model-lede'>
-                        {[
-                            task ? task.description || `Predicts ${task.name.charAt(0).toLowerCase()}${task.name.slice(1)}.` : '',
-                            model.description,
-                        ].filter(Boolean).join(' ')}
-                    </span>
+                    <span className='model-lede'>{ledeOf(task, model)}</span>
                 </div>
                 <div className='model-controls'>
                     <ScorePicker
@@ -1380,6 +1989,7 @@ class ModelPage extends Component {
                     ? <AttemptsChart rows={history} score={score} held={this.held(model, task)} />
                     : <p className='model-status model-status-empty'>No nightly attempts yet.</p>))}
                 {this.report(track, 'track record', TRACK_CARD, () => this.trackRecord(model, task, score, holds))}
+                {this.ratesCards(model, task, score, holds)}
                 {stock && listed ? <WhenCard rows={whenRows(task, model, track, newYorkToday())} /> : null}
             </>
         );

@@ -4,7 +4,8 @@
  * its axis runs (#300), how a part of loss stands, a panel's day and how it is
  * chosen, a chart's popup and which chart shows it (#300), a chart's values'
  * axis (#300), a chart's table, and a chart's title that folds it, with the
- * folds it keeps.
+ * folds it keeps. From #350, a home-values model's months in the hold picker,
+ * handed up as '3m', its gaps to 4 places, and its pill's months.
  */
 
 import React from 'react';
@@ -234,6 +235,65 @@ describe('HoldPicker (#279)', () => {
             expect(nameOf().querySelector('svg')).toBeNull();
         });
     });
+
+    describe('a home-values model\'s months (#350)', () => {
+        const MONTHS = [
+            { days: '1m', label: '1 month' },
+            { days: '3m', label: '3 months' },
+            { days: '12m', label: '12 months' },
+        ];
+
+        it('offers its 1, 3 and 12 months as buttons and in a phone\'s menu, the one shown pressed', () => {
+            render(<HoldPicker hold='3m' onHold={() => {}} holds={MONTHS} />);
+
+            const buttons = within(screen.getByRole('group', { name: 'Hold' })).getAllByRole('button');
+
+            expect(buttons.map((button) => button.textContent)).toEqual(['1 month', '3 months', '12 months']);
+            expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+            expect(screen.getByRole('combobox', { name: 'Hold' })).toHaveValue('3m');
+        });
+
+        it('hands a month hold up as its key, a string, from a button or a phone\'s menu', async () => {
+            const onHold = jest.fn();
+
+            render(<HoldPicker hold='1m' onHold={onHold} holds={MONTHS} />);
+
+            await userEvent.click(screen.getByRole('button', { name: '3 months' }));
+            expect(onHold).toHaveBeenLastCalledWith('3m');
+
+            await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Hold' }), '12m');
+            expect(onHold).toHaveBeenLastCalledWith('12m');
+
+            await userEvent.click(screen.getByRole('button', { name: '1 month' }));
+            expect(onHold).toHaveBeenLastCalledWith('1m');
+        });
+
+        it('grays out a month hold it is handed as having no result yet', () => {
+            render(<HoldPicker hold='1m' onHold={() => {}} holds={MONTHS} disabled={['12m']} />);
+
+            const buttons = within(screen.getByRole('group', { name: 'Hold' })).getAllByRole('button');
+            const options = [...document.querySelectorAll('.model-score-menu option')];
+
+            expect(buttons.map((button) => button.disabled)).toEqual([false, false, true]);
+            expect(options.map((option) => option.disabled)).toEqual([false, false, true]);
+        });
+
+        it('still hands up a hold of days as its number, and Combined by its name, beside them', async () => {
+            const onHold = jest.fn();
+            const holds = [{ days: 5, label: '5 days' }, { days: 'combined', label: 'Combined' }].concat(MONTHS);
+
+            render(<HoldPicker hold={5} onHold={onHold} holds={holds} />);
+
+            await userEvent.click(screen.getByRole('button', { name: 'Combined' }));
+            expect(onHold).toHaveBeenLastCalledWith('combined');
+
+            await userEvent.click(screen.getByRole('button', { name: '12 months' }));
+            expect(onHold).toHaveBeenLastCalledWith('12m');
+
+            await userEvent.click(screen.getByRole('button', { name: '5 days' }));
+            expect(onHold).toHaveBeenLastCalledWith(5);
+        });
+    });
 });
 
 describe('gapWords (#274, #300)', () => {
@@ -254,6 +314,17 @@ describe('gapWords (#274, #300)', () => {
 
     it('says nothing where there is no gap', () => {
         expect(words(null, 'loss')).toBeEmptyDOMElement();
+    });
+
+    it('prints a home-values task\'s or model\'s loss gap to 4 places, and calls 0.0002 apart better, not level (#350)', () => {
+        const HOUSING = { id: 'home-values', name: 'Home values', scores: ['loss'] };
+
+        expect(words(0.0009, 'loss', ' than no change', 'level with no change', HOUSING)).toHaveTextContent(/^▲ 0\.0009 better than no change$/);
+        expect(words(0.0002, 'loss', ' than carried forward', 'level with carried forward', HOUSING))
+            .toHaveTextContent(/^▲ 0\.0002 better than carried forward$/);
+        expect(words(-0.0003, 'loss', '', 'level', modelOf({ task: 'home-values' }))).toHaveTextContent(/^▼ 0\.0003 worse$/);
+        expect(words(0.00004, 'loss', '', 'level with no change', HOUSING)).toHaveTextContent(/^level with no change$/);
+        expect(words(0.0002, 'loss', '', 'level')).toHaveTextContent(/^level$/);
     });
 });
 
@@ -320,6 +391,16 @@ describe('StatusPill', () => {
         [downModelOf(), 'Behind baseline', 'model-pill-down'],
         [downModelOf({ retired: '2026-10-20' }), 'Retired', 'model-pill-retired'],
     ])('says a model\'s status', (model, said, kind) => {
+        render(<StatusPill model={model} />);
+
+        expect(screen.getByText(said)).toHaveClass('model-pill', kind);
+    });
+
+    it.each([
+        [modelOf({ name: 'tables-housing', task: 'home-values', scored_days: 5, average_days: 12 }), 'New · month 5 of 12', 'model-pill-new'],
+        [modelOf({ name: 'tables-housing', task: 'home-values', scored_days: 0, average_days: 12 }), 'New', 'model-pill-new'],
+        [modelOf({ name: 'tables-housing', task: 'home-values', scored_days: 12, average_days: 12 }), 'Live', 'model-pill-live'],
+    ])('says a home-values model\'s months, as New counts them (#350)', (model, said, kind) => {
         render(<StatusPill model={model} />);
 
         expect(screen.getByText(said)).toHaveClass('model-pill', kind);

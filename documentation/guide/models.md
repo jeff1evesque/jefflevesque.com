@@ -1,6 +1,7 @@
 # Models
 
-Each night the site's models predict how S&P 500 stocks and their options will do.
+Each night the site's models predict how S&P 500 stocks and their options will do. Once a
+month, tables-housing predicts how each ZIP code's home value will change.
 [/model](https://www.jefflevesque.com/model) shows how well they do it.
 
 ## The stock models
@@ -73,10 +74,40 @@ own, for signed-in readers.
 hold, call or put, about as far in or out of the money, and a similar time to expiry.
 For the top 10, what 10 random options made.
 
+## The rates models
+
+tables-gnn-rates is the stock model tables-gnn plus three rates: the 30-year and 15-year
+mortgage rates and the prime rate. tables-options-rates is the options model
+tables-options plus the same three. Each rate comes as its level, its change over 1 week
+and its change over 4 weeks. Predictions use the prime rate from two business days back.
+
+A rates model's version reads the rates only after a full retrain whose training days
+include at least 5 days that have them. Until then it predicts without them.
+
+A rates model's page shows how it did against the model without the rates, how each
+night's new version scored with and without them, and the rates it reads.
+
+## The home values model
+
+Once a month, tables-housing predicts how much each ZIP code's home value will change.
+Its predictions for each ZIP code are on a page of their own, for signed-in readers.
+
+**Its holds:** 1, 3 and 12 months, each starting from the housing market's home values
+for a month. A housing market month counts from the 20th of the next month: October 2026
+from Nov 20, 2026. A hold is graded once its last month counts.
+
 ## What they read
 
 Each night they read the day's [knowledge graph](https://www.jefflevesque.com/graph),
 built from the [data this site collects](https://www.jefflevesque.com/stream).
+
+tables-housing reads the housing market's numbers and the rates from the data this site
+collects, not the knowledge graph the other models read.
+
+**Credits:**
+
+- Home values: housing market
+- Mortgage rates: the CFPB. Prime rate: the Federal Reserve.
 
 ## How they're graded, and the baseline
 
@@ -102,6 +133,11 @@ average, it didn't learn anything useful from the data. Here it didn't: lower is
 and 1.712 is worse than 1.648. These are tables-gnn's real numbers from Oct 21, 2026.
 
 On /model, ▲ beside a score means the model beat the baseline, and ▼ means it didn't.
+
+**tables-housing's loss:** how far the predicted change was from the real one, averaged
+over the ZIP codes, as a log change. 0.0042 means off by about 0.42% of the home value.
+Lower is better. It's set beside two simple guesses: no change, and last month's change
+carried forward.
 
 ## How a new version is trained
 
@@ -136,6 +172,13 @@ The next night's update starts from the live version as it was before its fine-t
 fine-tune learned days the next night tests on, and a version is never tested on days it
 learned.
 
+**Monthly retrain:** tables-housing gets a new version once a month, built from scratch
+on the first nightly run after a new housing market month counts. It's never fine-tuned.
+It goes live if, on its 3 test months, its 1-month loss beats both simple guesses and it
+doesn't give every ZIP code the same prediction. For its first version, made from October
+2026's values, the 1-month hold trains on Apr 2016 – Mar 2026, validates on Apr–Jun 2026,
+and is tested on Jul–Sep 2026.
+
 ## When a model is taken down
 
 Every night the trainer checks each model against its baseline, looking back three ways:
@@ -155,7 +198,12 @@ A live version is also taken down if it went live without beating its baseline, 
 track record shows nothing better than the baseline. A model's page says which of these
 took it down.
 
+tables-housing is never taken down, because these checks count trading days.
+
 ## New models
 
 A model is New until it has 20 graded days, and its pill counts them: "New · day 5 of
 20". Until then its scores are averages of the days it has, so they can swing a lot.
+
+tables-housing is New until it has 12 graded months, and its pill counts them: "New ·
+month 5 of 12".

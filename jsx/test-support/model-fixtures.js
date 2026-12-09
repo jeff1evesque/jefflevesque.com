@@ -6,6 +6,12 @@
  * Note: days are weekdays from 2026-09-01, as a model is scored on trading days
  *       alone. Every builder is plain data, so a test can change one field of
  *       what it is handed and leave the rest as they are.
+ *
+ * Note: format 12's builders (#350) give the csv a report is read from beside
+ *       what the worker reads from it, both built from the same cells, so a
+ *       test of the worker and a test of a page see the same numbers. The rates
+ *       models' nights are trading days, Thanksgiving left out, and
+ *       tables-housing's reports go by month, each written as its first day.
  */
 
 export const TASKS = [
@@ -728,6 +734,1269 @@ export function picksOf(holds = [1, 5, 20], count = 10, ticker = null) {
             gain_high: 0.8,
         };
     }));
+}
+
+//
+// a weekday the market was closed (#350): Thanksgiving, 2026. The rates
+// models' nights are trading days, so the night before Fri Nov 27's is Wed
+// Nov 25's
+//
+const CLOSED = ['2026-11-26'];
+
+//
+// the `count` trading days up to and including `last`, oldest first: the
+// weekdays the market was open (#350)
+//
+function tradingDays(count, last) {
+    const days = [];
+    const at = new Date(`${last}T12:00:00Z`);
+
+    while (days.length < count) {
+        const day = at.toISOString().slice(0, 10);
+
+        if (at.getUTCDay() !== 0 && at.getUTCDay() !== 6 && !CLOSED.includes(day)) {
+            days.unshift(day);
+        }
+
+        at.setUTCDate(at.getUTCDate() - 1);
+    }
+
+    return days;
+}
+
+//
+// a number to 4 places (#350), so a made-up score is written to a csv as the
+// trainer writes one, 0.529 rather than 0.5290000000000001
+//
+function fixed(value) {
+    return Number(value.toFixed(4));
+}
+
+//
+// an attempt's name (#350), as a history's `attempt` column and a track
+// record's `version` give it: its night and the model's, such as
+// '20261120_tables-gnn-rates'
+//
+function attemptName(day, name) {
+    return `${day.replace(/-/g, '')}_${name}`;
+}
+
+//
+// a csv cell's text (#350): empty for null, and a number as String writes it,
+// which reads back as the same number
+//
+function textIn(value) {
+    return value === null || value === undefined ? '' : String(value);
+}
+
+//
+// a csv cell as a csv writer writes it (#350): quoted where it holds a comma
+// or a quote, each quote inside it doubled
+//
+function csvCell(text) {
+    return /[",]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+//
+// a csv under a header of `columns`, a line for each of `rows`, each row its
+// cells' text by column (#350)
+//
+function csvOf(columns, rows) {
+    return [columns.join(',')]
+        .concat(rows.map((row) => columns.map((column) => csvCell(row[column])).join(',')))
+        .join('\n');
+}
+
+//
+// a csv cell's number as the worker reads it (#350): null for an empty cell,
+// or a column the row does not have, never 0
+//
+function numberIn(text) {
+    return text === '' || text === undefined ? null : Number(text);
+}
+
+//
+// a cell that says yes or no, as the worker reads went_live and a rates
+// model's `rates` (#350): true or false, or null for an empty cell
+//
+function flagIn(text) {
+    if (text === 'true') {
+        return true;
+    }
+
+    return text === 'false' ? false : null;
+}
+
+//
+// the scores the worker reads off a row's cells under `prefix` (#350): the
+// four and loss's three parts, each null for an empty cell or a column the
+// row does not have, and each of the rest these reports give only where the
+// row has its column -- an options model's own and the top 10's, and a
+// home-values model's 3 and 12-month losses
+//
+const READ_SCORES = ['loss', 'auc_up', 'auc_beats', 'acc_up', 'up_log_loss', 'beats_log_loss', 'move_pinball'];
+const MORE_SCORES = ['profit_auc', 'top10_gain', 'top10_wins', 'loss_3m', 'loss_12m'];
+
+function scoresIn(cells, prefix) {
+    const scores = {};
+
+    READ_SCORES.forEach((name) => {
+        scores[name] = numberIn(cells[prefix + name]);
+    });
+
+    MORE_SCORES.filter((name) => (prefix + name) in cells).forEach((name) => {
+        scores[name] = numberIn(cells[prefix + name]);
+    });
+
+    return scores;
+}
+
+//
+// a history's rows as the worker reads them from `cells`, each night's csv
+// cells by column (#350): every night's kind, times, days and scores, as
+// today, and beside them each column the night has -- `version`, the
+// attempt's name, `reason`, a rates model's `rates` and `no_rates`, a
+// home-values model's months, ZIP counts and simple guesses. `from`,
+// `from_tuned` and `charge` come from the nights before it, as the worker
+// works them out.
+//
+// Note: every night here starts after 5 AM UTC, so its day in New York, the
+//       morning its test ran, is the day its start is written with
+//
+function historyRowsOf(cells) {
+    let tookOver = null;
+
+    return cells.map((cell) => {
+        const listed = (name) => (cell[name] ? cell[name].split(' ').sort() : []);
+        const night = {
+            day: cell.day,
+            kind: cell.kind,
+            went_live: flagIn(cell.went_live) === true,
+            trained_again: null,
+            started: cell.started,
+            tested: cell.started.slice(0, 10),
+            held_out_days: listed('held_out_days'),
+            training_days: numberIn(cell.training_days),
+            studied_days: [],
+            stopping_days: [],
+            skipped_days: [],
+            pending_days: [],
+            unpicked_days: [],
+            trained_again_days: [],
+            training_seconds: numberIn(cell.training_seconds),
+            total_seconds: numberIn(cell.total_seconds),
+            trained_again_seconds: null,
+            attempt: scoresIn(cell, 'attempt_'),
+            live: scoresIn(cell, 'live_'),
+            baseline: scoresIn(cell, 'baseline_'),
+            version: cell.attempt || null,
+            reason: cell.reason || null,
+        };
+
+        if ('rates' in cell) {
+            night.rates = flagIn(cell.rates);
+        }
+
+        if ('month' in cell) {
+            Object.assign(night, {
+                month: cell.month,
+                held_out_months: listed('held_out_months'),
+                training_months: numberIn(cell.training_months),
+                studied_months: listed('studied_months'),
+                stopping_months: listed('stopping_months'),
+                zips: numberIn(cell.zips),
+                zips_3m: numberIn(cell.zips_3m),
+                zips_12m: numberIn(cell.zips_12m),
+            });
+        }
+
+        ['no_rates', 'no_change', 'carried'].filter((set) => `${set}_loss` in cell).forEach((set) => {
+            night[set] = scoresIn(cell, `${set}_`);
+        });
+
+        night.from = night.kind === 'nightly' ? tookOver : null;
+        night.from_tuned = false;
+        night.charge = tookOver;
+
+        if (night.went_live) {
+            tookOver = night.tested;
+        }
+
+        return night;
+    });
+}
+
+//
+// a record's averages as the worker works them out (#350): each of `sets`'
+// over the latest `window` rows -- the model's own as `average`, the rest as
+// `<set>_average` -- and each hold's columns, those ending in one of `ends`,
+// over the hold's own latest `window` rows that have its result, with
+// `hold_days` saying how many each hold's take in
+//
+function averagedOver(rows, window, sets, ends) {
+    const named = (set) => (set === 'score' ? 'average' : `${set}_average`);
+
+    rows.forEach((row, at) => {
+        const recent = rows.slice(Math.max(0, at - window + 1), at + 1);
+
+        row.days = recent.length;
+
+        sets.forEach((set) => {
+            row[named(set)] = meanOf(recent, set);
+        });
+
+        row.hold_days = {};
+
+        ends.forEach((end) => {
+            const has = (each) => Object.keys(each.score).some((name) => name.endsWith(end) && each.score[name] !== null);
+            const scored = rows.slice(0, at + 1).filter(has).slice(-window);
+
+            sets.forEach((set) => {
+                const average = row[named(set)];
+
+                Object.keys(average).filter((name) => name.endsWith(end)).forEach((name) => {
+                    const values = scored.map((each) => each[set][name]).filter((value) => value !== null);
+
+                    average[name] = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+                });
+            });
+
+            row.hold_days[end.slice(1)] = scored.length;
+        });
+    });
+
+    return rows;
+}
+
+/**
+ * the stock task as format 12's listing names it (#350): Stock moves, under
+ * the id the trainer gives it. The listing sorts its tasks by id, so Home
+ * values comes before it -- see format12ListingOf.
+ */
+export const STOCK_TASK = {
+    id: 'next-day-move',
+    name: 'Stock moves',
+    description: 'Each S&P 500 stock’s move from 9:40 AM on the next trading day to 3:40 PM that day, or 5 or 20 trading days later, scored once the last day’s prices are in.',
+    scores: STOCK_SCORES.slice(),
+};
+
+/**
+ * format 12's task of home values (#350), as the worker hands it: Home values,
+ * scored on loss alone. Its model counts months where the others count days.
+ */
+export const HOUSING_TASK = {
+    id: 'home-values',
+    name: 'Home values',
+    description: 'Each ZIP code’s change in home value over the next 1, 3 and 12 months, predicted once a new month of home values is posted, scored once those months are in.',
+    scores: ['loss'],
+};
+
+/**
+ * the rates a rates model's newest predictions read, as the worker hands a
+ * format 12 listing's (#350): those made from Fri Dec 4's 3:40 PM prices. The
+ * 30-year mortgage rate, 6.08%, down 0.04 over a week and 0.13 over 4, and
+ * the 15-year, 5.41%, down 0.03 and 0.10, are each the week of Mon Nov 30's;
+ * the prime rate, 6.50% and unchanged, is Wed Dec 2's.
+ */
+export const RATES = {
+    day: '2026-12-04',
+    rates: [
+        { series: 'apor_30y', level: 6.08, change_1w: -0.04, change_4w: -0.13, date: '2026-11-30' },
+        { series: 'apor_15y', level: 5.41, change_1w: -0.03, change_4w: -0.1, date: '2026-11-30' },
+        { series: 'prime', level: 6.5, change_1w: 0, change_4w: 0, date: '2026-12-02' },
+    ],
+};
+
+//
+// a copy of RATES, so a case that changes one model's leaves the rest's
+//
+function ratesCopy() {
+    return { day: RATES.day, rates: RATES.rates.map((rate) => ({ ...rate })) };
+}
+
+//
+// each rates model's last 10 nights, made up (#350), oldest first, Fri Nov 20
+// to Fri Dec 4: the new version's loss with the rates and with them hidden,
+// the version in charge's and the baseline's, all on the night's 3 test days,
+// how long it trained and then scored, in seconds, and the time its run
+// started, in UTC, the next morning. With the rates, tables-gnn-rates' new
+// versions did better on 6 nights and worse on 4; tables-options-rates' did
+// better on 4, worse on 5 and the same on Fri Nov 27
+//
+const RATES_NIGHTS = {
+    'tables-gnn-rates': [
+        [1.631, 1.638, 1.64, 1.645, 15, 6, '09:40'],
+        [1.652, 1.649, 1.65, 1.656, 8, 5, '09:40'],
+        [1.668, 1.674, 1.666, 1.663, 7, 5, '09:40'],
+        [1.659, 1.662, 1.661, 1.667, 9, 5, '09:40'],
+        [1.627, 1.626, 1.633, 1.639, 16, 6, '09:40'],
+        [1.644, 1.651, 1.647, 1.652, 8, 5, '09:40'],
+        [1.671, 1.668, 1.672, 1.669, 6, 5, '09:40'],
+        [1.638, 1.643, 1.641, 1.65, 8, 5, '09:40'],
+        [1.646, 1.65, 1.644, 1.651, 7, 5, '09:40'],
+        [1.649, 1.647, 1.644, 1.647, 14, 6, '09:40'],
+    ],
+    'tables-options-rates': [
+        [1.204, 1.209, 1.198, 1.231, 498, 61, '09:58'],
+        [1.196, 1.193, 1.204, 1.229, 176, 52, '09:36'],
+        [1.241, 1.238, 1.199, 1.233, 211, 55, '09:41'],
+        [1.188, 1.195, 1.196, 1.226, 164, 50, '09:29'],
+        [1.183, 1.183, 1.19, 1.224, 541, 63, '10:06'],
+        [1.191, 1.189, 1.187, 1.227, 188, 53, '09:38'],
+        [1.186, 1.192, 1.191, 1.23, 159, 51, '09:33'],
+        [1.235, 1.229, 1.188, 1.232, 223, 56, '09:44'],
+        [1.19, 1.188, 1.193, 1.228, 171, 52, '09:35'],
+        [1.179, 1.186, 1.19, 1.225, 512, 64, '10:02'],
+    ],
+};
+
+//
+// what each rates model scores, from a loss (#350): tables-gnn-rates the stock
+// scores, each better as loss is, and its top 10's; tables-options-rates the
+// options scores alike. `hidden` are the scores its history gives again with
+// the rates hidden, `twin` the listed model it is without the rates, and
+// `base` its twin's loss in its track record, before each day's difference
+//
+const RATES_MODELS = {
+    'tables-gnn-rates': {
+        twin: 'tables-gnn',
+        hidden: ['loss', 'auc_up', 'auc_beats', 'acc_up'],
+        base: 1.64,
+        scores: (loss) => ({ loss: loss, auc_up: fixed(2.16 - loss), auc_beats: fixed(2.13 - loss), acc_up: fixed(2.14 - loss), top10_gain: 0.0012, top10_wins: 5.5 }),
+        baseline: (loss) => ({ loss: loss, auc_up: 0.5, auc_beats: 0.5, acc_up: 0.52, top10_gain: 0.0003, top10_wins: 5.1 }),
+    },
+    'tables-options-rates': {
+        twin: 'tables-options',
+        hidden: ['loss', 'profit_auc', 'top10_gain', 'top10_wins'],
+        base: 0.84,
+        scores: (loss) => ({ loss: loss, profit_auc: fixed(1.75 - loss), top10_gain: fixed((1.24 - loss) / 2), top10_wins: fixed(5 + (1.24 - loss) * 40) }),
+        baseline: (loss) => ({ loss: loss, profit_auc: 0.5, top10_gain: -0.042, top10_wins: 4.1 }),
+    },
+};
+
+//
+// a rates model's nights as its history's csv cells (#350) -- see
+// ratesHistoryOf -- and the columns they come under: `columns` false leaves
+// out `rates` and the `no_rates_` scores, as a history before format 12 does
+//
+function ratesNightCells({ name = 'tables-gnn-rates', before = 4, reading = 10, columns = true } = {}) {
+    const model = RATES_MODELS[name];
+    const scored = Object.keys(model.scores(1));
+    const days = tradingDays(before + reading, '2026-12-04');
+    const header = ['day', 'kind', 'went_live', 'reason', 'attempt']
+        .concat(columns ? ['rates'] : [])
+        .concat(['held_out_days', 'training_days', 'started', 'training_seconds', 'total_seconds'])
+        .concat(['attempt_', 'live_', 'baseline_'].flatMap((set) => scored.map((score) => set + score)))
+        .concat(columns ? model.hidden.map((score) => `no_rates_${score}`) : []);
+
+    const rows = days.map((day, at) => {
+        const [withRates, without, live, baseline, training, scoring, clock] = RATES_NIGHTS[name][(((at - days.length) % 10) + 10) % 10];
+        const first = at === 0;
+        const reads = at >= before;
+        const went = first || withRates < baseline;
+        const weekly = first || at === before || new Date(`${day}T12:00:00Z`).getUTCDay() === 5;
+        const cells = {
+            day: day,
+            kind: weekly ? 'weekly' : 'nightly',
+            went_live: String(went),
+            reason: first ? 'first' : (went ? 'ahead_of_baseline' : 'behind_baseline'),
+            attempt: attemptName(day, name),
+            held_out_days: tradingDays(6, day).slice(0, 3).join(' '),
+            training_days: String(7 + at),
+            started: `${dayAfter(day)}T${clock}:00+00:00`,
+            training_seconds: String(training),
+            total_seconds: String(training + scoring),
+        };
+        const write = (set, scores) => scored.forEach((score) => {
+            cells[set + score] = scores ? textIn(scores[score]) : '';
+        });
+
+        write('attempt_', model.scores(withRates));
+        write('live_', first ? null : model.scores(live));
+        write('baseline_', model.baseline(baseline));
+
+        if (columns) {
+            cells.rates = String(reads);
+            model.hidden.forEach((score) => {
+                cells[`no_rates_${score}`] = reads ? textIn(model.scores(without)[score]) : '';
+            });
+        }
+
+        return cells;
+    });
+
+    return { header: header, rows: rows };
+}
+
+/**
+ * a rates model's history (#350), as the worker hands it from a format 12
+ * report: `before` nights whose new version did not read the rates, then
+ * `reading` nights whose did, up to Fri Dec 4, each a trading day. The last
+ * 10 nights are Fri Nov 20 to Fri Dec 4, made up. `name` is
+ * 'tables-gnn-rates' or 'tables-options-rates', and `columns` false leaves out
+ * `rates` and `no_rates`, as a history before format 12 does.
+ *
+ * Each night's `version` names its new version, '20261120_tables-gnn-rates',
+ * and `rates` says whether it read the rates. A night that did not has
+ * `no_rates` with every score null. The first night is the model's first
+ * version, `reason` 'first', which went live with no version in charge to
+ * test against. It and the first night reading the rates are weekly retrains,
+ * as is every Friday's; the rest are nightly updates. Every other night went
+ * live where its new version beat the baseline, 'ahead_of_baseline', and was
+ * kept back otherwise, 'behind_baseline'.
+ *
+ * By default, Mon Nov 16 to Thu Nov 19 do not read the rates and Fri Nov 20 to
+ * Fri Dec 4 do. On loss, tables-gnn-rates' rates helped on 6 of those 10
+ * nights and hurt on 4 -- tested both ways, 1.631 and 1.638 on Fri Nov 20 --
+ * and 10 of its 14 nights went live, the newest Thu Dec 3's; Thu Nov 19, Tue
+ * Nov 24, Tue Dec 1 and Fri Dec 4 were kept back. tables-options-rates'
+ * helped on 4, hurt on 5 and made no difference on Fri Nov 27, 1.183 both
+ * ways, and 11 of its 14 went live, the newest Fri Dec 4's. The nights always
+ * end on Fri Dec 4: `reading: 0` gives Tue Dec 1 to Fri Dec 4, none reading
+ * the rates, and `reading: 25` nights from Mon Oct 26 that read them from Fri
+ * Oct 30 on -- see ratesTrackOf.
+ */
+export function ratesHistoryOf(options = {}) {
+    return historyRowsOf(ratesNightCells(options).rows);
+}
+
+/**
+ * the csv a rates model's history is read from (#350): ratesHistoryOf's, from
+ * the same options, as the api answers it.
+ */
+export function ratesHistoryCsv(options = {}) {
+    const { header, rows } = ratesNightCells(options);
+
+    return csvOf(header, rows);
+}
+
+//
+// how much lower a rates model's loss was than its twin's each day, made up
+// (#350) -- higher where it was worse. On the 20 days to Thu Dec 3 from Thu
+// Nov 5, it was lower on 13, by 0.061 in all, and higher on 7, by 0.021: 0.002
+// lower on average. On the 9 from Fri Nov 20, lower on 6, by 0.028, and higher
+// on 3, by 0.008. A day not here differs by 0.001
+//
+const AGAINST = {
+    '2026-10-26': 0.001,
+    '2026-10-27': -0.002,
+    '2026-10-28': 0.002,
+    '2026-10-29': -0.001,
+    '2026-10-30': -0.006,
+    '2026-11-02': -0.005,
+    '2026-11-03': 0.002,
+    '2026-11-04': -0.004,
+    '2026-11-05': 0.005,
+    '2026-11-06': -0.003,
+    '2026-11-09': 0.004,
+    '2026-11-10': 0.006,
+    '2026-11-11': -0.004,
+    '2026-11-12': 0.005,
+    '2026-11-13': 0.004,
+    '2026-11-16': -0.003,
+    '2026-11-17': 0.005,
+    '2026-11-18': -0.003,
+    '2026-11-19': 0.004,
+    '2026-11-20': 0.004,
+    '2026-11-23': 0.006,
+    '2026-11-24': -0.003,
+    '2026-11-25': 0.005,
+    '2026-11-27': 0.004,
+    '2026-11-30': -0.002,
+    '2026-12-01': 0.005,
+    '2026-12-02': -0.003,
+    '2026-12-03': 0.004,
+};
+
+//
+// a twin's loss on a day, made up (#350): `base`, or 0.01 or 0.02 above it,
+// by turns
+//
+function twinLoss(day, base) {
+    return fixed(base + (Math.round(Date.parse(`${day}T12:00:00Z`) / 86400000) % 3) * 0.01);
+}
+
+//
+// a track record over `days`, its averages worked out as the worker works them
+// (#350): a stock model's or an options model's, as `name`'s is, each day's
+// loss `loss(day)` -- an options model's top 10 gain `gain(day)` -- and the
+// baseline's as heldTrackOf's and optionsTrackOf's are. Every day's 1-day hold
+// is in, the 5-day hold's for all but the newest 5 days, and the 20-day
+// hold's for all but the newest 20
+//
+function heldRowsOf(name, days, loss, gain) {
+    const options = name === 'tables-options-rates';
+    const rows = days.map((day, at) => {
+        const five = at < days.length - 5;
+        const twenty = at < days.length - 20;
+
+        return {
+            day: day,
+            score: options
+                ? optionsScoresAt(loss(day), gain(day), { 1: true, 5: five, 20: twenty })
+                : heldScoresAt(loss(day), { '1d': true, '5d': five, '20d': twenty }),
+            baseline: options
+                ? optionsScoresAt(0.88, -0.04, { 1: true, 5: five, 20: twenty })
+                : heldScoresAt(BASELINE.loss, { '1d': true, '5d': five, '20d': twenty }, true),
+            down_days: null,
+            down_in_a_row: null,
+            down_hold: null,
+        };
+    });
+
+    return withAverages(rows, options ? ['_1d', '_5d', '_20d'] : ['_1d', '_5d', '_20d', '_combined']);
+}
+
+/**
+ * a rates model's track record (#350), as the worker hands one from a format
+ * 12 report, from the same options as ratesHistoryOf: a day for each of its
+ * history's nights but the newest, Mon Nov 16 to Thu Dec 3 by default, each
+ * naming the version that predicted it, `version` -- the newest night up to it
+ * that went live. Its averages are over 20 days, and its holds' as
+ * heldRowsOf has them: none of the 20-day hold's by default.
+ *
+ * Each day's loss is its twin's on the day -- see twinTrackOf -- less the day's
+ * difference in AGAINST. By default its versions read the rates from Fri Nov
+ * 20, 9 days, and on loss it beat tables-gnn on 6 of them, by 0.002 on
+ * average; the 4 days before were predicted without the rates. With `reading:
+ * 25` they read them from Fri Oct 30, 24 days, and on the last 20 of those it
+ * beat tables-gnn on 13, by 0.002 on average.
+ */
+export function ratesTrackOf({ name = 'tables-gnn-rates', before = 4, reading = 10 } = {}) {
+    const model = RATES_MODELS[name];
+    const nights = ratesHistoryOf({ name: name, before: before, reading: reading });
+    const versions = {};
+    let version = null;
+
+    nights.forEach((night) => {
+        version = night.went_live ? night.version : version;
+        versions[night.day] = version;
+    });
+
+    const differs = (day) => (day in AGAINST ? AGAINST[day] : 0.001);
+    const rows = heldRowsOf(
+        name,
+        nights.slice(0, -1).map((night) => night.day),
+        (day) => fixed(twinLoss(day, model.base) - differs(day)),
+        (day) => fixed(0.03 + differs(day)),
+    );
+
+    return rows.map((row) => ({ ...row, version: versions[row.day] }));
+}
+
+/**
+ * the track record of a rates model's twin (#350), the model it is without the
+ * rates -- tables-gnn for 'tables-gnn-rates', tables-options for
+ * 'tables-options-rates' -- as the worker hands it: `count` trading days up to
+ * Thu Dec 3, the day a rates track record ends, so the two overlap on every day
+ * of the rates model's and the twin's reach 20 or more further back. Its loss
+ * is 1.64, 1.65 or 1.66 by turns -- an options model's 0.84 to 0.86 -- and each
+ * day names its own night's version.
+ */
+export function twinTrackOf({ name = 'tables-gnn-rates', count = 50 } = {}) {
+    const model = RATES_MODELS[name];
+
+    return heldRowsOf(name, tradingDays(count, '2026-12-03'), (day) => twinLoss(day, model.base), () => 0.03)
+        .map((row) => ({ ...row, version: attemptName(row.day, model.twin) }));
+}
+
+//
+// a rates model's listing entry's attempts, and its live version: the newest
+// night that went live (#350)
+//
+function ratesLive(history) {
+    const went = history.filter((night) => night.went_live);
+    const live = went[went.length - 1];
+
+    return {
+        live: { since: live.day, kind: live.kind, days: null, fine_tune: null },
+        attempts: { total: history.length, went_live: went.length },
+    };
+}
+
+//
+// a listed model as the worker hands one whose entry gives no `rates` (#350):
+// without the key, where a case overrides it with null
+//
+function ratesOrNone(model) {
+    if (model.rates === null || model.rates === undefined) {
+        delete model.rates;
+    }
+
+    return model;
+}
+
+//
+// an options model's scores on each hold with the stock scores it has none
+// of, as the worker reads the listing's
+//
+function optionsHolds(holds) {
+    const each = (scores) => (scores ? { ...NO_STOCK, ...scores } : null);
+    const out = {};
+
+    Object.keys(holds).forEach((key) => {
+        out[key] = { days: holds[key].days, score: each(holds[key].score), baseline: each(holds[key].baseline) };
+    });
+
+    return out;
+}
+
+/**
+ * tables-gnn-rates as a format 12 listing holds it, after the worker (#350):
+ * tables-gnn plus the rates, of the stock task, STOCK_TASK. Its scores on
+ * each hold are its track record's, ratesTrackOf's: 13 scored days, so New,
+ * the 5-day hold's 8 and none of the 20-day hold's. Its 10 of 14 attempts
+ * that went live are its history's, ratesHistoryOf's, the live one Thu Dec
+ * 3's nightly update. It carries RATES, the rates its newest predictions read;
+ * `rates: null` leaves them out, as a listing does until the version in charge
+ * reads them.
+ */
+export function ratesModelOf(overrides = {}) {
+    const rows = ratesTrackOf();
+
+    return ratesOrNone(heldModelOf({
+        name: 'tables-gnn-rates',
+        task: STOCK_TASK.id,
+        description: 'Graph neural network trained on the daily tables, with the prime rate and mortgage rates',
+        started: rows[0].day,
+        average_days: 20,
+        ...ratesLive(ratesHistoryOf()),
+        rates: ratesCopy(),
+        ...overrides,
+    }, rows));
+}
+
+/**
+ * tables-options-rates as a format 12 listing holds it, after the worker
+ * (#350): tables-options plus the rates, of the options task. Its scores on
+ * each hold are its track record's, ratesTrackOf's with the same name: 13
+ * scored days, the 5-day hold's 8 and none of the 20-day hold's. Its 11 of 14
+ * attempts that went live are its history's, the live one Fri Dec 4's weekly
+ * retrain. It carries RATES; `rates: null` leaves them out.
+ */
+export function optionsRatesModelOf(overrides = {}) {
+    const name = 'tables-options-rates';
+    const rows = ratesTrackOf({ name: name });
+    const holds = optionsHolds(holdsFrom(rows, OPTIONS_TASK.scores));
+
+    return ratesOrNone(optionsModelOf({
+        name: name,
+        description: 'Graph neural network that scores every S&P 500 option from the daily tables, with the prime rate and mortgage rates',
+        started: rows[0].day,
+        scored_days: holds['1d'].days,
+        average_days: 20,
+        score: holds['1d'].score,
+        baseline: holds['1d'].baseline,
+        holds: holds,
+        ...ratesLive(ratesHistoryOf({ name: name })),
+        rates: ratesCopy(),
+        ...overrides,
+    }));
+}
+
+//
+// tables-options as a format 12 listing holds it (#350): the twin of
+// tables-options-rates, its scores on each hold its track record's
+//
+function tablesOptionsModelOf() {
+    const rows = twinTrackOf({ name: 'tables-options-rates' });
+    const holds = optionsHolds(holdsFrom(rows, OPTIONS_TASK.scores));
+
+    return optionsModelOf({
+        name: 'tables-options',
+        description: 'Graph neural network that scores every S&P 500 option from the daily tables',
+        started: rows[0].day,
+        scored_days: holds['1d'].days,
+        score: holds['1d'].score,
+        baseline: holds['1d'].baseline,
+        holds: holds,
+    });
+}
+
+//
+// tables-housing's name, the month its first version predicted from, and the
+// night that version ran, early Tue Dec 8 (#350)
+//
+const HOUSING = 'tables-housing';
+const HOUSING_FIRST_MONTH = '2026-10-01';
+const HOUSING_FIRST_NIGHT = '2026-12-07';
+
+//
+// the month `count` months after `month`, each written as its first day
+// (#350): '2027-01-01' 3 months after '2026-10-01'
+//
+function monthAfter(month, count) {
+    const at = new Date(`${month.slice(0, 7)}-01T12:00:00Z`);
+
+    at.setUTCMonth(at.getUTCMonth() + count);
+
+    return at.toISOString().slice(0, 10);
+}
+
+//
+// `count` months from `first` on, as a history's cell lists them (#350): a
+// space between each
+//
+function monthsFrom(first, count) {
+    return Array.from({ length: count }, (unused, at) => monthAfter(first, at)).join(' ');
+}
+
+//
+// the night a month's retrain runs (#350): the first weekday on or after the
+// 20th of the month after it, the day the month's home values count. None of
+// the months here has a holiday there
+//
+function retrainNight(month) {
+    const at = new Date(`${monthAfter(month, 1).slice(0, 7)}-20T12:00:00Z`);
+
+    while (at.getUTCDay() === 0 || at.getUTCDay() === 6) {
+        at.setUTCDate(at.getUTCDate() + 1);
+    }
+
+    return at.toISOString().slice(0, 10);
+}
+
+/**
+ * tables-housing as a format 12 listing holds it, after the worker (#350): 5
+ * scored months, so New, averaged over 12, not the listing's 20. Its first
+ * version, made from October 2026's values on the night of Mon Dec 7, is
+ * live, 1 of 1 attempts: trained on 120 months and stopped on 3, Apr 2016 to
+ * Jun 2026. Its loss is 0.0042 against the baseline's 0.0044, the better
+ * simple guess's: on the 1-month hold, 5 months; on the 3-month hold 0.0120
+ * against 0.0117, 3 months; none yet on the 12-month hold. Never down.
+ */
+export function housingModelOf(overrides = {}) {
+    const loss = (value) => ({ loss: value, ...NO_STOCK, ...NO_PARTS });
+
+    return {
+        name: HOUSING,
+        task: HOUSING_TASK.id,
+        description: 'Graph neural network that predicts each ZIP code’s change in home value over the next 1, 3 and 12 months',
+        started: HOUSING_FIRST_MONTH,
+        retired: null,
+        scored_days: 5,
+        average_days: 12,
+        live: {
+            since: HOUSING_FIRST_NIGHT,
+            kind: 'first',
+            days: { training: 120, stopping: 3, first: '2016-04-01', last: '2026-06-01' },
+            fine_tune: null,
+        },
+        attempts: { total: 1, went_live: 1 },
+        score: loss(0.0042),
+        baseline: loss(0.0044),
+        holds: {
+            '1m': { days: 5, score: loss(0.0042), baseline: loss(0.0044) },
+            '3m': { days: 3, score: loss(0.012), baseline: loss(0.0117) },
+            '12m': { days: 0, score: null, baseline: null },
+        },
+        down: null,
+        behind: [],
+        ...overrides,
+    };
+}
+
+/**
+ * tables-housing's monthly retrains, made up (#350), by the names
+ * housingHistoryOf takes: whether each went live and why, and four losses,
+ * each on its 3 test months -- `loss` the 1-month hold's and `loss_3m` the
+ * oldest test month's 3-month hold's -- the new version's, the version in
+ * charge's (none for the first), no change's and carried forward's. The
+ * baseline's is the lower of the last two.
+ *
+ *     first                 went live: 0.0046, against no change's 0.0056 and
+ *                           carried forward's 0.0048
+ *     ahead_of_baseline     went live, ahead of both simple guesses
+ *     behind_carried        kept back, behind carried forward, the better guess
+ *     behind_no_change      kept back, behind no change, the better guess
+ *     same_for_every_zip    kept back though ahead of both: the same prediction
+ *                           for every ZIP code
+ */
+export const HOUSING_RETRAINS = {
+    first: { went_live: true, reason: 'ahead_of_baseline', loss: [0.0046, null, 0.0056, 0.0048], loss_3m: [0.0121, null, 0.0152, 0.0127] },
+    ahead_of_baseline: { went_live: true, reason: 'ahead_of_baseline', loss: [0.0045, 0.0046, 0.0057, 0.0047], loss_3m: [0.0119, 0.0121, 0.0149, 0.0125] },
+    behind_carried: { went_live: false, reason: 'behind_baseline', loss: [0.0048, 0.0045, 0.0059, 0.0046], loss_3m: [0.0128, 0.0119, 0.0155, 0.0124] },
+    behind_no_change: { went_live: false, reason: 'behind_baseline', loss: [0.0052, 0.0049, 0.005, 0.0051], loss_3m: [0.0137, 0.0128, 0.0131, 0.0134] },
+    same_for_every_zip: { went_live: false, reason: 'same_for_every_zip', loss: [0.0046, 0.0045, 0.0064, 0.0047], loss_3m: [0.0122, 0.012, 0.0163, 0.0126] },
+};
+
+//
+// tables-housing's history's columns (#350): its retrain's, then each set's
+// loss on the 1-month hold, and again on the 3 and 12-month holds
+//
+const MONTH_HISTORY_COLUMNS = [
+    'day', 'month', 'kind', 'went_live', 'reason', 'attempt', 'held_out_months', 'training_months',
+    'studied_months', 'stopping_months', 'started', 'training_seconds', 'total_seconds', 'zips', 'zips_3m', 'zips_12m',
+].concat(['', '_3m', '_12m'].flatMap((end) => ['attempt_', 'live_', 'baseline_', 'no_change_', 'carried_'].map((set) => `${set}loss${end}`)));
+
+//
+// tables-housing's retrains as its history's csv cells (#350) -- see
+// housingHistoryOf
+//
+function housingHistoryCells(nights) {
+    return ['first'].concat(nights).map((name, at) => {
+        const retrain = HOUSING_RETRAINS[name];
+        const month = monthAfter(HOUSING_FIRST_MONTH, at);
+        const day = at === 0 ? HOUSING_FIRST_NIGHT : retrainNight(month);
+        const cells = {
+            day: day,
+            month: month,
+            kind: 'monthly',
+            went_live: String(retrain.went_live),
+            reason: retrain.reason,
+            attempt: attemptName(day, HOUSING),
+            held_out_months: monthsFrom(monthAfter(month, -3), 3),
+            training_months: '123',
+            studied_months: monthsFrom(monthAfter(month, -126), 120),
+            stopping_months: monthsFrom(monthAfter(month, -6), 3),
+            started: `${dayAfter(day)}T10:12:31+00:00`,
+            training_seconds: (2711.4 + at * 61).toFixed(1),
+            total_seconds: (2808.9 + at * 61).toFixed(1),
+            zips: String(26241 + at * 9),
+            zips_3m: String(25502 + at * 9),
+            zips_12m: '',
+        };
+
+        [['', retrain.loss], ['_3m', retrain.loss_3m], ['_12m', [null, null, null, null]]].forEach(([end, [attempt, live, none, kept]]) => {
+            cells[`attempt_loss${end}`] = textIn(attempt);
+            cells[`live_loss${end}`] = textIn(live);
+            cells[`baseline_loss${end}`] = none === null ? '' : textIn(Math.min(none, kept));
+            cells[`no_change_loss${end}`] = textIn(none);
+            cells[`carried_loss${end}`] = textIn(kept);
+        });
+
+        return cells;
+    });
+}
+
+/**
+ * tables-housing's history (#350), as the worker hands it from a format 12
+ * report: a monthly retrain for each month from October 2026. The first, the
+ * only one by default, went live, `reason` 'ahead_of_baseline': made from
+ * October 2026's values on the night of Mon Dec 7, its test run early Tue Dec
+ * 8, named '20261207_tables-housing'. Each of `nights` is one more, a month
+ * later, by its name in HOUSING_RETRAINS -- November 2026's on the night of
+ * Mon Dec 21, December's on Wed Jan 20 and so on, the first weekday from the
+ * 20th of the month after.
+ *
+ * Each held out its 3 months before its own, Jul to Sep 2026 for October's,
+ * stopped on the 3 before them, and trained on the 120 before those, from Apr
+ * 2016: 123 months. Its `zips` are 26,241 for the first, its `_12m` losses
+ * all null, and its `_3m` losses the oldest test month's.
+ */
+export function housingHistoryOf(nights = []) {
+    return historyRowsOf(housingHistoryCells(nights));
+}
+
+/**
+ * the csv tables-housing's history is read from (#350): housingHistoryOf's,
+ * from the same nights, as the api answers it.
+ */
+export function housingHistoryCsv(nights = []) {
+    return csvOf(MONTH_HISTORY_COLUMNS, housingHistoryCells(nights));
+}
+
+//
+// tables-housing's track record's columns (#350): a month's and its version's,
+// then five for the 1-month hold, and the five again for the 3 and 12-month
+// holds, each ending `_3m` and `_12m`
+//
+const MONTH_TRACK_COLUMNS = ['month', 'version']
+    .concat(['', '_3m', '_12m'].flatMap((end) => ['zips', 'loss', 'baseline_loss', 'no_change_loss', 'carried_loss'].map((name) => name + end)));
+
+//
+// a month's losses on the 3 and 12-month holds, made up (#350): the model's,
+// no change's and carried forward's. The 3-month hold's take turns, the
+// model's behind carried forward's on average
+//
+const THREE_MONTHS = [[0.0123, 0.0141, 0.0117], [0.012, 0.0136, 0.0119], [0.0117, 0.0137, 0.0115]];
+const TWELVE_MONTHS = [0.0412, 0.0534, 0.0467];
+
+//
+// tables-housing's months as its track record's csv cells (#350) -- see
+// housingTrackOf
+//
+function housingTrackCells(count, from, {
+    loss = (at) => fixed(0.004 + at * 0.0001),
+    noChange = (at) => fixed(0.0049 + at * 0.0001),
+    carried = (at) => fixed(0.0042 + at * 0.0001),
+    three = Math.max(0, count - 2),
+    twelve = Math.max(0, count - 11),
+    history = housingHistoryOf(),
+} = {}) {
+    const went = history.filter((night) => night.went_live);
+
+    return Array.from({ length: count }, (unused, at) => {
+        const month = monthAfter(from, at);
+        const by = went.filter((night) => night.month <= month).pop();
+        const cells = { month: month, version: by ? by.version : '' };
+        const hold = (end, scored, zips, [model, none, kept]) => {
+            cells[`zips${end}`] = scored ? String(zips) : '';
+            cells[`loss${end}`] = scored ? textIn(model) : '';
+            cells[`baseline_loss${end}`] = scored ? textIn(Math.min(none, kept)) : '';
+            cells[`no_change_loss${end}`] = scored ? textIn(none) : '';
+            cells[`carried_loss${end}`] = scored ? textIn(kept) : '';
+        };
+
+        hold('', true, 26418 - (count - 1 - at) * 9, [loss(at), noChange(at), carried(at)]);
+        hold('_3m', at < three, 25488 + at * 27, THREE_MONTHS[at % 3]);
+        hold('_12m', at < twelve, 24912 + at * 23, TWELVE_MONTHS);
+
+        return cells;
+    });
+}
+
+/**
+ * tables-housing's track record (#350), as the worker hands it from a format
+ * 12 report: `count` months from `from`, each its `day` and `month` alike,
+ * '2026-10-01', the version that predicted it -- the newest retrain in
+ * `options.history`, housingHistoryOf()'s by default, from a month up to it
+ * that went live -- and the ZIP codes each hold scored. Its averages are over
+ * the latest 12 months, the model's, the baseline's and each simple guess's,
+ * and each longer hold's over its own latest 12 scored months, as the worker
+ * works them out.
+ *
+ * By default, October 2026 to February 2027: losses 0.0040 to 0.0044, an
+ * average of 0.0042; no change's 0.0049 to 0.0053, 0.0051; carried forward's
+ * 0.0042 to 0.0046, 0.0044, which is the baseline's, the lower each month. Its
+ * newest month scored 26,418 ZIP codes, each before it 9 fewer. The 3-month
+ * hold is in for all but the newest 2 months, October to December 2026 by
+ * default: 0.0120 on average against no change's 0.0138 and carried forward's
+ * 0.0117. The 12-month hold for all but the newest 11, so none by default.
+ *
+ * `options.loss(at)`, `noChange(at)` and `carried(at)` take the place of each
+ * month's 1-month losses, and `three` and `twelve` of how many of the oldest
+ * months the longer holds are in for.
+ */
+export function housingTrackOf(count = 5, from = HOUSING_FIRST_MONTH, options = {}) {
+    const rows = housingTrackCells(count, from, options).map((cells) => ({
+        day: cells.month,
+        month: cells.month,
+        version: cells.version || null,
+        zips: numberIn(cells.zips),
+        zips_3m: numberIn(cells.zips_3m),
+        zips_12m: numberIn(cells.zips_12m),
+        score: scoresIn(cells, ''),
+        baseline: scoresIn(cells, 'baseline_'),
+        no_change: scoresIn(cells, 'no_change_'),
+        carried: scoresIn(cells, 'carried_'),
+        down_days: null,
+        down_in_a_row: null,
+        down_hold: null,
+    }));
+
+    return averagedOver(rows, 12, ['score', 'baseline', 'no_change', 'carried'], ['_3m', '_12m']);
+}
+
+/**
+ * the csv tables-housing's track record is read from (#350): housingTrackOf's,
+ * from the same arguments, as the api answers it.
+ */
+export function housingTrackCsv(count = 5, from = HOUSING_FIRST_MONTH, options = {}) {
+    return csvOf(MONTH_TRACK_COLUMNS, housingTrackCells(count, from, options));
+}
+
+/**
+ * a format 12 listing as the worker hands it (#350): the tasks in the
+ * listing's order, sorted by id -- Home values, Stock moves, Option picks --
+ * and the models, each carrying how many scored days or months its scores
+ * average, 20 or tables-housing's 12. Stock moves has tables-gnn, its scores
+ * twinTrackOf's, pt-gnn and tables-gnn-rates; Option picks pt-options,
+ * tables-options and tables-options-rates; Home values tables-housing. Only
+ * the two rates models carry `rates`.
+ */
+export function format12ListingOf() {
+    const [, ptGnn, ptOptions] = heldListingOf().models;
+    const twin = twinTrackOf();
+    const stock = (model) => ({ ...model, task: STOCK_TASK.id });
+
+    return {
+        tasks: [HOUSING_TASK, STOCK_TASK, OPTIONS_TASK].map((task) => ({ ...task, scores: task.scores.slice() })),
+        models: [
+            stock(heldModelOf({ description: 'Graph neural network trained on the daily tables', started: twin[0].day }, twin)),
+            stock(ptGnn),
+            ratesModelOf(),
+            { ...ptOptions, holds: optionsHolds(ptOptions.holds) },
+            tablesOptionsModelOf(),
+            optionsRatesModelOf(),
+            housingModelOf(),
+        ].map((model) => ({ average_days: 20, ...model, live: { days: null, fine_tune: null, ...model.live } })),
+        average_days: 20,
+    };
+}
+
+//
+// what the worker answers for one message (#350), run in this process as
+// worker/model-report.test.js runs it: it assigns self.onmessage, and the
+// handler is handed a synthetic event
+//
+function workerAnswer(data) {
+    const run = jest.requireActual('../import/worker/model/report.js').default;
+    const posted = [];
+    const realPostMessage = self.postMessage;
+
+    self.postMessage = (answer) => posted.push(answer);
+
+    try {
+        run();
+        self.onmessage({ data: data });
+    } finally {
+        self.postMessage = realPostMessage;
+        self.onmessage = null;
+    }
+
+    return posted[0];
+}
+
+//
+// the task of 5-minute moves as a format 12 listing names it (#350): each
+// stock's move over the next 5, 15 and 30 minutes, scored on the stock scores,
+// so the pages draw its model as a stock model's
+//
+const MINUTES_TASK = {
+    id: 'next-5-minutes',
+    name: '5-minute moves',
+    description: 'Each S&P 500 stock’s move over the next 5 minutes, and over 15 and 30, predicted every 5 minutes, scored once the day’s minutes are in.',
+    scores: STOCK_SCORES.slice(),
+};
+
+//
+// tables-minutes' stock scores on a day, made up (#350): the model's beside a
+// loss of `loss`, or the baseline's
+//
+function minutesScoresAt(loss, baseline = false) {
+    return baseline
+        ? { loss: loss, auc_up: 0.5, auc_beats: 0.5, acc_up: 0.527, top10_gain: -0.0015, top10_wins: 2.5 }
+        : { loss: loss, auc_up: 0.515, auc_beats: 0.501, acc_up: 0.522, top10_gain: -0.0021, top10_wins: 2.2 };
+}
+
+//
+// tables-minutes as the api's listing gives it, before the worker reads it
+// (#350): see minutesListingOf. Its holds are `5m`, `15m` and `30m`, the
+// 5-minute hold's its own scores again, as a stock model's `1d` is
+//
+function minutesEntry() {
+    const held = (loss, baseline) => ({ days: 17, score: minutesScoresAt(loss), baseline: minutesScoresAt(baseline, true) });
+
+    return {
+        name: 'tables-minutes',
+        task: MINUTES_TASK.id,
+        description: 'Graph neural network that predicts, every 5 minutes, each S&P 500 stock’s move over the next 5, 15 and 30 minutes',
+        started: '2026-11-12',
+        retired: null,
+        scored_days: 17,
+        live: { since: '2026-12-07', kind: 'nightly', days: { training: 20, stopping: 3, first: '2026-10-28', last: '2026-12-02' }, fine_tune: null },
+        attempts: { total: 21, went_live: 12 },
+        score: minutesScoresAt(1.3854),
+        baseline: minutesScoresAt(1.3861, true),
+        holds: { '5m': held(1.3854, 1.3861), '15m': held(1.3876, 1.3863), '30m': held(1.3904, 1.3872) },
+        down: null,
+        behind: behindOf(null, null, null),
+    };
+}
+
+//
+// tables-minutes' track record as its csv's cells (#350): see minutesTrackOf
+//
+function minutesTrackCells() {
+    return tradingDays(17, '2026-12-07').map((day, at) => {
+        const cells = { day: day };
+        const write = (set, end, scores) => Object.keys(scores).forEach((score) => {
+            cells[`${set}${score}${end}`] = textIn(scores[score]);
+        });
+
+        ['', '_15m', '_30m'].forEach((end, longer) => {
+            write('', end, minutesScoresAt(fixed(1.384 + (at % 3) * 0.001 + longer * 0.002)));
+            write('baseline_', end, minutesScoresAt(fixed(1.386 + longer * 0.001), true));
+        });
+
+        return cells;
+    });
+}
+
+/**
+ * a format 12 listing of tables-minutes alone (#350), as the page gets it: the
+ * real worker's reading of the api's json, with the task of 5-minute moves,
+ * scored on the stock scores. Made up: 17 scored days, so New, and a loss of
+ * 1.3854 against the baseline's 1.3861. The api gives its holds as `5m`,
+ * `15m` and `30m`, minutes, which the worker reads as none, as the pages have
+ * no hold of minutes.
+ */
+export function minutesListingOf() {
+    const read = workerAnswer({ kind: 'list', report: { format_version: 12, average_days: 20, tasks: [MINUTES_TASK], models: [minutesEntry()] } });
+
+    return { tasks: read.tasks, models: read.models, average_days: read.average_days };
+}
+
+/**
+ * tables-minutes' track record (#350), as the page gets it: the real worker's
+ * reading of the api's csv, over 20 days. A row for each of its 17 scored
+ * trading days, Thu Nov 12 to Mon Dec 7, with its stock scores and the
+ * baseline's on its 5-minute hold, its own columns, and again on its 15 and
+ * 30-minute holds, ending `_15m` and `_30m`, which the worker reads no score
+ * from.
+ */
+export function minutesTrackOf() {
+    const cells = minutesTrackCells();
+
+    return workerAnswer({ kind: 'track-record', report: csvOf(Object.keys(cells[0]), cells), name: 'tables-minutes', average_days: 20 }).rows;
+}
+
+//
+// tables-housing's newest predictions (#350): made on the night of Mon Dec
+// 21, from November 2026's values
+//
+const ZIP_DAY = '2026-12-21';
+const ZIP_MONTH = '2026-11-01';
+
+//
+// ZIP codes tables-housing predicts, made up (#350): each one's city, county,
+// metro area and state, its home value in dollars, how much it changed over
+// the month before, and the change predicted over the next 1, 3 and 12
+// months, each a share: 0.012 is +1.2%. Many metro areas' names hold a comma.
+// The 10 that rise most and fall most on each hold are here, none tied. 79022
+// has no city, county or metro area, 28904 no metro area, and 30314 no
+// 12-month prediction
+//
+const ZIP_PLACES = [
+    ['02139', 'Cambridge', 'Middlesex County', 'Boston-Cambridge-Newton, MA-NH', 'MA', 905120, 0.0031, 0.0042, 0.011, 0.035],
+    ['10027', 'New York', 'New York County', 'New York-Newark-Jersey City, NY-NJ-PA', 'NY', 812500, 0.001, 0.002, 0.006, 0.024],
+    ['60614', 'Chicago', 'Cook County', 'Chicago-Naperville-Elgin, IL-IN-WI', 'IL', 618900, 0.003, 0.004, 0.012, 0.042],
+    ['78704', 'Austin', 'Travis County', 'Austin-Round Rock-Georgetown, TX', 'TX', 598200, -0.003, -0.004, -0.014, -0.039],
+    ['33139', 'Miami Beach', 'Miami-Dade County', 'Miami-Fort Lauderdale-Pompano Beach, FL', 'FL', 562700, -0.004, -0.005, -0.016, -0.048],
+    ['94110', 'San Francisco', 'San Francisco County', 'San Francisco-Oakland-Berkeley, CA', 'CA', 1283400, 0.001, 0.001, 0.002, 0.013],
+    ['98103', 'Seattle', 'King County', 'Seattle-Tacoma-Bellevue, WA', 'WA', 958600, 0.002, 0.002, 0.007, 0.026],
+    ['85016', 'Phoenix', 'Maricopa County', 'Phoenix-Mesa-Chandler, AZ', 'AZ', 512300, -0.002, -0.003, -0.009, -0.022],
+    ['80205', 'Denver', 'Denver County', 'Denver-Aurora-Lakewood, CO', 'CO', 571800, -0.002, -0.002, -0.008, -0.02],
+    ['15213', 'Pittsburgh', 'Allegheny County', 'Pittsburgh, PA', 'PA', 268400, 0.004, 0.005, 0.014, 0.049],
+    ['28203', 'Charlotte', 'Mecklenburg County', 'Charlotte-Concord-Gastonia, NC-SC', 'NC', 689500, 0.002, 0.002, 0.006, 0.023],
+    ['48214', 'Detroit', 'Wayne County', 'Detroit-Warren-Dearborn, MI', 'MI', 186400, 0.006, 0.007, 0.02, 0.068],
+    ['14608', 'Rochester', 'Monroe County', 'Rochester, NY', 'NY', 118600, 0.014, 0.019, 0.054, 0.158],
+    ['44105', 'Cleveland', 'Cuyahoga County', 'Cleveland-Elyria, OH', 'OH', 96300, 0.016, 0.023, 0.061, 0.142],
+    ['13208', 'Syracuse', 'Onondaga County', 'Syracuse, NY', 'NY', 142800, 0.012, 0.017, 0.049, 0.164],
+    ['48205', 'Detroit', 'Wayne County', 'Detroit-Warren-Dearborn, MI', 'MI', 88900, 0.015, 0.021, 0.058, 0.131],
+    ['19132', 'Philadelphia', 'Philadelphia County', 'Philadelphia-Camden-Wilmington, PA-NJ-DE-MD', 'PA', 104500, 0.011, 0.016, 0.044, 0.127],
+    ['07103', 'Newark', 'Essex County', 'New York-Newark-Jersey City, NY-NJ-PA', 'NJ', 412300, 0.01, 0.015, 0.046, 0.139],
+    ['06606', 'Bridgeport', 'Fairfield County', 'Bridgeport-Stamford-Norwalk, CT', 'CT', 398700, 0.009, 0.014, 0.041, 0.122],
+    ['43205', 'Columbus', 'Franklin County', 'Columbus, OH', 'OH', 241900, 0.01, 0.013, 0.038, 0.116],
+    ['53206', 'Milwaukee', 'Milwaukee County', 'Milwaukee-Waukesha, WI', 'WI', 79400, 0.013, 0.018, 0.047, 0.109],
+    ['01605', 'Worcester', 'Worcester County', 'Worcester, MA-CT', 'MA', 402600, 0.008, 0.012, 0.039, 0.129],
+    ['46218', 'Indianapolis', 'Marion County', 'Indianapolis-Carmel-Anderson, IN', 'IN', 132500, 0.009, 0.011, 0.036, 0.134],
+    ['21217', 'Baltimore', 'Baltimore City', 'Baltimore-Columbia-Towson, MD', 'MD', 151200, 0.017, 0.02, 0.05, 0.098],
+    ['33914', 'Cape Coral', 'Lee County', 'Cape Coral-Fort Myers, FL', 'FL', 398400, -0.015, -0.02, -0.056, -0.122],
+    ['33950', 'Punta Gorda', 'Charlotte County', 'Punta Gorda, FL', 'FL', 342800, -0.014, -0.019, -0.053, -0.134],
+    ['33901', 'Fort Myers', 'Lee County', 'Cape Coral-Fort Myers, FL', 'FL', 268900, -0.013, -0.018, -0.05, -0.126],
+    ['34238', 'Sarasota', 'Sarasota County', 'North Port-Sarasota-Bradenton, FL', 'FL', 452700, -0.012, -0.016, -0.047, -0.119],
+    ['32541', 'Destin', 'Okaloosa County', 'Crestview-Fort Walton Beach-Destin, FL', 'FL', 721400, -0.011, -0.015, -0.044, -0.097],
+    ['34102', 'Naples', 'Collier County', 'Naples-Marco Island, FL', 'FL', 1412500, -0.01, -0.014, -0.041, -0.108],
+    ['78130', 'New Braunfels', 'Comal County', 'San Antonio-New Braunfels, TX', 'TX', 334100, -0.01, -0.0138, -0.038, -0.102],
+    ['32034', 'Fernandina Beach', 'Nassau County', 'Jacksonville, FL', 'FL', 521300, -0.009, -0.013, -0.039, -0.086],
+    ['78641', 'Leander', 'Williamson County', 'Austin-Round Rock-Georgetown, TX', 'TX', 438600, -0.009, -0.012, -0.036, -0.091],
+    ['83340', 'Ketchum', 'Blaine County', 'Hailey, ID', 'ID', 1268000, -0.008, -0.0118, -0.033, -0.111],
+    ['78660', 'Pflugerville', 'Travis County', 'Austin-Round Rock-Georgetown, TX', 'TX', 356200, -0.008, -0.011, -0.034, -0.088],
+    ['79022', '', '', '', 'TX', 142300, -0.0006, -0.0011, -0.0042, -0.0161],
+    ['28904', 'Hayesville', 'Clay County', '', 'NC', 287600, 0.0009, 0.0012, 0.0035, 0.0124],
+    ['30314', 'Atlanta', 'Fulton County', 'Atlanta-Sandy Springs-Alpharetta, GA', 'GA', 264900, 0.0004, 0.0006, 0.0019, null],
+];
+
+//
+// the rest of the states' ZIP codes, made up (#350), each state's numbered by
+// twos from its first: their city, county and metro area, how many, the middle
+// of their predicted changes held 1, 3 and 12 months, and the first one's
+// home value. Each change is near the middle, so none is among the 10 that
+// rise or fall most. With ZIP_PLACES, Florida has 12 ZIP codes, Texas 11, New
+// York 10, Pennsylvania 9, California 8, Ohio 7, Illinois 6, Michigan 5, North
+// Carolina 4, Georgia 3 and Massachusetts 2, and 9 more states 1 each
+//
+const ZIP_FILL = [
+    ['FL', 32801, 'Orlando', 'Orange County', 'Orlando-Kissimmee-Sanford, FL', 4, -0.004, -0.012, -0.035, 331200],
+    ['TX', 77002, 'Houston', 'Harris County', 'Houston-The Woodlands-Sugar Land, TX', 6, -0.0025, -0.008, -0.024, 288400],
+    ['NY', 14201, 'Buffalo', 'Erie County', 'Buffalo-Cheektowaga, NY', 7, 0.003, 0.0095, 0.033, 197300],
+    ['PA', 18101, 'Allentown', 'Lehigh County', 'Allentown-Bethlehem-Easton, PA-NJ', 7, 0.004, 0.012, 0.041, 236500],
+    ['CA', 90001, 'Los Angeles', 'Los Angeles County', 'Los Angeles-Long Beach-Anaheim, CA', 7, 0.001, 0.0025, 0.011, 712800],
+    ['OH', 45202, 'Cincinnati', 'Hamilton County', 'Cincinnati, OH-KY-IN', 5, 0.0045, 0.013, 0.046, 214700],
+    ['IL', 62701, 'Springfield', 'Sangamon County', 'Springfield, IL', 5, 0.0028, 0.0105, 0.039, 152600],
+    ['MI', 49503, 'Grand Rapids', 'Kent County', 'Grand Rapids-Kentwood, MI', 3, 0.0033, 0.01, 0.037, 268900],
+    ['NC', 27601, 'Raleigh', 'Wake County', 'Raleigh-Cary, NC', 2, 0.0012, 0.003, 0.014, 431500],
+    ['GA', 30303, 'Atlanta', 'Fulton County', 'Atlanta-Sandy Springs-Alpharetta, GA', 2, 0.0002, 0.0008, 0.006, 318200],
+];
+
+//
+// tables-housing's picks as their csv's cells, in ZIP code order (#350): each
+// change written to 4 places, as the trainer writes them, and none for a hold
+// a ZIP code has no prediction on
+//
+function zipPickCells() {
+    const share = (value) => (value === null ? '' : value.toFixed(4));
+    const filled = ZIP_FILL.flatMap(([state, first, city, county, metro, count, one, three, twelve, value]) => Array.from({ length: count }, (unused, at) => {
+        const off = at - (count - 1) / 2;
+
+        return [
+            String(first + at * 2).padStart(5, '0'), city, county, metro, state, value + at * 13700,
+            fixed(one * 0.8 + at * 0.0001), fixed(one + off * 0.0006), fixed(three + off * 0.0018), fixed(twelve + off * 0.006),
+        ];
+    }));
+
+    return ZIP_PLACES.concat(filled)
+        .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+        .map(([zip, city, county, metro, state, value, last, one, three, twelve]) => ({
+            day: ZIP_DAY,
+            month: ZIP_MONTH,
+            zip: zip,
+            city: city,
+            county: county,
+            metro: metro,
+            state: state,
+            value: String(value),
+            last_change: share(last),
+            predicted_1m: share(one),
+            predicted_3m: share(three),
+            predicted_12m: share(twelve),
+        }));
+}
+
+/**
+ * tables-housing's newest predictions (#350), as the worker hands its picks:
+ * 86 ZIP codes in ZIP code order, made on the night of Mon Dec 21
+ * ('2026-12-21') from November 2026's values ('2026-11-01'). 02139 is
+ * Cambridge, Middlesex County, in "Boston-Cambridge-Newton, MA-NH", MA:
+ * $905,120, up 0.31% the month before, and predicted up 0.42%, 1.10% and 3.50%
+ * over 1, 3 and 12 months. 01605, 06606 and 07103 keep their leading zeros
+ * too. 79022, TX, has no city, county or metro area; 28904 no metro area; and
+ * 30314 no 12-month prediction, null.
+ *
+ * The 10 predicted to rise most over 1 month run from 44105, Cleveland, up
+ * 2.3%, to 43205, Columbus, up 1.3%; the 10 to fall most from 33914, Cape
+ * Coral, down 2.0%, to 83340, Ketchum, down 1.18%. Over 3 and 12 months both
+ * lists change, 78660 joining the falls over 3 months and 83340 leaving them.
+ * Florida has the most ZIP codes, 12, then Texas 11 and on down by one to
+ * Massachusetts' 2, so the 10 states with the most are Florida to Georgia.
+ */
+export function zipPicksOf() {
+    return zipPickCells().map((cells) => ({
+        day: cells.day,
+        month: cells.month,
+        zip: cells.zip,
+        city: cells.city,
+        county: cells.county,
+        metro: cells.metro,
+        state: cells.state,
+        value: numberIn(cells.value),
+        last_change: numberIn(cells.last_change),
+        predicted_1m: numberIn(cells.predicted_1m),
+        predicted_3m: numberIn(cells.predicted_3m),
+        predicted_12m: numberIn(cells.predicted_12m),
+    }));
+}
+
+/**
+ * the csv tables-housing's picks are read from (#350): zipPicksOf's rows as
+ * the api answers them, a cell that holds a comma quoted -- the line for 02139
+ * reads `2026-12-21,2026-11-01,02139,Cambridge,Middlesex
+ * County,"Boston-Cambridge-Newton, MA-NH",MA,905120,0.0031,0.0042,0.0110,0.0350`.
+ */
+export function zipPicksCsv() {
+    return csvOf(['day', 'month', 'zip', 'city', 'county', 'metro', 'state', 'value', 'last_change', 'predicted_1m', 'predicted_3m', 'predicted_12m'], zipPickCells());
 }
 
 /**

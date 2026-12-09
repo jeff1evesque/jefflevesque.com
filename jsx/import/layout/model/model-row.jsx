@@ -25,10 +25,20 @@
  * stands, its days, its trend line and loss's parts are on the hold picked: the
  * listing's scores on it, and the track record's columns of it.
  *
+ * From format 12 a home-values model's row counts months, not days (#350): under
+ * its description, its newest month scored on the hold picked and how many ZIP
+ * codes it was scored on, and where its numbers come from; its loss to four
+ * places, over its latest 12 scored months, set beside the two simple guesses
+ * in place of the baseline; and a trend line of its 12-month average, a dot a
+ * month, on an axis of months the list hands it. It has no loss parts, and no
+ * other model predicts home values, so its box is never ticked.
+ *
  * Note: the trend line is drawn on the axis the list hands every row: the last
  *       60 days any model was scored on. A model that started a fortnight ago
  *       draws a fortnight at the right of it, and one retired before them draws
- *       nothing, so every row's line lines up with the row above it.
+ *       nothing, so every row's line lines up with the row above it. A
+ *       home-values model's is drawn on the last 24 months instead (#350): its
+ *       track record has a row a month, keyed by the month's first day.
  */
 
 import React, { useContext, useEffect, useState } from 'react';
@@ -47,7 +57,11 @@ import {
     COMBINED,
     COMPARE_COLORS,
     DEFAULT_SCORE,
+    HOUSING_CREDIT,
+    MONTHS,
+    MONTH_HOLDS,
     TREND_DAYS,
+    TREND_MONTHS,
     WINDOW,
     averageDays,
     betterBy,
@@ -56,9 +70,11 @@ import {
     columnOf,
     formatScore,
     holdsOf,
+    inMonths,
     liveKind,
     liveNight,
     lossParts,
+    monthName,
     namedHold,
     nightName,
     noteOf,
@@ -67,11 +83,18 @@ import {
     scoreOf,
     scoresAt,
     shortDay,
+    shortMonth,
     standing,
     statusOf,
     takenDown,
     tradesOptions,
 } from './scores.js';
+
+//
+// a hold a list can be on: 1, 5 or 20 days, or Combined (#300), or from format
+// 12 a home-values model's months, '1m', '3m' or '12m' (#350)
+//
+const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED].concat(MONTH_HOLDS.map((each) => each.days)))]);
 
 //
 // the trend line's size, in px: as wide as the room its row gives it, and 44px
@@ -88,6 +111,23 @@ const TREND_HEIGHT_PHONE = 56;
 // px: its own height and a few more, so it clears the row's figures beside it
 //
 const TIP_ABOVE = -62;
+
+//
+// the room a trend line keeps inside its box, in px: 4px all round, and a little
+// more on a home-values row's (#350), whose months each have a dot 6px across,
+// MONTH_DOT its radius, kept clear of the box's edges
+//
+const DAY_MARGIN = { top: 4, right: 4, bottom: 4, left: 4 };
+const MONTH_MARGIN = { top: 5, right: 8, bottom: 5, left: 8 };
+const MONTH_DOT = 3;
+
+//
+// how much room a home-values row's trend line keeps over and under its months
+// (#350): 12% of how far apart its highest and lowest are, so neither touches the
+// box's edge, or where every month is the same, this much either side of it
+//
+const MONTH_PAD = 0.12;
+const FLAT_PAD = 0.0005;
 
 //
 // how wide the trend line is drawn, in px: the width of the box it is drawn in,
@@ -138,6 +178,78 @@ export function trendSpan(axis, days = WINDOW) {
     return `${days}-day average, ${first === last ? first : `${first} – ${last}`}`;
 }
 
+//
+// a month's short name alone, 'Oct', for the first of two months of one year
+//
+function monthOf(month) {
+    return new Date(`${month}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+}
+
+/**
+ * what a home-values row's trend line spans, over it (#350), as trendSpan says a
+ * row's of days: the average each of its points is, of its latest `months`
+ * scored months, and the first and last months of the axis the list's
+ * home-values rows share -- '12-month average, Oct 2026 – Feb 2027', its year
+ * said once where both months are in it, '12-month average, Oct – Dec 2026'.
+ * Nothing while no record has a month on the axis.
+ */
+export function monthSpan(axis, months = MONTHS) {
+    if (!axis.length) {
+        return '';
+    }
+
+    const first = axis[0];
+    const last = axis[axis.length - 1];
+    let span = shortMonth(last);
+
+    if (first !== last) {
+        span = `${first.slice(0, 4) === last.slice(0, 4) ? monthOf(first) : shortMonth(first)} – ${span}`;
+    }
+
+    return `${months}-month average, ${span}`;
+}
+
+//
+// the values a home-values row's trend line is drawn between (#350): its
+// lowest and highest month, of either line, with MONTH_PAD to spare over and
+// under them
+//
+function monthDomain(data) {
+    const values = [];
+
+    data.forEach((point) => {
+        [point.value, point.baseline].forEach((value) => {
+            if (value !== null) {
+                values.push(value);
+            }
+        });
+    });
+
+    const low = Math.min(...values);
+    const high = Math.max(...values);
+    const pad = high > low ? (high - low) * MONTH_PAD : FLAT_PAD;
+
+    return [low - pad, high + pad];
+}
+
+//
+// why a row's trend line is a dash, in its title: its track record could not
+// be had, or it has no day on the axis every row shares -- or a home-values
+// model's (#350), no month scored on the hold yet, `scored` none, or none on the
+// axis of months
+//
+function noTrendWhy(rows, months, scored) {
+    if (!rows) {
+        return 'Could not be loaded';
+    }
+
+    if (!months) {
+        return `Not scored in the last ${TREND_DAYS} days`;
+    }
+
+    return scored ? `Not scored in the last ${TREND_MONTHS} months` : 'No month scored yet';
+}
+
 /**
  * a model's average score over the days on `axis`, beside the baseline's: each
  * day's average of its last `days` scored days, the listing's `average_days`
@@ -154,15 +266,22 @@ export function trendSpan(axis, days = WINDOW) {
  * There the line runs the card's width, so the box keeps inside it, to the left
  * of a tap near its right end, where it had opened past the screen's edge.
  *
+ * A home-values model's line (#350), `task` its task or itself, is of months: its
+ * 12-month average, with a dot on each month, beside the better simple guess's,
+ * dashed, on an axis of months. Its box names the month, and its loss to four
+ * places. On a hold's first scored month the guess's line is a single month,
+ * which a dash cannot draw, so it has a dot of its own.
+ *
  * `rows` is the model's track record: undefined while it is on its way, null
  * where it could not be had.
  */
-export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null }) {
+export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null, task = undefined }) {
     const { theme } = useContext(ThemeModeContext);
     const colors = chartColors(theme);
     const [box, width] = useTrendWidth();
     const [tapped, setTapped] = useState(null);
     const phone = usePhone();
+    const months = inMonths(task);
 
     if (rows === undefined) {
         return <span className='model-trend-pending' aria-label='Loading the trend' />;
@@ -192,14 +311,23 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null 
     });
 
     if (!data.some((point) => point.value !== null)) {
+        const scored = Array.isArray(rows) && rows.some((row) => !on || scoreIn(row.score, column) !== null);
+
         return (
-            <span className='model-trend-none' title={rows ? `Not scored in the last ${TREND_DAYS} days` : 'Could not be loaded'}>
+            <span className='model-trend-none' title={noTrendWhy(rows, months, scored)}>
                 {'–'}
             </span>
         );
     }
 
     const label = `${scoreOf(score).label}${namedHold(on, true)}`;
+
+    //
+    // a home-values model's guess with a single month on the line (#350): a dot
+    // in the guess's color, where its dashed line would draw nothing, and
+    // recharts, on an axis of one month, a dot of its own filled in white
+    //
+    const lone = months && data.filter((point) => point.baseline !== null).length === 1;
 
     //
     // the box of the day under the pointer, or tapped, as the model page's
@@ -214,17 +342,17 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null 
 
         return (
             <div className='model-tip model-trend-tip'>
-                <div className='model-tip-title'>{shortDay(point.day)}</div>
+                <div className='model-tip-title'>{months ? shortMonth(point.day) : shortDay(point.day)}</div>
                 <div className='model-tip-row'>
                     <Mark kind='line' color={colors.better} />
                     <span className='model-tip-name'>{label}</span>
-                    <span className='model-tip-value'>{formatScore(point.value, score)}</span>
+                    <span className='model-tip-value'>{formatScore(point.value, score, task)}</span>
                 </div>
                 {point.baseline === null ? null : (
                     <div className='model-tip-row'>
                         <Mark kind='dashed' color={colors.baseline} />
-                        <span className='model-tip-name'>Baseline</span>
-                        <span className='model-tip-value'>{formatScore(point.baseline, score)}</span>
+                        <span className='model-tip-name'>{months ? 'Better simple guess' : 'Baseline'}</span>
+                        <span className='model-tip-value'>{formatScore(point.baseline, score, task)}</span>
                     </div>
                 )}
             </div>
@@ -250,17 +378,17 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null 
             ref={box}
             className='model-trend'
             role='img'
-            aria-label={`${name}'s ${label}, ${trendSpan(axis, days)}`}
+            aria-label={`${name}'s ${label}, ${months ? monthSpan(axis) : trendSpan(axis, days)}`}
         >
             <LineChart
                 width={width}
                 height={phone ? TREND_HEIGHT_PHONE : TREND_HEIGHT}
                 data={data}
-                margin={{ top: 4, right: 4, bottom: 4, left: 4 }}
+                margin={months ? MONTH_MARGIN : DAY_MARGIN}
                 onClick={isMobile ? tap : undefined}
             >
                 <XAxis dataKey='day' hide />
-                <YAxis hide domain={['dataMin', 'dataMax']} reversed={scoreOf(score).lower} />
+                <YAxis hide domain={months ? monthDomain(data) : ['dataMin', 'dataMax']} reversed={scoreOf(score).lower} />
                 <ChartTip
                     content={tip}
                     cursor={false}
@@ -275,7 +403,7 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null 
                     stroke={colors.baseline}
                     strokeWidth={1.5}
                     strokeDasharray={BASELINE_DASH}
-                    dot={false}
+                    dot={lone ? { r: MONTH_DOT, fill: colors.baseline, stroke: 'none' } : false}
                     activeDot={showing ? { r: 2.5, fill: colors.baseline, stroke: 'none' } : false}
                     isAnimationActive={false}
                     connectNulls
@@ -285,7 +413,7 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null 
                     stroke={colors.better}
                     strokeWidth={2}
                     connectNulls
-                    dot={false}
+                    dot={months ? { r: MONTH_DOT, fill: colors.better, stroke: 'none' } : false}
                     activeDot={showing ? { r: 3, fill: colors.better, stroke: 'none' } : false}
                     isAnimationActive={false}
                 />
@@ -316,7 +444,15 @@ TrendLine.propTypes = {
     //
     // the hold the list is on, where its task has holds (#300)
     //
-    hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED])]),
+    hold: HOLD,
+    //
+    // the task the model predicts, or the model itself, which draws a
+    // home-values model's line by month (#350) -- see scores.js's inMonths
+    //
+    task: PropTypes.shape({
+        id: PropTypes.string,
+        task: PropTypes.string,
+    }),
 };
 
 //
@@ -437,7 +573,144 @@ PartCells.propTypes = {
     //
     // the hold the list is on, where its task has holds (#300)
     //
-    hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED])]),
+    hold: HOLD,
+};
+
+//
+// how many months a home-values model's loss takes in (#350), as daysLabel says
+// a row's days: '5 months so far' until it has MONTHS, 'last 12 months' from
+// then, 'no scored months yet' on a hold with none, and for a retired model, the
+// months before it retired. `days` is how many the hold has scored, the
+// listing's -- see scores.js's scoresAt
+//
+function monthsLabel(model, days) {
+    if (!days) {
+        return 'no scored months yet';
+    }
+
+    const over = days < MONTHS ? `${days} ${days === 1 ? 'month' : 'months'}` : `last ${MONTHS} months`;
+
+    if (statusOf(model) === 'retired') {
+        return `${over} before retiring`;
+    }
+
+    return days < MONTHS ? `${over} so far` : over;
+}
+
+//
+// the newest month of a home-values model's track record, `rows`, scored on
+// `hold` (#350): the month its row names as its newest, and whose averages the
+// simple guesses' lines are from. None while the record is on its way, where it
+// could not be had, or where it has no month scored on the hold
+//
+function newestMonth(rows, hold) {
+    const column = columnOf(DEFAULT_SCORE, hold);
+    const scored = Array.isArray(rows) ? rows.filter((row) => scoreIn(row.score, column) !== null) : [];
+
+    return scored.length ? scored[scored.length - 1] : null;
+}
+
+/**
+ * what a home-values model's row says under its description (#350): its newest
+ * month scored on the hold the list is on, and how many ZIP codes it was scored
+ * on that hold -- 'Newest scored month: February 2027, 26,418 ZIP codes' -- from
+ * its track record, then where its numbers come from, 'Home values: housing
+ * market'. A bar in the month's place while the record is on its way, and no
+ * month before its first is scored on the hold.
+ */
+function MonthLines({ model, rows, hold }) {
+    const { days } = scoresAt(model, hold, rows);
+    const newest = newestMonth(rows, hold);
+    let line = null;
+
+    if (days && rows === undefined) {
+        line = <p className='model-newest'><PendingBar width='16rem' /></p>;
+    } else if (newest) {
+        const zips = newest[columnOf('zips', hold)];
+        const count = Number.isInteger(zips) ? `, ${zips.toLocaleString('en-US')} ${zips === 1 ? 'ZIP code' : 'ZIP codes'}` : '';
+
+        line = <p className='model-newest'>{`Newest scored month: ${monthName(newest.day)}${count}`}</p>;
+    }
+
+    return (
+        <>
+            {line}
+            <p className='model-credit'>{HOUSING_CREDIT}</p>
+        </>
+    );
+}
+
+MonthLines.propTypes = {
+    model: PropTypes.shape({
+        scored_days: PropTypes.number.isRequired,
+    }).isRequired,
+    rows: PropTypes.array,
+    hold: HOLD,
+};
+
+//
+// the two simple guesses a home-values model is set beside in place of the
+// baseline (#350), each by the name its line gives it and the field of a track
+// record's row its averages are in: no change, and last month's change carried
+// forward
+//
+const GUESSES = [
+    { key: 'no_change_average', name: 'no change' },
+    { key: 'carried_average', name: 'carried forward' },
+];
+
+/**
+ * a home-values model's loss, in a score's place (#350): the listing's, over its
+ * latest 12 scored months on the hold the list is on, to four places; then how it
+ * stands against each simple guess over the same months, the newest month's
+ * averages on the hold in its track record -- '▲ 0.0009 better than no change,
+ * 0.0051' -- in place of the line against the baseline; and last how many
+ * months it takes in, which carries the note on what its loss is. A bar for each
+ * guess's line while the record is on its way, and no line for a guess it has no
+ * averages of, nor before the first month is scored.
+ */
+function MonthScore({ model, score, rows, hold }) {
+    const on = scoresAt(model, hold, rows);
+    const value = scoreIn(on.score, score);
+    const newest = newestMonth(rows, hold);
+    let lines = [];
+
+    if (on.days && rows === undefined) {
+        lines = GUESSES.map((guess) => <span key={guess.key} className='model-gap'><PendingBar width='12rem' /></span>);
+    } else if (newest) {
+        lines = GUESSES.map((guess) => {
+            const than = scoreIn(newest[guess.key], columnOf(score, hold));
+            const gap = betterBy(value, than, score);
+
+            return gap === null ? null : (
+                <span key={guess.key} className={`model-gap model-gap-${standing(gap, score, model)}`}>
+                    {gapWords(gap, score, ` than ${guess.name}`, `level with ${guess.name}`, model)}
+                    {`, ${formatScore(than, score, model)}`}
+                </span>
+            );
+        }).filter(Boolean);
+    }
+
+    return (
+        <div className='model-cell model-cell-score'>
+            <span className='visually-hidden'>{`${scoreOf(score).label}${namedHold(on.hold, true)}: `}</span>
+            <span className='model-score-value'>{on.pending ? <PendingBar width='3.5rem' /> : formatScore(value, score, model)}</span>
+            <InfoNote note={noteOf(score, model, on.hold)} className='model-score-days model-noted'>
+                {on.pending ? <PendingBar width='5rem' /> : monthsLabel(model, on.days)}
+            </InfoNote>
+            {lines.length ? <span className='model-guesses'>{lines}</span> : null}
+        </div>
+    );
+}
+
+MonthScore.propTypes = {
+    model: PropTypes.shape({
+        retired: PropTypes.string,
+        scored_days: PropTypes.number.isRequired,
+    }).isRequired,
+    score: PropTypes.string.isRequired,
+    rows: PropTypes.array,
+    hold: HOLD,
 };
 
 function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = false, task = undefined, parts = false, hold = null }) {
@@ -449,6 +722,7 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     const gap = betterBy(value, baseline, score);
     const ticked = picked !== null;
     const address = `/model/${encodeURIComponent(model.name)}`;
+    const months = inMonths(model);
 
     //
     // an options model's parts stand centered in their room (#322), and when its
@@ -475,6 +749,33 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     );
 
     //
+    // the row's figures: the score beside the baseline's, or loss's parts in a
+    // list that shows them (#283), or a home-values model's loss beside the two
+    // simple guesses (#350)
+    //
+    let figures;
+
+    if (months) {
+        figures = <MonthScore model={model} score={score} rows={rows} hold={hold} />;
+    } else if (parts) {
+        figures = <PartCells model={model} rows={rows} task={task} hold={hold} />;
+    } else {
+        figures = (
+            <div className='model-cell model-cell-score'>
+                <span className='visually-hidden'>{`${scoreOf(score).label}${namedHold(on.hold, true)}: `}</span>
+                <span className='model-score-value'>{on.pending ? <PendingBar width='3.5rem' /> : formatScore(value, score)}</span>
+                <InfoNote note={noteOf(score, task, on.hold)} className='model-score-days model-noted'>
+                    {on.pending ? <PendingBar width='5rem' /> : daysLabel(model, hold, rows)}
+                </InfoNote>
+                <span className={`model-gap model-gap-${standing(gap, score)}`}>
+                    {gapWords(gap, score)}
+                    {gap === null ? '' : `, ${formatScore(baseline, score)}`}
+                </span>
+            </div>
+        );
+    }
+
+    //
     // #300's row: the name and its status over the description,
     // the score -- or loss's parts -- the trend line, and when the live version
     // went live. The box that ticks it for the comparison comes first, and its
@@ -498,25 +799,14 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
                 {tradesOptions(task) && status !== 'retired' && status !== 'down'
                     ? <Link className='model-picks-link' to={`${address}/picks`}>See its picks &rsaquo;</Link>
                     : null}
+                {months ? <MonthLines model={model} rows={rows} hold={hold} /> : null}
             </div>
-            {parts
-                ? <PartCells model={model} rows={rows} task={task} hold={hold} />
-                : (
-                    <div className='model-cell model-cell-score'>
-                        <span className='visually-hidden'>{`${scoreOf(score).label}${namedHold(on.hold, true)}: `}</span>
-                        <span className='model-score-value'>{on.pending ? <PendingBar width='3.5rem' /> : formatScore(value, score)}</span>
-                        <InfoNote note={noteOf(score, task, on.hold)} className='model-score-days model-noted'>
-                            {on.pending ? <PendingBar width='5rem' /> : daysLabel(model, hold, rows)}
-                        </InfoNote>
-                        <span className={`model-gap model-gap-${standing(gap, score)}`}>
-                            {gapWords(gap, score)}
-                            {gap === null ? '' : `, ${formatScore(baseline, score)}`}
-                        </span>
-                    </div>
-                )}
+            {figures}
             <div className='model-cell model-cell-trend'>
-                {axis.length ? <span className='model-trend-span'>{trendSpan(axis, averageDays(model))}</span> : null}
-                <TrendLine name={model.name} rows={rows} axis={axis} score={score} days={averageDays(model)} hold={hold} />
+                {axis.length
+                    ? <span className='model-trend-span'>{months ? monthSpan(axis) : trendSpan(axis, averageDays(model))}</span>
+                    : null}
+                <TrendLine name={model.name} rows={rows} axis={axis} score={score} days={averageDays(model)} hold={hold} task={task || model} />
             </div>
             <div className='model-cell model-cell-since'>
                 <span className='model-since'>{since.since}</span>
@@ -591,14 +881,15 @@ ModelRow.propTypes = {
     }),
     //
     // whether the list shows loss's three parts in place of its sum (#283) --
-    // see scores.js's showsParts
+    // see scores.js's showsParts. A home-values model's row never does (#350)
     //
     parts: PropTypes.bool,
     //
     // the hold the list is on, where its task has holds (#300): its score, how
-    // it stands, its days, its trend line and loss's parts follow it
+    // it stands, its days, its trend line and loss's parts follow it, and a
+    // home-values model's newest month and its simple guesses' lines (#350)
     //
-    hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED])]),
+    hold: HOLD,
 };
 
 export default ModelRow;

@@ -1,7 +1,7 @@
 /**
  * pending.jsx: what /model and a model's own page hold while the listing is
- * still on its way (#274), and an options model's picks page while its picks are
- * (#290).
+ * still on its way (#274), an options model's picks page while its picks are
+ * (#290), and a home-values model's ZIP page while its predictions are (#350).
  *
  * Both pages used to wait as a title over one line, 'Loading the models…' or
  * 'Loading the model…', and the whole page arrived with the listing. On a cold
@@ -396,6 +396,111 @@ export function PendingPicks() {
                         </span>
                     ))}
                 </div>
+            </section>
+        </div>
+    );
+}
+
+//
+// ten rows of bars, a list's or a table's that has not arrived, each a beat
+// after the one over it, from `delay`
+//
+function PendingRows({ delay }) {
+    return (
+        <div className='model-picks-pending-rows'>
+            {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((row) => (
+                <span key={row} className='model-pending-line'>
+                    <PendingBar width='100%' delay={delay + row * STAGGER} />
+                </span>
+            ))}
+        </div>
+    );
+}
+
+PendingRows.propTypes = {
+    delay: PropTypes.number.isRequired,
+};
+
+/**
+ * a home-values model's ZIP page before its predictions are in (#350): the hold
+ * picker's name over a bar for each of its three holds, and on a phone a bar
+ * where its menu will be; the When card's three names over bars for their
+ * months and their day; the ZIP code card's title over a bar where its box will
+ * be; and the two top-10 lists and By state, each its title over a bar for its
+ * line and ten rows of bars. Hidden from a screen reader, and holding no
+ * control, as none of it is the page yet.
+ *
+ * Note: the lists' titles without their hold, as the picks page's card is
+ *       titled 'Top 10' while it waits. Each names its hold once it is in.
+ */
+export function PendingZips() {
+    return (
+        <div className='model-zips-pending' aria-hidden='true'>
+            <div className='model-controls'>
+                <div className='model-scores model-holds model-picker-pending'>
+                    <span className='model-control-label'>Hold</span>
+                    <div className='model-score-buttons'>
+                        {['3.75rem', '4.5rem', '5rem'].map((width, at) => (
+                            <span key={width} className='model-score model-score-pending'>
+                                <PendingBar width={width} delay={at * STAGGER} />
+                            </span>
+                        ))}
+                    </div>
+                    <span className='model-score-menu'>
+                        <span className='model-score model-score-pending'>
+                            <PendingBar width='4.5rem' />
+                        </span>
+                    </span>
+                </div>
+            </div>
+            <div className='model-picks-summary model-zips-summary'>
+                <div className='model-stat model-picks-when'>
+                    <div className='model-stat-head'>
+                        <span className='model-stat-label'>When</span>
+                        <div className='model-picks-when-rows'>
+                            {['From', 'Made', 'To'].map((name, at) => (
+                                <div key={name} className='model-picks-when-row'>
+                                    <span className='model-picks-when-name'>{name}</span>
+                                    <span className='model-picks-when-day'>
+                                        <PendingBar width='7.5rem' delay={(at + 1) * STAGGER} />
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+                <section className='model-card model-zips-card'>
+                    <div className='model-card-head'>
+                        <div className='model-card-title'>
+                            <h5>Look up a ZIP code</h5>
+                            <span className='model-zips-box'>
+                                <PendingBar width='10rem' delay={4 * STAGGER} />
+                            </span>
+                        </div>
+                    </div>
+                </section>
+            </div>
+            <div className='model-zips-tops'>
+                {['Rising most', 'Falling most'].map((title, at) => (
+                    <section key={title} className='model-card model-zips-top'>
+                        <div className='model-card-head'>
+                            <h5>{title}</h5>
+                            <p className='model-card-sub'>
+                                <PendingLines widths={['24rem']} delay={(at + 5) * STAGGER} />
+                            </p>
+                        </div>
+                        <PendingRows delay={(at + 6) * STAGGER} />
+                    </section>
+                ))}
+            </div>
+            <section className='model-card model-zips-states'>
+                <div className='model-card-head'>
+                    <h5>By state</h5>
+                    <p className='model-card-sub'>
+                        <PendingLines widths={['36rem']} delay={8 * STAGGER} />
+                    </p>
+                </div>
+                <PendingRows delay={9 * STAGGER} />
             </section>
         </div>
     );

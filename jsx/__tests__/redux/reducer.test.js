@@ -345,6 +345,21 @@ describe('model (#243)', () => {
             .toEqual({ scores: {}, hold: 1, holds: { direction: 5 } });
     });
 
+    it.each(['1m', '3m', '12m'])('takes a home-values model\'s %s hold, of months, for a model\'s page and for Home values\' list (#350)', (hold) => {
+        expect(model({ scores: {}, hold: 1, holds: {} }, { type: 'SET-MODEL-HOLD', hold: hold })).toEqual({ scores: {}, hold: hold, holds: {} });
+        expect(model({ scores: {}, hold: 1, holds: { direction: 5 } }, { type: 'SET-MODEL-LIST-HOLD', task: 'home-values', hold: hold }))
+            .toEqual({ scores: {}, hold: 1, holds: { direction: 5, 'home-values': hold } });
+    });
+
+    it('turns down tables-minutes\' 5m, 15m and 30m, which are minutes and no hold of the pages\' (#350)', () => {
+        const state = { scores: {}, hold: '3m', holds: { 'home-values': '3m' } };
+
+        ['5m', '15m', '30m', '3', 3, '1M'].forEach((hold) => {
+            expect(model(state, { type: 'SET-MODEL-HOLD', hold: hold })).toBe(state);
+            expect(model(state, { type: 'SET-MODEL-LIST-HOLD', task: 'home-values', hold: hold })).toBe(state);
+        });
+    });
+
     it('turns down a list\'s hold that is none of the four, or for no task (#300)', () => {
         const state = { scores: {}, hold: 1, holds: {} };
 

@@ -4,6 +4,10 @@
  * (#322), and a model's holds (#279), from format 5 a stock model's and
  * Combined (#300), with what a model's page says of them: when each comes in and
  * was first scored, which a model predicts, and the note under its checks (#300).
+ * From #350, a home-values model, which counts months: its holds, when its
+ * results come in, its pill, its loss to 4 places, and that it is compared with
+ * no other model; and a rates model's twin, found by name, and the days it read
+ * the rates on.
  *
  * The rule every chart and figure leans on is betterBy's: a difference is
  * positive where it is better, whichever way the score runs. Loss is lower-is-
@@ -22,14 +26,21 @@ import {
     HELD_OUT,
     HOLDS,
     HOLD_SCHEDULE,
+    HOME_LOSS_NOTE,
+    HOME_VALUES,
+    HOUSING_CREDIT,
     KNOWN_SCORES,
     LOSS_PARTS,
+    MONTHS,
+    MONTH_HOLDS,
     OPTION_LOSS_PARTS,
     PAGE_DASH,
+    RATES_CREDIT,
     SCORES,
     SCORING_OPACITY,
     STATUSES,
     TRADE_SCORES,
+    TREND_MONTHS,
     WINDOW,
     alignDays,
     attemptSeconds,
@@ -44,8 +55,11 @@ import {
     comesIn,
     comesInLine,
     compareBlocked,
+    countsFrom,
     fineTuneWords,
+    firstMonthLine,
     firstResult,
+    firstTradingDay,
     formatDuration,
     formatGap,
     formatScore,
@@ -61,7 +75,9 @@ import {
     holdsAmong,
     holdsFor,
     holdsOf,
+    inMonths,
     isHold,
+    isMonthHold,
     isScore,
     listLine,
     listedHolds,
@@ -69,14 +85,21 @@ import {
     liveNight,
     longDay,
     lossParts,
+    monthName,
+    monthResultDay,
+    monthsAfter,
+    monthsIn,
     namedHold,
     newestTest,
+    nextBusinessDay,
     nightName,
     noResultsYet,
     noteOf,
     onThe,
+    orderTasks,
     partsOf,
     predictsLine,
+    readsRates,
     recentDays,
     resultDays,
     resultLag,
@@ -91,6 +114,7 @@ import {
     scoresOn,
     sharedScores,
     shortDay,
+    shortMonth,
     showsParts,
     sortModels,
     standing,
@@ -104,6 +128,9 @@ import {
     newYorkToday,
     weekDay,
     whenRows,
+    withRatesDays,
+    withoutRates,
+    yearDay,
 } from '../../../import/layout/model/scores.js';
 import { colors_categorical, themeColors } from '../../../import/general/colors.js';
 import {
@@ -682,6 +709,16 @@ describe('chartColors', () => {
     it('draws a second pass in a teal of its own, dark by day and light by night (#318)', () => {
         expect(chartColors('light').tookAgain).toBe('#0b5f58');
         expect(chartColors('dark').tookAgain).toBe('#7fdcc8');
+    });
+
+    it('draws the carried-forward guess a home-values model is set beside in a purple of its own, dark by day and light by night (#350)', () => {
+        expect(chartColors('light').carried).toBe('#4a3aa7');
+        expect(chartColors('dark').carried).toBe('#a99cf0');
+
+        const others = (theme) => Object.entries(chartColors(theme)).filter(([key]) => key !== 'carried').map(([, color]) => color);
+
+        expect(others('light')).not.toContain('#4a3aa7');
+        expect(others('dark')).not.toContain('#a99cf0');
     });
 
     it('dashes the baseline, a longer dash on a model\'s page (#300), and lightens an attempt\'s scoring to half in both themes', () => {
@@ -1558,5 +1595,503 @@ describe('checksNote, the note under the take-down checks (#300)', () => {
         expect(checksNote(modelOf({ behind: behindOf() }), '2026-11-13', false)).toBe(plain);
         expect(checksNote(modelOf(), '2026-11-13', false)).toBe(plain);
         expect(checksNote(modelOf({ behind: undefined }), '2026-11-13', false)).toBe(plain);
+    });
+});
+
+//
+// Home values, the task of a model that counts months (#350), as a format 12
+// listing gives it
+//
+const HOUSING = { id: 'home-values', name: 'Home values', description: 'How each ZIP code’s home value changes.', scores: ['loss'] };
+
+//
+// tables-housing as the worker hands it from format 12 (#350): 5 scored months,
+// October 2026 to February 2027, its first version live, trained on April 2016
+// to June 2026, and its 12-month hold not scored yet
+//
+function housingOf(overrides = {}) {
+    return modelOf({
+        name: 'tables-housing',
+        task: 'home-values',
+        scored_days: 5,
+        average_days: 12,
+        live: { since: '2026-11-21', kind: 'first', days: { training: 120, stopping: 3, first: '2016-04-01', last: '2026-06-01' }, fine_tune: null },
+        attempts: { total: 1, went_live: 1 },
+        score: { loss: 0.0042 },
+        baseline: { loss: 0.0044 },
+        holds: {
+            '1m': { days: 5, score: { loss: 0.0042 }, baseline: { loss: 0.0044 } },
+            '3m': { days: 3, score: { loss: 0.0125 }, baseline: { loss: 0.0131 } },
+            '12m': { days: 0, score: null, baseline: null },
+        },
+        ...overrides,
+    });
+}
+
+//
+// its track record by month as the worker hands it (#350): `day` and `month`
+// the month, the 1-month hold in the plain columns, and the 3 and 12-month
+// holds' columns where `ends` has them -- the oldest three months scored on the
+// 3-month hold, and none on the 12-month
+//
+const MONTHS_SCORED = ['2026-10-01', '2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01'];
+
+function monthRowsOf(ends = ['_3m', '_12m']) {
+    return MONTHS_SCORED.map((month, at) => {
+        const score = { loss: 0.004 + at * 0.0001 };
+
+        ends.forEach((end) => {
+            score[`loss${end}`] = end === '_3m' && at < 3 ? 0.012 : null;
+        });
+
+        return { day: month, month: month, version: `2026${at}_tables-housing`, zips: 26414 + at, score: score };
+    });
+}
+
+describe('a home-values model, which counts months (#350)', () => {
+    it('is known by its task\'s id, a task\'s or its model\'s, and a task naming loss alone is not one', () => {
+        expect(HOME_VALUES).toBe('home-values');
+        expect(inMonths(HOUSING)).toBe(true);
+        expect(inMonths(housingOf())).toBe(true);
+        [TASKS[0], OPTIONS_TASK, modelOf(), { id: 'x', scores: ['loss'] }, null, undefined].forEach((source) => {
+            expect(inMonths(source)).toBe(false);
+        });
+    });
+
+    it('averages its latest 12 scored months, and draws its trend line over 24', () => {
+        expect(MONTHS).toBe(12);
+        expect(TREND_MONTHS).toBe(24);
+        expect(averageDays(housingOf())).toBe(12);
+        expect(averageDays(HOUSING)).toBe(12);
+        expect(averageDays(housingOf({ average_days: 20 }))).toBe(12);
+        expect(averageDays(housingOf({ average_days: undefined }))).toBe(12);
+    });
+
+    it('is New until it has 12 scored months, and says how far it is through them: "New · month 5 of 12"', () => {
+        expect(statusLabel(housingOf())).toBe('New · month 5 of 12');
+        expect(statusLabel(housingOf({ scored_days: 1 }))).toBe('New · month 1 of 12');
+        expect(statusLabel(housingOf({ scored_days: 11 }))).toBe('New · month 11 of 12');
+        expect(statusLabel(housingOf({ scored_days: 0 }))).toBe('New');
+        expect(statusOf(housingOf({ scored_days: 11 }))).toBe('new');
+        expect(statusOf(housingOf({ scored_days: 12 }))).toBe('live');
+        expect(statusLabel(housingOf({ scored_days: 12 }))).toBe('Live');
+        expect(statusLabel(housingOf({ retired: '2027-03-01' }))).toBe('Retired');
+    });
+
+    it('calls a monthly live version a monthly retrain', () => {
+        expect(liveKind('monthly')).toBe('monthly retrain');
+        expect(liveKind('first')).toBe('first version');
+    });
+
+    it('says what its live version trained on in months with their years, "Apr 2016 – Jun 2026", the months it stopped on among them', () => {
+        expect(trainedOn(housingOf().live, true)).toBe('Apr 2016 – Jun 2026');
+        expect(trainedOn({ days: { training: 1, stopping: 0, first: '2026-06-01', last: '2026-06-01' } }, true)).toBe('Jun 2026');
+        expect(trainedOn(housingOf().live)).toBe('Apr 1 – Jun 1');
+        expect(trainedOn(null, true)).toBe('');
+        expect(trainedOn({ since: '2026-11-21', kind: 'first' }, true)).toBe('');
+    });
+
+    it('has a loss note of its own, the issue\'s words, for its task or its model, on every hold', () => {
+        expect(HOME_LOSS_NOTE).toBe(
+            'Loss is how far the predicted change was from the real one, averaged over the ZIP codes, as a log change: 0.0042 means off by '
+            + 'about 0.42% of the home value. Lower is better. The model’s loss is set beside two simple guesses: no change, and last month’s '
+            + 'change carried forward.',
+        );
+        expect(noteOf('loss', HOUSING)).toBe(HOME_LOSS_NOTE);
+        expect(noteOf('loss', housingOf())).toBe(HOME_LOSS_NOTE);
+        expect(noteOf('loss', HOUSING, '12m')).toBe(HOME_LOSS_NOTE);
+        expect(noteOf('auc_up', HOUSING)).toBe(scoreOf('auc_up').note);
+        expect(noteOf('loss', { id: 'x', scores: ['loss'] })).toBe(scoreOf('loss').note);
+    });
+
+    it('credits where its numbers come from, and where a rates model\'s rates come from', () => {
+        expect(HOUSING_CREDIT).toBe('Home values: housing market');
+        expect(RATES_CREDIT).toBe('Mortgage rates: the CFPB. Prime rate: the Federal Reserve.');
+    });
+
+    it('prints its loss to 4 places, its task or its model handed in: 0.0042, not 0.004', () => {
+        expect(formatScore(0.0042, 'loss', HOUSING)).toBe('0.0042');
+        expect(formatScore(0.0042, 'loss', housingOf())).toBe('0.0042');
+        expect(formatScore(0.0042, 'loss')).toBe('0.004');
+        expect(formatScore(0.0042, 'loss', TASKS[0])).toBe('0.004');
+        expect(formatScore(null, 'loss', HOUSING)).toBe('–');
+        expect(formatGap(betterBy(0.0042, 0.0051, 'loss'), 'loss', HOUSING)).toBe('0.0009');
+        expect(formatGap(-0.0003, 'loss', HOUSING)).toBe('0.0003');
+        expect(formatTick(0.0042, 'loss', HOUSING)).toBe('0.0042');
+        expect(formatTick(0.004, 'loss', HOUSING)).toBe('0.004');
+        expect(formatTick(0.0042, 'loss')).toBe('0.004');
+        expect(formatSignedTick(0.0002, 'loss', HOUSING)).toBe('+0.0002');
+        expect(formatSignedTick(-0.0003, 'loss', HOUSING)).toBe('−0.0003');
+        expect(formatSignedTick(0.00001, 'loss', HOUSING)).toBe('0');
+    });
+
+    it('prints any score but loss as it always has, whatever task is handed in', () => {
+        expect(formatScore(0.5512, 'auc_up', HOUSING)).toBe('0.551');
+        expect(formatScore(0.5432, 'acc_up', HOUSING)).toBe('54.3%');
+        expect(formatScore(6.25, 'top10_wins', HOUSING)).toBe('6.3');
+    });
+
+    it('stands a loss 0.0002 better than a simple guess\'s as better, at 4 places, where at 3 it would be level', () => {
+        const gap = betterBy(0.0042, 0.0044, 'loss');
+
+        expect(standing(gap, 'loss', HOUSING)).toBe('better');
+        expect(standing(gap, 'loss')).toBe('level');
+        expect(standing(-gap, 'loss', housingOf())).toBe('worse');
+        expect(standing(0.00004, 'loss', HOUSING)).toBe('level');
+        expect(standing(null, 'loss', HOUSING)).toBe('level');
+    });
+
+    it('can never be ticked, even with none ticked: no other model predicts home values', () => {
+        const NONE = 'No other model predicts home values, so there’s nothing to compare it with.';
+        const { tasks } = optionsListingOf();
+
+        expect(compareBlocked(housingOf(), [], 'loss', [HOUSING])).toBe(NONE);
+        expect(compareBlocked(housingOf(), [modelOf()], 'top10_gain', tasks.concat([HOUSING]))).toBe(NONE);
+        expect(compareBlocked(housingOf(), [housingOf()], 'loss', [HOUSING])).toBe(NONE);
+    });
+
+    it('names its task as the listing does, first letter lowercased, and as home values where the listing does not', () => {
+        expect(compareBlocked(housingOf(), [], 'loss', [{ ...HOUSING, name: 'House prices' }]))
+            .toBe('No other model predicts house prices, so there’s nothing to compare it with.');
+        expect(compareBlocked(housingOf(), [])).toBe('No other model predicts home values, so there’s nothing to compare it with.');
+        expect(compareBlocked(housingOf(), [], 'loss', [{ id: 'home-values' }]))
+            .toBe('No other model predicts home values, so there’s nothing to compare it with.');
+    });
+});
+
+describe('a home-values model\'s holds, of months (#350)', () => {
+    it('are 1, 3 and 12 months, named for their pickers', () => {
+        expect(MONTH_HOLDS).toEqual([{ days: '1m', label: '1 month' }, { days: '3m', label: '3 months' }, { days: '12m', label: '12 months' }]);
+        expect(['1m', '3m', '12m'].map(holdLabel)).toEqual(['1 month', '3 months', '12 months']);
+    });
+
+    it('are holds the pages know, and tables-minutes\' 5m, 15m and 30m, which are minutes, are not', () => {
+        expect(['1m', '3m', '12m'].every(isHold)).toBe(true);
+        expect(['1m', '3m', '12m'].every(isMonthHold)).toBe(true);
+        expect(['5m', '15m', '30m', '3', 3, '1M'].some(isHold)).toBe(false);
+        expect([1, 5, 20, COMBINED, '5m', '15m', '30m', null, undefined].some(isMonthHold)).toBe(false);
+    });
+
+    it('look ahead 1, 3 or 12 months, and a hold of days none', () => {
+        expect(['1m', '3m', '12m'].map(monthsIn)).toEqual([1, 3, 12]);
+        expect([1, 5, 20, COMBINED, '5m', null].map(monthsIn)).toEqual([null, null, null, null, null, null]);
+    });
+
+    it('are keyed by themselves, the 1-month hold\'s scores in the plain columns and the others\' ending _3m and _12m', () => {
+        expect(MONTH_HOLDS.map((hold) => holdKey(hold.days))).toEqual(['1m', '3m', '12m']);
+        expect(columnOf('loss', '1m')).toBe('loss');
+        expect(columnOf('loss', '3m')).toBe('loss_3m');
+        expect(columnOf('loss', '12m')).toBe('loss_12m');
+        expect(columnOf('loss', 1)).toBe('loss_1d');
+    });
+
+    it('are named in a line of text, after a score\'s name, and as a result', () => {
+        expect(['1m', '3m', '12m'].map(holdName)).toEqual(['1-month hold', '3-month hold', '12-month hold']);
+        expect(['1m', '3m', '12m'].map(resultName)).toEqual(['1-month result', '3-month result', '12-month result']);
+        expect(namedHold('3m')).toBe(', 3-month hold');
+        expect(namedHold('1m')).toBe(', 1-month hold');
+        expect(namedHold('3m', true)).toBe(', 3-month hold');
+        expect(onThe('12m')).toBe(' on the 12-month hold');
+    });
+
+    it('leave the 1-month hold unnamed in /model\'s list, as the 1-day hold is: its scores are the listing\'s own', () => {
+        expect(namedHold('1m', true)).toBe('');
+        expect(namedHold(1, true)).toBe('');
+    });
+
+    it('are the holds the listing gives tables-housing, and its list\'s', () => {
+        expect(listedHolds(housingOf()).map((hold) => hold.days)).toEqual(['1m', '3m', '12m']);
+        expect(holdsAmong([housingOf()]).map((hold) => hold.days)).toEqual(['1m', '3m', '12m']);
+        expect(holdsAmong([housingOf(), heldModelOf()]).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED, '1m', '3m', '12m']);
+        expect(listedHolds(housingOf({ holds: { '1m': { days: 0 } } })).map((hold) => hold.days)).toEqual(['1m']);
+    });
+
+    it('are what Home values\' pickers offer, and never a task of days\'', () => {
+        expect(holdsFor(HOUSING)).toBe(MONTH_HOLDS);
+        expect(holdsFor(housingOf())).toBe(MONTH_HOLDS);
+        expect(holdsFor(OPTIONS_TASK).map((each) => each.days)).toEqual([1, 5, 20]);
+        expect(holdsFor({ id: 'direction', scores: STOCK_SCORES }).map((each) => each.days)).toEqual([1, 5, 20, COMBINED]);
+        expect(holdsFor({ id: 'x', scores: ['loss'] }).map((each) => each.days)).toEqual([1, 5, 20, COMBINED]);
+        expect(holdsFor(undefined).map((each) => each.days)).toEqual([1, 5, 20, COMBINED]);
+    });
+
+    it('are a monthly record\'s: the 1-month hold always, and the others where it has their columns', () => {
+        expect(holdsOf(monthRowsOf()).map((hold) => hold.days)).toEqual(['1m', '3m', '12m']);
+        expect(holdsOf(monthRowsOf(['_3m'])).map((hold) => hold.days)).toEqual(['1m', '3m']);
+        expect(holdsOf(monthRowsOf([])).map((hold) => hold.days)).toEqual(['1m']);
+        expect(holdsOf([{ day: '2026-10-01', month: '2026-10-01' }]).map((hold) => hold.days)).toEqual(['1m']);
+    });
+
+    it('are never a daily record\'s, tables-minutes\' columns of minutes among them', () => {
+        const minutes = [{ day: '2026-11-02', score: { loss: 1.6, loss_5m: 1.6, loss_15m: 1.6, loss_30m: 1.6 } }];
+
+        expect(holdsOf(minutes)).toEqual([]);
+        expect(holdsOf(heldTrackOf(3)).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
+    });
+
+    it('are never a daily record\'s that has a month column too, even one whose first day is a 1st', () => {
+        const held = heldTrackOf(3).map((row) => ({ ...row, month: `${row.day.slice(0, 7)}-01` }));
+
+        expect(held[0].month).toBe(held[0].day);
+        expect(holdsOf(held).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
+        expect(holdsOf([{ day: '2026-11-02', month: '2026-11-01', score: { loss: 1.6 } }])).toEqual([]);
+    });
+
+    it('give tables-housing\'s scores on each from the listing, and gray out only the hold with no month scored', () => {
+        expect(scoresOn(housingOf(), '3m')).toEqual({ score: { loss: 0.0125 }, baseline: { loss: 0.0131 }, days: 3, hold: '3m' });
+        expect(scoresOn(housingOf(), '12m')).toEqual({ score: null, baseline: null, days: 0, hold: '12m' });
+        expect(emptyHolds(housingOf(), undefined, MONTH_HOLDS)).toEqual(['12m']);
+        expect(emptyHolds(housingOf({ holds: undefined }), monthRowsOf(), MONTH_HOLDS)).toEqual(['12m']);
+    });
+});
+
+describe('a home-values model\'s results, which come in by month (#350)', () => {
+    it('come in 1, 3 or 12 months after its prediction', () => {
+        expect(['1m', '3m', '12m'].map((hold) => resultDays(HOUSING, hold))).toEqual([1, 3, 12]);
+        expect(comesIn(HOUSING, '1m')).toBe('a month after its prediction');
+        expect(comesIn(HOUSING, '3m')).toBe('3 months after its prediction');
+        expect(comesIn(HOUSING, '12m', 'the')).toBe('12 months after the prediction');
+        expect(comesInLine(HOUSING, '3m')).toBe('Comes in 3 months after the prediction');
+        expect(['1m', '3m', '12m'].map((hold) => resultLag(HOUSING, hold))).toEqual(['1 month later', '3 months later', '12 months later']);
+    });
+
+    it('bring October 2026\'s 1-month result in on Tue Dec 22, once November 2026\'s values count, from Sunday Dec 20', () => {
+        expect(countsFrom(monthsAfter('2026-10-01', 1))).toBe('2026-12-20');
+        expect(monthName(monthsAfter('2026-10-01', 1))).toBe('November 2026');
+        expect(monthResultDay('2026-10-01', '1m')).toBe('2026-12-22');
+        expect(nightName(monthResultDay('2026-10-01', '1m'))).toBe('Tue Dec 22');
+    });
+
+    it('bring its 3-month result in once January 2027\'s values count, and its 12-month once October 2027\'s', () => {
+        expect(monthResultDay('2026-10-01', '3m')).toBe('2027-02-23');
+        expect(monthResultDay('2026-10-01', '12m')).toBe('2027-11-23');
+    });
+
+    it('come in the morning after the first trading day the month counts on: a Saturday for a Friday, and past a holiday', () => {
+        expect(monthResultDay('2026-09-01', '1m')).toBe('2026-11-21');
+        expect(monthResultDay('2030-11-01', '1m')).toBe('2031-01-22');
+    });
+
+    it('have no day for no month, or a hold that is not of months', () => {
+        expect(monthResultDay(null, '1m')).toBe('');
+        expect(monthResultDay('2026-10-01', 5)).toBe('');
+        expect(monthResultDay('2026-10-01', '5m')).toBe('');
+    });
+
+    it('say when a hold with none yet has its first, from the month the first prediction was made with', () => {
+        expect(firstMonthLine('12m', '2026-10-01')).toBe(
+            'No 12-month results yet. The first, made with October 2026’s values, comes in once October 2027’s values count, from Nov 20, 2027.',
+        );
+        expect(firstMonthLine('3m', '2026-10-01')).toBe(
+            'No 3-month results yet. The first, made with October 2026’s values, comes in once January 2027’s values count, from Feb 20, 2027.',
+        );
+        expect(firstMonthLine('1m', '2026-10-01')).toBe(
+            'No 1-month results yet. The first, made with October 2026’s values, comes in once November 2026’s values count, from Dec 20, 2026.',
+        );
+    });
+
+    it('say when each comes in without a first month, as a hold of days with none yet says it', () => {
+        expect(noResultsYet(HOUSING, '1m')).toBe('No 1-month results yet: each one comes in a month after its prediction.');
+        expect(noResultsYet(HOUSING, '3m')).toBe('No 3-month results yet: each one comes in 3 months after its prediction.');
+        expect(noResultsYet(HOUSING, '12m')).toBe('No 12-month results yet: each one comes in 12 months after its prediction.');
+        expect(firstMonthLine('1m', null)).toBe(noResultsYet(HOUSING, '1m'));
+        expect(firstMonthLine('3m')).toBe(noResultsYet(HOUSING, '3m'));
+        expect(firstMonthLine('12m')).toBe(noResultsYet(HOUSING, '12m'));
+        expect(noResultsYet(TASKS[0], 5)).toBe('No 5-day results yet: each one comes in 6 trading days after its prediction.');
+    });
+
+    it('say nothing of a first month for a hold of days', () => {
+        expect(firstMonthLine(20, '2026-10-01')).toBe('');
+        expect(firstMonthLine(COMBINED)).toBe('');
+    });
+
+    it('were first in on the morning each hold\'s first month\'s result came in, by its track record', () => {
+        expect(firstResult(monthRowsOf(), HOUSING, '1m')).toEqual({ day: '2026-12-22', predicted: '2026-10-01' });
+        expect(firstResult(monthRowsOf(), HOUSING, '3m')).toEqual({ day: '2027-02-23', predicted: '2026-10-01' });
+        expect(firstResult(monthRowsOf(), HOUSING, '12m')).toBeNull();
+        expect(firstResult(null, HOUSING, '1m')).toBeNull();
+        expect(whenRows(HOUSING, housingOf(), monthRowsOf(), '2027-03-01')).toEqual([
+            { key: '1m', name: '1 month', when: 'Comes in a month after the prediction', first: 'First scored Dec 22' },
+            { key: '3m', name: '3 months', when: 'Comes in 3 months after the prediction', first: 'First scored Feb 23' },
+            { key: '12m', name: '12 months', when: 'Comes in 12 months after the prediction', first: '' },
+        ]);
+    });
+});
+
+describe('the lines a home-values model\'s holds are said in (#350)', () => {
+    it('say on its page what each hold predicts, and when its results come in', () => {
+        expect(holdLine(HOUSING, '1m')).toBe(
+            '1-month hold: how much each ZIP code’s home value changes from the month the prediction is made with to the next. Each result '
+            + 'comes in a month later, once the next month of home values counts, from the 20th of the month after it.',
+        );
+        expect(holdLine(HOUSING, '3m')).toBe('3-month hold: how much each ZIP code’s home value changes over the next 3 months. Each result comes in 3 months later.');
+        expect(holdLine(HOUSING, '12m')).toBe('12-month hold: how much each ZIP code’s home value changes over the next 12 months. Each result comes in a year later.');
+    });
+
+    it('say in /model\'s list what each hold is, and when its results come in', () => {
+        expect(listLine(HOUSING, '1m')).toBe(
+            '1-month hold: from a month’s home values to the next month’s. Each result comes in once that month’s values are in, about the '
+            + '20th of the month after it.',
+        );
+        expect(listLine(HOUSING, '3m')).toBe(
+            '3-month hold: from a month’s home values to those 3 months later. Each result comes in once that month’s values are in, '
+            + 'about the 20th of the month after it.',
+        );
+        expect(listLine(HOUSING, '12m')).toMatch(/^12-month hold: from a month’s home values to those 12 months later\. /);
+    });
+
+    it('say after the Hold picker\'s name how far ahead each prediction looks, with no Combined, and why a hold is grayed out only while one is', () => {
+        expect(holdNote(HOUSING, true)).toBe('How far ahead each prediction looks: 1, 3 or 12 months. A hold is grayed out until its first results come in.');
+        expect(holdNote(HOUSING, false)).toBe('How far ahead each prediction looks: 1, 3 or 12 months.');
+        expect(holdNote(HOUSING)).toBe(holdNote(HOUSING, false));
+    });
+
+    it('say under its track record\'s title when each month is scored, beside the two simple guesses', () => {
+        expect(trackLine(HOUSING, '1m')).toBe('Each month’s prediction, scored once the home values for the month after it count, beside the two simple guesses.');
+        expect(trackLine(HOUSING, '3m')).toBe('Each month’s prediction, scored once the home values for 3 months later count, beside the two simple guesses.');
+        expect(trackLine(HOUSING, '12m')).toBe('Each month’s prediction, scored once the home values for 12 months later count, beside the two simple guesses.');
+    });
+});
+
+describe('months and business days (#350)', () => {
+    it('name a month in a sentence and in a row or a range, the same in every zone', () => {
+        expect(monthName('2026-10-01')).toBe('October 2026');
+        expect(shortMonth('2026-10-01')).toBe('Oct 2026');
+        expect(shortMonth('2016-04-01')).toBe('Apr 2016');
+        expect(monthName(null)).toBe('');
+        expect(shortMonth('')).toBe('');
+    });
+
+    it('count months forward, and back, from a month or a day in it, into another year', () => {
+        expect(monthsAfter('2026-10-01', 3)).toBe('2027-01-01');
+        expect(monthsAfter('2026-10-01', 12)).toBe('2027-10-01');
+        expect(monthsAfter('2026-10-01', 0)).toBe('2026-10-01');
+        expect(monthsAfter('2027-01-01', -3)).toBe('2026-10-01');
+        expect(monthsAfter('2026-10-31', 1)).toBe('2026-11-01');
+        expect(monthsAfter(null, 1)).toBe('');
+    });
+
+    it('count a month\'s values from the 20th of the month after it, into the next year from December', () => {
+        expect(countsFrom('2026-10-01')).toBe('2026-11-20');
+        expect(countsFrom('2026-12-01')).toBe('2027-01-20');
+        expect(countsFrom(null)).toBe('');
+    });
+
+    it('name a day with its year, where it may be in another', () => {
+        expect(yearDay('2027-11-20')).toBe('Nov 20, 2027');
+        expect(yearDay(countsFrom('2027-10-01'))).toBe('Nov 20, 2027');
+        expect(yearDay(null)).toBe('');
+    });
+
+    it('take the next business day after a day: past a weekend, and past a holiday', () => {
+        expect(nextBusinessDay('2026-12-02')).toBe('2026-12-03');
+        expect(nextBusinessDay('2026-12-04')).toBe('2026-12-07');
+        expect(nextBusinessDay('2026-12-05')).toBe('2026-12-07');
+        expect(nextBusinessDay('2026-11-25')).toBe('2026-11-27');
+        expect(nextBusinessDay('2026-12-24')).toBe('2026-12-28');
+        expect(nextBusinessDay(null)).toBe('');
+    });
+
+    it('take a trading day as its own first trading day, and otherwise the next business day', () => {
+        expect(firstTradingDay('2026-12-21')).toBe('2026-12-21');
+        expect(firstTradingDay('2026-12-04')).toBe('2026-12-04');
+        expect(firstTradingDay('2026-12-20')).toBe('2026-12-21');
+        expect(firstTradingDay('2026-12-19')).toBe('2026-12-21');
+        expect(firstTradingDay('2026-11-26')).toBe('2026-11-27');
+        expect(firstTradingDay('')).toBe('');
+    });
+});
+
+describe('orderTasks, the order /model lists the tasks in (#350)', () => {
+    const [stocks, , options] = optionsListingOf().tasks;
+
+    it('puts Home values last, where the listing, sorting by id, puts it among the others', () => {
+        const listed = [stocks, HOUSING, options];
+        const ordered = orderTasks(listed);
+
+        expect(ordered.map((task) => task.id)).toEqual([stocks.id, options.id, 'home-values']);
+        expect(ordered[2]).toBe(HOUSING);
+        expect(listed.map((task) => task.id)).toEqual([stocks.id, 'home-values', options.id]);
+        expect(orderTasks([HOUSING, stocks]).map((task) => task.id)).toEqual([stocks.id, 'home-values']);
+    });
+
+    it('keeps the listing\'s order of every task of days, as before format 12', () => {
+        expect(orderTasks(listingOf().tasks)).toEqual(listingOf().tasks);
+        expect(orderTasks(optionsListingOf().tasks)).toEqual(optionsListingOf().tasks);
+    });
+
+    it('lists none for a listing with none', () => {
+        expect(orderTasks(undefined)).toEqual([]);
+        expect(orderTasks([])).toEqual([]);
+    });
+});
+
+describe('a rates model, beside the model without the rates (#350)', () => {
+    const models = [
+        modelOf({ name: 'tables-gnn' }),
+        modelOf({ name: 'tables-gnn-rates' }),
+        modelOf({ name: 'tables-options', task: 'option-picks' }),
+        modelOf({ name: 'tables-options-rates', task: 'option-picks' }),
+    ];
+
+    it('finds the listed model named as it is without -rates: tables-gnn for tables-gnn-rates', () => {
+        expect(withoutRates(models[1], models)).toBe(models[0]);
+        expect(withoutRates(models[3], models)).toBe(models[2]);
+    });
+
+    it('finds none where that model is not listed, or the name has no -rates at its end', () => {
+        expect(withoutRates(models[1], models.slice(1))).toBeNull();
+        expect(withoutRates(models[0], models)).toBeNull();
+        expect(withoutRates(modelOf({ name: 'rates-gnn' }), models)).toBeNull();
+        expect(withoutRates(modelOf({ name: '-rates' }), models)).toBeNull();
+        expect(withoutRates({}, models)).toBeNull();
+        expect(withoutRates(null, models)).toBeNull();
+        expect(withoutRates(models[1], undefined)).toBeNull();
+    });
+
+    it('reads the rates in its history where the rows carry them, true, false or an empty cell', () => {
+        expect(readsRates([{ day: '2026-12-01', rates: false }, { day: '2026-12-02', rates: true }])).toBe(true);
+        expect(readsRates([{ day: '2026-12-01', rates: null }])).toBe(true);
+        expect(readsRates([null, { day: '2026-12-01', rates: false }])).toBe(true);
+    });
+
+    it('reads none in a history without the column, or one not in', () => {
+        expect(readsRates(ptGnnHistory())).toBe(false);
+        expect(readsRates([null])).toBe(false);
+        expect(readsRates([])).toBe(false);
+        expect(readsRates(null)).toBe(false);
+        expect(readsRates(undefined)).toBe(false);
+    });
+
+    it('takes the days predicted with the rates: each track record day\'s version is a night\'s whose new version read them', () => {
+        //
+        // a history row's `attempt` is its scores, as it always was; the
+        // attempt's name is its `version`, as a track record day's is
+        //
+        const history = [
+            { day: '2026-11-30', version: '20261130_tables-gnn-rates', attempt: { loss: 1.6 }, rates: false },
+            { day: '2026-12-01', version: '20261201_tables-gnn-rates', attempt: { loss: 1.6 }, rates: true },
+            { day: '2026-12-02', version: '20261202_tables-gnn-rates', attempt: { loss: 1.6 }, rates: true },
+            { day: '2026-12-03', version: null, attempt: { loss: 1.6 }, rates: true },
+            { day: '2026-12-04', version: '20261204_tables-gnn-rates', attempt: { loss: 1.6 }, rates: null },
+        ];
+        const track = [
+            { day: '2026-12-01', version: '20261130_tables-gnn-rates' },
+            { day: '2026-12-03', version: '20261202_tables-gnn-rates' },
+            { day: '2026-12-02', version: '20261201_tables-gnn-rates' },
+            { day: '2026-12-04', version: null },
+            { day: '2026-12-07', version: '20261204_tables-gnn-rates' },
+            { day: '2026-12-08' },
+        ];
+
+        expect(withRatesDays(track, history)).toEqual(['2026-12-02', '2026-12-03']);
+    });
+
+    it('takes none where the track record or the history is not in', () => {
+        const history = [{ day: '2026-12-01', version: 'a', rates: true }];
+
+        expect(withRatesDays(null, history)).toEqual([]);
+        expect(withRatesDays([{ day: '2026-12-02', version: 'a' }], undefined)).toEqual([]);
+        expect(withRatesDays([{ day: '2026-12-02', version: 'a' }], history)).toEqual(['2026-12-02']);
     });
 });

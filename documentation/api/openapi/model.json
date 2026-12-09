@@ -3,7 +3,7 @@
   "info": {
     "title": "Model",
     "version": "v1",
-    "description": "The models trained every night, and how each one scores: every nightly attempt to better it, and every day it predicted. Read by /model and /model/<name>. Scores alone: an options model's nightly picks are served to signed-in readers, on /v1/private/model, as the Model API page says. Nothing here says how a model is built."
+    "description": "The models trained every night, and how each one scores: every nightly attempt to better it, and every day it predicted. From format 12, a home-values model predicts how each US ZIP code's home value changes over the next 1, 3 and 12 months, and counts months instead: its attempts are monthly retrains, and its track record has a row per predicted month. Read by /model and /model/<name>. Scores alone: an options model's nightly picks are served to signed-in readers, on /v1/private/model, and so are a home-values model's newest predictions for each ZIP code, as the Model API page says. Nothing here says how a model is built."
   },
   "servers": [
     {
@@ -15,7 +15,7 @@
       "get": {
         "operationId": "getModel",
         "summary": "The models, or one model's summary, history or track record",
-        "description": "Four calls on one path. With no parameters, the listing, as JSON. With a Model from the listing and a Report, one of that model's reports: summary, its summary, as JSON; or history, one row per nightly attempt, or track-record, one row per day it predicted, each as a CSV string with a header row. Model and Report go together: either alone is a 400. Report=picks is a 403 here: an options model's picks are for signed-in readers, on /v1/private/model.",
+        "description": "Four calls on one path. With no parameters, the listing, as JSON. With a Model from the listing and a Report, one of that model's reports: summary, its summary, as JSON; or history, one row per nightly attempt, or track-record, one row per day it predicted, each as a CSV string with a header row. A home-values model's history has a row per monthly retrain, and its track record a row per predicted month. Model and Report go together: either alone is a 400. Report=picks is a 403 here: an options model's picks are for signed-in readers, on /v1/private/model, and so are a home-values model's predictions.",
         "parameters": [
           {
             "name": "Model",
@@ -31,7 +31,7 @@
             "name": "Report",
             "in": "query",
             "required": false,
-            "description": "Which of the model's reports: summary, its summary, as JSON; history, one row per nightly attempt; or track-record, one row per day it predicted. Asked with Model.",
+            "description": "Which of the model's reports: summary, its summary, as JSON; history, one row per nightly attempt, or a home-values model's monthly retrain; or track-record, one row per day it predicted, or a home-values model's month. Asked with Model.",
             "schema": {
               "type": "string",
               "enum": [
@@ -45,7 +45,7 @@
         ],
         "responses": {
           "200": {
-            "description": "With no parameters, the listing. With Model and Report=summary, the model's summary, as an object. With Model and Report=history or track-record, a CSV string with a header row, oldest row first. Each score column is a number, or empty where a day has no such score.\n\nhistory, one row per nightly attempt: day, the night it was trained; kind, nightly for a nightly update or weekly for a weekly retrain; went_live, true when it replaced the live version; attempt, the attempt's name, its night and the model's, e.g. 20261029_pt-gnn; held_out_days, the days it was tested on, the newest whose results were known, which it never trained on, each YYYY-MM-DD with a space between them; training_days, how many earlier days it trained on or used to decide when to stop, as one count; from format 8, five lists of days, each YYYY-MM-DD with a space between them, empty for attempts made before format 8: studied_days, the days it trained on; stopping_days, the days used to decide when to stop, which it never trained on; skipped_days, the trading days from its oldest day to learn from up to its last held-out day that it left out, because their data was incomplete; pending_days, the trading days after its last held-out day, up to its own night, whose results weren't in yet; and trained_again_days, the days its second run trained on, the held-out days and 3 older days drawn from studied_days, set whenever trained_again_seconds is and empty where there was no second run; from format 9, unpicked_days, the older days a nightly update's random draw left out, those of the latest 100 days with results, less the held-out ones, in neither studied_days nor stopping_days, empty for a weekly retrain, which uses them all, and for an update while there are no more older days than its draw takes; also from format 9, skipped_days counts from the first of those 100 days, the attempt's oldest day to learn from, rather than from its first day to train or stop on; for a model with holds, the lists are its 1-day hold's; from format 6, trained_again, true when the attempt beat the baseline and then trained again with its held-out days before it went live, false when it was kept back or went live as it was tested, and empty for attempts made before format 6; from format 6 too, trained_again_seconds, how long a second run trained, to one decimal, the training alone, set even where it failed its check or was stopped by the night's deadline and the version as tested went live, and empty where none trained: an attempt kept back, a night with no time left to start one, and every attempt before format 6; and stopping_tested_loss and stopping_again_loss, the first and the second run's loss on the days the first run stopped on, the check the listing's live.fine_tune reports, each empty where there was no second run; started, when the attempt began, in UTC with its offset, e.g. 2026-10-16T07:58:10+00:00; training_seconds, the time spent training, reading the days included, to one decimal; total_seconds, from started until the attempt's scores are known, so its training and then scoring the held-out days for the attempt and for the live version, to one decimal; and each score of the attempt, of the live version and of the know-nothing baseline, all on the same held-out days: attempt_<score>, live_<score> and baseline_<score>. started, training_seconds and total_seconds are empty for attempts made before 2026-10-15.\n\ntrack-record, one row per day the model predicted, written once that day is scored: day, the day the prediction was made; each score, as <score>; and the baseline's, as baseline_<score>. A day the model was not running has no row. From format 2, down_days and down_in_a_row: the check that took the live version down, on the day whose score set it off, and empty on every other row. While a model is down it predicts nothing, so its track record has no rows until a new version goes live. From format 6, tested_<score> for each of the task's scores: where the live version trained again with its held-out days, the version as it was tested predicts each day too, and these are its scores on the day's 1-day hold, beside the live version's; empty where the live version is the one that was tested. From format 3, an options model's track record has a set of columns for each hold, each score again as <score>_1d, <score>_5d and <score>_20d, and the baseline's as baseline_<score>_1d and so on. Its plain columns repeat the 1-day hold's. Each hold's set has the two scores its loss adds up too, each lower-is-better: profit_log_loss_1d, the log loss of the chance each option makes money, and gain_pinball_1d, the pinball loss of its gain, and so on, with the baseline's as baseline_profit_log_loss_1d and so on. The plain columns have neither. A day's 5 and 20-day columns are empty until those holds' sell days are in, 6 and 21 trading days after the day. From format 5, a stock model's track record has a set of columns for each hold too. Every column it had stays, with the same values, the 1-day hold's: among them stocks, how many stocks the day scored, and all_gain, the average gain of every stock with one, what a random pick got. Then, for each hold, columns ending _1d, _5d and _20d: stocks, all_gain and each score, loss's three parts among them, with the baseline's scores as baseline_<score>_1d and so on. The _1d columns repeat the plain ones. A day's 5 and 20-day columns are empty until their results are in, 6 and 21 trading days after the day. Then Combined, in columns ending _combined: loss, up_log_loss, beats_log_loss, move_pinball, auc_up, auc_beats and acc_up, each the average of the day's 1, 5 and 20-day ones, beside the same average of the baseline's, as baseline_loss_combined and so on. They are filled in with the day's 20-day result, about a month after the day. The top 10 has no Combined: a 20-day gain and a 1-day gain aren't the same kind of number. And it has down_hold, as an options model's does: the hold, in trading days, of the check that took the live version down, beside down_days and down_in_a_row.\n\nThe scores are each task's: from format 3 the listing's tasks name them, and a task that names none has the four of the stock models, loss, auc_up, auc_beats and acc_up. Loss is lower-is-better, and an attempt goes live only when its loss is no higher than the live version's. From format 6, it goes live when its loss beats the baseline's, and a history's live_<score> columns are the live version's scores as it was tested, before it trained again, so none of the held-out days is one it learned. Loss is three scores added up for a stock model, each lower-is-better, which a history and a track record carry under every prefix they carry a score under: up_log_loss, the log loss of whether each stock went up; beats_log_loss, the log loss of whether it beat the average stock; and move_pinball, the pinball loss of the size of its move. A coin flip scores 0.693 on each of the first two. The listing carries only loss.\n\nFrom format 3 a stock model also has top10_gain, the average gain of each night's top 10, the 10 stocks it is surest will go up, bought at the 9:40 AM ask and sold at the 3:40 PM bid the same day, as a share of what they cost; and top10_wins, how many of each night's top 10 made money, 0 to 10. An options model has loss, which adds up, for each hold that is on, the log loss of its chance and the pinball loss of its gain; profit_auc, how well its chance ranks the options that made money above the ones that didn't, where 0.5 is a coin flip; and top10_gain and top10_wins, of each hold's 10 best options, bought at the 9:40 AM ask and sold at the 3:40 PM bid on the sell day. The baseline's top10_gain and top10_wins are those of everything the model could have picked: what a random pick got.\n\nFrom format 5 a stock model predicts three holds, each scored on its own, beside its own baseline: the 1-day hold, how each stock moves from 9:40 AM to 3:40 PM on the next trading day, as before; and the 5 and 20-day holds, from 9:40 AM on the next trading day to 3:40 PM 5 or 20 trading days later, the same days as an options model's holds. A hold's top10_gain and top10_wins are of its own top 10, bought at the 9:40 AM ask and sold at the 3:40 PM bid on the hold's last day. A stock model's 1-day result comes in the next trading day, its 5-day result 6 trading days after the prediction, and its 20-day result and Combined 21. An attempt is still judged on the 1-day hold alone, so a stock model's history is as it was.\n\nA history and a track record carry more scores, which nothing on the site reads and none of which decides anything: going live and taking a version down go by loss. A stock model's come under the same prefixes as its other scores, and in a track record for each hold too, though not for Combined: share_up, the share of stocks that went up, which describes the days, so it is the same for the model and the baseline; up_brier, up_precision, up_recall and up_f1, the Brier score, precision, recall and F1 of whether each stock went up, a chance of 50% or more counting as a yes, with precision 0 where it said yes to none and recall 0 where none went up; beats_brier, beats_accuracy, beats_precision, beats_recall and beats_f1, the same for whether it beat the average stock, beats_accuracy being the share of those calls that were right; move_pinball_p10, move_pinball_p50 and move_pinball_p90, the pinball loss of each of its three guesses at the size of the move, the 10th, 50th and 90th percentile, whose average is move_pinball; move_inside_p10_p90, the share of moves between its 10th and 90th percentile guesses, 0.8 for a range as wide as it should be; move_auc_bigger_than_expected, how well its middle guess ranks the stocks that moved more than the options expected above the ones that didn't, where 0.5 is a coin flip; and move_rank_correlation, the rank correlation of its middle guesses and the real moves, -1 to 1. The baseline gives every stock the same chance, so it says yes to all of them or to none, and its precision and recall are the share that went up and 1, or 0 and 0. An options model's come in a history as its plain scores do, and in a track record for each hold alone: share_profit, the share of options that made money, the same for the model and the baseline; and gain_inside_p10_p90, the share of options whose gain landed between its 10th and 90th percentile guesses.",
+            "description": "With no parameters, the listing. With Model and Report=summary, the model's summary, as an object. With Model and Report=history or track-record, a CSV string with a header row, oldest row first. Each score column is a number, or empty where a day has no such score.\n\nhistory, one row per nightly attempt: day, the night it was trained; kind, nightly for a nightly update or weekly for a weekly retrain, or from format 12, monthly, a home-values model's monthly retrain; went_live, true when it replaced the live version; attempt, the attempt's name, its night and the model's, e.g. 20261029_pt-gnn; held_out_days, the days it was tested on, the newest whose results were known, which it never trained on, each YYYY-MM-DD with a space between them; training_days, how many earlier days it trained on or used to decide when to stop, as one count; from format 8, five lists of days, each YYYY-MM-DD with a space between them, empty for attempts made before format 8: studied_days, the days it trained on; stopping_days, the days used to decide when to stop, which it never trained on; skipped_days, the trading days from its oldest day to learn from up to its last held-out day that it left out, because their data was incomplete; pending_days, the trading days after its last held-out day, up to its own night, whose results weren't in yet; and trained_again_days, the days its second run trained on, the held-out days and 3 older days drawn from studied_days, set whenever trained_again_seconds is and empty where there was no second run; from format 9, unpicked_days, the older days a nightly update's random draw left out, those of the latest 100 days with results, less the held-out ones, in neither studied_days nor stopping_days, empty for a weekly retrain, which uses them all, and for an update while there are no more older days than its draw takes; also from format 9, skipped_days counts from the first of those 100 days, the attempt's oldest day to learn from, rather than from its first day to train or stop on; for a model with holds, the lists are its 1-day hold's; from format 6, trained_again, true when the attempt beat the baseline and then trained again with its held-out days before it went live, false when it was kept back or went live as it was tested, and empty for attempts made before format 6; from format 6 too, trained_again_seconds, how long a second run trained, to one decimal, the training alone, set even where it failed its check or was stopped by the night's deadline and the version as tested went live, and empty where none trained: an attempt kept back, a night with no time left to start one, and every attempt before format 6; and stopping_tested_loss and stopping_again_loss, the first and the second run's loss on the days the first run stopped on, the check the listing's live.fine_tune reports, each empty where there was no second run; started, when the attempt began, in UTC with its offset, e.g. 2026-10-16T07:58:10+00:00; training_seconds, the time spent training, reading the days included, to one decimal; total_seconds, from started until the attempt's scores are known, so its training and then scoring the held-out days for the attempt and for the live version, to one decimal; and each score of the attempt, of the live version and of the know-nothing baseline, all on the same held-out days: attempt_<score>, live_<score> and baseline_<score>. started, training_seconds and total_seconds are empty for attempts made before 2026-10-15. From format 11, reason, after went_live: why the attempt went live or was kept back. ahead_of_baseline: it went live, its loss 0.0005 or more below the baseline's. behind_baseline: it was kept back, not ahead of the baseline. same_for_every_stock: it was kept back, though ahead of the baseline, for giving every stock the same answer. From format 12, same_for_every_zip: a home-values model's kept back, though it beat the better simple guess, for giving every ZIP code the same prediction for one of its holds. Rows from before format 11 have a reason too, worked out from their losses, and may instead have what the rule then decided: ahead_of_live, it went live for beating the live version, not the baseline; behind_live, it was kept back for losing to the live version, though ahead of the baseline; or first, a model's first version, which went live though not ahead of the baseline. From format 12, a rates model's history ends with rates, true when the night's new version reads the three rates and false when it doesn't, and then four no_rates_<score> columns: four of its attempt_<score> scores again, with the three rates hidden, set to zero as on a day without them. Each scores the same new version on the same held-out days, and is empty where rates is false. tables-gnn-rates has no_rates_loss, no_rates_auc_up, no_rates_auc_beats and no_rates_acc_up, and tables-options-rates no_rates_loss, no_rates_profit_auc, no_rates_top10_gain and no_rates_top10_wins.\n\nFrom format 12, a home-values model's history has a row per monthly retrain: a new version built from scratch on the first nightly run after a new housing market month counts, from the 20th of the month after it. Its columns are day, month, kind, went_live, reason, attempt, held_out_months, training_months, studied_months, stopping_months, started, training_seconds, total_seconds, zips, zips_3m and zips_12m, then attempt_loss, live_loss, baseline_loss, no_change_loss and carried_loss, each followed by its own _3m and _12m: attempt_loss, attempt_loss_3m, attempt_loss_12m, live_loss and so on. month is the housing market month the new version predicts from, as YYYY-MM-01: 2026-10-01 for the first. kind is always monthly. held_out_months lists its 3 test months, each YYYY-MM-01 with a space between them, and training_months, studied_months and stopping_months work as training_days, studied_days and stopping_days do, in months. zips is how many ZIP codes the 1-month hold was scored on, counted once for each test month, so about 3 times one month's count. The losses are on its test months: the new version's, the version in charge's, empty for the first, the better simple guess's, and each simple guess's. The plain ones are the 1-month hold's. The _3m columns cover only the oldest test month, July's change to October for the retrain made from October 2026's values, so zips_3m is one month's count. The _12m columns, zips_12m among them, are always empty, since no test month's 12-month change is known yet. Its reason is ahead_of_baseline where it went live, its 1-month loss on the test months below the better simple guess's; behind_baseline where it was kept back for not beating it; or same_for_every_zip.\n\ntrack-record, one row per day the model predicted, written once that day is scored: day, the day the prediction was made; version, the version that predicted it, as the history names it in attempt; each score, as <score>; and the baseline's, as baseline_<score>. A day the model was not running has no row. From format 2, down_days and down_in_a_row: the check that took the live version down, on the day whose score set it off, and empty on every other row. While a model is down it predicts nothing, so its track record has no rows until a new version goes live. From format 6, tested_<score> for each of the task's scores: where the live version trained again with its held-out days, the version as it was tested predicts each day too, and these are its scores on the day's 1-day hold, beside the live version's; empty where the live version is the one that was tested. From format 3, an options model's track record has a set of columns for each hold, each score again as <score>_1d, <score>_5d and <score>_20d, and the baseline's as baseline_<score>_1d and so on. Its plain columns repeat the 1-day hold's. Each hold's set has the two scores its loss adds up too, each lower-is-better: profit_log_loss_1d, the log loss of the chance each option makes money, and gain_pinball_1d, the pinball loss of its gain, and so on, with the baseline's as baseline_profit_log_loss_1d and so on. The plain columns have neither. A day's 5 and 20-day columns are empty until those holds' sell days are in, 6 and 21 trading days after the day. From format 5, a stock model's track record has a set of columns for each hold too. Every column it had stays, with the same values, the 1-day hold's: among them stocks, how many stocks the day scored, and all_gain, the average gain of every stock with one, what a random pick got. Then, for each hold, columns ending _1d, _5d and _20d: stocks, all_gain and each score, loss's three parts among them, with the baseline's scores as baseline_<score>_1d and so on. The _1d columns repeat the plain ones. A day's 5 and 20-day columns are empty until their results are in, 6 and 21 trading days after the day. Then Combined, in columns ending _combined: loss, up_log_loss, beats_log_loss, move_pinball, auc_up, auc_beats and acc_up, each the average of the day's 1, 5 and 20-day ones, beside the same average of the baseline's, as baseline_loss_combined and so on. They are filled in with the day's 20-day result, about a month after the day. The top 10 has no Combined: a 20-day gain and a 1-day gain aren't the same kind of number. And it has down_hold, as an options model's does: the hold, in trading days, of the check that took the live version down, beside down_days and down_in_a_row. From format 12, a home-values model's track record has a row per predicted month instead, keyed by month, not day, and added once its 1-month change is scored: October 2026's in the run on Tue Dec 22, 2026, for Mon Dec 21, the first after November 2026's values count, on Dec 20. Its columns are month, as YYYY-MM-01; version; zips, how many ZIP codes were scored for the month; loss; baseline_loss, the lower of the two simple guesses' losses; no_change_loss and carried_loss, each simple guess's; then the last five again, each ending _3m, and again, each ending _12m, each set empty until its hold is scored. The plain ones are the 1-month hold's. Its averages are over its latest 12 scored months, whatever average_days says, and each hold's over its own latest 12.\n\nThe scores are each task's: from format 3 the listing's tasks name them, and a task that names none has the four of the stock models, loss, auc_up, auc_beats and acc_up. Loss is lower-is-better, and an attempt goes live only when its loss is no higher than the live version's. From format 6, it goes live when its loss beats the baseline's, and a history's live_<score> columns are the live version's scores as it was tested, before it trained again, so none of the held-out days is one it learned. Loss is three scores added up for a stock model, each lower-is-better, which a history and a track record carry under every prefix they carry a score under: up_log_loss, the log loss of whether each stock went up; beats_log_loss, the log loss of whether it beat the average stock; and move_pinball, the pinball loss of the size of its move. A coin flip scores 0.693 on each of the first two. The listing carries only loss.\n\nFrom format 3 a stock model also has top10_gain, the average gain of each night's top 10, the 10 stocks it is surest will go up, bought at the 9:40 AM ask and sold at the 3:40 PM bid the same day, as a share of what they cost; and top10_wins, how many of each night's top 10 made money, 0 to 10. An options model has loss, which adds up, for each hold that is on, the log loss of its chance and the pinball loss of its gain; profit_auc, how well its chance ranks the options that made money above the ones that didn't, where 0.5 is a coin flip; and top10_gain and top10_wins, of each hold's 10 best options, bought at the 9:40 AM ask and sold at the 3:40 PM bid on the sell day. The baseline's top10_gain and top10_wins are those of everything the model could have picked: what a random pick got.\n\nFrom format 5 a stock model predicts three holds, each scored on its own, beside its own baseline: the 1-day hold, how each stock moves from 9:40 AM to 3:40 PM on the next trading day, as before; and the 5 and 20-day holds, from 9:40 AM on the next trading day to 3:40 PM 5 or 20 trading days later, the same days as an options model's holds. A hold's top10_gain and top10_wins are of its own top 10, bought at the 9:40 AM ask and sold at the 3:40 PM bid on the hold's last day. A stock model's 1-day result comes in the next trading day, its 5-day result 6 trading days after the prediction, and its 20-day result and Combined 21. An attempt is still judged on the 1-day hold alone, so a stock model's history is as it was.\n\nFrom format 12, a home-values model has loss alone: how far the predicted change in each ZIP code's home value was from the real one, averaged over the ZIP codes, as a log change. 0.0042 means off by about 0.42% of the home value. It is scored against two simple guesses, not a know-nothing baseline: no change, every ZIP code's home value staying the same, and last month's change carried forward, each ZIP code changing as it did over its newest month. Its baseline is the better guess, the one with the lower loss, and an attempt goes live when its 1-month loss beats it. It predicts three holds, in months: from a month's home values to those 1, 3 or 12 months later. Here m means months, unlike the 5-minute task's 5m, 15m and 30m. A month's values count from the 20th of the month after it, and a hold's result comes in once its last month's values count. If its first version goes live, its first 1-month results come in the run on Tue Dec 22, 2026, for Mon Dec 21; its first 3-month results once January 2027 counts, from Feb 20, 2027; and its first 12-month results once October 2027 counts, from Nov 20, 2027.\n\nA history and a track record carry more scores, which nothing on the site reads and none of which decides anything: going live and taking a version down go by loss. A stock model's come under the same prefixes as its other scores, and in a track record for each hold too, though not for Combined: share_up, the share of stocks that went up, which describes the days, so it is the same for the model and the baseline; up_brier, up_precision, up_recall and up_f1, the Brier score, precision, recall and F1 of whether each stock went up, a chance of 50% or more counting as a yes, with precision 0 where it said yes to none and recall 0 where none went up; beats_brier, beats_accuracy, beats_precision, beats_recall and beats_f1, the same for whether it beat the average stock, beats_accuracy being the share of those calls that were right; move_pinball_p10, move_pinball_p50 and move_pinball_p90, the pinball loss of each of its three guesses at the size of the move, the 10th, 50th and 90th percentile, whose average is move_pinball; move_inside_p10_p90, the share of moves between its 10th and 90th percentile guesses, 0.8 for a range as wide as it should be; move_auc_bigger_than_expected, how well its middle guess ranks the stocks that moved more than the options expected above the ones that didn't, where 0.5 is a coin flip; and move_rank_correlation, the rank correlation of its middle guesses and the real moves, -1 to 1. The baseline gives every stock the same chance, so it says yes to all of them or to none, and its precision and recall are the share that went up and 1, or 0 and 0. An options model's come in a history as its plain scores do, and in a track record for each hold alone: share_profit, the share of options that made money, the same for the model and the baseline; and gain_inside_p10_p90, the share of options whose gain landed between its 10th and 90th percentile guesses.",
             "content": {
               "application/json": {
                 "schema": {
@@ -67,12 +67,12 @@
                             "format_version": {
                               "type": "integer",
                               "minimum": 0,
-                              "description": "The layout every model report follows; a listing without it is format 0. 0: the listing and the reports as first published. 1: a history's started, training_seconds and total_seconds. 2: a model's down and behind, and a track record's down_days and down_in_a_row. 3: a task's scores; the top 10's scores, profit_auc and an options model's track record's hold columns; the hold of down and of each check in behind; and the picks. 4: the listing's average_days; a down's reason, and its days and in_a_row null where no check did it; and a live version's days. 5: a stock model's track record's hold and Combined columns, and its down_hold; the hold of a stock model's down and of each check in its behind; and each model's holds. 6: training again: a history's trained_again, trained_again_seconds, stopping_tested_loss and stopping_again_loss; a track record's tested_ scores; live's fine_tune; and live's days counting both runs' days where the second run went live. 7: the 5-minute task, next-5-minutes, and its reports' columns. 8: a history's studied_days, stopping_days, skipped_days, pending_days and trained_again_days. 9: a history's unpicked_days, and its skipped_days counted from the attempt's oldest day to learn from, not its first day to train or stop on. 10: live's held_out. It goes up with any change to the reports' keys or columns, or to what a value means, added columns included. A listing is published after every model's reports, so its format_version holds for every report read after it."
+                              "description": "The layout every model report follows; a listing without it is format 0. 0: the listing and the reports as first published. 1: a history's started, training_seconds and total_seconds. 2: a model's down and behind, and a track record's down_days and down_in_a_row. 3: a task's scores; the top 10's scores, profit_auc and an options model's track record's hold columns; the hold of down and of each check in behind; and the picks. 4: the listing's average_days; a down's reason, and its days and in_a_row null where no check did it; and a live version's days. 5: a stock model's track record's hold and Combined columns, and its down_hold; the hold of a stock model's down and of each check in its behind; and each model's holds. 6: training again: a history's trained_again, trained_again_seconds, stopping_tested_loss and stopping_again_loss; a track record's tested_ scores; live's fine_tune; and live's days counting both runs' days where the second run went live. 7: the 5-minute task, next-5-minutes, and its reports' columns. 8: a history's studied_days, stopping_days, skipped_days, pending_days and trained_again_days. 9: a history's unpicked_days, and its skipped_days counted from the attempt's oldest day to learn from, not its first day to train or stop on. 10: live's held_out. 11: a history's reason, and live's held_out's: why an attempt went live or was kept back, worked out for older rows. 12: the home-values task, home-values, and its model's listing entry and reports by month, with live's monthly and the reason same_for_every_zip; a rates model's rates in the listing, and rates and no_rates_<score> in its history; and a home-values model's predictions, for signed-in readers. It goes up with any change to the reports' keys or columns, or to what a value means, added columns included. A listing is published after every model's reports, so its format_version holds for every report read after it."
                             },
                             "average_days": {
                               "type": "integer",
                               "minimum": 1,
-                              "description": "From format 4: how many of a model's latest scored days its score and baseline average, and how many it needs before it is no longer New. A listing before format 4 has none, and both are 20."
+                              "description": "From format 4: how many of a model's latest scored days its score and baseline average, and how many it needs before it is no longer New. A listing before format 4 has none, and both are 20. From format 12, a home-values model averages its latest 12 scored months instead, and needs 12 before it is no longer New."
                             },
                             "updated": {
                               "type": "string",
@@ -81,7 +81,7 @@
                             },
                             "tasks": {
                               "type": "array",
-                              "description": "What the models predict, in the order /model lists them.",
+                              "description": "What the models predict, sorted by id, so from format 12 Home values, home-values, comes first. /model lists them in this order, but Home values last.",
                               "items": {
                                 "type": "object",
                                 "required": [
@@ -153,7 +153,7 @@
                                   },
                                   "scored_days": {
                                     "type": "integer",
-                                    "description": "The rows of its track record: the days it predicted that have been scored."
+                                    "description": "The rows of its track record: the days it predicted that have been scored. A home-values model's are months: the months whose 1-month hold is scored."
                                   },
                                   "live": {
                                     "type": "object",
@@ -172,16 +172,17 @@
                                         "enum": [
                                           "first",
                                           "nightly",
-                                          "weekly"
+                                          "weekly",
+                                          "monthly"
                                         ],
-                                        "description": "first, while the model's first version is still live; otherwise whether a nightly update or a weekly retrain made it."
+                                        "description": "first, while the model's first version is still live; otherwise whether a nightly update or a weekly retrain made it, or from format 12, monthly, a home-values model's monthly retrain."
                                       },
                                       "fine_tune": {
                                         "type": [
                                           "object",
                                           "null"
                                         ],
-                                        "description": "From format 6, the trainer's check of the version's second run, which trained it again with its held-out days, on the 3 days its first run stopped on, which the second run never trained on. A second run that fails leaves the first run live. null where there was no check, as for a version from before format 6.",
+                                        "description": "From format 6, the trainer's check of the version's second run, which trained it again with its held-out days, on the 3 days its first run stopped on, which the second run never trained on. A second run that fails leaves the first run live. null where there was no check, as for a version from before format 6. Always null for a home-values model, which is never fine-tuned.",
                                         "required": [
                                           "passed",
                                           "by",
@@ -208,7 +209,7 @@
                                           "object",
                                           "null"
                                         ],
-                                        "description": "From format 4: what the live version learned from, or null where the trainer has no record of it. An update learns from the newest day and older days drawn at random, so its days can be spread out between first and last.",
+                                        "description": "From format 4: what the live version learned from, or null where the trainer has no record of it. An update learns from the newest day and older days drawn at random, so its days can be spread out between first and last. A home-values model's count months, each as its first day, YYYY-MM-01: the version made from October 2026's values has last 2026-06-01, the last month it used to decide when to stop.",
                                         "required": [
                                           "training",
                                           "stopping",
@@ -241,7 +242,7 @@
                                           "object",
                                           "null"
                                         ],
-                                        "description": "From format 10: how the version did on the held-out days its go-live was decided on, which it never trained on, beside the version it replaced and the know-nothing baseline, all three scored on those days. null for a version with no row in its history.",
+                                        "description": "From format 10: how the version did on the held-out days its go-live was decided on, which it never trained on, beside the version it replaced and the know-nothing baseline, all three scored on those days. null for a version with no row in its history. A home-values model's days are its 3 test months, and its baseline_loss the better simple guess's.",
                                         "required": [
                                           "days",
                                           "loss",
@@ -270,6 +271,15 @@
                                           "baseline_loss": {
                                             "type": "number",
                                             "description": "The know-nothing baseline's loss on those days."
+                                          },
+                                          "reason": {
+                                            "type": "string",
+                                            "enum": [
+                                              "ahead_of_baseline",
+                                              "ahead_of_live",
+                                              "first"
+                                            ],
+                                            "description": "From format 11: why the version went live, as its row of the history says. ahead_of_baseline: its loss was 0.0005 or more below the baseline's, or a home-values model's 1-month loss beat the better simple guess's. A version that went live before format 11 may have ahead_of_live instead, for beating the live version, not the baseline, or first, a model's first version, which went live though not ahead of the baseline. Left out before format 11."
                                           }
                                         }
                                       }
@@ -298,7 +308,7 @@
                                       "object",
                                       "null"
                                     ],
-                                    "description": "Each score averaged over the last average_days rows of its track record, or all of them while it has fewer. Null while it has none. The four stock scores are always there, null where the task does not have them, and the rest where it does. An options model's are its 1-day hold's, and from format 5 a stock model's are too: holds has each hold's.",
+                                    "description": "Each score averaged over the last average_days rows of its track record, or all of them while it has fewer. Null while it has none. The four stock scores are always there, null where the task does not have them, and the rest where it does. An options model's are its 1-day hold's, and from format 5 a stock model's are too: holds has each hold's. From format 12, a home-values model's has loss alone, the other three null: its 1-month hold's, averaged over its latest 12 scored months, whatever average_days says.",
                                     "required": [
                                       "loss",
                                       "auc_up",
@@ -360,7 +370,7 @@
                                       "object",
                                       "null"
                                     ],
-                                    "description": "The know-nothing baseline's scores, averaged over the same days. Null while it has none. Its top10_gain and top10_wins are those of everything the model could have picked: what a random pick got.",
+                                    "description": "The know-nothing baseline's scores, averaged over the same days. Null while it has none. Its top10_gain and top10_wins are those of everything the model could have picked: what a random pick got. A home-values model's is the better of its two simple guesses: no change, and last month's change carried forward.",
                                     "required": [
                                       "loss",
                                       "auc_up",
@@ -419,189 +429,330 @@
                                   },
                                   "holds": {
                                     "type": "object",
-                                    "description": "From format 5: the model's scores on each of its holds, by how long each is held: 1d, 5d and 20d, and for a stock model combined, its three holds averaged. The model's own score and baseline are its 1d's. Left out before format 5.",
-                                    "required": [
-                                      "1d",
-                                      "5d",
-                                      "20d"
-                                    ],
-                                    "properties": {
-                                      "1d": {
-                                        "type": "object",
-                                        "description": "The 1-day hold, whose scores are the model's own score and baseline.",
+                                    "description": "From format 5: the model's scores on each of its holds, by how long each is held. A stock or options model has 1d, 5d and 20d, and a stock model combined, its three holds averaged; its own score and baseline are its 1d's. From format 12, a home-values model has 1m, 3m and 12m instead, held 1, 3 and 12 months, each with loss alone; its own score and baseline are its 1m's. Left out before format 5.",
+                                    "anyOf": [
+                                      {
+                                        "title": "A stock or options model's holds",
                                         "required": [
-                                          "days",
-                                          "score",
-                                          "baseline"
+                                          "1d",
+                                          "5d",
+                                          "20d"
                                         ],
                                         "properties": {
-                                          "days": {
-                                            "type": "integer",
-                                            "minimum": 0,
-                                            "description": "How many scored days it has: the days whose result for it is in."
-                                          },
-                                          "score": {
-                                            "type": [
-                                              "object",
-                                              "null"
+                                          "1d": {
+                                            "type": "object",
+                                            "description": "The 1-day hold, whose scores are the model's own score and baseline.",
+                                            "required": [
+                                              "days",
+                                              "score",
+                                              "baseline"
                                             ],
-                                            "description": "Each of the task's scores, averaged over its own latest average_days scored days, or all of them while it has fewer. Null before its first.",
-                                            "additionalProperties": {
-                                              "type": [
-                                                "number",
-                                                "null"
-                                              ]
+                                            "properties": {
+                                              "days": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "description": "How many scored days it has: the days whose result for it is in."
+                                              },
+                                              "score": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "Each of the task's scores, averaged over its own latest average_days scored days, or all of them while it has fewer. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              },
+                                              "baseline": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "The baseline's scores, averaged over the same days. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              }
                                             }
                                           },
-                                          "baseline": {
-                                            "type": [
-                                              "object",
-                                              "null"
+                                          "5d": {
+                                            "type": "object",
+                                            "description": "The 5-day hold.",
+                                            "required": [
+                                              "days",
+                                              "score",
+                                              "baseline"
                                             ],
-                                            "description": "The baseline's scores, averaged over the same days. Null before its first.",
-                                            "additionalProperties": {
-                                              "type": [
-                                                "number",
-                                                "null"
-                                              ]
+                                            "properties": {
+                                              "days": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "description": "How many scored days it has: the days whose result for it is in."
+                                              },
+                                              "score": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "Each of the task's scores, averaged over its own latest average_days scored days, or all of them while it has fewer. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              },
+                                              "baseline": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "The baseline's scores, averaged over the same days. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "20d": {
+                                            "type": "object",
+                                            "description": "The 20-day hold.",
+                                            "required": [
+                                              "days",
+                                              "score",
+                                              "baseline"
+                                            ],
+                                            "properties": {
+                                              "days": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "description": "How many scored days it has: the days whose result for it is in."
+                                              },
+                                              "score": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "Each of the task's scores, averaged over its own latest average_days scored days, or all of them while it has fewer. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              },
+                                              "baseline": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "The baseline's scores, averaged over the same days. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "combined": {
+                                            "type": "object",
+                                            "description": "A stock model's: each day's 1, 5 and 20-day scores averaged, filled in with the day's 20-day result, about a month after the day. It has no top10_gain or top10_wins: a 20-day gain and a 1-day gain aren't the same kind of number. An options model has none.",
+                                            "required": [
+                                              "days",
+                                              "score",
+                                              "baseline"
+                                            ],
+                                            "properties": {
+                                              "days": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "description": "How many scored days it has: the days whose result for it is in."
+                                              },
+                                              "score": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "Each of the task's scores, averaged over its own latest average_days scored days, or all of them while it has fewer. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              },
+                                              "baseline": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "The baseline's scores, averaged over the same days. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              }
                                             }
                                           }
                                         }
                                       },
-                                      "5d": {
-                                        "type": "object",
-                                        "description": "The 5-day hold.",
+                                      {
+                                        "title": "A home-values model's holds, from format 12",
                                         "required": [
-                                          "days",
-                                          "score",
-                                          "baseline"
+                                          "1m",
+                                          "3m",
+                                          "12m"
                                         ],
                                         "properties": {
-                                          "days": {
-                                            "type": "integer",
-                                            "minimum": 0,
-                                            "description": "How many scored days it has: the days whose result for it is in."
-                                          },
-                                          "score": {
-                                            "type": [
-                                              "object",
-                                              "null"
+                                          "1m": {
+                                            "type": "object",
+                                            "description": "The 1-month hold, from a month's home values to the next month's, whose scores are the model's own score and baseline.",
+                                            "required": [
+                                              "days",
+                                              "score",
+                                              "baseline"
                                             ],
-                                            "description": "Each of the task's scores, averaged over its own latest average_days scored days, or all of them while it has fewer. Null before its first.",
-                                            "additionalProperties": {
-                                              "type": [
-                                                "number",
-                                                "null"
-                                              ]
+                                            "properties": {
+                                              "days": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "description": "How many scored months it has: the months whose result for it is in."
+                                              },
+                                              "score": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "Its loss, averaged over its own latest 12 scored months, or all of them while it has fewer. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              },
+                                              "baseline": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "The better simple guess's loss, averaged over the same months. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              }
                                             }
                                           },
-                                          "baseline": {
-                                            "type": [
-                                              "object",
-                                              "null"
+                                          "3m": {
+                                            "type": "object",
+                                            "description": "The 3-month hold. Its first result, for October 2026, comes once January 2027 counts, from Feb 20, 2027.",
+                                            "required": [
+                                              "days",
+                                              "score",
+                                              "baseline"
                                             ],
-                                            "description": "The baseline's scores, averaged over the same days. Null before its first.",
-                                            "additionalProperties": {
-                                              "type": [
-                                                "number",
-                                                "null"
-                                              ]
-                                            }
-                                          }
-                                        }
-                                      },
-                                      "20d": {
-                                        "type": "object",
-                                        "description": "The 20-day hold.",
-                                        "required": [
-                                          "days",
-                                          "score",
-                                          "baseline"
-                                        ],
-                                        "properties": {
-                                          "days": {
-                                            "type": "integer",
-                                            "minimum": 0,
-                                            "description": "How many scored days it has: the days whose result for it is in."
-                                          },
-                                          "score": {
-                                            "type": [
-                                              "object",
-                                              "null"
-                                            ],
-                                            "description": "Each of the task's scores, averaged over its own latest average_days scored days, or all of them while it has fewer. Null before its first.",
-                                            "additionalProperties": {
-                                              "type": [
-                                                "number",
-                                                "null"
-                                              ]
-                                            }
-                                          },
-                                          "baseline": {
-                                            "type": [
-                                              "object",
-                                              "null"
-                                            ],
-                                            "description": "The baseline's scores, averaged over the same days. Null before its first.",
-                                            "additionalProperties": {
-                                              "type": [
-                                                "number",
-                                                "null"
-                                              ]
-                                            }
-                                          }
-                                        }
-                                      },
-                                      "combined": {
-                                        "type": "object",
-                                        "description": "A stock model's: each day's 1, 5 and 20-day scores averaged, filled in with the day's 20-day result, about a month after the day. It has no top10_gain or top10_wins: a 20-day gain and a 1-day gain aren't the same kind of number. An options model has none.",
-                                        "required": [
-                                          "days",
-                                          "score",
-                                          "baseline"
-                                        ],
-                                        "properties": {
-                                          "days": {
-                                            "type": "integer",
-                                            "minimum": 0,
-                                            "description": "How many scored days it has: the days whose result for it is in."
-                                          },
-                                          "score": {
-                                            "type": [
-                                              "object",
-                                              "null"
-                                            ],
-                                            "description": "Each of the task's scores, averaged over its own latest average_days scored days, or all of them while it has fewer. Null before its first.",
-                                            "additionalProperties": {
-                                              "type": [
-                                                "number",
-                                                "null"
-                                              ]
+                                            "properties": {
+                                              "days": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "description": "How many scored months it has: the months whose result for it is in."
+                                              },
+                                              "score": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "Its loss, averaged over its own latest 12 scored months, or all of them while it has fewer. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              },
+                                              "baseline": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "The better simple guess's loss, averaged over the same months. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              }
                                             }
                                           },
-                                          "baseline": {
-                                            "type": [
-                                              "object",
-                                              "null"
+                                          "12m": {
+                                            "type": "object",
+                                            "description": "The 12-month hold. Its first result, for October 2026, comes once October 2027 counts, from Nov 20, 2027.",
+                                            "required": [
+                                              "days",
+                                              "score",
+                                              "baseline"
                                             ],
-                                            "description": "The baseline's scores, averaged over the same days. Null before its first.",
-                                            "additionalProperties": {
-                                              "type": [
-                                                "number",
-                                                "null"
-                                              ]
+                                            "properties": {
+                                              "days": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "description": "How many scored months it has: the months whose result for it is in."
+                                              },
+                                              "score": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "Its loss, averaged over its own latest 12 scored months, or all of them while it has fewer. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              },
+                                              "baseline": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "The better simple guess's loss, averaged over the same months. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              }
                                             }
                                           }
                                         }
                                       }
-                                    }
+                                    ]
                                   },
                                   "down": {
                                     "type": [
                                       "object",
                                       "null"
                                     ],
-                                    "description": "From format 2: null while its live version is live. Otherwise the trainer took the live version down, and the model predicts nothing until a new version beats the baseline on the days it was tested on. From format 4, reason says why.",
+                                    "description": "From format 2: null while its live version is live. Otherwise the trainer took the live version down, and the model predicts nothing until a new version beats the baseline on the days it was tested on. From format 4, reason says why. Always null for a home-values model, which is never taken down.",
                                     "required": [
                                       "since",
                                       "days",
@@ -649,7 +800,7 @@
                                   },
                                   "behind": {
                                     "type": "array",
-                                    "description": "From format 2: one entry per check, as of the newest scored day. The checks today: each day 5 days in a row, the 5-day average 10 days in a row, and the 20-day average 5 days in a row. An options model has each of them for each hold, from format 3, and a stock model from format 5.",
+                                    "description": "From format 2: one entry per check, as of the newest scored day. The checks today: each day 5 days in a row, the 5-day average 10 days in a row, and the 20-day average 5 days in a row. An options model has each of them for each hold, from format 3, and a stock model from format 5. Always empty for a home-values model.",
                                     "items": {
                                       "type": "object",
                                       "required": [
@@ -686,6 +837,61 @@
                                         }
                                       }
                                     }
+                                  },
+                                  "rates": {
+                                    "type": "object",
+                                    "description": "From format 12, a rates model's: the three rates its newest predictions read. tables-gnn-rates and tables-options-rates are tables-gnn and tables-options plus the 30 and 15-year mortgage rates and the prime rate. Left out until the model's live version reads the rates. Mortgage rates: the CFPB. Prime rate: the Federal Reserve.",
+                                    "required": [
+                                      "day",
+                                      "rates"
+                                    ],
+                                    "properties": {
+                                      "day": {
+                                        "type": "string",
+                                        "description": "The day whose 3:40 PM prices the newest predictions used, as YYYY-MM-DD."
+                                      },
+                                      "rates": {
+                                        "type": "array",
+                                        "description": "One entry per rate.",
+                                        "items": {
+                                          "type": "object",
+                                          "required": [
+                                            "series",
+                                            "level",
+                                            "change_1w",
+                                            "change_4w",
+                                            "date"
+                                          ],
+                                          "properties": {
+                                            "series": {
+                                              "type": "string",
+                                              "enum": [
+                                                "apor_30y",
+                                                "apor_15y",
+                                                "prime"
+                                              ],
+                                              "description": "Which rate: apor_30y and apor_15y, the 30 and 15-year mortgage rates, each an APOR, the CFPB's weekly average of the rates lenders offer; or prime, the prime rate."
+                                            },
+                                            "level": {
+                                              "type": "number",
+                                              "description": "The rate, in percent: 6.08 is 6.08%."
+                                            },
+                                            "change_1w": {
+                                              "type": "number",
+                                              "description": "How much it changed over 1 week, in percentage points."
+                                            },
+                                            "change_4w": {
+                                              "type": "number",
+                                              "description": "How much it changed over 4 weeks, in percentage points."
+                                            },
+                                            "date": {
+                                              "type": "string",
+                                              "description": "As YYYY-MM-DD. For a mortgage rate, the first day of the week it covers. For the prime rate, two business days before day: a day's prime rate is posted at 4:15 PM the next business day, after that day's 3:40 PM prices."
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
                                   }
                                 }
                               }
@@ -706,7 +912,7 @@
                 },
                 "examples": {
                   "list": {
-                    "summary": "The listing, asked with no parameters",
+                    "summary": "Format 3 listing, asked with no parameters",
                     "value": {
                       "report": {
                         "format_version": 3,
@@ -1144,7 +1350,7 @@
                     }
                   },
                   "list-holds": {
-                    "summary": "The listing from format 5: each model's scores on each hold, a stock model's with Combined, the 5-day hold's in for five days and the 20-day hold's and Combined for none yet",
+                    "summary": "Format 5 listing: each model's scores on each hold, a stock model's with Combined, the 5-day hold's in for five days and the 20-day hold's and Combined for none yet",
                     "value": {
                       "report": {
                         "format_version": 5,
@@ -1460,7 +1666,7 @@
                     }
                   },
                   "list-held-out": {
-                    "summary": "The listing from format 10: each live version's held_out, its loss on the days its go-live was decided on beside the version it replaced and the baseline's, pt-options' ahead of both and pt-gnn's of the baseline alone",
+                    "summary": "Format 10 listing: each live version's held_out, its loss on the days its go-live was decided on beside the version it replaced and the baseline's, pt-options' ahead of both and pt-gnn's of the baseline alone",
                     "value": {
                       "report": {
                         "format_version": 10,
@@ -1605,34 +1811,490 @@
                       }
                     }
                   },
+                  "list-format-12": {
+                    "summary": "Format 12 listing: Home values first, as the listing sorts tasks by id; tables-housing by month, before its first scored month; and tables-gnn-rates with the rates its newest predictions read, beside tables-gnn",
+                    "value": {
+                      "report": {
+                        "format_version": 12,
+                        "average_days": 20,
+                        "updated": "2026-12-05T11:04:52+00:00",
+                        "tasks": [
+                          {
+                            "id": "home-values",
+                            "name": "Home values",
+                            "description": "Each US ZIP code's home value change from a month's values to those 1, 3 or 12 months later, scored once the last month's values count, from the 20th of the month after it.",
+                            "scores": [
+                              "loss"
+                            ]
+                          },
+                          {
+                            "id": "next-day-move",
+                            "name": "Stock moves",
+                            "description": "Each S&P 500 stock's move from 9:40 AM on the next trading day to 3:40 PM that day, or 5 or 20 trading days later, scored once the last day's prices are in.",
+                            "scores": [
+                              "loss",
+                              "auc_up",
+                              "auc_beats",
+                              "acc_up",
+                              "top10_gain",
+                              "top10_wins"
+                            ]
+                          }
+                        ],
+                        "models": [
+                          {
+                            "name": "tables-gnn",
+                            "task": "next-day-move",
+                            "description": "Graph neural network trained on each day's query tables",
+                            "started": "2026-08-03",
+                            "retired": null,
+                            "scored_days": 87,
+                            "live": {
+                              "since": "2026-12-03",
+                              "kind": "nightly",
+                              "days": {
+                                "training": 21,
+                                "stopping": 0,
+                                "first": "2026-07-14",
+                                "last": "2026-12-02"
+                              },
+                              "fine_tune": {
+                                "passed": true,
+                                "by": 0.00472,
+                                "slack": 0.005
+                              },
+                              "held_out": {
+                                "days": [
+                                  "2026-11-30",
+                                  "2026-12-01",
+                                  "2026-12-02"
+                                ],
+                                "loss": 1.66482,
+                                "replaced_loss": 1.66713,
+                                "baseline_loss": 1.66991,
+                                "reason": "ahead_of_baseline"
+                              }
+                            },
+                            "attempts": {
+                              "total": 88,
+                              "went_live": 24
+                            },
+                            "score": {
+                              "loss": 1.66543,
+                              "auc_up": 0.52386,
+                              "auc_beats": 0.51217,
+                              "acc_up": 0.52741,
+                              "top10_gain": 0.00093,
+                              "top10_wins": 5.25
+                            },
+                            "baseline": {
+                              "loss": 1.67068,
+                              "auc_up": 0.5,
+                              "auc_beats": 0.5,
+                              "acc_up": 0.51932,
+                              "top10_gain": -0.00031,
+                              "top10_wins": 4.68
+                            },
+                            "holds": {
+                              "1d": {
+                                "days": 87,
+                                "score": {
+                                  "loss": 1.66543,
+                                  "auc_up": 0.52386,
+                                  "auc_beats": 0.51217,
+                                  "acc_up": 0.52741,
+                                  "top10_gain": 0.00093,
+                                  "top10_wins": 5.25
+                                },
+                                "baseline": {
+                                  "loss": 1.67068,
+                                  "auc_up": 0.5,
+                                  "auc_beats": 0.5,
+                                  "acc_up": 0.51932,
+                                  "top10_gain": -0.00031,
+                                  "top10_wins": 4.68
+                                }
+                              },
+                              "5d": {
+                                "days": 17,
+                                "score": {
+                                  "loss": 1.63817,
+                                  "auc_up": 0.53744,
+                                  "auc_beats": 0.51962,
+                                  "acc_up": 0.54613,
+                                  "top10_gain": 0.00512,
+                                  "top10_wins": 6.05882
+                                },
+                                "baseline": {
+                                  "loss": 1.64459,
+                                  "auc_up": 0.5,
+                                  "auc_beats": 0.5,
+                                  "acc_up": 0.53877,
+                                  "top10_gain": 0.00187,
+                                  "top10_wins": 5.27778
+                                }
+                              },
+                              "20d": {
+                                "days": 0,
+                                "score": null,
+                                "baseline": null
+                              },
+                              "combined": {
+                                "days": 0,
+                                "score": null,
+                                "baseline": null
+                              }
+                            },
+                            "down": null,
+                            "behind": [
+                              {
+                                "days": 1,
+                                "in_a_row": 0,
+                                "limit": 5,
+                                "hold": 1
+                              },
+                              {
+                                "days": 5,
+                                "in_a_row": 0,
+                                "limit": 10,
+                                "hold": 1
+                              },
+                              {
+                                "days": 20,
+                                "in_a_row": 0,
+                                "limit": 5,
+                                "hold": 1
+                              },
+                              {
+                                "days": 1,
+                                "in_a_row": 1,
+                                "limit": 5,
+                                "hold": 5
+                              },
+                              {
+                                "days": 5,
+                                "in_a_row": 0,
+                                "limit": 10,
+                                "hold": 5
+                              },
+                              {
+                                "days": 20,
+                                "in_a_row": null,
+                                "limit": 5,
+                                "hold": 5
+                              },
+                              {
+                                "days": 1,
+                                "in_a_row": null,
+                                "limit": 5,
+                                "hold": 20
+                              },
+                              {
+                                "days": 5,
+                                "in_a_row": null,
+                                "limit": 10,
+                                "hold": 20
+                              },
+                              {
+                                "days": 20,
+                                "in_a_row": null,
+                                "limit": 5,
+                                "hold": 20
+                              }
+                            ]
+                          },
+                          {
+                            "name": "tables-gnn-rates",
+                            "task": "next-day-move",
+                            "description": "tables-gnn plus the 30 and 15-year mortgage rates and the prime rate",
+                            "started": "2026-11-23",
+                            "retired": null,
+                            "scored_days": 8,
+                            "live": {
+                              "since": "2026-12-02",
+                              "kind": "nightly",
+                              "days": {
+                                "training": 23,
+                                "stopping": 0,
+                                "first": "2026-07-14",
+                                "last": "2026-12-01"
+                              },
+                              "fine_tune": {
+                                "passed": true,
+                                "by": 0.0061,
+                                "slack": 0.005
+                              },
+                              "held_out": {
+                                "days": [
+                                  "2026-11-27",
+                                  "2026-11-30",
+                                  "2026-12-01"
+                                ],
+                                "loss": 1.6655,
+                                "replaced_loss": 1.6693,
+                                "baseline_loss": 1.6702,
+                                "reason": "ahead_of_baseline"
+                              }
+                            },
+                            "attempts": {
+                              "total": 9,
+                              "went_live": 3
+                            },
+                            "score": {
+                              "loss": 1.66958,
+                              "auc_up": 0.52117,
+                              "auc_beats": 0.51004,
+                              "acc_up": 0.51562,
+                              "top10_gain": 0.00071,
+                              "top10_wins": 5.125
+                            },
+                            "baseline": {
+                              "loss": 1.67213,
+                              "auc_up": 0.5,
+                              "auc_beats": 0.5,
+                              "acc_up": 0.51838,
+                              "top10_gain": -0.00042,
+                              "top10_wins": 4.7125
+                            },
+                            "holds": {
+                              "1d": {
+                                "days": 8,
+                                "score": {
+                                  "loss": 1.66958,
+                                  "auc_up": 0.52117,
+                                  "auc_beats": 0.51004,
+                                  "acc_up": 0.51562,
+                                  "top10_gain": 0.00071,
+                                  "top10_wins": 5.125
+                                },
+                                "baseline": {
+                                  "loss": 1.67213,
+                                  "auc_up": 0.5,
+                                  "auc_beats": 0.5,
+                                  "acc_up": 0.51838,
+                                  "top10_gain": -0.00042,
+                                  "top10_wins": 4.7125
+                                }
+                              },
+                              "5d": {
+                                "days": 3,
+                                "score": {
+                                  "loss": 1.64392,
+                                  "auc_up": 0.53318,
+                                  "auc_beats": 0.51529,
+                                  "acc_up": 0.53427,
+                                  "top10_gain": 0.00347,
+                                  "top10_wins": 5.66667
+                                },
+                                "baseline": {
+                                  "loss": 1.64803,
+                                  "auc_up": 0.5,
+                                  "auc_beats": 0.5,
+                                  "acc_up": 0.52981,
+                                  "top10_gain": 0.00118,
+                                  "top10_wins": 5.13333
+                                }
+                              },
+                              "20d": {
+                                "days": 0,
+                                "score": null,
+                                "baseline": null
+                              },
+                              "combined": {
+                                "days": 0,
+                                "score": null,
+                                "baseline": null
+                              }
+                            },
+                            "down": null,
+                            "behind": [
+                              {
+                                "days": 1,
+                                "in_a_row": 1,
+                                "limit": 5,
+                                "hold": 1
+                              },
+                              {
+                                "days": 5,
+                                "in_a_row": 0,
+                                "limit": 10,
+                                "hold": 1
+                              },
+                              {
+                                "days": 20,
+                                "in_a_row": null,
+                                "limit": 5,
+                                "hold": 1
+                              },
+                              {
+                                "days": 1,
+                                "in_a_row": 0,
+                                "limit": 5,
+                                "hold": 5
+                              },
+                              {
+                                "days": 5,
+                                "in_a_row": null,
+                                "limit": 10,
+                                "hold": 5
+                              },
+                              {
+                                "days": 20,
+                                "in_a_row": null,
+                                "limit": 5,
+                                "hold": 5
+                              },
+                              {
+                                "days": 1,
+                                "in_a_row": null,
+                                "limit": 5,
+                                "hold": 20
+                              },
+                              {
+                                "days": 5,
+                                "in_a_row": null,
+                                "limit": 10,
+                                "hold": 20
+                              },
+                              {
+                                "days": 20,
+                                "in_a_row": null,
+                                "limit": 5,
+                                "hold": 20
+                              }
+                            ],
+                            "rates": {
+                              "day": "2026-12-04",
+                              "rates": [
+                                {
+                                  "series": "apor_30y",
+                                  "level": 6.08,
+                                  "change_1w": -0.04,
+                                  "change_4w": -0.13,
+                                  "date": "2026-11-30"
+                                },
+                                {
+                                  "series": "apor_15y",
+                                  "level": 5.41,
+                                  "change_1w": -0.03,
+                                  "change_4w": -0.11,
+                                  "date": "2026-11-30"
+                                },
+                                {
+                                  "series": "prime",
+                                  "level": 6.75,
+                                  "change_1w": 0,
+                                  "change_4w": -0.25,
+                                  "date": "2026-12-02"
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "name": "tables-housing",
+                            "task": "home-values",
+                            "description": "Predicts how each US ZIP code's home value changes, from the housing market's monthly values and the rates",
+                            "started": "2026-11-20",
+                            "retired": null,
+                            "scored_days": 0,
+                            "live": {
+                              "since": "2026-11-20",
+                              "kind": "first",
+                              "days": {
+                                "training": 120,
+                                "stopping": 3,
+                                "first": "2016-04-01",
+                                "last": "2026-06-01"
+                              },
+                              "fine_tune": null,
+                              "held_out": {
+                                "days": [
+                                  "2026-07-01",
+                                  "2026-08-01",
+                                  "2026-09-01"
+                                ],
+                                "loss": 0.0041,
+                                "replaced_loss": null,
+                                "baseline_loss": 0.0046,
+                                "reason": "ahead_of_baseline"
+                              }
+                            },
+                            "attempts": {
+                              "total": 1,
+                              "went_live": 1
+                            },
+                            "score": null,
+                            "baseline": null,
+                            "holds": {
+                              "1m": {
+                                "days": 0,
+                                "score": null,
+                                "baseline": null
+                              },
+                              "3m": {
+                                "days": 0,
+                                "score": null,
+                                "baseline": null
+                              },
+                              "12m": {
+                                "days": 0,
+                                "score": null,
+                                "baseline": null
+                              }
+                            },
+                            "down": null,
+                            "behind": []
+                          }
+                        ]
+                      }
+                    }
+                  },
                   "history": {
-                    "summary": "Model=pt-gnn-5day&Report=history: its nine nightly attempts, the last two with times",
+                    "summary": "pt-gnn-5day history: its nine nightly attempts, the last two with times",
                     "value": {
                       "report": "day,kind,went_live,started,training_seconds,total_seconds,attempt_loss,attempt_auc_up,attempt_auc_beats,attempt_acc_up,attempt_top10_gain,attempt_top10_wins,attempt_up_log_loss,attempt_beats_log_loss,attempt_move_pinball,live_loss,live_auc_up,live_auc_beats,live_acc_up,live_top10_gain,live_top10_wins,live_up_log_loss,live_beats_log_loss,live_move_pinball,baseline_loss,baseline_auc_up,baseline_auc_beats,baseline_acc_up,baseline_top10_gain,baseline_top10_wins,baseline_up_log_loss,baseline_beats_log_loss,baseline_move_pinball\n2026-10-06,nightly,false,,,,1.6631,0.5120,0.5044,0.5302,0.0005,5.5,0.7052,0.6939,0.2640,1.6594,0.5188,0.5097,0.5371,0.0023,4.9,0.7038,0.6928,0.2628,1.6648,0.5,0.5,0.5356,-0.0002,4.8,0.7004,0.6931,0.2713\n2026-10-07,nightly,true,,,,1.6519,0.5302,0.5150,0.5411,0.0027,5.2,0.7008,0.6906,0.2605,1.6578,0.5203,0.5101,0.5390,0.0019,5.5,0.7031,0.6923,0.2624,1.6641,0.5,0.5,0.5302,-0.0005,4.6,0.7000,0.6931,0.2710\n2026-10-08,nightly,false,,,,1.6602,0.5187,0.5079,0.5354,-0.0017,5.3,0.7041,0.6931,0.2630,1.6533,0.5288,0.5139,0.5401,0.0006,4.8,0.7013,0.6910,0.2610,1.6655,0.5,0.5,0.5419,-0.0001,4.8,0.7008,0.6931,0.2716\n2026-10-09,weekly,false,,,,1.6561,0.5251,0.5122,0.5377,-0.0009,5.7,0.7024,0.6918,0.2619,1.6540,0.5279,0.5133,0.5395,-0.0010,5.3,0.7016,0.6912,0.2612,1.6630,0.5,0.5,0.5287,-0.0003,4.8,0.6995,0.6931,0.2704\n2026-10-12,nightly,true,,,,1.6478,0.5342,0.5170,0.5426,-0.0009,5.5,0.6991,0.6893,0.2594,1.6526,0.5297,0.5142,0.5408,0.0011,5.7,0.7010,0.6908,0.2608,1.6619,0.5,0.5,0.5333,-0.0003,4.9,0.6990,0.6931,0.2698\n2026-10-13,nightly,false,,,,1.6512,0.5318,0.5160,0.5419,-0.0015,5.9,0.7005,0.6904,0.2603,1.6489,0.5336,0.5166,0.5423,0.0019,5.6,0.6996,0.6897,0.2596,1.6622,0.5,0.5,0.5359,-0.0001,4.7,0.6991,0.6931,0.2700\n2026-10-14,nightly,false,,,,1.6534,0.5296,0.5149,0.5402,0.0014,4.8,0.7014,0.6910,0.2610,1.6497,0.5329,0.5161,0.5417,0.0028,5.4,0.6999,0.6899,0.2599,1.6627,0.5,0.5,0.5341,-0.0007,4.9,0.6994,0.6931,0.2702\n2026-10-15,nightly,false,2026-10-16T07:58:10+00:00,437.2,532.4,1.6503,0.5321,0.5163,0.5415,-0.0007,5.4,0.7001,0.6901,0.2601,1.6481,0.5342,0.5170,0.5428,0.0020,5.5,0.6992,0.6894,0.2595,1.6618,0.5,0.5,0.5362,-0.0011,4.8,0.6989,0.6931,0.2698\n2026-10-16,weekly,false,2026-10-17T07:56:03+00:00,2418.6,2517.9,1.6492,0.5335,0.5168,0.5421,0.0040,5.3,0.6997,0.6898,0.2597,1.6475,0.5349,0.5174,0.5431,0.0009,5.2,0.6990,0.6892,0.2593,1.6612,0.5,0.5,0.5355,-0.0002,4.8,0.6986,0.6931,0.2695\n"
                     }
                   },
                   "history-days": {
-                    "summary": "Model=pt-gnn&Report=history from format 9: its three newest nights, with the lists of days each used, the first from before format 8, so its lists are empty, and the last with its second run's days",
+                    "summary": "pt-gnn history, format 9: its three newest nights, with the lists of days each used, the first from before format 8, so its lists are empty, and the last with its second run's days",
                     "value": {
                       "report": "day,kind,went_live,attempt,held_out_days,training_days,studied_days,stopping_days,unpicked_days,skipped_days,pending_days,trained_again_days,started,training_seconds,total_seconds,trained_again,trained_again_seconds,stopping_tested_loss,stopping_again_loss,attempt_loss,attempt_auc_up,attempt_auc_beats,attempt_acc_up,attempt_top10_gain,attempt_top10_wins,attempt_up_log_loss,attempt_beats_log_loss,attempt_move_pinball,live_loss,live_auc_up,live_auc_beats,live_acc_up,live_top10_gain,live_top10_wins,live_up_log_loss,live_beats_log_loss,live_move_pinball,baseline_loss,baseline_auc_up,baseline_auc_beats,baseline_acc_up,baseline_top10_gain,baseline_top10_wins,baseline_up_log_loss,baseline_beats_log_loss,baseline_move_pinball\n2026-10-27,nightly,true,20261027_pt-gnn,2026-10-22 2026-10-23 2026-10-26,12,,,,,,,2026-10-28T08:43:08+00:00,2495.8,2592.5,true,657.7,1.6848,1.6750,1.6771,0.5,0.5,0.4937,-0.0028,4.0,0.7031,0.6931,0.2809,1.6771,0.5,0.5,0.4937,-0.0028,4.0,0.7031,0.6931,0.2809,1.6938,0.5,0.5,0.4937,-0.0010,4.3,0.7151,0.6931,0.2855\n2026-10-28,nightly,false,20261028_pt-gnn,2026-10-23 2026-10-26 2026-10-27,13,2026-10-06 2026-10-08 2026-10-09 2026-10-12 2026-10-13 2026-10-14 2026-10-15 2026-10-19 2026-10-20 2026-10-22,2026-10-05 2026-10-07 2026-10-21,,2026-10-16,2026-10-28,,2026-10-29T08:34:40+00:00,2743.1,2839.5,false,,,,1.6783,0.5,0.5,0.5123,-0.0011,5.0,0.6983,0.6931,0.2869,1.6783,0.5,0.5,0.5123,-0.0011,5.0,0.6983,0.6931,0.2869,1.6720,0.5,0.5,0.5123,-0.0009,4.5,0.6929,0.6931,0.2859\n2026-10-29,nightly,true,20261029_pt-gnn,2026-10-26 2026-10-27 2026-10-28,14,2026-10-05 2026-10-06 2026-10-09 2026-10-12 2026-10-13 2026-10-15 2026-10-19 2026-10-20 2026-10-21 2026-10-22 2026-10-23,2026-10-07 2026-10-08 2026-10-14,,2026-10-16,2026-10-29,2026-10-09 2026-10-12 2026-10-20 2026-10-26 2026-10-27 2026-10-28,2026-10-30T08:35:35+00:00,2960.7,3054.9,false,653.3,1.6084,1.6169,1.6676,0.5,0.5,0.5620,-0.0007,5.7,0.6855,0.6931,0.2890,1.6670,0.5,0.5,0.5620,-0.0007,5.7,0.6855,0.6931,0.2884,1.6759,0.5,0.5,0.4380,0.0001,5.0,0.6938,0.6931,0.2890\n"
                     }
                   },
+                  "rates-history": {
+                    "summary": "tables-gnn-rates history: its first nine nights, the first three before its new versions read the rates, then each new version scored with the rates and without them",
+                    "value": {
+                      "report": "day,kind,went_live,reason,attempt,held_out_days,training_days,studied_days,stopping_days,unpicked_days,skipped_days,pending_days,trained_again_days,started,training_seconds,total_seconds,trained_again,trained_again_seconds,stopping_tested_loss,stopping_again_loss,attempt_loss,attempt_auc_up,attempt_auc_beats,attempt_acc_up,attempt_top10_gain,attempt_top10_wins,attempt_up_log_loss,attempt_beats_log_loss,attempt_move_pinball,live_loss,live_auc_up,live_auc_beats,live_acc_up,live_top10_gain,live_top10_wins,live_up_log_loss,live_beats_log_loss,live_move_pinball,baseline_loss,baseline_auc_up,baseline_auc_beats,baseline_acc_up,baseline_top10_gain,baseline_top10_wins,baseline_up_log_loss,baseline_beats_log_loss,baseline_move_pinball,rates,no_rates_loss,no_rates_auc_up,no_rates_auc_beats,no_rates_acc_up\n2026-11-23,weekly,true,ahead_of_baseline,20261123_tables-gnn-rates,2026-11-18 2026-11-19 2026-11-20,97,2026-07-02 2026-07-06 2026-07-07 2026-07-08 2026-07-09 2026-07-10 2026-07-13 2026-07-14 2026-07-15 2026-07-16 2026-07-17 2026-07-20 2026-07-21 2026-07-22 2026-07-23 2026-07-24 2026-07-27 2026-07-28 2026-07-29 2026-07-30 2026-07-31 2026-08-03 2026-08-04 2026-08-05 2026-08-06 2026-08-07 2026-08-10 2026-08-11 2026-08-12 2026-08-13 2026-08-14 2026-08-17 2026-08-18 2026-08-19 2026-08-20 2026-08-21 2026-08-24 2026-08-25 2026-08-26 2026-08-27 2026-08-28 2026-08-31 2026-09-01 2026-09-02 2026-09-03 2026-09-04 2026-09-08 2026-09-09 2026-09-10 2026-09-11 2026-09-14 2026-09-15 2026-09-16 2026-09-17 2026-09-18 2026-09-21 2026-09-22 2026-09-23 2026-09-24 2026-09-25 2026-09-28 2026-09-29 2026-09-30 2026-10-01 2026-10-02 2026-10-05 2026-10-06 2026-10-07 2026-10-08 2026-10-09 2026-10-12 2026-10-13 2026-10-14 2026-10-15 2026-10-16 2026-10-19 2026-10-20 2026-10-21 2026-10-22 2026-10-23 2026-10-26 2026-10-27 2026-10-28 2026-10-29 2026-10-30 2026-11-02 2026-11-03 2026-11-04 2026-11-05 2026-11-06 2026-11-09 2026-11-10 2026-11-11 2026-11-12,2026-11-13 2026-11-16 2026-11-17,,,2026-11-23,2026-07-15 2026-07-27 2026-09-30 2026-11-18 2026-11-19 2026-11-20,2026-11-24T08:49:40+00:00,2512.6,2608.3,false,641.2,1.6741,1.6812,1.6683,0.5291,0.5143,0.5302,0.0011,5.3,0.7011,0.6928,0.2744,,,,,,,,,,1.6741,0.5,0.5,0.5106,-0.0004,4.6,0.7009,0.6931,0.2801,false,,,,\n2026-11-24,nightly,false,behind_baseline,20261124_tables-gnn-rates,2026-11-19 2026-11-20 2026-11-23,23,2026-07-08 2026-07-10 2026-07-17 2026-07-21 2026-07-28 2026-07-29 2026-07-31 2026-08-12 2026-08-13 2026-08-21 2026-08-25 2026-08-27 2026-08-28 2026-09-18 2026-09-22 2026-09-28 2026-09-29 2026-10-01 2026-10-09 2026-11-13,2026-11-16 2026-11-17 2026-11-18,2026-07-06 2026-07-07 2026-07-09 2026-07-13 2026-07-14 2026-07-15 2026-07-16 2026-07-20 2026-07-22 2026-07-23 2026-07-24 2026-07-27 2026-07-30 2026-08-03 2026-08-04 2026-08-05 2026-08-06 2026-08-07 2026-08-10 2026-08-11 2026-08-14 2026-08-17 2026-08-18 2026-08-19 2026-08-20 2026-08-24 2026-08-26 2026-08-31 2026-09-01 2026-09-02 2026-09-03 2026-09-04 2026-09-08 2026-09-09 2026-09-10 2026-09-11 2026-09-14 2026-09-15 2026-09-16 2026-09-17 2026-09-21 2026-09-23 2026-09-24 2026-09-25 2026-09-30 2026-10-02 2026-10-05 2026-10-06 2026-10-07 2026-10-08 2026-10-12 2026-10-13 2026-10-14 2026-10-15 2026-10-16 2026-10-19 2026-10-20 2026-10-21 2026-10-22 2026-10-23 2026-10-26 2026-10-27 2026-10-28 2026-10-29 2026-10-30 2026-11-02 2026-11-03 2026-11-04 2026-11-05 2026-11-06 2026-11-09 2026-11-10 2026-11-11 2026-11-12,,2026-11-24,,2026-11-25T08:48:38+00:00,534.8,629.1,false,,,,1.6779,0.5084,0.5021,0.4987,-0.0013,4.3,0.7033,0.6934,0.2812,1.6752,0.5163,0.507,0.5094,0.0006,4.7,0.7024,0.6931,0.2797,1.6773,0.5,0.5,0.5048,-0.0006,4.5,0.7027,0.6931,0.2815,false,,,,\n2026-11-25,nightly,false,behind_baseline,20261125_tables-gnn-rates,2026-11-20 2026-11-23 2026-11-24,23,2026-07-10 2026-07-14 2026-07-21 2026-07-27 2026-07-30 2026-08-05 2026-08-12 2026-08-20 2026-08-27 2026-09-01 2026-09-18 2026-09-25 2026-10-09 2026-10-13 2026-10-28 2026-10-29 2026-11-02 2026-11-03 2026-11-12 2026-11-16,2026-11-17 2026-11-18 2026-11-19,2026-07-07 2026-07-08 2026-07-09 2026-07-13 2026-07-15 2026-07-16 2026-07-17 2026-07-20 2026-07-22 2026-07-23 2026-07-24 2026-07-28 2026-07-29 2026-07-31 2026-08-03 2026-08-04 2026-08-06 2026-08-07 2026-08-10 2026-08-11 2026-08-13 2026-08-14 2026-08-17 2026-08-18 2026-08-19 2026-08-21 2026-08-24 2026-08-25 2026-08-26 2026-08-28 2026-08-31 2026-09-02 2026-09-03 2026-09-04 2026-09-08 2026-09-09 2026-09-10 2026-09-11 2026-09-14 2026-09-15 2026-09-16 2026-09-17 2026-09-21 2026-09-22 2026-09-23 2026-09-24 2026-09-28 2026-09-29 2026-09-30 2026-10-01 2026-10-02 2026-10-05 2026-10-06 2026-10-07 2026-10-08 2026-10-12 2026-10-14 2026-10-15 2026-10-16 2026-10-19 2026-10-20 2026-10-21 2026-10-22 2026-10-23 2026-10-26 2026-10-27 2026-10-30 2026-11-04 2026-11-05 2026-11-06 2026-11-09 2026-11-10 2026-11-11 2026-11-13,,2026-11-25,,2026-11-26T08:31:00+00:00,528.3,622.9,false,,,,1.6804,0.5047,0.5009,0.4911,-0.0021,4.0,0.7042,0.6936,0.2826,1.6781,0.5112,0.5048,0.4973,-0.0002,4.7,0.7032,0.6931,0.2818,1.6796,0.5,0.5,0.4935,-0.0008,4.4,0.7036,0.6931,0.2829,false,,,,\n2026-11-27,weekly,true,ahead_of_baseline,20261127_tables-gnn-rates,2026-11-23 2026-11-24 2026-11-25,97,2026-07-08 2026-07-09 2026-07-10 2026-07-13 2026-07-14 2026-07-15 2026-07-16 2026-07-17 2026-07-20 2026-07-21 2026-07-22 2026-07-23 2026-07-24 2026-07-27 2026-07-28 2026-07-29 2026-07-30 2026-07-31 2026-08-03 2026-08-04 2026-08-05 2026-08-06 2026-08-07 2026-08-10 2026-08-11 2026-08-12 2026-08-13 2026-08-14 2026-08-17 2026-08-18 2026-08-19 2026-08-20 2026-08-21 2026-08-24 2026-08-25 2026-08-26 2026-08-27 2026-08-28 2026-08-31 2026-09-01 2026-09-02 2026-09-03 2026-09-04 2026-09-08 2026-09-09 2026-09-10 2026-09-11 2026-09-14 2026-09-15 2026-09-16 2026-09-17 2026-09-18 2026-09-21 2026-09-22 2026-09-23 2026-09-24 2026-09-25 2026-09-28 2026-09-29 2026-09-30 2026-10-01 2026-10-02 2026-10-05 2026-10-06 2026-10-07 2026-10-08 2026-10-09 2026-10-12 2026-10-13 2026-10-14 2026-10-15 2026-10-16 2026-10-19 2026-10-20 2026-10-21 2026-10-22 2026-10-23 2026-10-26 2026-10-27 2026-10-28 2026-10-29 2026-10-30 2026-11-02 2026-11-03 2026-11-04 2026-11-05 2026-11-06 2026-11-09 2026-11-10 2026-11-11 2026-11-12 2026-11-13 2026-11-16 2026-11-17,2026-11-18 2026-11-19 2026-11-20,,,2026-11-27,2026-08-10 2026-08-27 2026-10-23 2026-11-23 2026-11-24 2026-11-25,2026-11-28T08:36:52+00:00,2587.4,2681.7,true,655.9,1.6702,1.6719,1.6703,0.5262,0.5128,0.5243,0.0019,5.7,0.7023,0.6927,0.2753,1.6766,0.5097,0.5032,0.5121,-0.0005,4.3,0.7027,0.6931,0.2808,1.6758,0.5,0.5,0.5189,-0.0003,4.6,0.7021,0.6931,0.2806,true,1.6721,0.5229,0.5107,0.5221\n2026-11-30,nightly,false,behind_baseline,20261130_tables-gnn-rates,2026-11-24 2026-11-25 2026-11-27,22,2026-07-15 2026-07-16 2026-07-27 2026-07-29 2026-08-06 2026-08-27 2026-09-16 2026-09-24 2026-09-29 2026-10-02 2026-10-12 2026-10-13 2026-10-15 2026-10-22 2026-10-23 2026-11-10 2026-11-13 2026-11-16 2026-11-18,2026-11-19 2026-11-20 2026-11-23,2026-07-09 2026-07-10 2026-07-13 2026-07-14 2026-07-17 2026-07-20 2026-07-21 2026-07-22 2026-07-23 2026-07-24 2026-07-28 2026-07-30 2026-07-31 2026-08-03 2026-08-04 2026-08-05 2026-08-07 2026-08-10 2026-08-11 2026-08-12 2026-08-13 2026-08-14 2026-08-17 2026-08-18 2026-08-19 2026-08-20 2026-08-21 2026-08-24 2026-08-25 2026-08-26 2026-08-28 2026-08-31 2026-09-01 2026-09-02 2026-09-03 2026-09-04 2026-09-08 2026-09-09 2026-09-10 2026-09-11 2026-09-14 2026-09-15 2026-09-17 2026-09-18 2026-09-21 2026-09-22 2026-09-23 2026-09-25 2026-09-28 2026-09-30 2026-10-01 2026-10-05 2026-10-06 2026-10-07 2026-10-08 2026-10-09 2026-10-14 2026-10-16 2026-10-19 2026-10-20 2026-10-21 2026-10-26 2026-10-27 2026-10-28 2026-10-29 2026-10-30 2026-11-02 2026-11-03 2026-11-04 2026-11-05 2026-11-06 2026-11-09 2026-11-11 2026-11-12 2026-11-17,,2026-11-30,,2026-12-01T08:45:58+00:00,541.7,637.0,false,,,,1.6742,0.5139,0.5061,0.5004,0.0004,4.7,0.7021,0.6932,0.2789,1.6719,0.5203,0.5098,0.5072,0.0012,5.0,0.7018,0.693,0.2771,1.6738,0.5,0.5,0.5017,-0.0005,4.5,0.7014,0.6931,0.2793,true,1.6735,0.5158,0.5072,0.5031\n2026-12-01,nightly,false,same_for_every_stock,20261201_tables-gnn-rates,2026-11-25 2026-11-27 2026-11-30,19,2026-07-10 2026-07-15 2026-08-10 2026-08-13 2026-08-26 2026-09-03 2026-09-16 2026-10-12 2026-10-13 2026-10-15 2026-10-16 2026-10-28 2026-10-30 2026-11-12 2026-11-17 2026-11-19,2026-11-20 2026-11-23 2026-11-24,2026-07-13 2026-07-14 2026-07-16 2026-07-17 2026-07-20 2026-07-21 2026-07-22 2026-07-23 2026-07-24 2026-07-27 2026-07-28 2026-07-29 2026-07-30 2026-07-31 2026-08-03 2026-08-04 2026-08-05 2026-08-06 2026-08-07 2026-08-11 2026-08-12 2026-08-14 2026-08-17 2026-08-18 2026-08-19 2026-08-20 2026-08-21 2026-08-24 2026-08-25 2026-08-27 2026-08-28 2026-08-31 2026-09-01 2026-09-02 2026-09-04 2026-09-08 2026-09-09 2026-09-10 2026-09-11 2026-09-14 2026-09-15 2026-09-17 2026-09-18 2026-09-21 2026-09-22 2026-09-23 2026-09-24 2026-09-25 2026-09-28 2026-09-29 2026-09-30 2026-10-01 2026-10-02 2026-10-05 2026-10-06 2026-10-07 2026-10-08 2026-10-09 2026-10-14 2026-10-19 2026-10-20 2026-10-21 2026-10-22 2026-10-23 2026-10-26 2026-10-27 2026-10-29 2026-11-02 2026-11-03 2026-11-04 2026-11-05 2026-11-06 2026-11-09 2026-11-10 2026-11-11 2026-11-13 2026-11-16 2026-11-18,,2026-12-01,,2026-12-02T08:39:32+00:00,537.2,632.6,false,,,,1.6688,0.5,0.5,0.5413,-0.0007,5.0,0.7018,0.6931,0.2739,1.6703,0.5187,0.5093,0.5266,0.0015,5.3,0.7015,0.693,0.2758,1.6724,0.5,0.5,0.4587,-0.0004,4.7,0.7022,0.6931,0.2771,true,1.6701,0.5,0.5,0.5413\n2026-12-02,nightly,true,ahead_of_baseline,20261202_tables-gnn-rates,2026-11-27 2026-11-30 2026-12-01,23,2026-07-14 2026-07-17 2026-07-24 2026-07-28 2026-07-30 2026-08-04 2026-08-25 2026-09-16 2026-09-22 2026-09-25 2026-09-28 2026-10-08 2026-10-12 2026-10-19 2026-10-20 2026-10-26 2026-11-02 2026-11-09 2026-11-11 2026-11-20,2026-11-23 2026-11-24 2026-11-25,2026-07-13 2026-07-15 2026-07-16 2026-07-20 2026-07-21 2026-07-22 2026-07-23 2026-07-27 2026-07-29 2026-07-31 2026-08-03 2026-08-05 2026-08-06 2026-08-07 2026-08-10 2026-08-11 2026-08-12 2026-08-13 2026-08-14 2026-08-17 2026-08-18 2026-08-19 2026-08-20 2026-08-21 2026-08-24 2026-08-26 2026-08-27 2026-08-28 2026-08-31 2026-09-01 2026-09-02 2026-09-03 2026-09-04 2026-09-08 2026-09-09 2026-09-10 2026-09-11 2026-09-14 2026-09-15 2026-09-17 2026-09-18 2026-09-21 2026-09-23 2026-09-24 2026-09-29 2026-09-30 2026-10-01 2026-10-02 2026-10-05 2026-10-06 2026-10-07 2026-10-09 2026-10-13 2026-10-14 2026-10-15 2026-10-16 2026-10-21 2026-10-22 2026-10-23 2026-10-27 2026-10-28 2026-10-29 2026-10-30 2026-11-03 2026-11-04 2026-11-05 2026-11-06 2026-11-10 2026-11-12 2026-11-13 2026-11-16 2026-11-17 2026-11-18 2026-11-19,,2026-12-02,2026-07-14 2026-10-26 2026-11-02 2026-11-27 2026-11-30 2026-12-01,2026-12-03T08:34:15+00:00,546.9,643.5,true,612.4,1.6688,1.6627,1.6655,0.5318,0.5154,0.5287,0.0026,5.7,0.6998,0.6926,0.2731,1.6693,0.5226,0.5112,0.5198,0.0013,5.0,0.7012,0.6929,0.2752,1.6702,0.5,0.5,0.5164,-0.0002,4.8,0.7016,0.6931,0.2755,true,1.6672,0.5281,0.5136,0.5242\n2026-12-03,nightly,false,behind_baseline,20261203_tables-gnn-rates,2026-11-30 2026-12-01 2026-12-02,22,2026-07-20 2026-07-22 2026-08-06 2026-08-11 2026-08-21 2026-08-25 2026-08-26 2026-08-27 2026-08-28 2026-09-02 2026-09-09 2026-10-08 2026-10-22 2026-11-09 2026-11-13 2026-11-16 2026-11-18 2026-11-20 2026-11-23,2026-11-24 2026-11-25 2026-11-27,2026-07-14 2026-07-15 2026-07-16 2026-07-17 2026-07-21 2026-07-23 2026-07-24 2026-07-27 2026-07-28 2026-07-29 2026-07-30 2026-07-31 2026-08-03 2026-08-04 2026-08-05 2026-08-07 2026-08-10 2026-08-12 2026-08-13 2026-08-14 2026-08-17 2026-08-18 2026-08-19 2026-08-20 2026-08-24 2026-08-31 2026-09-01 2026-09-03 2026-09-04 2026-09-08 2026-09-10 2026-09-11 2026-09-14 2026-09-15 2026-09-16 2026-09-17 2026-09-18 2026-09-21 2026-09-22 2026-09-23 2026-09-24 2026-09-25 2026-09-28 2026-09-29 2026-09-30 2026-10-01 2026-10-02 2026-10-05 2026-10-06 2026-10-07 2026-10-09 2026-10-12 2026-10-13 2026-10-14 2026-10-15 2026-10-16 2026-10-19 2026-10-20 2026-10-21 2026-10-23 2026-10-26 2026-10-27 2026-10-28 2026-10-29 2026-10-30 2026-11-02 2026-11-03 2026-11-04 2026-11-05 2026-11-06 2026-11-10 2026-11-11 2026-11-12 2026-11-17 2026-11-19,,2026-12-03,,2026-12-04T08:42:44+00:00,532.5,628.8,false,,,,1.6781,0.5072,0.5018,0.4893,-0.0016,4.3,0.703,0.6933,0.2818,1.6744,0.5176,0.5084,0.4962,0.0008,5.0,0.702,0.693,0.2794,1.6769,0.5,0.5,0.4927,-0.0006,4.5,0.7029,0.6931,0.2809,true,1.6774,0.5093,0.5031,0.4915\n2026-12-04,weekly,false,behind_baseline,20261204_tables-gnn-rates,2026-12-01 2026-12-02 2026-12-03,97,2026-07-15 2026-07-16 2026-07-17 2026-07-20 2026-07-21 2026-07-22 2026-07-23 2026-07-24 2026-07-27 2026-07-28 2026-07-29 2026-07-30 2026-07-31 2026-08-03 2026-08-04 2026-08-05 2026-08-06 2026-08-07 2026-08-10 2026-08-11 2026-08-12 2026-08-13 2026-08-14 2026-08-17 2026-08-18 2026-08-19 2026-08-20 2026-08-21 2026-08-24 2026-08-25 2026-08-26 2026-08-27 2026-08-28 2026-08-31 2026-09-01 2026-09-02 2026-09-03 2026-09-04 2026-09-08 2026-09-09 2026-09-10 2026-09-11 2026-09-14 2026-09-15 2026-09-16 2026-09-17 2026-09-18 2026-09-21 2026-09-22 2026-09-23 2026-09-24 2026-09-25 2026-09-28 2026-09-29 2026-09-30 2026-10-01 2026-10-02 2026-10-05 2026-10-06 2026-10-07 2026-10-08 2026-10-09 2026-10-12 2026-10-13 2026-10-14 2026-10-15 2026-10-16 2026-10-19 2026-10-20 2026-10-21 2026-10-22 2026-10-23 2026-10-26 2026-10-27 2026-10-28 2026-10-29 2026-10-30 2026-11-02 2026-11-03 2026-11-04 2026-11-05 2026-11-06 2026-11-09 2026-11-10 2026-11-11 2026-11-12 2026-11-13 2026-11-16 2026-11-17 2026-11-18 2026-11-19 2026-11-20 2026-11-23 2026-11-24,2026-11-25 2026-11-27 2026-11-30,,,2026-12-04,,2026-12-05T08:34:46+00:00,2601.8,2697.2,false,,,,1.6759,0.5121,0.5052,0.5035,0.0002,4.7,0.7031,0.6932,0.2796,1.6738,0.5207,0.5095,0.5102,0.0017,5.3,0.7027,0.693,0.2781,1.6751,0.5,0.5,0.5067,-0.0004,4.6,0.7021,0.6931,0.2799,true,1.6768,0.5096,0.5038,0.5019\n"
+                    }
+                  },
+                  "housing-history": {
+                    "summary": "tables-housing history: its first six monthly retrains, from October 2026's values to March 2027's, three of which went live",
+                    "value": {
+                      "report": "day,month,kind,went_live,reason,attempt,held_out_months,training_months,studied_months,stopping_months,started,training_seconds,total_seconds,zips,zips_3m,zips_12m,attempt_loss,attempt_loss_3m,attempt_loss_12m,live_loss,live_loss_3m,live_loss_12m,baseline_loss,baseline_loss_3m,baseline_loss_12m,no_change_loss,no_change_loss_3m,no_change_loss_12m,carried_loss,carried_loss_3m,carried_loss_12m\n2026-11-20,2026-10-01,monthly,true,ahead_of_baseline,20261120_tables-housing,2026-07-01 2026-08-01 2026-09-01,123,2016-04-01 2016-05-01 2016-06-01 2016-07-01 2016-08-01 2016-09-01 2016-10-01 2016-11-01 2016-12-01 2017-01-01 2017-02-01 2017-03-01 2017-04-01 2017-05-01 2017-06-01 2017-07-01 2017-08-01 2017-09-01 2017-10-01 2017-11-01 2017-12-01 2018-01-01 2018-02-01 2018-03-01 2018-04-01 2018-05-01 2018-06-01 2018-07-01 2018-08-01 2018-09-01 2018-10-01 2018-11-01 2018-12-01 2019-01-01 2019-02-01 2019-03-01 2019-04-01 2019-05-01 2019-06-01 2019-07-01 2019-08-01 2019-09-01 2019-10-01 2019-11-01 2019-12-01 2020-01-01 2020-02-01 2020-03-01 2020-04-01 2020-05-01 2020-06-01 2020-07-01 2020-08-01 2020-09-01 2020-10-01 2020-11-01 2020-12-01 2021-01-01 2021-02-01 2021-03-01 2021-04-01 2021-05-01 2021-06-01 2021-07-01 2021-08-01 2021-09-01 2021-10-01 2021-11-01 2021-12-01 2022-01-01 2022-02-01 2022-03-01 2022-04-01 2022-05-01 2022-06-01 2022-07-01 2022-08-01 2022-09-01 2022-10-01 2022-11-01 2022-12-01 2023-01-01 2023-02-01 2023-03-01 2023-04-01 2023-05-01 2023-06-01 2023-07-01 2023-08-01 2023-09-01 2023-10-01 2023-11-01 2023-12-01 2024-01-01 2024-02-01 2024-03-01 2024-04-01 2024-05-01 2024-06-01 2024-07-01 2024-08-01 2024-09-01 2024-10-01 2024-11-01 2024-12-01 2025-01-01 2025-02-01 2025-03-01 2025-04-01 2025-05-01 2025-06-01 2025-07-01 2025-08-01 2025-09-01 2025-10-01 2025-11-01 2025-12-01 2026-01-01 2026-02-01 2026-03-01,2026-04-01 2026-05-01 2026-06-01,2026-11-21T08:47:12+00:00,1874.3,1952.6,79106,26330,,0.0041,0.0103,,,,,0.0046,0.0112,,0.0055,0.0151,,0.0046,0.0112,\n2026-12-21,2026-11-01,monthly,false,same_for_every_zip,20261221_tables-housing,2026-08-01 2026-09-01 2026-10-01,124,2016-04-01 2016-05-01 2016-06-01 2016-07-01 2016-08-01 2016-09-01 2016-10-01 2016-11-01 2016-12-01 2017-01-01 2017-02-01 2017-03-01 2017-04-01 2017-05-01 2017-06-01 2017-07-01 2017-08-01 2017-09-01 2017-10-01 2017-11-01 2017-12-01 2018-01-01 2018-02-01 2018-03-01 2018-04-01 2018-05-01 2018-06-01 2018-07-01 2018-08-01 2018-09-01 2018-10-01 2018-11-01 2018-12-01 2019-01-01 2019-02-01 2019-03-01 2019-04-01 2019-05-01 2019-06-01 2019-07-01 2019-08-01 2019-09-01 2019-10-01 2019-11-01 2019-12-01 2020-01-01 2020-02-01 2020-03-01 2020-04-01 2020-05-01 2020-06-01 2020-07-01 2020-08-01 2020-09-01 2020-10-01 2020-11-01 2020-12-01 2021-01-01 2021-02-01 2021-03-01 2021-04-01 2021-05-01 2021-06-01 2021-07-01 2021-08-01 2021-09-01 2021-10-01 2021-11-01 2021-12-01 2022-01-01 2022-02-01 2022-03-01 2022-04-01 2022-05-01 2022-06-01 2022-07-01 2022-08-01 2022-09-01 2022-10-01 2022-11-01 2022-12-01 2023-01-01 2023-02-01 2023-03-01 2023-04-01 2023-05-01 2023-06-01 2023-07-01 2023-08-01 2023-09-01 2023-10-01 2023-11-01 2023-12-01 2024-01-01 2024-02-01 2024-03-01 2024-04-01 2024-05-01 2024-06-01 2024-07-01 2024-08-01 2024-09-01 2024-10-01 2024-11-01 2024-12-01 2025-01-01 2025-02-01 2025-03-01 2025-04-01 2025-05-01 2025-06-01 2025-07-01 2025-08-01 2025-09-01 2025-10-01 2025-11-01 2025-12-01 2026-01-01 2026-02-01 2026-03-01 2026-04-01,2026-05-01 2026-06-01 2026-07-01,2026-12-22T08:52:31+00:00,1903.8,1981.4,79118,26333,,0.0042,0.0118,,0.0043,0.0106,,0.0045,0.0114,,0.0053,0.0149,,0.0045,0.0114,\n2027-01-20,2026-12-01,monthly,true,ahead_of_baseline,20270120_tables-housing,2026-09-01 2026-10-01 2026-11-01,125,2016-04-01 2016-05-01 2016-06-01 2016-07-01 2016-08-01 2016-09-01 2016-10-01 2016-11-01 2016-12-01 2017-01-01 2017-02-01 2017-03-01 2017-04-01 2017-05-01 2017-06-01 2017-07-01 2017-08-01 2017-09-01 2017-10-01 2017-11-01 2017-12-01 2018-01-01 2018-02-01 2018-03-01 2018-04-01 2018-05-01 2018-06-01 2018-07-01 2018-08-01 2018-09-01 2018-10-01 2018-11-01 2018-12-01 2019-01-01 2019-02-01 2019-03-01 2019-04-01 2019-05-01 2019-06-01 2019-07-01 2019-08-01 2019-09-01 2019-10-01 2019-11-01 2019-12-01 2020-01-01 2020-02-01 2020-03-01 2020-04-01 2020-05-01 2020-06-01 2020-07-01 2020-08-01 2020-09-01 2020-10-01 2020-11-01 2020-12-01 2021-01-01 2021-02-01 2021-03-01 2021-04-01 2021-05-01 2021-06-01 2021-07-01 2021-08-01 2021-09-01 2021-10-01 2021-11-01 2021-12-01 2022-01-01 2022-02-01 2022-03-01 2022-04-01 2022-05-01 2022-06-01 2022-07-01 2022-08-01 2022-09-01 2022-10-01 2022-11-01 2022-12-01 2023-01-01 2023-02-01 2023-03-01 2023-04-01 2023-05-01 2023-06-01 2023-07-01 2023-08-01 2023-09-01 2023-10-01 2023-11-01 2023-12-01 2024-01-01 2024-02-01 2024-03-01 2024-04-01 2024-05-01 2024-06-01 2024-07-01 2024-08-01 2024-09-01 2024-10-01 2024-11-01 2024-12-01 2025-01-01 2025-02-01 2025-03-01 2025-04-01 2025-05-01 2025-06-01 2025-07-01 2025-08-01 2025-09-01 2025-10-01 2025-11-01 2025-12-01 2026-01-01 2026-02-01 2026-03-01 2026-04-01 2026-05-01,2026-06-01 2026-07-01 2026-08-01,2027-01-21T08:44:05+00:00,1921.6,2000.9,79138,26336,,0.004,0.0099,,0.0044,0.0104,,0.0045,0.011,,0.0053,0.0146,,0.0045,0.011,\n2027-02-22,2027-01-01,monthly,false,behind_baseline,20270222_tables-housing,2026-10-01 2026-11-01 2026-12-01,126,2016-04-01 2016-05-01 2016-06-01 2016-07-01 2016-08-01 2016-09-01 2016-10-01 2016-11-01 2016-12-01 2017-01-01 2017-02-01 2017-03-01 2017-04-01 2017-05-01 2017-06-01 2017-07-01 2017-08-01 2017-09-01 2017-10-01 2017-11-01 2017-12-01 2018-01-01 2018-02-01 2018-03-01 2018-04-01 2018-05-01 2018-06-01 2018-07-01 2018-08-01 2018-09-01 2018-10-01 2018-11-01 2018-12-01 2019-01-01 2019-02-01 2019-03-01 2019-04-01 2019-05-01 2019-06-01 2019-07-01 2019-08-01 2019-09-01 2019-10-01 2019-11-01 2019-12-01 2020-01-01 2020-02-01 2020-03-01 2020-04-01 2020-05-01 2020-06-01 2020-07-01 2020-08-01 2020-09-01 2020-10-01 2020-11-01 2020-12-01 2021-01-01 2021-02-01 2021-03-01 2021-04-01 2021-05-01 2021-06-01 2021-07-01 2021-08-01 2021-09-01 2021-10-01 2021-11-01 2021-12-01 2022-01-01 2022-02-01 2022-03-01 2022-04-01 2022-05-01 2022-06-01 2022-07-01 2022-08-01 2022-09-01 2022-10-01 2022-11-01 2022-12-01 2023-01-01 2023-02-01 2023-03-01 2023-04-01 2023-05-01 2023-06-01 2023-07-01 2023-08-01 2023-09-01 2023-10-01 2023-11-01 2023-12-01 2024-01-01 2024-02-01 2024-03-01 2024-04-01 2024-05-01 2024-06-01 2024-07-01 2024-08-01 2024-09-01 2024-10-01 2024-11-01 2024-12-01 2025-01-01 2025-02-01 2025-03-01 2025-04-01 2025-05-01 2025-06-01 2025-07-01 2025-08-01 2025-09-01 2025-10-01 2025-11-01 2025-12-01 2026-01-01 2026-02-01 2026-03-01 2026-04-01 2026-05-01 2026-06-01,2026-07-01 2026-08-01 2026-09-01,2027-02-23T08:49:38+00:00,1938.2,2017.5,79168,26341,,0.0045,0.0101,,0.0042,0.01,,0.0044,0.0108,,0.0051,0.0141,,0.0044,0.0108,\n2027-03-22,2027-02-01,monthly,true,ahead_of_baseline,20270322_tables-housing,2026-11-01 2026-12-01 2027-01-01,127,2016-04-01 2016-05-01 2016-06-01 2016-07-01 2016-08-01 2016-09-01 2016-10-01 2016-11-01 2016-12-01 2017-01-01 2017-02-01 2017-03-01 2017-04-01 2017-05-01 2017-06-01 2017-07-01 2017-08-01 2017-09-01 2017-10-01 2017-11-01 2017-12-01 2018-01-01 2018-02-01 2018-03-01 2018-04-01 2018-05-01 2018-06-01 2018-07-01 2018-08-01 2018-09-01 2018-10-01 2018-11-01 2018-12-01 2019-01-01 2019-02-01 2019-03-01 2019-04-01 2019-05-01 2019-06-01 2019-07-01 2019-08-01 2019-09-01 2019-10-01 2019-11-01 2019-12-01 2020-01-01 2020-02-01 2020-03-01 2020-04-01 2020-05-01 2020-06-01 2020-07-01 2020-08-01 2020-09-01 2020-10-01 2020-11-01 2020-12-01 2021-01-01 2021-02-01 2021-03-01 2021-04-01 2021-05-01 2021-06-01 2021-07-01 2021-08-01 2021-09-01 2021-10-01 2021-11-01 2021-12-01 2022-01-01 2022-02-01 2022-03-01 2022-04-01 2022-05-01 2022-06-01 2022-07-01 2022-08-01 2022-09-01 2022-10-01 2022-11-01 2022-12-01 2023-01-01 2023-02-01 2023-03-01 2023-04-01 2023-05-01 2023-06-01 2023-07-01 2023-08-01 2023-09-01 2023-10-01 2023-11-01 2023-12-01 2024-01-01 2024-02-01 2024-03-01 2024-04-01 2024-05-01 2024-06-01 2024-07-01 2024-08-01 2024-09-01 2024-10-01 2024-11-01 2024-12-01 2025-01-01 2025-02-01 2025-03-01 2025-04-01 2025-05-01 2025-06-01 2025-07-01 2025-08-01 2025-09-01 2025-10-01 2025-11-01 2025-12-01 2026-01-01 2026-02-01 2026-03-01 2026-04-01 2026-05-01 2026-06-01 2026-07-01,2026-08-01 2026-09-01 2026-10-01,2027-03-23T07:46:21+00:00,1956.7,2035.0,79201,26352,,0.004,0.0097,,0.0043,0.0103,,0.0045,0.0113,,0.0052,0.0148,,0.0045,0.0113,\n2027-04-20,2027-03-01,monthly,false,behind_baseline,20270420_tables-housing,2026-12-01 2027-01-01 2027-02-01,128,2016-04-01 2016-05-01 2016-06-01 2016-07-01 2016-08-01 2016-09-01 2016-10-01 2016-11-01 2016-12-01 2017-01-01 2017-02-01 2017-03-01 2017-04-01 2017-05-01 2017-06-01 2017-07-01 2017-08-01 2017-09-01 2017-10-01 2017-11-01 2017-12-01 2018-01-01 2018-02-01 2018-03-01 2018-04-01 2018-05-01 2018-06-01 2018-07-01 2018-08-01 2018-09-01 2018-10-01 2018-11-01 2018-12-01 2019-01-01 2019-02-01 2019-03-01 2019-04-01 2019-05-01 2019-06-01 2019-07-01 2019-08-01 2019-09-01 2019-10-01 2019-11-01 2019-12-01 2020-01-01 2020-02-01 2020-03-01 2020-04-01 2020-05-01 2020-06-01 2020-07-01 2020-08-01 2020-09-01 2020-10-01 2020-11-01 2020-12-01 2021-01-01 2021-02-01 2021-03-01 2021-04-01 2021-05-01 2021-06-01 2021-07-01 2021-08-01 2021-09-01 2021-10-01 2021-11-01 2021-12-01 2022-01-01 2022-02-01 2022-03-01 2022-04-01 2022-05-01 2022-06-01 2022-07-01 2022-08-01 2022-09-01 2022-10-01 2022-11-01 2022-12-01 2023-01-01 2023-02-01 2023-03-01 2023-04-01 2023-05-01 2023-06-01 2023-07-01 2023-08-01 2023-09-01 2023-10-01 2023-11-01 2023-12-01 2024-01-01 2024-02-01 2024-03-01 2024-04-01 2024-05-01 2024-06-01 2024-07-01 2024-08-01 2024-09-01 2024-10-01 2024-11-01 2024-12-01 2025-01-01 2025-02-01 2025-03-01 2025-04-01 2025-05-01 2025-06-01 2025-07-01 2025-08-01 2025-09-01 2025-10-01 2025-11-01 2025-12-01 2026-01-01 2026-02-01 2026-03-01 2026-04-01 2026-05-01 2026-06-01 2026-07-01 2026-08-01,2026-09-01 2026-10-01 2026-11-01,2027-04-21T07:51:09+00:00,1972.4,2051.8,79230,26368,,0.0045,0.0104,,0.0042,0.0101,,0.0044,0.011,,0.0051,0.0144,,0.0044,0.011,\n"
+                    }
+                  },
                   "track-record": {
-                    "summary": "Model=pt-gnn-5day&Report=track-record: its eight scored days",
+                    "summary": "pt-gnn-5day track record: its eight scored days",
                     "value": {
                       "report": "day,loss,auc_up,auc_beats,acc_up,top10_gain,top10_wins,up_log_loss,beats_log_loss,move_pinball,baseline_loss,baseline_auc_up,baseline_auc_beats,baseline_acc_up,baseline_top10_gain,baseline_top10_wins,baseline_up_log_loss,baseline_beats_log_loss,baseline_move_pinball,down_days,down_in_a_row\n2026-10-06,1.6582,0.5214,0.5103,0.5427,0.0021,6,0.7033,0.6925,0.2624,1.6650,0.5,0.5,0.5368,-0.0004,4.6,0.7005,0.6931,0.2714,,\n2026-10-07,1.6497,0.5361,0.5188,0.5129,-0.0008,4,0.6999,0.6899,0.2599,1.6611,0.5,0.5,0.4970,-0.0011,4.1,0.6986,0.6931,0.2694,,\n2026-10-08,1.6710,0.4982,0.5031,0.5785,0.0035,7,0.7084,0.6963,0.2663,1.6693,0.5,0.5,0.5865,0.0006,5.2,0.7026,0.6931,0.2736,,\n2026-10-09,1.6423,0.5447,0.5262,0.4652,0.0012,5,0.6969,0.6877,0.2577,1.6589,0.5,0.5,0.4473,-0.0002,4.7,0.6974,0.6931,0.2684,,\n2026-10-12,1.6538,0.5296,0.5145,0.6123,-0.0015,4,0.7015,0.6911,0.2612,1.6627,0.5,0.5,0.6044,-0.0009,4.3,0.6994,0.6931,0.2702,,\n2026-10-13,1.6561,0.5243,0.5121,0.5318,0.0027,6,0.7024,0.6918,0.2619,1.6633,0.5,0.5,0.5276,0.0003,5.0,0.6996,0.6931,0.2706,,\n2026-10-14,1.6472,0.5389,0.5197,0.5561,0.0009,5,0.6989,0.6892,0.2591,1.6602,0.5,0.5,0.5490,-0.0005,4.5,0.6981,0.6931,0.2690,,\n2026-10-15,1.6601,0.5168,0.5089,0.4907,0.0018,6,0.7040,0.6930,0.2631,1.6655,0.5,0.5,0.4851,-0.0001,4.8,0.7008,0.6931,0.2716,,\n"
                     }
                   },
                   "track-record-holds": {
-                    "summary": "Model=tables-gnn-2&Report=track-record: a stock model's ten scored days from format 5, each hold in its own columns and Combined in its own, the 5-day hold's in for five and the 20-day hold's and Combined for none yet",
+                    "summary": "tables-gnn-2 track record, format 5: a stock model's ten scored days, each hold in its own columns and Combined in its own, the 5-day hold's in for five and the 20-day hold's and Combined for none yet",
                     "value": {
                       "report": "day,stocks,all_gain,loss,auc_up,auc_beats,acc_up,top10_gain,top10_wins,up_log_loss,beats_log_loss,move_pinball,baseline_loss,baseline_auc_up,baseline_auc_beats,baseline_acc_up,baseline_top10_gain,baseline_top10_wins,baseline_up_log_loss,baseline_beats_log_loss,baseline_move_pinball,stocks_1d,all_gain_1d,loss_1d,auc_up_1d,auc_beats_1d,acc_up_1d,top10_gain_1d,top10_wins_1d,up_log_loss_1d,beats_log_loss_1d,move_pinball_1d,baseline_loss_1d,baseline_auc_up_1d,baseline_auc_beats_1d,baseline_acc_up_1d,baseline_top10_gain_1d,baseline_top10_wins_1d,baseline_up_log_loss_1d,baseline_beats_log_loss_1d,baseline_move_pinball_1d,stocks_5d,all_gain_5d,loss_5d,auc_up_5d,auc_beats_5d,acc_up_5d,top10_gain_5d,top10_wins_5d,up_log_loss_5d,beats_log_loss_5d,move_pinball_5d,baseline_loss_5d,baseline_auc_up_5d,baseline_auc_beats_5d,baseline_acc_up_5d,baseline_top10_gain_5d,baseline_top10_wins_5d,baseline_up_log_loss_5d,baseline_beats_log_loss_5d,baseline_move_pinball_5d,stocks_20d,all_gain_20d,loss_20d,auc_up_20d,auc_beats_20d,acc_up_20d,top10_gain_20d,top10_wins_20d,up_log_loss_20d,beats_log_loss_20d,move_pinball_20d,baseline_loss_20d,baseline_auc_up_20d,baseline_auc_beats_20d,baseline_acc_up_20d,baseline_top10_gain_20d,baseline_top10_wins_20d,baseline_up_log_loss_20d,baseline_beats_log_loss_20d,baseline_move_pinball_20d,loss_combined,auc_up_combined,auc_beats_combined,acc_up_combined,up_log_loss_combined,beats_log_loss_combined,move_pinball_combined,baseline_loss_combined,baseline_auc_up_combined,baseline_auc_beats_combined,baseline_acc_up_combined,baseline_up_log_loss_combined,baseline_beats_log_loss_combined,baseline_move_pinball_combined,down_days,down_in_a_row,down_hold\n2026-11-02,503,-0.0003,1.6556,0.5231,0.5122,0.5348,0.0024,6,0.7021,0.6917,0.2618,1.6641,0.5,0.5,0.5328,-0.0003,4.7,0.6998,0.6931,0.2712,503,-0.0003,1.6556,0.5231,0.5122,0.5348,0.0024,6,0.7021,0.6917,0.2618,1.6641,0.5,0.5,0.5328,-0.0003,4.7,0.6998,0.6931,0.2712,503,0.0041,1.6263,0.5487,0.5263,0.5626,0.0087,7,0.6957,0.6894,0.2412,1.6399,0.5,0.5,0.5567,0.0041,5.6,0.6972,0.6931,0.2496,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,\n2026-11-03,503,-0.0012,1.6487,0.5362,0.5197,0.4871,-0.0011,4,0.6988,0.6902,0.2597,1.6604,0.5,0.5,0.4930,-0.0012,4.2,0.6979,0.6931,0.2694,503,-0.0012,1.6487,0.5362,0.5197,0.4871,-0.0011,4,0.6988,0.6902,0.2597,1.6604,0.5,0.5,0.4930,-0.0012,4.2,0.6979,0.6931,0.2694,503,-0.0063,1.6350,0.5316,0.5178,0.4513,-0.0042,4,0.6991,0.6911,0.2448,1.6462,0.5,0.5,0.4390,-0.0063,4.1,0.7004,0.6931,0.2527,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,\n2026-11-04,503,0.0009,1.6637,0.5068,0.5034,0.5726,0.0038,7,0.7047,0.6941,0.2649,1.6700,0.5,0.5,0.5845,0.0009,5.4,0.7031,0.6931,0.2738,503,0.0009,1.6637,0.5068,0.5034,0.5726,0.0038,7,0.7047,0.6941,0.2649,1.6700,0.5,0.5,0.5845,0.0009,5.4,0.7031,0.6931,0.2738,503,0.0088,1.6224,0.5562,0.5302,0.6187,0.0123,8,0.6942,0.6887,0.2395,1.6367,0.5,0.5,0.6342,0.0088,6.3,0.6955,0.6931,0.2481,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,\n2026-11-05,502,-0.0007,1.6444,0.5419,0.5241,0.4592,0.0007,5,0.6972,0.6889,0.2583,1.6576,0.5,0.5,0.4553,-0.0007,4.4,0.6964,0.6931,0.2681,502,-0.0007,1.6444,0.5419,0.5241,0.4592,0.0007,5,0.6972,0.6889,0.2583,1.6576,0.5,0.5,0.4553,-0.0007,4.4,0.6964,0.6931,0.2681,502,0.0017,1.6312,0.5398,0.5214,0.5348,0.0051,6,0.6978,0.6903,0.2431,1.6426,0.5,0.5,0.5288,0.0017,5.2,0.6986,0.6931,0.2509,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,\n2026-11-06,503,-0.0015,1.6541,0.5287,0.5146,0.6104,-0.0019,3,0.7009,0.6921,0.2611,1.6623,0.5,0.5,0.6062,-0.0015,3.9,0.6987,0.6931,0.2705,503,-0.0015,1.6541,0.5287,0.5146,0.6104,-0.0019,3,0.7009,0.6921,0.2611,1.6623,0.5,0.5,0.6062,-0.0015,3.9,0.6987,0.6931,0.2705,503,0.0035,1.6279,0.5441,0.5237,0.5891,0.0069,6,0.6964,0.6896,0.2419,1.6399,0.5,0.5,0.5843,0.0035,5.5,0.6969,0.6931,0.2499,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,\n2026-11-09,503,0.0004,1.6505,0.5318,0.5173,0.5263,0.0031,7,0.6995,0.6908,0.2602,1.6613,0.5,0.5,0.5209,0.0004,5.1,0.6983,0.6931,0.2699,503,0.0004,1.6505,0.5318,0.5173,0.5263,0.0031,7,0.6995,0.6908,0.2602,1.6613,0.5,0.5,0.5209,0.0004,5.1,0.6983,0.6931,0.2699,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,\n2026-11-10,503,-0.0002,1.6597,0.5142,0.5089,0.5487,0.0012,5,0.7033,0.6930,0.2634,1.6660,0.5,0.5,0.5527,-0.0002,4.8,0.7008,0.6931,0.2721,503,-0.0002,1.6597,0.5142,0.5089,0.5487,0.0012,5,0.7033,0.6930,0.2634,1.6660,0.5,0.5,0.5527,-0.0002,4.8,0.7008,0.6931,0.2721,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,\n2026-11-11,503,-0.0009,1.6467,0.5396,0.5228,0.5019,-0.0004,5,0.6981,0.6896,0.2590,1.6589,0.5,0.5,0.4891,-0.0009,4.3,0.6970,0.6931,0.2688,503,-0.0009,1.6467,0.5396,0.5228,0.5019,-0.0004,5,0.6981,0.6896,0.2590,1.6589,0.5,0.5,0.4891,-0.0009,4.3,0.6970,0.6931,0.2688,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,\n2026-11-12,501,0.0006,1.6544,0.5259,0.5131,0.5642,0.0027,6,0.7014,0.6915,0.2615,1.6631,0.5,0.5,0.5706,0.0006,5.2,0.6992,0.6931,0.2708,501,0.0006,1.6544,0.5259,0.5131,0.5642,0.0027,6,0.7014,0.6915,0.2615,1.6631,0.5,0.5,0.5706,0.0006,5.2,0.6992,0.6931,0.2708,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,\n2026-11-13,503,-0.0001,1.6657,0.4987,0.4996,0.4862,-0.0008,4,0.7032,0.6935,0.2690,1.6599,0.5,0.5,0.5010,-0.0001,4.6,0.6976,0.6931,0.2692,503,-0.0001,1.6657,0.4987,0.4996,0.4862,-0.0008,4,0.7032,0.6935,0.2690,1.6599,0.5,0.5,0.5010,-0.0001,4.6,0.6976,0.6931,0.2692,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,\n"
                     }
                   },
                   "option-picks-track-record": {
-                    "summary": "Model=pt-options&Report=track-record: an options model's nine scored days, each hold in its own columns, the 5-day hold's in for five and the 20-day hold's for none yet",
+                    "summary": "pt-options track record: an options model's nine scored days, each hold in its own columns, the 5-day hold's in for five and the 20-day hold's for none yet",
                     "value": {
                       "report": "day,loss,profit_auc,top10_gain,top10_wins,loss_1d,profit_auc_1d,top10_gain_1d,top10_wins_1d,loss_5d,profit_auc_5d,top10_gain_5d,top10_wins_5d,loss_20d,profit_auc_20d,top10_gain_20d,top10_wins_20d,baseline_loss,baseline_profit_auc,baseline_top10_gain,baseline_top10_wins,baseline_loss_1d,baseline_profit_auc_1d,baseline_top10_gain_1d,baseline_top10_wins_1d,baseline_loss_5d,baseline_profit_auc_5d,baseline_top10_gain_5d,baseline_top10_wins_5d,baseline_loss_20d,baseline_profit_auc_20d,baseline_top10_gain_20d,baseline_top10_wins_20d,down_days,down_in_a_row\n2026-10-06,0.7412,0.5412,0.0312,6,0.7412,0.5412,0.0312,6,0.7895,0.5321,0.0621,6,,,,,0.7598,0.5,-0.0452,3.8,0.7598,0.5,-0.0452,3.8,0.8121,0.5,-0.0821,3.5,,,,,,\n2026-10-07,0.7388,0.5521,-0.0187,4,0.7388,0.5521,-0.0187,4,0.7952,0.5198,-0.0455,4,,,,,0.7602,0.5,-0.0488,3.6,0.7602,0.5,-0.0488,3.6,0.8134,0.5,-0.0874,3.2,,,,,,\n2026-10-08,0.7451,0.5287,0.0544,7,0.7451,0.5287,0.0544,7,0.7811,0.5412,0.0897,7,,,,,0.7611,0.5,-0.0397,4.1,0.7611,0.5,-0.0397,4.1,0.8098,0.5,-0.0756,3.9,,,,,,\n2026-10-09,0.7365,0.5603,0.0123,5,0.7365,0.5603,0.0123,5,0.7988,0.5265,0.0334,5,,,,,0.7589,0.5,-0.0463,3.7,0.7589,0.5,-0.0463,3.7,0.8142,0.5,-0.0838,3.4,,,,,,\n2026-10-12,0.7420,0.5356,-0.0401,3,0.7420,0.5356,-0.0401,3,0.7904,0.5377,-0.0712,4,,,,,0.7605,0.5,-0.0511,3.4,0.7605,0.5,-0.0511,3.4,0.8117,0.5,-0.0902,3.1,,,,,,\n2026-10-13,0.7397,0.5478,0.0276,6,0.7397,0.5478,0.0276,6,,,,,,,,,0.7593,0.5,-0.0429,3.9,0.7593,0.5,-0.0429,3.9,,,,,,,,,,\n2026-10-14,0.7376,0.5544,0.0465,7,0.7376,0.5544,0.0465,7,,,,,,,,,0.7600,0.5,-0.0405,4.0,0.7600,0.5,-0.0405,4.0,,,,,,,,,,\n2026-10-15,0.7433,0.5319,-0.0092,4,0.7433,0.5319,-0.0092,4,,,,,,,,,0.7608,0.5,-0.0476,3.6,0.7608,0.5,-0.0476,3.6,,,,,,,,,,\n2026-10-16,0.7401,0.5467,0.0218,6,0.7401,0.5467,0.0218,6,,,,,,,,,0.7596,0.5,-0.0441,3.8,0.7596,0.5,-0.0441,3.8,,,,,,,,,,\n"
+                    }
+                  },
+                  "housing-track-record": {
+                    "summary": "tables-housing track record: its first five scored months, October 2026 to February 2027, beside both simple guesses, the 3-month hold's in for three and the 12-month hold's for none yet",
+                    "value": {
+                      "report": "month,version,zips,loss,baseline_loss,no_change_loss,carried_loss,zips_3m,loss_3m,baseline_loss_3m,no_change_loss_3m,carried_loss_3m,zips_12m,loss_12m,baseline_loss_12m,no_change_loss_12m,carried_loss_12m\n2026-10-01,20261120_tables-housing,26377,0.0039,0.0042,0.0049,0.0042,26341,0.0098,0.0108,0.0141,0.0108,,,,,\n2026-11-01,20261120_tables-housing,26389,0.0044,0.0045,0.0052,0.0045,26352,0.0105,0.0113,0.0148,0.0113,,,,,\n2026-12-01,20270120_tables-housing,26402,0.0041,0.0044,0.0051,0.0044,26368,0.0101,0.011,0.0144,0.011,,,,,\n2027-01-01,20270120_tables-housing,26410,0.0045,0.0046,0.0053,0.0046,,,,,,,,,,\n2027-02-01,20270322_tables-housing,26418,0.0041,0.0043,0.005,0.0043,,,,,,,,,,\n"
                     }
                   }
                 }
@@ -1692,7 +2354,7 @@
             }
           },
           "403": {
-            "description": "Report=picks: an options model's picks are for signed-in readers, on /v1/private/model, with the reader's ID token. See the Model API page.",
+            "description": "Report=picks: an options model's picks, and a home-values model's predictions, are for signed-in readers, on /v1/private/model, with the reader's ID token. See the Model API page.",
             "content": {
               "application/json": {
                 "schema": {
