@@ -51,33 +51,47 @@ import ModelPageRoute, {
     IN_CHARGE,
     IN_CHARGE_SHORT,
     ModelPage,
+    RatesCard,
     SCORED_LINE,
     attemptRows,
     liveFigure,
     liveLine,
     liveRows,
+    monthLiveRows,
     ordinal,
     placeAmong,
     rankAmong,
     sentence,
 } from '../../../import/layout/model/model-page.jsx';
 import { TITLE as ATTEMPTS_TITLE } from '../../../import/layout/model/attempts-chart.jsx';
+import { MONTH_TITLE } from '../../../import/layout/model/night-panel.jsx';
 import { loadListing, loadOptionPicks, loadReport } from '../../../import/layout/model/source.js';
 import { listSubscriptions } from '../../../import/general/account-api.js';
-import { SCORES, formatGap, formatScore, noteOf, scoreOf } from '../../../import/layout/model/scores.js';
+import { HOME_LOSS_NOTE, SCORES, formatGap, formatScore, noteOf, scoreOf } from '../../../import/layout/model/scores.js';
 import {
+    HOUSING_TASK,
     OPTIONS_TASK,
+    RATES,
     TASKS,
     behindOf,
     downModelOf,
+    format12ListingOf,
     historyOf,
+    housingHistoryOf,
+    housingModelOf,
+    housingTrackOf,
     listingOf,
     modelOf,
     olderTrackOf,
     optionsHistoryOf,
     optionsListingOf,
     optionsModelOf,
+    optionsRatesModelOf,
     optionsTrackOf,
+    ratesHistoryOf,
+    ratesModelOf,
+    ratesTrackOf,
+    twinTrackOf,
     heldListingOf,
     heldModelOf,
     heldTrackOf,
@@ -3023,5 +3037,801 @@ describe('a stock model\'s holds, from format 5 on (#300)', () => {
             expect(document.querySelector('.model-down-line')).toHaveTextContent(/^It went live without beating the baseline\./);
             expect(screen.getByRole('region', { name: 'Summary' })).not.toHaveTextContent(/null|undefined/);
         });
+    });
+});
+
+//
+// the classes that say which card is which, in the page's order (#350): the
+// second of each card's, as 'model-rates' of 'model-card model-rates'
+//
+const cardsInOrder = () => [...document.querySelectorAll('.model-page .model-card')].map((card) => card.classList[1]);
+
+describe('the rates it reads (#350)', () => {
+    const card = () => document.querySelector('.model-rates');
+    const cells = (part) => [...card().querySelectorAll(`${part} tr`)].map((row) => [...row.children].map((cell) => cell.textContent));
+    const fold = () => within(card()).getByRole('button', { name: 'The rates it reads' });
+    const NONE = 'The version in charge doesn’t read the rates yet.';
+
+    it('says which prices its newest predictions read, then gives each rate a row: its level, its changes and when it was known', () => {
+        render(<RatesCard rates={RATES} />);
+
+        expect(card()).toHaveAccessibleName('The rates it reads');
+        expect(card().querySelector('.model-card-sub').textContent).toBe('What its newest predictions read: those made from Fri Dec 4’s 3:40 PM prices.');
+        expect(cells('thead')).toEqual([['Rate', 'Level', 'Change over 1 week', 'Change over 4 weeks', 'When it was known']]);
+        expect(cells('tbody')).toEqual([
+            ['30-year mortgage rate (APOR) CFPB, each week', '6.08%', '−0.04', '−0.13', 'Week of Nov 30 counts for its own week'],
+            ['15-year mortgage rate (APOR) CFPB, each week', '5.41%', '−0.03', '−0.10', 'Week of Nov 30 counts for its own week'],
+            ['Prime rate Federal Reserve (H.15), each business day', '6.50%', '0.00', '0.00', 'Wed Dec 2’s rate, posted Thu Dec 3 at 4:15 PM'],
+        ]);
+        expect(card().querySelectorAll('tbody th[scope="row"]')).toHaveLength(3);
+    });
+
+    it('ends with what its changes are in, what each rate counts for, and whose the rates are', () => {
+        render(<RatesCard rates={RATES} />);
+
+        const note = card().querySelector('.model-rates-note');
+
+        expect(note.textContent).toBe(
+            'Changes are in percentage points. A mortgage rate counts for its own week. The prime rate is posted at 4:15 PM the next business day, '
+            + 'so a prediction made from 3:40 PM prices uses the prime rate from two business days back. Mortgage rates: the CFPB. Prime rate: the Federal Reserve.',
+        );
+        expect(note.previousElementSibling).toHaveClass('model-rates-scroll');
+        expect(note.nextElementSibling).toBeNull();
+    });
+
+    it('keeps its rows in that order whatever the listing\'s, and leaves out a rate it doesn\'t know', () => {
+        const [thirty, , prime] = RATES.rates;
+
+        render(<RatesCard rates={{ day: RATES.day, rates: [prime, { ...thirty, series: 'apor_5y' }, thirty] }} />);
+
+        expect(cells('tbody').map((row) => row[0])).toEqual([
+            '30-year mortgage rate (APOR) CFPB, each week',
+            'Prime rate Federal Reserve (H.15), each business day',
+        ]);
+    });
+
+    it('signs a rise with a plus and a change too small to print with nothing, and puts a dash for what the listing leaves out', () => {
+        render(
+            <RatesCard
+                rates={{
+                    day: RATES.day,
+                    rates: [
+                        { series: 'apor_15y', level: 5.44, change_1w: 0.03, change_4w: -0.004, date: '2026-11-30' },
+                        { series: 'prime', level: null, change_1w: null, change_4w: 0.004, date: null },
+                    ],
+                }}
+            />,
+        );
+
+        expect(cells('tbody')).toEqual([
+            ['15-year mortgage rate (APOR) CFPB, each week', '5.44%', '+0.03', '0.00', 'Week of Nov 30 counts for its own week'],
+            ['Prime rate Federal Reserve (H.15), each business day', '–', '–', '0.00', '–'],
+        ]);
+    });
+
+    it('says the prime rate was posted the next business day, past a weekend and past a holiday', () => {
+        const posted = (date) => {
+            const { unmount } = render(<RatesCard rates={{ day: RATES.day, rates: [{ ...RATES.rates[2], date: date }] }} />);
+            const when = card().querySelector('tbody .model-rates-when').textContent;
+
+            unmount();
+
+            return when;
+        };
+
+        expect(posted('2026-12-04')).toBe('Fri Dec 4’s rate, posted Mon Dec 7 at 4:15 PM');
+        expect(posted('2026-11-25')).toBe('Wed Nov 25’s rate, posted Fri Nov 27 at 4:15 PM');
+    });
+
+    it('says only that the version in charge doesn\'t read the rates yet, where the listing gives none of the three', () => {
+        [null, undefined, { day: RATES.day, rates: [] }, { day: RATES.day, rates: [{ ...RATES.rates[0], series: 'apor_5y' }] }].forEach((rates) => {
+            const { unmount } = render(<RatesCard rates={rates} />);
+
+            expect(card().querySelector('.model-rates-none').textContent).toBe(NONE);
+            expect(card().querySelector('.model-card-sub, .model-rates-scroll, .model-rates-note')).toBeNull();
+
+            unmount();
+        });
+    });
+
+    it('folds down to its title and opens again, the fold kept for the next visit', async () => {
+        const { unmount } = render(<RatesCard rates={RATES} />);
+
+        expect(fold()).toHaveAttribute('aria-expanded', 'true');
+
+        await userEvent.click(fold());
+
+        expect(fold()).toHaveAttribute('aria-expanded', 'false');
+        expect(card().querySelector('.model-card-sub, .model-rates-scroll, .model-rates-note')).toBeNull();
+
+        unmount();
+        render(<RatesCard rates={RATES} />);
+
+        expect(fold()).toHaveAttribute('aria-expanded', 'false');
+
+        await userEvent.click(fold());
+
+        expect(fold()).toHaveAttribute('aria-expanded', 'true');
+        expect(cells('tbody')).toHaveLength(3);
+    });
+});
+
+describe('a rates model\'s page (#350)', () => {
+    //
+    // a rates model of a format 12 listing, tables-gnn-rates unless `name` says
+    // otherwise, its two reports, and its twin's track record, the model it is
+    // without the rates -- or a promise of it a case holds back
+    //
+    function rated({ name = 'tables-gnn-rates', listing = format12ListingOf(), history = ratesHistoryOf({ name: name }), track = ratesTrackOf({ name: name }), twin = twinTrackOf({ name: name }) } = {}) {
+        loadListing.mockResolvedValue(listing);
+        loadReport.mockImplementation((model, kind) => {
+            if (model !== name) {
+                return Promise.resolve(twin);
+            }
+
+            return Promise.resolve(kind === 'history' ? history : track);
+        });
+    }
+
+    //
+    // a format 12 listing with each model `change` gives back in its place,
+    // and without one it gives back none for
+    //
+    function listingWith(change) {
+        const listing = format12ListingOf();
+
+        return { ...listing, models: listing.models.map(change).filter(Boolean) };
+    }
+
+    const titleOf = (selector) => document.querySelector(`${selector} .model-fold`).textContent;
+
+    it('shows its three new cards: with and without the rates under the attempts chart, and under the track record, the Against card, then the rates it reads', async () => {
+        rated();
+        await open('tables-gnn-rates');
+
+        expect(cardsInOrder().slice(-6)).toEqual(['model-attempts', 'model-rates-test', 'model-track', 'model-against', 'model-rates', 'model-when']);
+        expect(titleOf('.model-rates-test')).toBe('With and without the rates');
+        expect(titleOf('.model-against')).toBe('Against tables-gnn');
+        expect(titleOf('.model-rates')).toBe('The rates it reads');
+        expect(titleOf('.model-when')).toBe('When results come in');
+        expect(document.querySelector('.model-rates-note')).toHaveTextContent(/Mortgage rates: the CFPB\. Prime rate: the Federal Reserve\.$/);
+    });
+
+    it('asks for its twin\'s track record beside its own reports, over the listing\'s average days, as the track record\'s menu asks for another model\'s', async () => {
+        rated();
+        await open('tables-gnn-rates');
+
+        expect(loadReport.mock.calls).toEqual([
+            ['tables-gnn-rates', 'history', 20],
+            ['tables-gnn-rates', 'track-record', 20],
+            ['tables-gnn', 'track-record', 20],
+        ]);
+    });
+
+    it('sets its record against its twin\'s, from both track records and its history', async () => {
+        rated({ history: ratesHistoryOf({ reading: 25 }), track: ratesTrackOf({ reading: 25 }) });
+        await open('tables-gnn-rates');
+
+        expect(document.querySelector('.model-against')).toHaveTextContent('Beat tables-gnn on 13 of the last 20 scored days, by 0.002 on average.');
+    });
+
+    it('sets an options model beside tables-options, and has no card of when results come in', async () => {
+        rated({ name: 'tables-options-rates' });
+        await open('tables-options-rates');
+
+        expect(cardsInOrder().slice(-3)).toEqual(['model-track', 'model-against', 'model-rates']);
+        expect(titleOf('.model-against')).toBe('Against tables-options');
+        expect(loadReport).toHaveBeenLastCalledWith('tables-options', 'track-record', 20);
+    });
+
+    it('hides the Against card where the listing doesn\'t hold its twin, and asks for no record of it', async () => {
+        rated({ listing: listingWith((model) => (model.name === 'tables-gnn' ? null : model)) });
+        await open('tables-gnn-rates');
+
+        expect(document.querySelector('.model-against')).toBeNull();
+        expect(cardsInOrder().slice(-3)).toEqual(['model-track', 'model-rates', 'model-when']);
+        expect(loadReport).toHaveBeenCalledTimes(2);
+    });
+
+    it('hides the Against card while its own track record is on its way, and where it could not be had', async () => {
+        const track = deferred();
+
+        rated({ track: track.promise });
+
+        const { unmount } = await open('tables-gnn-rates');
+
+        expect(document.querySelector('.model-against')).toBeNull();
+        expect(cardsInOrder().slice(-2)).toEqual(['model-rates', 'model-when']);
+
+        await act(async () => track.resolve(ratesTrackOf()));
+
+        expect(titleOf('.model-against')).toBe('Against tables-gnn');
+
+        unmount();
+        rated({ track: null });
+        await open('tables-gnn-rates');
+
+        expect(screen.getByText('The track record could not be loaded.')).toBeInTheDocument();
+        expect(document.querySelector('.model-against')).toBeNull();
+        expect(document.querySelector('.model-rates')).not.toBeNull();
+    });
+
+    it('says the version in charge doesn\'t read the rates yet, where the listing gives none of them', async () => {
+        rated({ listing: listingWith((model) => (model.name === 'tables-gnn-rates' ? ratesModelOf({ rates: null }) : model)) });
+        await open('tables-gnn-rates');
+
+        expect(document.querySelector('.model-rates .model-rates-none').textContent).toBe('The version in charge doesn’t read the rates yet.');
+        expect(document.querySelector('.model-rates table')).toBeNull();
+        expect(titleOf('.model-against')).toBe('Against tables-gnn');
+    });
+
+    it('says so in each new card while no new version reads the rates yet', async () => {
+        rated({ history: ratesHistoryOf({ reading: 0 }), track: ratesTrackOf({ reading: 0 }) });
+        await open('tables-gnn-rates');
+
+        expect(document.querySelector('.model-rates-test')).toHaveTextContent('No new version reads the rates yet.');
+        expect(document.querySelector('.model-against')).toHaveTextContent('No scored day was predicted with the rates yet.');
+    });
+
+    it('reads as on its first night: one version, which reads the rates, none of its days scored, and no rates in the listing yet', async () => {
+        const empty = { days: 0, score: null, baseline: null };
+        const first = optionsRatesModelOf({
+            rates: null,
+            scored_days: 0,
+            score: null,
+            baseline: null,
+            holds: { '1d': empty, '5d': empty, '20d': empty },
+            live: { since: '2026-12-04', kind: 'first', days: null, fine_tune: null },
+            attempts: { total: 1, went_live: 1 },
+        });
+
+        rated({
+            name: 'tables-options-rates',
+            listing: listingWith((model) => (model.name === 'tables-options-rates' ? first : model)),
+            history: ratesHistoryOf({ name: 'tables-options-rates', before: 0, reading: 1 }),
+            track: [],
+        });
+        await open('tables-options-rates');
+
+        expect(document.querySelector('.model-pill-new').textContent).toBe('New');
+        expect(screen.getByText('No days scored yet.').nextElementSibling).toHaveClass('model-against');
+        expect(document.querySelector('.model-against')).toHaveTextContent('No scored day was predicted with the rates yet.');
+        expect(document.querySelector('.model-rates .model-rates-none').textContent).toBe('The version in charge doesn’t read the rates yet.');
+        expect(cardsInOrder().slice(-2)).toEqual(['model-against', 'model-rates']);
+        expect(document.querySelector('.model-page')).not.toHaveTextContent(/null|undefined|NaN/);
+    });
+
+    it('shows neither of its cards under the track record for a history that says nothing of the rates', async () => {
+        rated({ history: ratesHistoryOf({ columns: false }) });
+        await open('tables-gnn-rates');
+
+        expect(document.querySelector('.model-against, .model-rates, .model-rates-test')).toBeNull();
+        expect(cardsInOrder().slice(-2)).toEqual(['model-track', 'model-when']);
+    });
+
+    it('sets nothing once it has gone, whenever its twin\'s record lands', async () => {
+        const twin = deferred();
+
+        rated({ twin: twin.promise });
+
+        const { unmount } = await open('tables-gnn-rates');
+
+        unmount();
+        await act(async () => twin.resolve(twinTrackOf()));
+
+        expect(loadReport).toHaveBeenCalledTimes(3);
+    });
+});
+
+describe('tables-housing\'s page, in months (#350)', () => {
+    //
+    // tables-housing in a format 12 listing, its history and its track record:
+    // 5 scored months on the 1-month hold, 3 on the 3-month hold and none on
+    // the 12-month hold, its first version live -- or what a case gives in their
+    // place, any of them a promise it holds back
+    //
+    function housing({ listing = format12ListingOf(), history = housingHistoryOf(), track = housingTrackOf() } = {}) {
+        loadListing.mockResolvedValue(listing);
+        loadReport.mockImplementation((name, kind) => Promise.resolve(kind === 'history' ? history : track));
+    }
+
+    //
+    // a format 12 listing with tables-housing as `overrides` make it
+    //
+    function listingWith(overrides) {
+        const listing = format12ListingOf();
+
+        return { ...listing, models: listing.models.map((model) => (model.name === 'tables-housing' ? { ...model, ...overrides } : model)) };
+    }
+
+    //
+    // tables-housing on its first night, as the live listing first gave it:
+    // not yet scored on any hold
+    //
+    const EMPTY = { days: 0, score: null, baseline: null };
+    const firstNight = () => listingWith({ scored_days: 0, score: null, baseline: null, holds: { '1m': EMPTY, '3m': EMPTY, '12m': EMPTY } });
+
+    function stat(label) {
+        return within(screen.getByRole('region', { name: 'Summary' }).querySelector('.model-summary-cards')).getByText(label).closest('.model-stat');
+    }
+
+    const details = (card) => [...card.querySelectorAll('.model-stat-detail')].map((line) => [line.textContent, line.className]);
+    const picker = (name) => within(screen.getByRole('group', { name: name })).getAllByRole('button');
+    const pressed = (name) => picker(name).filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent);
+    const trackNone = () => document.querySelector('.model-track .model-track-none').textContent;
+
+    const ONE = 'No 1-month results yet. The first, made with October 2026’s values, comes in once November 2026’s values count, from Dec 20, 2026.';
+    const TWELVE = 'No 12-month results yet. The first, made with October 2026’s values, comes in once October 2027’s values count, from Nov 20, 2027.';
+
+    describe('its header', () => {
+        it('names its task beside its status, then credits the housing market and links to each ZIP code\'s predictions under its description', async () => {
+            housing();
+            await open('tables-housing');
+
+            const heading = document.querySelector('.model-heading');
+            const links = document.querySelector('.model-intro-links');
+
+            expect([...heading.children].map((each) => each.className)).toEqual(['', 'model-pill model-pill-new', 'model-pill model-pill-task', 'control-tray model-bell']);
+            expect(heading.querySelector('.model-pill-new').textContent).toBe('New · month 5 of 12');
+            expect(heading.querySelector('.model-pill-task').textContent).toBe('Home values');
+            expect(document.querySelector('.model-lede').textContent).toBe(
+                `${HOUSING_TASK.description} Graph neural network that predicts each ZIP code’s change in home value over the next 1, 3 and 12 months`,
+            );
+            expect(links.previousElementSibling).toHaveClass('model-lede');
+            expect(links.querySelector('.model-intro-credit').textContent).toBe('Home values: housing market');
+            expect(within(links).getByRole('link', { name: 'See each ZIP code’s predictions, for signed-in readers ›' })).toHaveAttribute('href', '/model/tables-housing/zips');
+        });
+
+        it('says New with no count before its first scored month', async () => {
+            housing({ listing: firstNight(), track: [] });
+            await open('tables-housing');
+
+            expect(document.querySelector('.model-pill-new').textContent).toBe('New');
+        });
+
+        it('has no tag where the listing doesn\'t name its task, and still counts in months, its loss to 4 places', async () => {
+            const listing = format12ListingOf();
+
+            housing({ listing: { ...listing, tasks: listing.tasks.filter((task) => task.id !== HOUSING_TASK.id) } });
+            await open('tables-housing');
+
+            expect(document.querySelector('.model-pill-task')).toBeNull();
+            expect(document.querySelector('.model-lede').textContent).toBe('Graph neural network that predicts each ZIP code’s change in home value over the next 1, 3 and 12 months');
+            expect(picker('Hold').map((button) => button.textContent)).toEqual(['1 month', '3 months', '12 months']);
+            expect(stat('Loss, 1-month hold, 5 months so far').querySelector('.model-stat-value').textContent).toBe('0.0042');
+            expect(stat('Loss, 1-month hold, 5 months so far').querySelector('.model-noted')).toHaveAccessibleDescription(HOME_LOSS_NOTE);
+        });
+    });
+
+    describe('its hold picker', () => {
+        it('is its only picker: 1, 3 and 12 months, none grayed out, on 1 month to start, with its note and the hold\'s line', async () => {
+            housing();
+            await open('tables-housing');
+
+            expect(screen.queryByRole('group', { name: 'Score' })).toBeNull();
+            expect(picker('Hold').map((button) => button.textContent)).toEqual(['1 month', '3 months', '12 months']);
+            expect(picker('Hold').map((button) => button.disabled)).toEqual([false, false, false]);
+            expect(pressed('Hold')).toEqual(['1 month']);
+            expect(document.querySelector('.model-holds > .model-control-label')).toHaveAccessibleDescription('How far ahead each prediction looks: 1, 3 or 12 months.');
+            expect(document.querySelector('.model-hold-line').textContent).toBe(
+                '1-month hold: how much each ZIP code’s home value changes from the month the prediction is made with to the next. '
+                + 'Each result comes in a month later, once the next month of home values counts, from the 20th of the month after it.',
+            );
+        });
+
+        it('hands up each hold picked by its key, one with no results yet too', async () => {
+            const onHold = jest.fn();
+
+            housing();
+            await open('tables-housing', { onHold: onHold });
+
+            await userEvent.click(within(screen.getByRole('group', { name: 'Hold' })).getByRole('button', { name: '3 months' }));
+            await userEvent.click(within(screen.getByRole('group', { name: 'Hold' })).getByRole('button', { name: '12 months' }));
+
+            expect(onHold.mock.calls).toEqual([['3m'], ['12m']]);
+        });
+
+        it('reads a hold of days kept from a daily model\'s page as 1 month, as a daily model\'s page reads a month hold as 1 day', async () => {
+            housing();
+
+            const { unmount } = await open('tables-housing', { hold: 5 });
+
+            expect(pressed('Hold')).toEqual(['1 month']);
+
+            unmount();
+            await open('tables-housing', { hold: 'combined' });
+
+            expect(pressed('Hold')).toEqual(['1 month']);
+        });
+    });
+
+    describe('its summary', () => {
+        it('says when its live version was made, from which month of home values, and the months it trained on, with their years', async () => {
+            housing();
+            await open('tables-housing');
+
+            expect(stat('Live version').querySelector('.model-stat-head')).toHaveTextContent(/^Live versionTue Dec 8the version in chargeits first version, not yet beaten$/);
+            expect(rowsOf(stat('Live version'))).toEqual([
+                ['Made on', 'Tue Dec 8, 2026'],
+                ['Housing market month', 'Oct 2026'],
+                ['Trained on', 'Apr 2016 – Jun 2026'],
+            ]);
+        });
+
+        it('names the same morning whether or not its history is in: the one its run started, the morning after the night it went live', async () => {
+            const made = () => [stat('Live version').querySelector('.model-stat-value').textContent, rowsOf(stat('Live version'))[0]];
+
+            housing();
+
+            let view = await open('tables-housing');
+
+            expect(made()).toEqual(['Tue Dec 8', ['Made on', 'Tue Dec 8, 2026']]);
+
+            view.unmount();
+            housing({ history: null });
+            view = await open('tables-housing');
+
+            expect(made()).toEqual(['Tue Dec 8', ['Made on', 'Tue Dec 8, 2026']]);
+
+            view.unmount();
+            housing({ history: new Promise(() => {}) });
+            await open('tables-housing');
+
+            expect(made()).toEqual(['Tue Dec 8', ['Made on', 'Tue Dec 8, 2026']]);
+        });
+
+        it('leaves out the months it trained on where the listing has no record of them', async () => {
+            housing({ listing: listingWith({ live: { ...housingModelOf().live, days: null } }) });
+            await open('tables-housing');
+
+            expect(rowsOf(stat('Live version')).map((row) => row[0])).toEqual(['Made on', 'Housing market month']);
+            expect(document.querySelector('.model-summary-details .model-trained-line')).toBeNull();
+        });
+
+        it('calls a version that took over a monthly retrain', async () => {
+            housing({ listing: listingWith({ live: { ...housingModelOf().live, kind: 'monthly' } }) });
+            await open('tables-housing');
+
+            expect([...stat('Live version').querySelectorAll('.model-stat-detail')].map((line) => line.textContent)).toEqual(['the version in charge', 'a monthly retrain']);
+        });
+
+        it('counts its monthly retrains, one a month, judged on the 1-month hold whichever hold is picked', async () => {
+            housing();
+            await open('tables-housing', { hold: '12m' });
+
+            const card = stat('Attempts that went live');
+
+            expect(card.querySelector('.model-stat-head')).toHaveTextContent(/^Attempts that went live1 of 1one a month, each built from scratch$/);
+            expect(rowsOf(card)).toEqual([
+                ['Monthly retrains', '1 of 1 went live'],
+                ['Last attempt', 'Tue Dec 8, took over'],
+                ['Started', 'Tue Dec 8, 5:12 AM ET'],
+                ['Took', '46 min 49 s'],
+                ['Judged on', 'the 1-month hold'],
+            ]);
+            expect(card.querySelector('.model-stat-note').textContent).toBe('Attempts are judged on the 1-month hold, so the hold picker doesn’t change this card.');
+        });
+
+        it('gives its loss on the 1-month hold to 4 places, beside each simple guess\'s over the same months', async () => {
+            housing();
+            await open('tables-housing');
+
+            const card = stat('Loss, 1-month hold, 5 months so far');
+
+            expect(card.querySelector('.model-noted')).toHaveAccessibleDescription(HOME_LOSS_NOTE);
+            expect(card.querySelector('.model-stat-value').textContent).toBe('0.0042');
+            expect(details(card)).toEqual([
+                ['▲ 0.0009 better than no change, 0.0051', 'model-stat-detail model-gap-better'],
+                ['▲ 0.0002 better than carried forward, 0.0044', 'model-stat-detail model-gap-better'],
+            ]);
+            expect(card.querySelector('.model-stat-scored').textContent).toBe(SCORED_LINE);
+            expect(rowsOf(card)).toEqual([['Scored months on this hold', '5'], ['Each result comes in', '1 month later']]);
+        });
+
+        it('follows the hold picked: the 3-month hold\'s loss against each guess\'s on it', async () => {
+            housing();
+            await open('tables-housing', { hold: '3m' });
+
+            const card = stat('Loss, 3-month hold, 3 months so far');
+
+            expect(card.querySelector('.model-stat-value').textContent).toBe('0.0120');
+            expect(details(card)).toEqual([
+                ['▲ 0.0018 better than no change, 0.0138', 'model-stat-detail model-gap-better'],
+                ['▼ 0.0003 worse than carried forward, 0.0117', 'model-stat-detail model-gap-worse'],
+            ]);
+            expect(rowsOf(card)).toEqual([['Scored months on this hold', '3'], ['Each result comes in', '3 months later']]);
+        });
+
+        it('says when a hold with no scored months gets its first result, in place of its loss', async () => {
+            housing();
+            await open('tables-housing', { hold: '12m' });
+
+            const card = stat('Loss, 12-month hold');
+
+            expect(card.querySelector('.model-stat-value').textContent).toBe('–');
+            expect(details(card)).toEqual([[TWELVE, 'model-stat-detail model-gap-level']]);
+            expect(rowsOf(card)).toEqual([['Scored months on this hold', 'none yet'], ['Each result comes in', '12 months later']]);
+        });
+
+        it('names its months so far, or its last 12 once it has them, as a retired model always does', async () => {
+            const oneMonth = (days, more = {}) => listingWith({ holds: { ...housingModelOf().holds, '1m': { ...housingModelOf().holds['1m'], days: days } }, ...more });
+
+            housing({ listing: oneMonth(1) });
+
+            let view = await open('tables-housing');
+
+            expect(stat('Loss, 1-month hold, 1 month so far')).not.toBeNull();
+
+            view.unmount();
+            housing({ listing: oneMonth(12, { scored_days: 12 }) });
+            view = await open('tables-housing');
+
+            expect(stat('Loss, 1-month hold, last 12 months')).not.toBeNull();
+
+            view.unmount();
+            housing({ listing: oneMonth(5, { retired: '2027-03-01' }) });
+            await open('tables-housing');
+
+            expect(stat('Loss, 1-month hold, last 12 months')).not.toBeNull();
+        });
+
+        it('says level with a guess its loss matches, and leaves out a guess the track record has no average of', async () => {
+            housing({ track: housingTrackOf(5, undefined, { carried: (at) => [0.004, 0.0041, 0.0042, 0.0043, 0.0044][at] }) });
+
+            const { unmount } = await open('tables-housing');
+
+            expect(details(stat('Loss, 1-month hold, 5 months so far'))[1]).toEqual(['level with carried forward, 0.0042', 'model-stat-detail model-gap-level']);
+
+            unmount();
+            housing({ track: housingTrackOf().map((row) => ({ ...row, carried_average: null })) });
+            await open('tables-housing');
+
+            expect(details(stat('Loss, 1-month hold, 5 months so far'))).toEqual([['▲ 0.0009 better than no change, 0.0051', 'model-stat-detail model-gap-better']]);
+        });
+
+        it('leaves out its loss parts, its fine-tune check and its take-down checks, and has no place among its task\'s models', async () => {
+            housing();
+            await open('tables-housing');
+
+            const summary = screen.getByRole('region', { name: 'Summary' });
+
+            expect(summary.querySelector('.model-parts, .model-checks, .model-fine-tune-line')).toBeNull();
+            expect(summary).not.toHaveTextContent(/Fine-tune check|part by part|Among /);
+            expect(summary).not.toHaveTextContent(/null|undefined|NaN/);
+        });
+    });
+
+    describe('on a phone', () => {
+        const boxes = () => [...screen.getByRole('region', { name: 'Summary' }).querySelectorAll('.model-summary-boxes .stream-focus-figure')];
+        const labelOf = (box) => box.querySelector('.stream-focus-figure-label');
+        const named = (box) => (labelOf(box).querySelector('.stream-focus-short') || labelOf(box)).textContent;
+        const shown = (box) => {
+            const value = box.querySelector('.stream-focus-figure-value');
+
+            return (value.querySelector('.stream-focus-short') || value).textContent;
+        };
+
+        it('draws the three figures as boxes, each note saying what its figure is', async () => {
+            housing();
+            await open('tables-housing');
+
+            expect(boxes().map(named)).toEqual(['Live version', 'Went live', 'Loss, 1 month']);
+            expect(boxes().map(shown)).toEqual(['Dec 8', '1 of 1', '0.0042']);
+            expect(labelOf(boxes()[0])).toHaveAccessibleDescription('Its first version, not yet beaten.');
+            expect(labelOf(boxes()[1])).toHaveAccessibleDescription('Of every monthly retrain, how many went live and replaced the version in charge.');
+            expect(labelOf(boxes()[2])).toHaveAccessibleDescription(HOME_LOSS_NOTE);
+        });
+
+        it('says under them how the loss stands against each guess, then what it is, then the months it trained on', async () => {
+            housing();
+            await open('tables-housing');
+
+            expect(underBoxes()).toEqual([
+                'Loss, 1-month hold, 5 months so far: ▲ 0.0009 better than no change, 0.0051',
+                '▲ 0.0002 better than carried forward, 0.0044',
+                SCORED_LINE,
+                'model-trained-line',
+            ]);
+            expect(document.querySelector('.model-summary-details .model-trained-line').textContent).toBe('Trained onApr 2016 – Jun 2026');
+        });
+
+        it('says when the first result comes in on a hold with none, and the loss alone while the track record is on its way', async () => {
+            housing();
+
+            const { unmount } = await open('tables-housing', { hold: '12m' });
+
+            expect(boxes().map(shown)).toEqual(['Dec 8', '1 of 1', '–']);
+            expect(underBoxes()).toEqual([TWELVE, SCORED_LINE, 'model-trained-line']);
+
+            unmount();
+            housing({ track: new Promise(() => {}) });
+            await open('tables-housing');
+
+            expect(underBoxes()).toEqual(['Loss, 1-month hold, 5 months so far: 0.0042', SCORED_LINE, 'model-trained-line']);
+            expect(details(stat('Loss, 1-month hold, 5 months so far'))).toEqual([]);
+        });
+    });
+
+    describe('its cards', () => {
+        it('puts the attempts by month in place of the attempts chart, then the track record by month, and how it works last', async () => {
+            housing();
+            await open('tables-housing');
+
+            expect(cardsInOrder()).toEqual(['model-month-attempts', 'model-track', 'model-how']);
+            expect(document.querySelector('.model-month-attempts .model-fold').textContent).toBe('Attempts by month');
+            expect(document.querySelector('.model-month-track .model-fold').textContent).toBe('Track record, 1-month hold: Loss');
+            expect(document.querySelector('.model-how .model-fold').textContent).toBe('How it works');
+        });
+
+        it('draws the track record on the hold picked, or says when its first result comes in where it has none', async () => {
+            housing();
+
+            const { unmount } = await open('tables-housing', { hold: '3m' });
+
+            expect(document.querySelector('.model-month-track .model-fold').textContent).toBe('Track record, 3-month hold: Loss');
+
+            unmount();
+            await open('tables-housing', { hold: '12m' });
+
+            expect(document.querySelector('.model-month-track')).toBeNull();
+            expect(document.querySelector('.model-track .model-fold').textContent).toBe('Track record, 12-month hold: Loss');
+            expect(trackNone()).toBe(TWELVE);
+        });
+
+        it('reads as on its first night: no month scored on any hold, its first result due a month on', async () => {
+            housing({ listing: firstNight(), track: [] });
+            await open('tables-housing');
+
+            const card = stat('Loss, 1-month hold');
+
+            expect(card.querySelector('.model-stat-value').textContent).toBe('–');
+            expect(details(card)).toEqual([[ONE, 'model-stat-detail model-gap-level']]);
+            expect(rowsOf(card)).toEqual([['Scored months on this hold', 'none yet'], ['Each result comes in', '1 month later']]);
+            expect(trackNone()).toBe(ONE);
+            expect(cardsInOrder()).toEqual(['model-month-attempts', 'model-track', 'model-how']);
+            expect(document.querySelector('.model-page')).not.toHaveTextContent(/null|undefined|NaN/);
+        });
+
+        it('says when each result comes in, without dates, where it can\'t tell the month of its first predictions', async () => {
+            const EACH = 'No 1-month results yet: each one comes in a month after its prediction.';
+
+            housing({ listing: firstNight(), history: null, track: [] });
+
+            const { unmount } = await open('tables-housing');
+
+            expect(trackNone()).toBe(EACH);
+
+            unmount();
+            housing({ listing: firstNight(), history: [], track: [] });
+            await open('tables-housing');
+
+            expect(trackNone()).toBe(EACH);
+            expect(details(stat('Loss, 1-month hold'))).toEqual([[EACH, 'model-stat-detail model-gap-level']]);
+        });
+
+        it('draws each one\'s card under its title while it is on its way, how it works after them, and says so to a screen reader', async () => {
+            loadListing.mockResolvedValue(format12ListingOf());
+            loadReport.mockReturnValue(new Promise(() => {}));
+
+            await open('tables-housing');
+
+            expect(screen.getAllByRole('status').map((line) => line.textContent)).toEqual(['Loading the monthly retrains…', 'Loading the track record…']);
+            expect([...document.querySelectorAll('.model-card .model-fold')].map((title) => title.textContent)).toEqual([MONTH_TITLE, 'Track record', 'How it works']);
+            expect(rowsOf(stat('Attempts that went live'))).toEqual([]);
+            expect(rowsOf(stat('Live version')).map((row) => row[0])).toEqual(['Made on', 'Trained on']);
+        });
+
+        it('says each could not be loaded where it could not be had, how it works still last', async () => {
+            housing({ history: null, track: null });
+            await open('tables-housing');
+
+            expect(screen.getByText('The monthly retrains could not be loaded.')).toBeInTheDocument();
+            expect(screen.getByText('The track record could not be loaded.')).toBeInTheDocument();
+            expect(cardsInOrder()).toEqual(['model-how']);
+        });
+
+        it('closes the page with how it works, in two paragraphs', async () => {
+            housing();
+            await open('tables-housing');
+
+            expect([...document.querySelectorAll('.model-how .model-how-text')].map((text) => text.textContent)).toEqual([
+                'A housing market month counts from the 20th of the next month: October 2026 from Nov 20, 2026. The first nightly run after that builds a new version from scratch. '
+                + 'It goes live if, on the newest 3 months whose 1-month change is known, its 1-month loss beats both simple guesses’ and it doesn’t give every ZIP code the same prediction. '
+                + 'It’s never taken down.',
+                'Loss is how far the predicted change was from the real one, averaged over the ZIP codes, as a log change: 0.0042 means off by about 0.42% of the home value. '
+                + 'The simple guesses are no change (every ZIP code’s value stays the same) and last month’s change carried forward '
+                + '(each ZIP code keeps changing as it did last month, and over 3 months, 3 times that).',
+            ]);
+        });
+
+        it('folds how it works down to its title and opens it again, the fold kept for the next visit', async () => {
+            const fold = () => within(document.querySelector('.model-how')).getByRole('button', { name: 'How it works' });
+
+            housing();
+
+            const { unmount } = await open('tables-housing');
+
+            await userEvent.click(fold());
+
+            expect(fold()).toHaveAttribute('aria-expanded', 'false');
+            expect(document.querySelector('.model-how-text')).toBeNull();
+
+            unmount();
+            await open('tables-housing');
+
+            expect(fold()).toHaveAttribute('aria-expanded', 'false');
+
+            await userEvent.click(fold());
+
+            expect(document.querySelectorAll('.model-how-text')).toHaveLength(2);
+        });
+
+        it('leaves out the attempts chart, scores by hold, when results come in, the rates\' cards and the 20-day average', async () => {
+            housing();
+            await open('tables-housing');
+
+            expect(document.querySelector('.model-attempts, .model-by-hold, .model-when, .model-rates, .model-against, .model-rates-test')).toBeNull();
+            expect(document.querySelector('.model-page')).not.toHaveTextContent(/20 days’ average|Did each night’s new version/);
+            expect(loadReport.mock.calls).toEqual([['tables-housing', 'history', 12], ['tables-housing', 'track-record', 12]]);
+        });
+    });
+});
+
+describe('monthLiveRows (#350)', () => {
+    const named = (rows) => rows.map((row) => [row.name, row.value]);
+
+    it('says when the live version was made, with its year, the month of home values it predicts from, and the months it trained on', () => {
+        expect(named(monthLiveRows(housingModelOf(), housingHistoryOf()))).toEqual([
+            ['Made on', 'Tue Dec 8, 2026'],
+            ['Housing market month', 'Oct 2026'],
+            ['Trained on', 'Apr 2016 – Jun 2026'],
+        ]);
+    });
+
+    it('leaves out the month while the history is on its way, and what the listing doesn\'t say', () => {
+        expect(named(monthLiveRows(housingModelOf()))).toEqual([['Made on', 'Tue Dec 8, 2026'], ['Trained on', 'Apr 2016 – Jun 2026']]);
+        expect(monthLiveRows(housingModelOf({ live: { since: '', kind: 'first', days: null, fine_tune: null } }), housingHistoryOf())).toEqual([]);
+    });
+});
+
+describe('a daily model\'s page, from format 11 on (#350)', () => {
+    const picker = (name) => within(screen.getByRole('group', { name: name })).getAllByRole('button');
+    const pressed = (name) => picker(name).filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent);
+
+    function daily(history = historyOf()) {
+        loadListing.mockResolvedValue(format12ListingOf());
+        loadReport.mockImplementation((name, kind) => Promise.resolve(kind === 'history' ? history : twinTrackOf()));
+    }
+
+    it('has none of what is new: no task tag, credit, ZIP link, rates cards or how it works, and asks for its two reports alone', async () => {
+        daily();
+        await open('tables-gnn');
+
+        expect(document.querySelector('.model-pill-task, .model-intro-links, .model-against, .model-rates, .model-how, .model-month-attempts, .model-month-track')).toBeNull();
+        expect(cardsInOrder().slice(-3)).toEqual(['model-attempts', 'model-track', 'model-when']);
+        expect(loadReport.mock.calls).toEqual([['tables-gnn', 'history', 20], ['tables-gnn', 'track-record', 20]]);
+    });
+
+    it('reads a month hold kept from tables-housing\'s page as 1 day', async () => {
+        daily();
+        await open('tables-gnn', { hold: '3m' });
+
+        expect(pressed('Hold')).toEqual(['1 day']);
+    });
+
+    it('reads the same where its history\'s nights say why each went live or was kept back, and name their versions', async () => {
+        const plain = historyOf(6, { 2: { went_live: true }, 4: { kind: 'weekly', went_live: true } });
+
+        daily(plain);
+
+        const { container, unmount } = await open('tables-gnn');
+        const before = container.textContent;
+
+        unmount();
+        daily(plain.map((night) => ({ ...night, reason: night.went_live ? 'ahead_of_baseline' : 'behind_baseline', version: `${night.day.replace(/-/g, '')}_tables-gnn` })));
+
+        const after = await open('tables-gnn');
+
+        expect(after.container.textContent).toBe(before);
     });
 });
