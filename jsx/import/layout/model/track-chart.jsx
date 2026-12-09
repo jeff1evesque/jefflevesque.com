@@ -27,10 +27,10 @@
  *
  * A home-values model's record goes by month (#350) -- see MonthTrackChart: a
  * line with a dot for each month's loss on the hold picked, beside a line for
- * each of the two simple guesses it is set against, a tick at each month whose
- * attempt went live, and a light band over the months not scored on the hold
- * yet. A month is picked under the chart, and the line under it gives its
- * numbers.
+ * each of the two simple guesses it is set against, a tick under the axis at
+ * each month whose attempt went live, and a light band over the months not
+ * scored on the hold yet. A month is picked under the chart, and the line under
+ * it gives its numbers.
  *
  * A rates model's page sets its record beside the model it adds the rates to
  * (#350) -- see AgainstCard: each one's average over the days both were scored,
@@ -705,6 +705,17 @@ ShadedBand.propTypes = {
 const MONTH_AXIS_HEIGHT = 40;
 
 //
+// the ticks of the months whose attempt went live, under the month chart's
+// axis (#350): each 9px long and 4px under the axis, in a band 30px tall over
+// the months' names -- see MonthWentLiveTick. The band is taken from the plot,
+// so the chart is no taller and its names no lower on the page: they stand 30px
+// further from the axis than the 2px recharts sets an axis's names off it
+//
+const MONTH_TICK_GAP = 4;
+const MONTH_TICK_LENGTH = 9;
+const MONTH_TICK_ROOM = 30;
+
+//
 // the two simple guesses' lines, beside the model's (#350): no change dashed as
 // the baseline's line is, and last month's change carried forward dotted with
 // round ends -- and on their legend's shorter marks, shorter dashes
@@ -918,6 +929,34 @@ MonthTick.propTypes = {
 };
 
 /**
+ * the tick for a month whose attempt went live (#350): a short upright line
+ * hanging under the foot of the plot, between its axis and the month's name,
+ * where a night's stands on the foot inside the plot -- see FootTick.
+ */
+export function MonthWentLiveTick({ x1, y1, y2, color }) {
+    if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(y2)) {
+        return null;
+    }
+
+    const top = Math.max(y1, y2) + MONTH_TICK_GAP;
+
+    return (
+        <line
+            className='model-went-live'
+            x1={x1}
+            x2={x1}
+            y1={top}
+            y2={top + MONTH_TICK_LENGTH}
+            stroke={color}
+            strokeWidth={2}
+            strokeLinecap='round'
+        />
+    );
+}
+
+MonthWentLiveTick.propTypes = WentLiveTick.propTypes;
+
+/**
  * the months as buttons, over their names under the month chart (#350), as the
  * attempts' nights are -- see attempts-chart.jsx's NightAxis: each picks its
  * month under the pointer, at a tap or a click, and from the keyboard, which
@@ -1051,11 +1090,12 @@ MonthEnds.propTypes = {
  * place of the track record of days: under a title naming the hold, as 'Track
  * record, 3-month hold: Loss', each month's loss on the hold as a line with a
  * dot, beside a line for each simple guess, on an axis of months from its first
- * scored to its newest attempt's. A tick stands at each month whose attempt
- * went live, and the months not scored on the hold yet lie under a light band,
- * 'Not in yet'. The month picked -- the newest scored on the hold, until the
- * reader points at, taps or tabs to another -- is tinted, and the line under
- * the chart gives its numbers, each loss to four places.
+ * scored to its newest attempt's. A tick hangs under the axis at each month
+ * whose attempt went live, over its name, and the months not scored on the
+ * hold yet lie under a light band, 'Not in yet'. The month picked -- the
+ * newest scored on the hold, until the reader points at, taps or tabs to
+ * another -- is tinted, and the line under the chart gives its numbers, each
+ * loss to four places.
  *
  * Where no month is scored on the hold, the card says when the first comes in
  * in place of its chart, as the page does before it hands the card a record.
@@ -1191,7 +1231,8 @@ export function MonthTrackChart({ name, rows, hold, history = null, task = null 
                                     <XAxis
                                         dataKey='month'
                                         {...axisStyle(colors)}
-                                        height={MONTH_AXIS_HEIGHT}
+                                        height={MONTH_TICK_ROOM + MONTH_AXIS_HEIGHT}
+                                        tickMargin={2 + MONTH_TICK_ROOM}
                                         minTickGap={tickGap(phone)}
                                         tick={(props) => <MonthTick {...props} picked={picked} colors={colors} />}
                                         tickFormatter={(month) => shortMonth(month).split(' ')[0]}
@@ -1253,7 +1294,7 @@ export function MonthTrackChart({ name, rows, hold, history = null, task = null 
                                         <ReferenceLine
                                             key={month}
                                             x={month}
-                                            shape={(props) => <WentLiveTick {...props} color={colors.live} />}
+                                            shape={(props) => <MonthWentLiveTick {...props} color={colors.live} />}
                                         />
                                     ))}
                                     {phone ? null : <Customized component={<MonthEnds ends={ends} at={points.indexOf(newest)} color={colors.ink} />} />}
@@ -1330,7 +1371,8 @@ const AGAINST_SYNC = 'model-against';
 
 //
 // each day's bar about two-thirds as wide as its day, and no wider than 20px
-// (#350)
+// (#350), its corners rounded 2px as every bar on the model pages is -- see
+// attempts-chart.jsx
 //
 const BAR_GAP = '36%';
 const BAR_WIDEST = 20;
@@ -1747,7 +1789,7 @@ export function AgainstCard({ name, twin, rows, twinRows, history, score, hold =
                             {shaded(false)}
                             {tooltipOf('against-gap', { fill: colors.muted, fillOpacity: 0.1 })}
                             <ReferenceLine y={0} stroke={colors.muted} />
-                            <Bar dataKey='bar' maxBarSize={BAR_WIDEST} isAnimationActive={false}>
+                            <Bar dataKey='bar' maxBarSize={BAR_WIDEST} radius={2} isAnimationActive={false}>
                                 {points.map((point) => (
                                     <Cell
                                         key={point.day}
