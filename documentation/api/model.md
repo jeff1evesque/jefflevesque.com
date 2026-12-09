@@ -59,8 +59,8 @@ One path, four calls:
 | `Report` | `summary`, `history`, `track-record` | `history` for a model's page; `track-record` for its page, its trend line, a comparison, and an options model's picks page. No page asks for `summary` yet |
 
 `Model` and `Report` go together: either one alone is answered with a 400. This path
-answers `Report=picks` with a 403: the picks are for signed-in readers, on the path
-below.
+answers `Report=picks` with a 403: an options model's picks, and a home-values model's
+predictions, are for signed-in readers, on the path below.
 
 ## The scores
 
@@ -262,8 +262,9 @@ Mortgage rates: the CFPB. Prime rate: the Federal Reserve.
 From format 12, a **home-values model**'s entry counts months:
 
 - `scored_days` counts its scored months: those whose 1-month hold is scored.
-- `score` and `baseline` have `loss` alone, the others `null`, averaged over its latest
-  12 scored months. `baseline` is the better simple guess's loss.
+- `score` and `baseline` are its `1m` hold's: `loss` alone, the other three `null`,
+  averaged over its latest 12 scored months. `baseline` is the better simple guess's
+  loss.
 - `live.kind` is `first`, then `monthly`. `live.days` counts months, each as its first
   day, `YYYY-MM-01`: the version made from October 2026's values has `last`
   `2026-06-01`, the last month it used to decide when to stop. Its `held_out.days` are
@@ -388,36 +389,41 @@ beating the live version, not the baseline; `behind_live`, it was kept back for 
 to the live version, though ahead of the baseline; or `first`, a model's first version,
 which went live though not ahead of the baseline.
 
-From format 12, a rates model's history has `rates`, after `stopping_again_loss`:
-`true` when the night's new version reads the three rates, and `false` when it doesn't.
-Its last columns are four `no_rates_<score>`: four of its `attempt_<score>` scores again,
-with the three rates hidden, set to zero as on a day without them. Each scores the same
-new version on the same held-out days, so the two show what the rates add. They are
-empty where `rates` is `false`. tables-gnn-rates has `no_rates_loss`, `no_rates_auc_up`,
-`no_rates_auc_beats` and `no_rates_acc_up`, and tables-options-rates `no_rates_loss`,
-`no_rates_profit_auc`, `no_rates_top10_gain` and `no_rates_top10_wins`.
+From format 12, a rates model's history has `rates`, just before the `no_rates_<score>`
+columns: `true` when the night's new version reads the three rates, and `false` when it
+doesn't. Its last columns are four `no_rates_<score>`: four of its `attempt_<score>`
+scores again, with the three rates hidden, set to zero as on a day without them. Each
+scores the same new version on the same held-out days, so the two show what the rates
+add. They are empty where `rates` is `false`. tables-gnn-rates has `no_rates_loss`,
+`no_rates_auc_up`, `no_rates_auc_beats` and `no_rates_acc_up`, and tables-options-rates
+`no_rates_loss`, `no_rates_profit_auc`, `no_rates_top10_gain` and `no_rates_top10_wins`.
 
 From format 12, a home-values model's history has a row per **monthly retrain**: a new
 version built from scratch on the first nightly run after a new housing market month
 counts, from the 20th of the month after it. October 2026 counts from Nov 20, 2026. Its
-columns:
+columns, in order:
 
 | Columns | |
 |---|---|
-| `day`, `kind`, `went_live`, `reason`, `attempt` | as above. `kind` is always `monthly` |
+| `day` | as above |
 | `month` | the housing market month the new version predicts from, as `YYYY-MM-01`: `2026-10-01` for the first |
+| `kind`, `went_live`, `reason`, `attempt` | as above. `kind` is always `monthly` |
 | `held_out_months` | its 3 test months, each `YYYY-MM-01` with a space between them, the newest whose 1-month change was known, which it never trained on |
 | `training_months`, `studied_months`, `stopping_months` | as `training_days`, `studied_days` and `stopping_days`, in months |
 | `started`, `training_seconds`, `total_seconds` | as above |
-| `zips`, `zips_3m`, `zips_12m` | how many ZIP codes each hold was scored on |
-| `attempt_loss`, `live_loss`, `baseline_loss`, `no_change_loss`, `carried_loss` | the 1-month loss on the test months: the new version's; the version in charge's, empty for the first; the better simple guess's; and each simple guess's |
-| the same five, each ending `_3m`, and again `_12m` | the 3 and 12-month hold's |
+| `zips` | how many ZIP codes the 1-month hold was scored on, counted once for each test month: about 3 times one month's count |
+| `zips_3m`, `zips_12m` | the same for the 3 and 12-month holds |
+| `attempt_loss`, `attempt_loss_3m`, `attempt_loss_12m` | the new version's loss on the test months, on the 1, 3 and 12-month holds |
+| `live_loss`, `live_loss_3m`, `live_loss_12m` | the same for the version in charge, empty for the first |
+| `baseline_loss`, `baseline_loss_3m`, `baseline_loss_12m` | the better simple guess's |
+| `no_change_loss`, `no_change_loss_3m`, `no_change_loss_12m`, `carried_loss`, `carried_loss_3m`, `carried_loss_12m` | each simple guess's |
 
 Its `reason` is `ahead_of_baseline` where its 1-month loss on the test months beat the
 better simple guess's, and it went live; `behind_baseline` where it didn't, and it was
-kept back; or `same_for_every_zip`. The `_3m` losses cover only the oldest test month:
-July's change to October, for the retrain made from October 2026's values. The `_12m`
-losses are always empty, since no test month's 12-month change is known yet.
+kept back; or `same_for_every_zip`. The `_3m` columns cover only the oldest test month:
+July's change to October, for the retrain made from October 2026's values. So `zips_3m`
+is one month's count. The `_12m` columns are always empty, since no test month's
+12-month change is known yet.
 
 ## Response: a track record
 
@@ -471,7 +477,7 @@ Mon Dec 21, the first after November 2026's values count on Dec 20. Its columns:
 |---|---|
 | `month` | the housing market month it predicted from, as `YYYY-MM-01` |
 | `version` | the version that predicted it, as the history names it in `attempt` |
-| `zips` | how many ZIP codes were scored |
+| `zips` | how many ZIP codes were scored for the month |
 | `loss` | how far the predicted change was from the real one, averaged over those ZIP codes, as a log change |
 | `baseline_loss` | the lower of the two simple guesses' losses |
 | `no_change_loss`, `carried_loss` | each simple guess's loss |
@@ -560,6 +566,10 @@ day,month,zip,city,county,metro,state,value,last_change,predicted_1m,predicted_3
 ```
 
 Home values: housing market.
+
+### Answers
+
+The private path answers the picks and the predictions alike:
 
 | Status | When |
 |---|---|
