@@ -2,8 +2,9 @@
  * stylesheet.test.js: what /stream's stylesheet promises about a stream on its
  * own (#206, #208), its rows' grips, a phone's rows (#218), a phone's line of
  * controls, which keeps to one line on every phone (#222, #224) and stands 1rem
- * under the gray line (#272), and the sections the rows are grouped under
- * (#346), read out of '_stream.scss'.
+ * under the gray line (#272), the sections the rows are grouped under (#346),
+ * and a stream's feeds, last on a phone as on a wide screen (#352), read out of
+ * '_stream.scss'.
  *
  * jsdom lays nothing out and resolves no stylesheet, so no suite can see where
  * the figures stand. What can be held is the rule that decides it: the figures
@@ -100,6 +101,20 @@ describe('a stream on its own, on a phone (#206)', () => {
     it('keeps the line of dates over the graph, the only dates a phone has', () => {
         expect(own(last('.stream-focus-axis'))).toMatch(/display\s*:\s*flex\s*;/);
         expect(own(last('.stream-focus-ticks'))).toMatch(/display\s*:\s*none\s*;/);
+    });
+
+    it('lists its feeds last, under the graph, its figures, the line that describes a bar and the key, as a wide screen does (#352)', () => {
+        const order = (header) => Number((own(last(header)).match(/order\s*:\s*(\d+)\s*;/) || [])[1]);
+        const feeds = order('.stream-focus .stream-feeds');
+
+        expect(Number.isInteger(feeds)).toBe(true);
+        expect(feeds).toBeGreaterThan(Math.max(
+            order('.stream-focus-axis'),
+            order('.stream-focus-bars'),
+            order('.stream-focus .stream-focus-figures'),
+            order('.stream-focus .stream-rows-readout'),
+            order('.stream-focus .stream-rows-legend'),
+        ));
     });
 });
 

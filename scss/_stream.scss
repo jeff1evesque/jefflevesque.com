@@ -1684,10 +1684,11 @@ $stream-held: rgba($green-2, 0.32);
 
   //
   // a stream on its own: the graph, then its figures side by side, then the
-  // line that describes a bar and the key, folded. The two boxes that lay the
-  // graph beside the rail step aside -- 'display: contents' -- so all of it is
-  // one column the order below can arrange. The rail and the dates under the
-  // graph go: the bar over the title is the way back here
+  // line that describes a bar and the key, folded, then its feeds, where it has
+  // them. The two boxes that lay the graph beside the rail step aside --
+  // 'display: contents' -- so all of it is one column the order below can
+  // arrange. The rail and the dates under the graph go: the bar over the title
+  // is the way back here
   //
   .stream-focus-body,
   .stream-focus-main {
@@ -1729,6 +1730,15 @@ $stream-held: rgba($green-2, 0.32);
 
   .stream-focus .stream-rows-legend {
     order: 5;
+  }
+
+  //
+  // a stream read one series per feed lists its feeds last, under the key, as
+  // a wide screen does (#352). With no order of its own, the list came first,
+  // over the graph, the only part of the column the order above left out
+  //
+  .stream-focus .stream-feeds {
+    order: 6;
   }
 
   //
