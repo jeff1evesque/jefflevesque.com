@@ -3215,6 +3215,14 @@ describe('a rates model\'s page (#350)', () => {
         expect(document.querySelector('.model-against')).toHaveTextContent('Beat tables-gnn on 13 of the last 20 scored days, by 0.002 on average.');
     });
 
+    it('hands the Against card both pickers, and the card with and without the rates the score alone', async () => {
+        rated();
+        await open('tables-gnn-rates', { hold: 5, scores: { 'next-day-move': 'auc_up' } });
+
+        expect(document.querySelector('.model-against .model-chart')).toHaveAttribute('aria-label', expect.stringMatching(/^Up\/down AUC on the 5-day hold of tables-gnn-rates and tables-gnn/));
+        expect(screen.getByRole('table', { name: 'Up/down AUC, each night’s test with and without the rates' })).toBeInTheDocument();
+    });
+
     it('sets an options model beside tables-options, and has no card of when results come in', async () => {
         rated({ name: 'tables-options-rates' });
         await open('tables-options-rates');
