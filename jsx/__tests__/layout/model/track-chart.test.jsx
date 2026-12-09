@@ -26,6 +26,7 @@ import TrackChart, {
     MonthEnds,
     MonthTick,
     MonthTrackChart,
+    MonthWentLiveTick,
     NotInBand,
     ShadedBand,
     TITLE,
@@ -1147,7 +1148,7 @@ describe('monthLine (#350)', () => {
     });
 });
 
-describe('MonthTick and MonthEnds (#350)', () => {
+describe('MonthTick, MonthWentLiveTick and MonthEnds (#350)', () => {
     const colors = chartColors('light');
     const ENDS = [{ key: 'model', label: 'tables-housing' }, { key: 'noChange', label: 'No change' }, { key: 'carried', label: 'Carried forward' }];
     const items = (spots) => Object.keys(spots).map((key) => ({ item: { props: { dataKey: key } }, props: { points: spots[key] } }));
@@ -1156,6 +1157,26 @@ describe('MonthTick and MonthEnds (#350)', () => {
         const { container } = render(<svg><MonthTick picked='2026-10-01' colors={colors} /></svg>);
 
         expect(container.querySelector('text')).toBeNull();
+    });
+
+    it('hangs a month\'s tick 4px under the foot of the plot, 9px long, in the color it is handed', () => {
+        const { container } = render(<svg><MonthWentLiveTick x1={40} y1={10} y2={200} color={colors.live} /></svg>);
+        const tick = container.querySelector('line');
+
+        expect(tick).toHaveClass('model-went-live');
+        expect(tick).toHaveAttribute('y1', '204');
+        expect(tick).toHaveAttribute('y2', '213');
+        expect(tick).toHaveAttribute('x1', '40');
+        expect(tick).toHaveAttribute('x2', '40');
+        expect(tick).toHaveAttribute('stroke', colors.live);
+        expect(tick).toHaveAttribute('stroke-width', '2');
+        expect(tick).toHaveAttribute('stroke-linecap', 'round');
+    });
+
+    it('hangs no tick without a place to stand', () => {
+        const { container } = render(<svg><MonthWentLiveTick x1={NaN} y1={10} y2={200} color={colors.live} /></svg>);
+
+        expect(container.querySelector('line')).toBeNull();
     });
 
     it('names each line a little past its last dot, a line of text from the next', () => {
@@ -1277,11 +1298,33 @@ describe('a home-values model\'s track record by month (#350)', () => {
         expect(items[2].querySelector('line')).toHaveAttribute('stroke-linecap', 'round');
     });
 
-    it('stands a tick at the foot of each month whose attempt went live, one not scored yet too', () => {
+    it('hangs a tick under the axis at each month whose attempt went live, one not scored yet too, over its name', () => {
+        const { container } = draw({ history: housingHistoryOf(RETRAINS) });
+        const axis = Number(container.querySelector('.recharts-xAxis .recharts-cartesian-axis-line').getAttribute('y1'));
+        const ticks = [...container.querySelectorAll('.model-went-live')];
+        const name = container.querySelector('.model-month-tick text');
+
+        expect(ticks).toHaveLength(3);
+        expect(ticks[0]).toHaveAttribute('stroke', chartColors('light').live);
+
+        //
+        // each 4px under the axis and 9px long, and the month's name well
+        // under it, its baseline 49px under the axis
+        //
+        expect(ticks.map((tick) => [Number(tick.getAttribute('y1')) - axis, Number(tick.getAttribute('y2')) - axis])).toEqual([[4, 13], [4, 13], [4, 13]]);
+        expect(Number(name.getAttribute('y')) + Number(name.getAttribute('dy')) - axis).toBe(49);
+    });
+
+    it('takes the ticks\' room from its plot, so the chart is no taller', () => {
         const { container } = draw({ history: housingHistoryOf(RETRAINS) });
 
-        expect(container.querySelectorAll('.model-went-live')).toHaveLength(3);
-        expect(container.querySelector('.model-went-live')).toHaveAttribute('stroke', chartColors('light').live);
+        //
+        // a chart 340px tall, as with the months' names alone under it: its
+        // plot from 12px down to 266px, then the 30px band the ticks hang in,
+        // the names' 40px and its 4px bottom margin
+        //
+        expect(container.querySelector('.recharts-surface')).toHaveAttribute('height', String(HEIGHT + 40));
+        expect(container.querySelector('.recharts-xAxis .recharts-cartesian-axis-line')).toHaveAttribute('y1', '266');
     });
 
     it('has no ticks, nor a key for them, while the history is not in', () => {
@@ -1727,6 +1770,12 @@ describe('Against tables-gnn, a rates model beside its twin (#350)', () => {
         expect(container.querySelector('.model-gap-bar-worse')).toHaveAttribute('fill', colors.worse);
         expect(container.querySelector('.model-gap-bar-level')).toBeNull();
         expect(screen.getByRole('heading', { level: 6, name: 'How far tables-gnn-rates beat or missed tables-gnn each day' })).toHaveClass('model-card-minor');
+    });
+
+    it('rounds each bar\'s corners 2px, as every bar on the model pages is', () => {
+        const { container } = draw(pairOf([0.004, -0.003]));
+
+        expect([...container.querySelectorAll('.model-gap-bar')].map((bar) => bar.getAttribute('radius'))).toEqual(['2', '2']);
     });
 
     it('names zero and a round number each way on the bars\' axis', () => {
