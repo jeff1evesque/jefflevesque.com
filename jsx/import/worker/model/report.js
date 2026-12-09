@@ -904,7 +904,8 @@ export default () => {
     // from, `month`, and its months as a daily model's night names its days --
     // `held_out_months`, `training_months`, `studied_months` and
     // `stopping_months` -- how many ZIP codes each hold scored, `zips`,
-    // `zips_3m` and `zips_12m`, and the two simple guesses' scores beside the
+    // `zips_3m` and `zips_12m`, the 1-month hold's counted once for each test
+    // month, and the two simple guesses' scores beside the
     // baseline's, `no_change` and `carried`. Each is there only where the
     // history has its column, so one written before it reads as it did
     //
