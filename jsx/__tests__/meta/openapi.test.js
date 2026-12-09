@@ -853,14 +853,30 @@ describe('model.json, formats 11 and 12 (#350)', () => {
         expect(rated.rates.rates[0]).toEqual({ series: 'apor_30y', level: 6.08, change_1w: -0.04, change_4w: -0.13, date: '2026-11-30' });
         expect(rated.rates.rates[2].date).toBe('2026-12-02');
         expect(named('tables-gnn')).not.toHaveProperty('rates');
+        expect(flat(page)).toContain('`score` and `baseline` are its `1m` hold\'s: `loss` alone');
     });
 
-    it('shows tables-gnn-rates\' history: rates after the second run\'s columns, and its scores without them exactly where it reads them', () => {
+    it('holds the format 12 listing to the listing\'s own schema, which a summary\'s, any object at all, can\'t stand in for', () => {
+        //
+        // a report is the listing, a summary or a csv, and a summary is any
+        // object, so the check of every example above passes any listing at
+        // all. The listing's schema, compiled alone, holds this one to it
+        //
+        const validate = ajv().compile(listing);
+        const valid = validate(report);
+
+        expect({ errors: valid ? null : validate.errors }).toEqual({ errors: null });
+        expect(validate({ ...report, models: [{ name: 'tables-housing' }] })).toBe(false);
+    });
+
+    it('shows tables-gnn-rates\' history: rates after the baseline\'s scores, just before its scores without the rates, and those exactly where it reads them', () => {
         const header = headerOf('rates-history');
         const rows = rowsOf('rates-history');
+        const baseline = header.map((column) => column.startsWith('baseline_')).lastIndexOf(true);
 
-        expect(header.indexOf('rates')).toBe(header.indexOf('stopping_again_loss') + 1);
-        expect(header.slice(-4)).toEqual(NO_RATES);
+        expect(header.slice(baseline + 1)).toEqual(['rates', ...NO_RATES]);
+        expect(flat(page)).toContain('a rates model\'s history has `rates`, just before the `no_rates_<score>` columns');
+        expect(said).toContain('a rates model\'s history ends with rates,');
         expect(rows.map((row) => row.rates)).toEqual(['false', 'false', 'false', 'true', 'true', 'true', 'true', 'true', 'true']);
         rows.forEach((row) => {
             const ahead = Number(row.baseline_loss) - Number(row.attempt_loss) >= 0.0005;
@@ -894,21 +910,29 @@ describe('model.json, formats 11 and 12 (#350)', () => {
         });
     });
 
-    it('shows tables-housing\'s history: a monthly retrain each month, tested on the 3 months before its own, kept back unless it beats the better simple guess', () => {
+    it('shows tables-housing\'s history: a monthly retrain each month, tested on the 3 months before its own, its ZIP codes counted once for each test month, each loss beside its 3 and 12-month ones, kept back unless it beats the better simple guess', () => {
         const rows = rowsOf('housing-history');
         const COLUMNS = [
             'day', 'month', 'kind', 'went_live', 'reason', 'attempt', 'held_out_months', 'training_months', 'studied_months',
             'stopping_months', 'started', 'training_seconds', 'total_seconds', 'zips', 'zips_3m', 'zips_12m',
         ];
-        const SCORED = ['', '_3m', '_12m'].flatMap((end) => ['attempt', 'live', 'baseline', 'no_change', 'carried'].map((side) => `${side}_loss${end}`));
+        const SCORED = ['attempt', 'live', 'baseline', 'no_change', 'carried'].flatMap((side) => ['', '_3m', '_12m'].map((end) => `${side}_loss${end}`));
 
-        expect(headerOf('housing-history').slice(0, COLUMNS.length)).toEqual(COLUMNS);
-        expect(headerOf('housing-history').slice(COLUMNS.length).sort()).toEqual([...SCORED].sort());
+        expect(headerOf('housing-history')).toEqual([...COLUMNS, ...SCORED]);
+        expect(flat(page)).toContain('| `zips` | how many ZIP codes the 1-month hold was scored on, counted once for each test month');
+        expect(said).toContain('zips is how many ZIP codes the 1-month hold was scored on, counted once for each test month');
+        expect(said).toContain('each followed by its own _3m and _12m: attempt_loss, attempt_loss_3m, attempt_loss_12m, live_loss and so on');
         expect(rows[0]).toMatchObject({ day: '2026-11-20', month: '2026-10-01', live_loss: '', reason: 'ahead_of_baseline' });
         expect(rows.map((row) => row.reason)).toContain('same_for_every_zip');
         rows.forEach((row) => {
             const studied = row.studied_months.split(' ');
 
+            //
+            // zips counts the 1-month hold's ZIP codes once for each of the 3
+            // test months, and zips_3m only the oldest test month's, the one
+            // month the 3-month hold covers
+            //
+            expect({ day: row.day, thrice: Math.abs(Number(row.zips) / Number(row.zips_3m) - 3) < 0.05 }).toEqual({ day: row.day, thrice: true });
             expect(row).toMatchObject({
                 kind: 'monthly',
                 attempt: `${row.day.replace(/-/g, '')}_tables-housing`,
@@ -943,8 +967,9 @@ describe('model.json, formats 11 and 12 (#350)', () => {
         });
     });
 
-    it('documents a home-values model\'s predictions for signed-in readers: its columns, no Ticker, and a 404 before its first', () => {
-        const section = page.slice(page.indexOf('### A home-values model\'s predictions'), page.indexOf('## Errors'));
+    it('documents a home-values model\'s predictions for signed-in readers: its columns, no Ticker, and a 404 before its first, among the answers it shares with the picks', () => {
+        const section = page.slice(page.indexOf('### A home-values model\'s predictions'), page.indexOf('### Answers'));
+        const answers = page.slice(page.indexOf('### Answers'), page.indexOf('## Errors'));
         const COLUMNS = ['day', 'month', 'zip', 'city', 'county', 'metro', 'state', 'value', 'last_change', 'predicted_1m', 'predicted_3m', 'predicted_12m'];
 
         expect(section).toMatch(/^### A home-values model's predictions\n/);
@@ -953,8 +978,11 @@ describe('model.json, formats 11 and 12 (#350)', () => {
         expect(section).toContain(',"Boston-Cambridge-Newton, MA-NH",');
         expect(section).toMatch(/\n2026-12-21,2026-11-01,0\d{4},/);
         expect(flat(section)).toContain('with no `Ticker`: `Model=tables-housing&Report=picks`');
-        expect(section).toMatch(/\| 404 \| .*; or a home-values model before its first prediction \|/);
         expect(section).toContain('Home values: housing market');
+        expect(section).not.toContain('| Status |');
+        expect(answers).toMatch(/^### Answers\n\nThe private path answers the picks and the predictions alike:\n\n\| Status \| When \|\n/);
+        expect(answers).toMatch(/\| 404 \| .*; or a home-values model before its first prediction \|/);
+        expect(flat(page)).toContain('answers `Report=picks` with a 403: an options model\'s picks, and a home-values model\'s predictions, are for signed-in readers');
         expect(operation.parameters.find((each) => each.name === 'Report').schema.enum).toEqual(['summary', 'history', 'track-record']);
     });
 
