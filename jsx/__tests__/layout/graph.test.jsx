@@ -106,6 +106,20 @@ import SCHEMA_1_7 from '../fixtures/graph-schema-1.7.mock.json';
 const storage = window.localStorage;
 
 //
+// what matchMedia answers for a wide screen, in a case that supplies it, since
+// jsdom implements none. A min-width query matches, so the three columns are in
+// force; the phone's max-width does not, nor a request for less motion, so the
+// page is neither a phone's nor a still one. Each answer has a real one's
+// listeners: the page listens to the phone's, with usePhone (#354).
+//
+const WIDE = (query) => ({
+    matches: query.includes('min-width'),
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+});
+
+//
 // Note: a 1.5 build, which records the day of the tables it holds, so the page
 //       reads that day off the listing and asks nothing of the tables. OLDER,
 //       below, holds builds that record none.
@@ -1457,7 +1471,7 @@ describe('the panels', () => {
         // matchMedia at all, which is why the case above sees the closed default
         // and why this one has to supply the query itself.
         //
-        window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+        window.matchMedia = jest.fn(WIDE);
 
         try {
             await setup();
@@ -1645,7 +1659,7 @@ describe('the divider between a column and the graph', () => {
     }
 
     beforeEach(() => {
-        window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+        window.matchMedia = jest.fn(WIDE);
     });
 
     afterEach(() => {
@@ -1859,7 +1873,7 @@ describe('remembering how the page was arranged', () => {
     }
 
     beforeEach(() => {
-        window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+        window.matchMedia = jest.fn(WIDE);
     });
 
     afterEach(() => {
@@ -2044,7 +2058,7 @@ describe('remembering how the page was arranged', () => {
         expect(toggle('Build details').getAttribute('aria-expanded')).toBe('true');
 
         visit.unmount();
-        window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+        window.matchMedia = jest.fn(WIDE);
         await setup();
 
         expect(toggle('Build details').getAttribute('aria-expanded')).toBe('false');
@@ -2286,7 +2300,7 @@ describe('the two columns matching heights', () => {
 
     beforeEach(() => {
         observers = [];
-        window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+        window.matchMedia = jest.fn(WIDE);
         global.ResizeObserver = class {
             constructor(callback) {
                 this.callback = callback;
