@@ -23,8 +23,9 @@
  * graph turns, at the page's say (`turning`, which its pause button sets); each
  * node brightens and swells a little on a beat of its own; dots travel along
  * the links, more along a pinned node's; and nodes near the pointer drift
- * gently away from it. A faint field of dust far behind the graph turns slowly
- * on its own, so the space reads as a space rather than as a backdrop.
+ * gently away from it, and ease back once it has passed. A faint field of dust
+ * far behind the graph turns slowly on its own, so the space reads as a space
+ * rather than as a backdrop.
  *
  * With reduced motion asked for, none of that moves -- see `still` -- and the
  * graph is laid out before its first frame rather than drawn settling. The page
@@ -98,11 +99,14 @@ const LIT_WIDTH = 1;
 //
 // the dots that travel along the links: how many each carries at rest, how many
 // a pinned node's carry, how wide they are, and how much of their link they
-// cover in a frame
+// cover in a frame. On a pinned node's links they are twice as wide as the tube
+// they run along: as wide as it, and in its own color, they would run inside it
+// unseen.
 //
 const DOTS = 1;
 const DOTS_PINNED = 3;
 const DOT_WIDTH = 1.2;
+const DOT_WIDTH_PINNED = 2 * LIT_WIDTH;
 const DOT_SPEED = 0.004;
 
 //
@@ -117,11 +121,16 @@ const SELF_CURVE = 0.8;
 const TURN_SPEED = 0.6;
 
 //
-// how long the layout runs before the library stops it, and the camera's moves:
-// fitting the settled graph, with its padding in px, and flying to a node that
-// was clicked, to stop FLY_BACK short of it
+// how many frames the layout runs before the library stops it -- four seconds at
+// sixty a second -- and the camera's moves: fitting the settled graph, with its
+// padding in px, and flying to a node that was clicked, to stop FLY_BACK short
+// of it.
 //
-const COOLDOWN_MS = 4000;
+// Note: frames, not time. A tab opened in the background is given no frames,
+//       and a limit in time would run out there before the layout had taken a
+//       step, leaving every node where it started.
+//
+const COOLDOWN_TICKS = 240;
 const FIT_MS = 800;
 const FIT_PADDING = 80;
 const FLY_MS = 900;
@@ -138,14 +147,39 @@ const ALPHA_DECAY = 0.0228;
 const SETTLE_TICKS = Math.ceil(Math.log(ALPHA_MIN) / Math.log(1 - ALPHA_DECAY));
 
 //
+// how hard every node is drawn toward the middle of the scene -- see
+// pullToMiddle. Without it a type linked to nothing feels only the others
+// pushing it away, and drifts out for as long as the layout runs: on a day of
+// sixty types, eight of them out past 450 while the rest lay within 200 of the
+// middle, and a camera fitted to take those eight in drew the rest as specks.
+// This brings them in to the edge of the linked part, which it draws in by
+// about a third.
+//
+const PULL = 0.04;
+
+//
 // the pointer's push: how near a node must be on screen to feel it, in px, and
-// how hard it pushes one right beside it -- less with distance, to none at the
-// edge of its reach. Pushing reheats the layout, and REHEAT_MS is the least time
-// between two reheats while the pointer moves.
+// how hard it pushes one right beside it, in px a frame -- less with distance,
+// to none at the edge of its reach. A move of the pointer pushes for PUSH_MS: a
+// pointer still for longer than that is resting, and pushes nothing.
+//
+// Note: in px, on the canvas, so a push looks the same wherever the camera is.
+//       In the scene's units, the push on the nodes around a pinned one, with
+//       the camera flown up close, moved them five times as far on the canvas.
+//
+// While it pushes, the layout runs with its alpha drawn toward PUSH_ALPHA, low
+// enough that what is out of reach hardly moves; the library's own drag draws
+// it toward 0.3. And once the layout has been at rest -- its alpha under
+// REST_ALPHA -- every node is drawn back toward where it rested, by RETURN of
+// the way there a tick, so a node pushed aside eases back once the pointer has
+// passed, and the graph keeps its shape however long the pointer moves over it.
 //
 const PUSH_REACH = 110;
-const PUSH = 0.6;
-const REHEAT_MS = 400;
+const PUSH = 1.8;
+const PUSH_MS = 150;
+const PUSH_ALPHA = 0.03;
+const REST_ALPHA = 0.01;
+const RETURN = 0.01;
 
 //
 // the dust: how many points, in a shell from DUST_INNER out to DUST_INNER +
@@ -363,6 +397,36 @@ export function pulse(seconds, index) {
     return 0.5 + (0.5 * Math.sin((seconds * BEAT) + (index * BEAT_TURN)));
 }
 
+/**
+ * a force drawing every node toward the middle of the scene, on all three axes,
+ * as hard as `strength` times how far out it is: the 2D view's forceX and
+ * forceY, and the same again in depth.
+ *
+ * Note: a d3 force. The layout hands it the nodes it lays out, through
+ *       `initialize`, whenever they change, and calls it with its alpha every
+ *       tick -- so the pull fades as the layout comes to rest, as its own
+ *       forces do, and acts only on nodes the layout has placed.
+ */
+export function pullToMiddle(strength) {
+    let nodes = [];
+
+    const force = (alpha) => {
+        const k = strength * alpha;
+
+        nodes.forEach((node) => {
+            node.vx -= node.x * k;
+            node.vy -= node.y * k;
+            node.vz -= node.z * k;
+        });
+    };
+
+    force.initialize = (placed) => {
+        nodes = placed;
+    };
+
+    return force;
+}
+
 // a sphere's look for one frame: lit, at `beat` of its pulse, or dimmed
 function glow(sphere, lit, beat) {
     sphere.material.emissiveIntensity = lit ? GLOW + (GLOW_BEAT * beat) : DIM_GLOW;
@@ -482,7 +546,12 @@ export default function Graph3D({
     const spheres = useRef(new Map());
     const dust = useRef(null);
     const fitted = useRef(null);
+    const fitting = useRef(null);
+    const away = useRef(false);
+    const reported = useRef(null);
     const spotRef = useRef(null);
+    const rest = useRef(null);
+    const held = useRef({ hovered: null, pinned: null });
 
     const [still] = useState(reducedMotion);
     const [size, setSize] = useState(() => frameSize(null));
@@ -549,6 +618,12 @@ export default function Graph3D({
     // a dot is its link's color, at full strength
     const dotColor = useCallback((link) => originColor(link.origin, theme), [theme]);
 
+    // and wider along a pinned node's links -- see DOT_WIDTH_PINNED
+    const dotWidth = useCallback(
+        (link) => (pinnedNode && touches(link, pinnedNode.id) ? DOT_WIDTH_PINNED : DOT_WIDTH),
+        [pinnedNode]
+    );
+
     // see the note on makeSphere above
     const makeSphere = useCallback((node) => {
         const color = paint.current(node);
@@ -577,6 +652,15 @@ export default function Graph3D({
     // Note: the library calls this from a frame of its own, which can land
     //       after the view has gone and the ref with it.
     //
+    // Note: fitted a frame later, and to where the spheres are now. The library
+    //       says the layout has come to rest before it moves the spheres to
+    //       where the layout put them, and a camera fits the spheres where three
+    //       last worked out they were, which it does only as it draws them -- so
+    //       fitted at once, or before they are drawn there, it would fit a graph
+    //       still gathered at the middle, where every sphere is made. Under
+    //       reduced motion that is the first frame, and the reader would open
+    //       inside the graph.
+    //
     const fit = useCallback(() => {
         const fg = fgRef.current;
 
@@ -585,10 +669,37 @@ export default function Graph3D({
         }
 
         fitted.current = graph;
-        fg.zoomToFit(still ? 0 : FIT_MS, FIT_PADDING);
+        cancelAnimationFrame(fitting.current);
+        fitting.current = requestAnimationFrame(() => {
+            fitting.current = null;
+            fg.scene().updateMatrixWorld(true);
+            fg.zoomToFit(still ? 0 : FIT_MS, FIT_PADDING);
+        });
     }, [graph, still]);
 
-    const hover = useCallback((node) => setHovered(node), []);
+    //
+    // the reader has taken the camera -- turned the graph, zoomed it, dragged a
+    // node or clicked one to fly to it -- so the fit the layout would make when
+    // it came to rest is not made, nor one already waiting for its frame: either
+    // would take the camera back from them. `fitted` holds the graph the camera
+    // is no longer the layout's to move for.
+    //
+    const holdCamera = useCallback(() => {
+        fitted.current = graph;
+        cancelAnimationFrame(fitting.current);
+        fitting.current = null;
+    }, [graph]);
+
+    //
+    // the node under the pointer, from the library -- unless the pointer has
+    // left the canvas, where the library would go on finding nodes under the
+    // last spot it saw it. What it last found is kept either way, in
+    // `reported`, for the pointer's return. See the pointer's effect below.
+    //
+    const hover = useCallback((node) => {
+        reported.current = node;
+        setHovered(away.current ? null : node);
+    }, []);
 
     //
     // a click on a node pins it, and flies the camera to it -- to a point
@@ -606,6 +717,7 @@ export default function Graph3D({
         }
 
         setPinned(node);
+        holdCamera();
 
         const fg = fgRef.current;
 
@@ -620,7 +732,7 @@ export default function Graph3D({
             { x: node.x, y: node.y, z: node.z },
             still ? 0 : FLY_MS
         );
-    }, [pinnedNode, still]);
+    }, [pinnedNode, still, holdCamera]);
 
     //
     // a click on empty space is the page's 'never mind', as in the 2D view: it
@@ -641,6 +753,16 @@ export default function Graph3D({
             onClear();
         }
     }, [onClear]);
+
+    //
+    // a node the reader drags is not drawn back to where it was, and the layout
+    // settles around where it is put: the places the pointer's push draws nodes
+    // back to are let go of, and kept again from where they come to rest. See
+    // the push's effect below.
+    //
+    const dragged = useCallback(() => {
+        rest.current = null;
+    }, []);
 
     //
     // where the node the card describes is on the canvas, kept for the card: the
@@ -718,6 +840,21 @@ export default function Graph3D({
     useLayoutEffect(() => {
         follow(fgRef.current);
     }, [follow]);
+
+    // the nodes the pointer's push leaves alone, for its force to read
+    useLayoutEffect(() => {
+        held.current = { hovered: hoveredNode, pinned: pinnedNode };
+    }, [hoveredNode, pinnedNode]);
+
+    //
+    // the pull toward the middle -- see PULL -- handed to the layout as the view
+    // mounts, before the layout has taken a step: the library lays a still
+    // graph out in full before its first frame. The layout hands it each new
+    // graph's nodes itself, and lets go of it with the view.
+    //
+    useLayoutEffect(() => {
+        fgRef.current.d3Force('middle', pullToMiddle(PULL));
+    }, []);
 
     // the dust, made in the theme's gray and kept in it by the effect below
     useEffect(() => {
@@ -809,17 +946,103 @@ export default function Graph3D({
     }, [graph, light, still, follow]);
 
     //
+    // a fit still waiting for its frame is for a graph no longer drawn, or a view
+    // gone -- unless it is the next graph's. The library can lay a new graph out
+    // and stop before this is let go of, and `fitted` then holds the new one.
+    //
+    useEffect(() => () => {
+        if (fitted.current === graph) {
+            cancelAnimationFrame(fitting.current);
+            fitting.current = null;
+        }
+    }, [graph]);
+
+    //
+    // the reader's hand on the canvas.
+    //
+    // The library looks for the node under the pointer at the spot it last saw
+    // it, every few frames, and never hears that the pointer has left -- so with
+    // the graph turning, nodes passing under that spot would go on showing their
+    // cards with nobody pointing. A pointer that leaves lets go of the node it
+    // was on, and what the library finds is not listened to until it is back.
+    //
+    // Back, it is shown what the library last found. The library speaks only
+    // when the node under the pointer changes, so a pointer that comes back onto
+    // the node it left from would otherwise get no card; and one that comes back
+    // elsewhere is told what is there within a few frames.
+    //
+    // A drag -- turning the graph, or dragging a node -- and the wheel take the
+    // camera. See holdCamera.
+    //
+    useEffect(() => {
+        const frame = frameRef.current;
+
+        const move = (event) => {
+            if (away.current) {
+                away.current = false;
+                setHovered(reported.current);
+            }
+
+            if (event.buttons !== 0) {
+                holdCamera();
+            }
+        };
+
+        const leave = () => {
+            away.current = true;
+            setHovered(null);
+        };
+
+        frame.addEventListener('pointermove', move);
+        frame.addEventListener('pointerleave', leave);
+        frame.addEventListener('wheel', holdCamera, { passive: true });
+
+        return () => {
+            frame.removeEventListener('pointermove', move);
+            frame.removeEventListener('pointerleave', leave);
+            frame.removeEventListener('wheel', holdCamera);
+        };
+    }, [holdCamera]);
+
+    //
     // nodes near the pointer drift away from it: a force of the layout's own,
     // pushing each node within PUSH_REACH px of the pointer on screen straight
     // away from it, across the screen -- along the camera's right and up, so the
     // push is the same whichever way the graph has turned.
     //
-    // Nothing is pushed while the pointer holds anything down -- a node being
-    // dragged, or the graph being turned -- or once it leaves the canvas.
+    // It pushes only while the pointer moves, and only once the camera is
+    // fitted to the graph or the reader has taken it -- see `fitted` -- since
+    // until then the layout is still settling. It never pushes the node pointed
+    // at, the pinned one, or one the pointer is over and the library has not
+    // yet said so: a pointer resting on a node keeps it, and the card with it,
+    // and a click there lands on it. Nothing is pushed while the pointer holds
+    // anything down -- a node being dragged, or the graph being turned -- or
+    // once it leaves the canvas.
     //
-    // Note: the layout comes to rest a few seconds after it starts, and a force
-    //       on a layout at rest moves nothing. So the pointer moving warms it
-    //       again, at most once every REHEAT_MS.
+    // Note: a force on a layout at rest moves nothing. So a move that finds a
+    //       node in its reach draws the layout's alpha toward PUSH_ALPHA, as
+    //       the library's drag draws it toward 0.3, and starts the layout's
+    //       countdown again; PUSH_MS after the last such move, or as the
+    //       pointer leaves, alpha is let fall back, and the layout stops
+    //       COOLDOWN_TICKS after that move. Never alpha 1, which lays the whole
+    //       graph out afresh: one reheat moved the median node 33 units.
+    //
+    // Note: where each node rests is kept as the first push begins, once the
+    //       layout has been at rest, and from then on every node is drawn back
+    //       toward it -- see RETURN -- and the node pointed at and the pinned
+    //       one are held where they are. A node the reader drags lets go of
+    //       them all -- see `dragged` -- and they are kept again once the
+    //       layout has settled.
+    //
+    // Note: held in place, not only stopped. The layout keeps the graph's
+    //       middle where it is by moving every node, so a node only stopped
+    //       moves as the push moves the rest: a pinned node, with the pointer
+    //       circling it for three seconds, went 90 px off the middle of the
+    //       canvas, where the camera had flown it.
+    //
+    // Note: the library's own layout is found in the scene, where it is a
+    //       three.js object among the others. It is put there a moment after
+    //       the view mounts, so it is looked for only when it is needed.
     //
     useEffect(() => {
         if (still) {
@@ -831,38 +1054,121 @@ export default function Graph3D({
         const right = new Vector3();
         const up = new Vector3();
         let pointer = null;
-        let reheated = -Infinity;
+        let pushedAt = -Infinity;
+        let holding = false;
+        let alphaNow = 1;
 
-        fg.d3Force('pointer', () => {
-            if (!pointer) {
-                return;
-            }
+        // where the node pointed at and the pinned one are held -- see below
+        const stays = new Map();
 
+        rest.current = null;
+
+        const layout = () => fg.scene().children.find((object) => typeof object.d3AlphaTarget === 'function');
+
+        // the camera's right and up, in the scene
+        const aim = () => {
             const camera = fg.camera();
 
             right.setFromMatrixColumn(camera.matrixWorld, 0);
             up.setFromMatrixColumn(camera.matrixWorld, 1);
+        };
+
+        //
+        // where `node` is from the pointer on the canvas, as `dx`, `dy` and
+        // `away`, in px, and how many px of the canvas a unit of the scene is
+        // where it stands, as `scale` -- or null for a node out of reach,
+        // pointed at, pinned, or under the pointer: within its sphere's radius
+        // on the canvas, at the height of its beat
+        //
+        const reach = (node) => {
+            if (node === held.current.hovered || node === held.current.pinned) {
+                return null;
+            }
+
+            const at = fg.graph2ScreenCoords(node.x, node.y, node.z);
+            const dx = at.x - pointer.x;
+            const dy = at.y - pointer.y;
+            const away = Math.hypot(dx, dy);
+
+            if (away > PUSH_REACH) {
+                return null;
+            }
+
+            const r = sphereRadius(node.count) * (1 + SWELL);
+            const rim = fg.graph2ScreenCoords(node.x + (right.x * r), node.y + (right.y * r), node.z + (right.z * r));
+            const size = Math.hypot(rim.x - at.x, rim.y - at.y);
+
+            return away > size ? { dx: dx, dy: dy, away: away, scale: size / r } : null;
+        };
+
+        // the layout's alpha let fall back after a push
+        const letUp = () => {
+            if (holding) {
+                holding = false;
+                layout().d3AlphaTarget(0);
+            }
+        };
+
+        fg.d3Force('pointer', (alpha) => {
+            const homes = rest.current;
+            const { hovered, pinned } = held.current;
+            const pushing = pointer !== null && performance.now() - pushedAt <= PUSH_MS;
+
+            alphaNow = alpha;
+
+            if (pushing) {
+                aim();
+            } else {
+                letUp();
+            }
+
+            stays.forEach((stay, node) => {
+                if (!homes || (node !== hovered && node !== pinned)) {
+                    stays.delete(node);
+                }
+            });
 
             graph.nodes.forEach((node) => {
-                if (node.x === undefined) {
+                if (homes && (node === hovered || node === pinned)) {
+                    if (!stays.has(node)) {
+                        stays.set(node, { x: node.x, y: node.y, z: node.z });
+                    }
+
+                    const stay = stays.get(node);
+
+                    node.x = stay.x;
+                    node.y = stay.y;
+                    node.z = stay.z;
+                    node.vx = 0;
+                    node.vy = 0;
+                    node.vz = 0;
                     return;
                 }
 
-                const at = fg.graph2ScreenCoords(node.x, node.y, node.z);
-                const dx = at.x - pointer.x;
-                const dy = at.y - pointer.y;
-                const away = Math.hypot(dx, dy);
+                if (homes) {
+                    const home = homes.get(node);
 
-                if (away > PUSH_REACH || away < 0.001) {
+                    node.vx += (home.x - node.x) * RETURN;
+                    node.vy += (home.y - node.y) * RETURN;
+                    node.vz += (home.z - node.z) * RETURN;
+                }
+
+                const near = pushing ? reach(node) : null;
+
+                if (!near) {
                     return;
                 }
 
-                // the screen's y runs down the canvas, and the camera's up runs up it
-                const k = (PUSH * (1 - (away / PUSH_REACH))) / away;
+                //
+                // PUSH is in px, and the scene's units are as many px as `scale`
+                // where the node stands. The screen's y runs down the canvas, and
+                // the camera's up runs up it.
+                //
+                const k = (PUSH * (1 - (near.away / PUSH_REACH))) / (near.away * near.scale);
 
-                node.vx += ((right.x * dx) - (up.x * dy)) * k;
-                node.vy += ((right.y * dx) - (up.y * dy)) * k;
-                node.vz += ((right.z * dx) - (up.z * dy)) * k;
+                node.vx += ((right.x * near.dx) - (up.x * near.dy)) * k;
+                node.vy += ((right.y * near.dx) - (up.y * near.dy)) * k;
+                node.vz += ((right.z * near.dx) - (up.z * near.dy)) * k;
             });
         });
 
@@ -873,18 +1179,31 @@ export default function Graph3D({
             }
 
             const box = frame.getBoundingClientRect();
-            const now = performance.now();
 
             pointer = { x: event.clientX - box.left, y: event.clientY - box.top };
 
-            if (now - reheated > REHEAT_MS) {
-                reheated = now;
-                fg.d3ReheatSimulation();
+            if (fitted.current !== graph) {
+                return;
             }
+
+            aim();
+
+            if (!graph.nodes.some(reach)) {
+                return;
+            }
+
+            if (!rest.current && alphaNow < REST_ALPHA) {
+                rest.current = new Map(graph.nodes.map((node) => [node, { x: node.x, y: node.y, z: node.z }]));
+            }
+
+            pushedAt = performance.now();
+            holding = true;
+            layout().d3AlphaTarget(PUSH_ALPHA).resetCountdown();
         };
 
         const leave = () => {
             pointer = null;
+            letUp();
         };
 
         frame.addEventListener('pointermove', move);
@@ -894,6 +1213,7 @@ export default function Graph3D({
             frame.removeEventListener('pointermove', move);
             frame.removeEventListener('pointerleave', leave);
             fg.d3Force('pointer', null);
+            letUp();
         };
     }, [graph, still]);
 
@@ -973,14 +1293,15 @@ export default function Graph3D({
                 linkCurvature={curvature}
                 linkDirectionalParticles={linkDots}
                 linkDirectionalParticleColor={dotColor}
-                linkDirectionalParticleWidth={DOT_WIDTH}
+                linkDirectionalParticleWidth={dotWidth}
                 linkDirectionalParticleSpeed={DOT_SPEED}
                 warmupTicks={still ? SETTLE_TICKS : 0}
-                cooldownTicks={still ? 0 : Infinity}
-                cooldownTime={COOLDOWN_MS}
+                cooldownTicks={still ? 0 : COOLDOWN_TICKS}
+                cooldownTime={Infinity}
                 onEngineStop={fit}
                 onNodeHover={hover}
                 onNodeClick={pin}
+                onNodeDrag={dragged}
                 onBackgroundClick={letGo}
                 onLinkClick={letGo}
             />
@@ -1027,18 +1348,23 @@ export {
     DOTS,
     DOTS_PINNED,
     DOT_WIDTH,
+    DOT_WIDTH_PINNED,
     DOT_SPEED,
     SELF_CURVE,
     TURN_SPEED,
-    COOLDOWN_MS,
+    COOLDOWN_TICKS,
     FIT_MS,
     FIT_PADDING,
     FLY_MS,
     FLY_BACK,
     SETTLE_TICKS,
+    PULL,
     PUSH_REACH,
     PUSH,
-    REHEAT_MS,
+    PUSH_MS,
+    PUSH_ALPHA,
+    REST_ALPHA,
+    RETURN,
     DUST_COUNT,
     DUST_INNER,
     DUST_DEPTH,
