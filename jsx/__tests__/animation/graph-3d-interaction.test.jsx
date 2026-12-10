@@ -535,24 +535,36 @@ describe('the pointer leaving the canvas', () => {
     });
 
     //
-    // back, the pointer is shown what the library last found, which is what the
-    // library holds as under it -- and the library tells within a few frames if
-    // what is there is something else, or nothing.
+    // the node the library last found is under the spot the pointer left, not
+    // under the pointer, so coming back anywhere else names nothing until the
+    // library finds what is there.
     //
-    it('names what the library last found as the pointer comes back, until it finds otherwise', () => {
+    it('names nothing for coming back off the node it left, until the library finds one', () => {
         const { graph } = setUp();
 
         pointAt(graph, 'bls_B');
         leave();
         moveTo();
 
-        expect(cardName()).toBe('B');
-        expect(frame().style.cursor).toBe('pointer');
-
-        pointAt(graph, null);
-
         expect(card()).toBeNull();
         expect(frame().style.cursor).toBe('');
+
+        pointAt(graph, 'sec_D');
+
+        expect(cardName()).toBe('D');
+    });
+
+    it('names nothing for coming back onto the node with a button held, as in a drag', () => {
+        const { graph } = setUp();
+
+        pointAt(graph, 'bls_B');
+        leave();
+        pointAt(graph, 'sec_C');
+        act(() => {
+            frame().dispatchEvent(new MouseEvent('pointermove', { clientX: 762, clientY: 360, buttons: 1 }));
+        });
+
+        expect(card()).toBeNull();
     });
 
     //
