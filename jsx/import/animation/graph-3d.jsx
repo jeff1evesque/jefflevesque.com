@@ -218,11 +218,10 @@ const STILL_PX = 0.5;
 //
 // how far off a node's edge the pointer can be and keep the node's card, in px
 // -- the edge as onSphere measures it. The library finds the node under the
-// pointer against its sphere as drawn, and each sphere swells and shrinks on
-// its beat, so its edge moves in and out under a still pointer: a pointer
-// resting there was on the node and off it by turns, and its card came and
-// went about every 150 ms. Measured, the pointer was 6.4 to 6.8 px from the
-// node's middle, against a radius of 6.1 to 6.6 px. See hover.
+// pointer against its sphere as drawn, every few frames, and a pointer resting
+// by a node's edge was on the node and off it by turns: its card came and went
+// about every 150 ms. Measured, the resting pointer was 6.4 to 6.8 px from the
+// node's middle, against an edge 6.1 to 6.6 px out. See hover.
 //
 const EDGE_SLACK = 3;
 
@@ -750,14 +749,16 @@ export default function Graph3D({
     //
     // A node's card stays while the pointer is just off the node, though the
     // library has said it left: no more than EDGE_SLACK px past its edge, where
-    // a node swelling on its beat comes and goes under a still pointer. The
+    // the library finds a node and loses it by turns under a still pointer. The
     // frames take the card away once the pointer is clear of that, whether the
     // pointer moved or the node did -- see below. Another node takes the card
     // at once.
     //
     // So does a drag, turning the graph or dragging a node: the card stays only
-    // while no button is held. The library says the pointer left as every drag
-    // starts, wherever the pointer is, and says nothing more until it ends.
+    // while the pointer has moved with no button held. The library says the
+    // pointer left as every drag starts, wherever the pointer is, and says
+    // nothing more until it ends. A button pressed with no move yet is a click
+    // on its way, not a drag, and keeps the card.
     //
     const hover = useCallback((node) => {
         const shown = held.current.hovered;
@@ -978,7 +979,7 @@ export default function Graph3D({
 
     //
     // the graph turns while the page says so -- and holds still while a node is
-    // pointed at, so the node stays under the pointer and its card with it. A
+    // pointed at, so the node stays where the pointer is and its card with it. A
     // node a few px across, carried a few px a second, would slip out from under
     // a resting pointer within a second.
     //
@@ -1003,8 +1004,16 @@ export default function Graph3D({
     // card's place. A card kept for a pointer just off its node goes once the
     // pointer is clear of the node's edge, however it got clear: the pointer
     // moved, or the node did, as the wheel zooms or the layout runs. It goes as
-    // well on the first frame a button is held: the library has said the
-    // pointer left already, and has nothing to say as a drag starts. See hover.
+    // well on the first frame after the pointer moves with a button held: the
+    // library has said the pointer left already, and has nothing to say as a
+    // drag starts. See hover.
+    //
+    // Only while the library has found nothing under the pointer. Once it has
+    // found a node, the same one or another, that node's card is on its way:
+    // the library looks from a frame of its own, which runs before this one,
+    // and this frame still reads the node shown before -- measured against
+    // it, the card on its way would be taken back, and the library would not
+    // speak again until the pointer left the node it found.
     //
     useEffect(() => {
         const fg = fgRef.current;
@@ -1026,7 +1035,7 @@ export default function Graph3D({
                 dust.current.rotation.y = seconds * DUST_TURN;
             }
 
-            if (shown && shown !== reported.current && !nearEdge(shown)) {
+            if (shown && !reported.current && !nearEdge(shown)) {
                 setHovered(null);
             }
 
