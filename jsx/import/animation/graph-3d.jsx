@@ -167,6 +167,11 @@ const PULL = 0.04;
 //       In the scene's units, the push on the nodes around a pinned one, with
 //       the camera flown up close, moved them five times as far on the canvas.
 //
+// Note: gently. A push is added to a node's speed every frame, and the layout
+//       keeps 0.6 of its speed a frame, so a node beside the pointer goes at
+//       half as much again as PUSH a frame. At 1.8 that was 160 px a second,
+//       and a pointer moving in slowly on a node never reached it.
+//
 // While it pushes, the layout runs with its alpha drawn toward PUSH_ALPHA, low
 // enough that what is out of reach hardly moves; the library's own drag draws
 // it toward 0.3. And once the layout has been at rest -- its alpha under
@@ -175,7 +180,7 @@ const PULL = 0.04;
 // passed, and the graph keeps its shape however long the pointer moves over it.
 //
 const PUSH_REACH = 110;
-const PUSH = 1.8;
+const PUSH = 0.6;
 const PUSH_MS = 150;
 const PUSH_ALPHA = 0.03;
 const REST_ALPHA = 0.01;
@@ -470,6 +475,20 @@ function dustColor(theme) {
 // how far a link bends: only a link from a type to itself does
 function curvature(link) {
     return endId(link.source) === endId(link.target) ? SELF_CURVE : 0;
+}
+
+//
+// whether a pointer at `x` and `y` on the canvas is on `node`'s sphere as it is
+// drawn there: within its radius, at the height of its beat, of its middle. The
+// camera's right is the way across the canvas that radius is measured.
+//
+function onSphere(fg, node, x, y) {
+    const right = new Vector3().setFromMatrixColumn(fg.camera().matrixWorld, 0);
+    const r = sphereRadius(node.count) * (1 + SWELL);
+    const at = fg.graph2ScreenCoords(node.x, node.y, node.z);
+    const rim = fg.graph2ScreenCoords(node.x + (right.x * r), node.y + (right.y * r), node.z + (right.z * r));
+
+    return Math.hypot(x - at.x, y - at.y) <= Math.hypot(rim.x - at.x, rim.y - at.y);
 }
 
 // let go of what an object holds on the graphics card
@@ -972,10 +991,12 @@ export default function Graph3D({
     // cards with nobody pointing. A pointer that leaves lets go of the node it
     // was on, and what the library finds is not listened to until it is back.
     //
-    // Back, it is shown what the library last found. The library speaks only
-    // when the node under the pointer changes, so a pointer that comes back onto
-    // the node it left from would otherwise get no card; and one that comes back
-    // elsewhere is told what is there within a few frames.
+    // Back on the node the library last found, it is shown that node: the
+    // library speaks only when the node under the pointer changes, so a pointer
+    // that comes back onto the node it left from would otherwise get no card.
+    // Back anywhere else, or holding a button down, it is shown nothing until
+    // the library finds what is there -- the node the library last found is
+    // under the spot the pointer left, not under the pointer.
     //
     // A drag -- turning the graph, or dragging a node -- and the wheel take the
     // camera. See holdCamera.
@@ -985,8 +1006,14 @@ export default function Graph3D({
 
         const move = (event) => {
             if (away.current) {
+                const node = reported.current;
+                const box = frame.getBoundingClientRect();
+
                 away.current = false;
-                setHovered(reported.current);
+                setHovered(node && event.buttons === 0
+                    && onSphere(fgRef.current, node, event.clientX - box.left, event.clientY - box.top)
+                    ? node
+                    : null);
             }
 
             if (event.buttons !== 0) {
@@ -1228,7 +1255,18 @@ export default function Graph3D({
                 return;
             }
 
-            if (!rest.current && alphaNow < REST_ALPHA) {
+            //
+            // nothing is pushed until where each node rests is kept, once the
+            // layout has been at rest. Pushed before then -- just after a node
+            // was dragged, say -- nothing would draw the nodes back, and the
+            // shape the pointer pushed them into would be kept as where they
+            // rest.
+            //
+            if (!rest.current) {
+                if (alphaNow >= REST_ALPHA) {
+                    return;
+                }
+
                 rest.current = new Map(graph.nodes.map((node) => [node, { x: node.x, y: node.y, z: node.z }]));
             }
 
