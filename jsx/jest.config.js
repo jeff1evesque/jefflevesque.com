@@ -60,8 +60,21 @@ module.exports = {
     // file behind. Mapping it to a committed stub is what makes the suite
     // hermetic rather than dependent on build state.
     //
+    // react-force-graph-3d and three, which the graph pages' 3D view draws with
+    // (#354), are stood in for as well. Both ship ES modules only -- three's
+    // CommonJS entry is itself a require() of its ES module build -- and jest
+    // loads what is under node_modules as CommonJS, so any suite reaching the
+    // 3D view fails to load with:
+    //
+    //     SyntaxError: Cannot use import statement outside a module
+    //
+    // jsdom has no WebGL for either to draw with anyway. Each stand-in says what
+    // it does in place of the real one.
+    //
     'moduleNameMapper': {
         '^.*/is_local\\.js$': "<rootDir>/__stubs__/is_local.js",
+        '^react-force-graph-3d$': "<rootDir>/__stubs__/react-force-graph-3d.jsx",
+        '^three$': "<rootDir>/__stubs__/three.js",
     },
     //
     // setup.js installs the storage shims and the console trap; jest-dom adds
