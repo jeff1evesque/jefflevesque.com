@@ -23,6 +23,8 @@
  *   - a change of theme or palette: the same spheres and dust painted again,
  *     nothing made again, and the layout left where it is
  *   - what the canvas says it is, for assistive technology
+ *   - the pull toward the middle the layout is handed, which keeps a type
+ *     linked to nothing from drifting out, and with it the camera's fit
  *
  * The library and three.js are stood in for -- see __stubs__/ -- since jest can
  * load neither and jsdom has no WebGL, so what is read here is what the view
@@ -38,6 +40,7 @@ import Graph3D, {
     buildGraph,
     neighborsOf,
     dustCloud,
+    pullToMiddle,
     RADIUS,
     SPHERE_WIDTH_SEGMENTS,
     SPHERE_HEIGHT_SEGMENTS,
@@ -45,6 +48,8 @@ import Graph3D, {
     DOT_WIDTH,
     DOT_SPEED,
     SELF_CURVE,
+    SETTLE_TICKS,
+    PULL,
     DUST_COUNT,
     DUST_INNER,
     DUST_DEPTH,
@@ -153,8 +158,11 @@ const linkOf = (graph, origin) => graph.props.graphData.links
     .find((link) => link.origin === origin && link.source !== link.target);
 const loopOf = (graph) => graph.props.graphData.links.find((link) => link.source === link.target);
 
-// the dust: the one object the view adds to the scene
-const dustOf = (graph) => graph.scene.children[0];
+//
+// the dust: the one object the view adds to the scene, which holds the
+// library's own layout from the moment it mounts
+//
+const dustOf = (graph) => graph.scene.children.find((child) => child !== graph.layout);
 
 // a point of the dust's field, and how far each point is from the middle
 const pointOf = (field, at) => [field[at * 3], field[(at * 3) + 1], field[(at * 3) + 2]];
@@ -520,10 +528,17 @@ describe('the links', () => {
         });
     });
 
-    it('carry dots of the view\'s own width and speed', () => {
+    it('carry dots of the view\'s own width and speed, every link alike with nothing pinned', () => {
+        //
+        // a pinned node's links carry wider dots -- see the interaction suite
+        //
         const { graph } = draw();
+        const { links } = graph.props.graphData;
 
-        expect(graph.props.linkDirectionalParticleWidth).toBe(DOT_WIDTH);
+        expect(links).toHaveLength(4);
+        links.forEach((link) => {
+            expect(graph.props.linkDirectionalParticleWidth(link)).toBe(DOT_WIDTH);
+        });
         expect(graph.props.linkDirectionalParticleSpeed).toBe(DOT_SPEED);
     });
 
@@ -665,7 +680,9 @@ describe('the dust behind the graph', () => {
         const dust = dustOf(graph);
         const position = dust.geometry.getAttribute('position');
 
-        expect(graph.scene.children).toHaveLength(1);
+        expect(graph.scene.children).toHaveLength(2);
+        expect(graph.scene.children).toContain(graph.layout);
+        expect(graph.scene.add).toHaveBeenCalledTimes(1);
         expect(graph.scene.add).toHaveBeenCalledWith(dust);
         expect(dust.type).toBe('Points');
         expect(position.itemSize).toBe(3);
@@ -713,7 +730,9 @@ describe('a change of theme or palette', () => {
             expect(graph.objects.get(node)).toBe(sphere);
             expect(sphere.material).toBe(held.materials.get(node));
         });
-        expect(graph.scene.children).toEqual([held.dust]);
+        expect(graph.scene.children).toHaveLength(2);
+        expect(graph.scene.children).toContain(graph.layout);
+        expect(dustOf(graph)).toBe(held.dust);
         expect(graph.methods.d3ReheatSimulation).not.toHaveBeenCalled();
     }
 
@@ -825,5 +844,160 @@ describe('what the canvas says it is', () => {
 
         expect(canvas().getAttribute('role')).toBe('img');
         expect(canvas().getAttribute('aria-label')).toBe('Knowledge graph of 9 node types');
+    });
+});
+
+//
+// without it, a type linked to nothing feels only the others pushing it away,
+// and drifts out for as long as the layout runs -- and a camera fitted to take
+// it in draws the rest of the graph as specks
+//
+describe('the pull toward the middle', () => {
+    // each node placed somewhere apart from the middle, and standing still
+    function place(nodes) {
+        nodes.forEach((node, at) => {
+            Object.assign(node, { x: 10 * (at + 1), y: -20 * (at + 1), z: 5 * (at + 1), vx: 0, vy: 0, vz: 0 });
+        });
+    }
+
+    // every node's velocity, after the pull of one step at PULL and full alpha
+    function expectPulled(nodes) {
+        nodes.forEach((node) => {
+            expect(node.vx).toBeCloseTo(-node.x * PULL, 10);
+            expect(node.vy).toBeCloseTo(-node.y * PULL, 10);
+            expect(node.vz).toBeCloseTo(-node.z * PULL, 10);
+        });
+    }
+
+    const registered = (graph) => graph.methods.d3Force.mock.calls.filter(([name]) => name === 'middle');
+
+    describe('pullToMiddle', () => {
+        it('draws each node toward the middle on all three axes, by how far out it is times its strength and the alpha', () => {
+            const nodes = [
+                { x: 8, y: -16, z: 32, vx: 1, vy: 2, vz: 3 },
+                { x: -4, y: 4, z: -8, vx: 0, vy: 0, vz: 0 },
+            ];
+            const force = pullToMiddle(0.5);
+
+            force.initialize(nodes);
+            force(0.25);
+
+            //
+            // an eighth of each node's distance out, taken off its velocity,
+            // and its place left to the layout
+            //
+            expect(nodes).toEqual([
+                { x: 8, y: -16, z: 32, vx: 0, vy: 4, vz: -1 },
+                { x: -4, y: 4, z: -8, vx: 0.5, vy: -0.5, vz: 1 },
+            ]);
+        });
+
+        it('pulls in step with the layout\'s alpha, and not at all at rest', () => {
+            const pulled = (alpha) => {
+                const node = { x: 8, y: -16, z: 32, vx: 0, vy: 0, vz: 0 };
+                const force = pullToMiddle(0.5);
+
+                force.initialize([node]);
+                force(alpha);
+
+                return [node.vx, node.vy, node.vz];
+            };
+
+            expect(pulled(1)).toEqual([-4, 8, -16]);
+            expect(pulled(0.5)).toEqual([-2, 4, -8]);
+            expect(pulled(0)).toEqual([0, 0, 0]);
+        });
+
+        it('holds no nodes before the layout hands it some, and runs on none', () => {
+            const force = pullToMiddle(PULL);
+
+            expect(() => force(1)).not.toThrow();
+        });
+
+        it('pulls only the nodes it was handed last', () => {
+            const was = [{ x: 8, y: 8, z: 8, vx: 0, vy: 0, vz: 0 }];
+            const now = [{ x: 8, y: 8, z: 8, vx: 0, vy: 0, vz: 0 }];
+            const force = pullToMiddle(0.5);
+
+            force.initialize(was);
+            force.initialize(now);
+            force(1);
+
+            expect([was[0].vx, was[0].vy, was[0].vz]).toEqual([0, 0, 0]);
+            expect([now[0].vx, now[0].vy, now[0].vz]).toEqual([-4, -4, -4]);
+        });
+    });
+
+    it('is handed to the layout once, as the view mounts, at PULL', () => {
+        const { graph, rerender } = draw();
+        const force = graph.forces.get('middle');
+
+        expect(registered(graph)).toHaveLength(1);
+        expect(registered(graph)[0][1]).toBe(force);
+
+        place(graph.props.graphData.nodes);
+        force(1);
+
+        expectPulled(graph.props.graphData.nodes);
+
+        //
+        // the layout keeps it: neither new data nor a change of theme hands it
+        // over again
+        //
+        rerender(<Graph3D data={flipped} theme='dark' />);
+
+        expect(registered(graph)).toHaveLength(1);
+        expect(graph.forces.get('middle')).toBe(force);
+    });
+
+    it('pulls a new build\'s nodes, and none of the last one\'s', () => {
+        const { graph, rerender } = draw();
+        const force = graph.forces.get('middle');
+        const initialize = jest.spyOn(force, 'initialize');
+        const was = graph.props.graphData.nodes;
+
+        rerender(<Graph3D data={flipped} />);
+
+        const now = graph.props.graphData.nodes;
+
+        expect(now).not.toBe(was);
+        expect(initialize).toHaveBeenLastCalledWith(now);
+
+        place(was);
+        place(now);
+        force(1);
+
+        was.forEach((node) => expect([node.vx, node.vy, node.vz]).toEqual([0, 0, 0]));
+        expectPulled(now);
+    });
+
+    describe('with reduced motion asked for', () => {
+        const real = window.matchMedia;
+
+        beforeEach(() => {
+            window.matchMedia = (query) => ({ matches: query === '(prefers-reduced-motion: reduce)' });
+        });
+
+        afterEach(() => {
+            window.matchMedia = real;
+        });
+
+        it('is handed to the layout all the same, for the warm-up a still graph is laid out in', () => {
+            //
+            // the library lays a still graph out in full before its first
+            // frame, and the pull has to be there for every step of it
+            //
+            const { graph } = draw();
+            const force = graph.forces.get('middle');
+
+            expect(graph.props.warmupTicks).toBe(SETTLE_TICKS);
+            expect(registered(graph)).toHaveLength(1);
+            expect(registered(graph)[0][1]).toBe(force);
+
+            place(graph.props.graphData.nodes);
+            force(1);
+
+            expectPulled(graph.props.graphData.nodes);
+        });
     });
 });
