@@ -12,7 +12,7 @@
  *       series' color is a name some readers cannot read.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import PropTypes from 'prop-types';
 import { Link } from 'react-router-dom';
 import Tooltip from '@mui/material/Tooltip';
@@ -36,6 +36,7 @@ import {
     statusLabel,
 } from './scores.js';
 import { readLayout, writeLayout } from '../../general/layout-preference.js';
+import { isPhone, usePhone } from '../../general/phone.js';
 import InfoNote from '../../general/info-note.jsx';
 
 //
@@ -378,43 +379,6 @@ Legend.propTypes = {
  */
 export function axisNote(score) {
     return scoreOf(score).lower ? 'Lower is better, so the smallest numbers are at the top.' : 'Higher is better.';
-}
-
-//
-// the width the model pages lay out for a phone at -- see '_model.scss'
-//
-const PHONE = '(max-width: 767.98px)';
-
-/**
- * whether the page is laid out for a phone now. Guarded, as stream.jsx's and
- * graph.jsx's readings of the width are: jsdom has no matchMedia, and reads as
- * a wide screen.
- */
-export function isPhone() {
-    return typeof window.matchMedia === 'function' && window.matchMedia(PHONE).matches;
-}
-
-/**
- * whether the page is laid out for a phone, followed as the window turns or is
- * resized past the width.
- */
-export function usePhone() {
-    const [phone, setPhone] = useState(isPhone);
-
-    useEffect(() => {
-        if (typeof window.matchMedia !== 'function') {
-            return undefined;
-        }
-
-        const query = window.matchMedia(PHONE);
-        const change = (event) => setPhone(event.matches);
-
-        query.addEventListener('change', change);
-
-        return () => query.removeEventListener('change', change);
-    }, []);
-
-    return phone;
 }
 
 /**

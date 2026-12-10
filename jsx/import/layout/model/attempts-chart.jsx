@@ -80,7 +80,8 @@ import {
 import { ThemeModeContext } from '../../general/theme-mode.jsx';
 import InfoNote from '../../general/info-note.jsx';
 import NightPanel, { kindWords } from './night-panel.jsx';
-import { FoldTitle, Legend, Mark, Numbers, axisNote, axisStyle, popupOf, tickGap, useFolds, usePhone, usePopup, valueAxis } from './parts.jsx';
+import { FoldTitle, Legend, Mark, Numbers, axisNote, axisStyle, popupOf, tickGap, useFolds, usePopup, valueAxis } from './parts.jsx';
+import { usePhone } from '../../general/phone.js';
 import {
     HELD_OUT,
     PAGE_DASH,

@@ -113,7 +113,7 @@ have to match the pool you are authenticating against.
 Compile and serve:
 
 ```bash
-cd jsx  && npm run build:prod && mv dist/content.js ../static/js/content.js
+cd jsx  && npm run build:prod && mv dist/*.js ../static/js/
 cd ../scss && npm run build:css && mv style.css ../static/css/style.css
 cd ..   && npx http-server
 ```

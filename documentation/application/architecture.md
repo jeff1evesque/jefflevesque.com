@@ -19,7 +19,8 @@ fifth, the account API, whose requests carry the reader's sign-in token.
 
 The JavaScript is compiled from JSX by Babel, with the presets in
 [`jsx/.babelrc`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/.babelrc),
-and bundled by webpack into a single `content.js`, per
+and bundled by webpack into `content.js`, with the graph pages' 3D view and three.js
+split into files of their own that are fetched only when that view is drawn, per
 [`jsx/webpack.config.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/webpack.config.js).
 The JSX transform is the classic one, so `<Foo />` compiles to
 `React.createElement(Foo)` -- which is why every component file imports `React`, and

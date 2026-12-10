@@ -164,6 +164,67 @@ function plural(n, one, many) {
     return `${value} ${n === 1 ? one : many}`;
 }
 
+/**
+ * the card that names a node: its namespace beside its color, the type's name,
+ * and how many nodes it has and how many types it is connected to. Set beside
+ * the node, or docked across an edge of a narrow canvas -- see placeCard.
+ *
+ * `focus` is what the canvas says about the node -- its namespace, color, short
+ * name, count and the number of types it is linked to, and where it is on the
+ * canvas as `x` and `y` -- or null for no card. `width` and `height` are the
+ * canvas's.
+ *
+ * Note: exported for the 3D view, which names a node with this card rather
+ *       than with a copy of it, so the two views cannot come to describe one
+ *       node differently. See graph-3d.jsx.
+ */
+export function NodeCard({ focus, width, height }) {
+    if (!focus) {
+        return null;
+    }
+
+    const place = placeCard(focus.x, focus.y, width, height);
+
+    return (
+        <div className={`graph-card ${place.className}`} style={place.style || undefined}>
+            <div className='graph-card-namespace'>
+                <span
+                    className='graph-legend-swatch'
+                    style={{ backgroundColor: focus.color }}
+                />
+                {focus.namespace}
+            </div>
+            <div className='graph-card-name'>
+                {breakable(focus.name).map((part, index) => (
+                    <React.Fragment key={index}>
+                        {index ? <wbr /> : null}
+                        {part}
+                    </React.Fragment>
+                ))}
+            </div>
+            <div className='graph-card-stats'>
+                {plural(focus.count, 'node', 'nodes')}
+                {' · connected to '}
+                {plural(focus.linked, 'type', 'types')}
+            </div>
+        </div>
+    );
+}
+
+NodeCard.propTypes = {
+    focus: PropTypes.shape({
+        namespace: PropTypes.string,
+        color: PropTypes.string,
+        name: PropTypes.string,
+        count: PropTypes.number,
+        linked: PropTypes.number,
+        x: PropTypes.number,
+        y: PropTypes.number,
+    }),
+    width: PropTypes.number.isRequired,
+    height: PropTypes.number.isRequired,
+};
+
 class GraphExplorer extends Component {
     static propTypes = {
         data: PropTypes.shape({
@@ -732,41 +793,6 @@ class GraphExplorer extends Component {
         });
     }
 
-    card() {
-        const { focus } = this.state;
-
-        if (!focus) {
-            return null;
-        }
-
-        const place = placeCard(focus.x, focus.y, this.size.width, this.size.height);
-
-        return (
-            <div className={`graph-card ${place.className}`} style={place.style || undefined}>
-                <div className='graph-card-namespace'>
-                    <span
-                        className='graph-legend-swatch'
-                        style={{ backgroundColor: focus.color }}
-                    />
-                    {focus.namespace}
-                </div>
-                <div className='graph-card-name'>
-                    {breakable(focus.name).map((part, index) => (
-                        <React.Fragment key={index}>
-                            {index ? <wbr /> : null}
-                            {part}
-                        </React.Fragment>
-                    ))}
-                </div>
-                <div className='graph-card-stats'>
-                    {plural(focus.count, 'node', 'nodes')}
-                    {' · connected to '}
-                    {plural(focus.linked, 'type', 'types')}
-                </div>
-            </div>
-        );
-    }
-
     render() {
         // width/height are set imperatively by d3, so a React re-render never
         // reconciles -- and never wipes -- what it drew. The card is the one
@@ -774,7 +800,11 @@ class GraphExplorer extends Component {
         return (
             <div className='graph-explorer-frame'>
                 <svg className='graph-explorer' ref={this.svgRef} />
-                {this.card()}
+                <NodeCard
+                    focus={this.state.focus}
+                    width={this.size.width}
+                    height={this.size.height}
+                />
             </div>
         );
     }
@@ -796,7 +826,10 @@ export {
     DRIFT,
     DRIFT_SPEED,
     // exported so the suite reads the canvas against the constants it was
-    // painted with rather than against copies of them
+    // painted with rather than against copies of them -- and the 3D view, which
+    // lights and dims a node's links as this canvas does
     DIM_OPACITY,
     LINK_REST,
+    LINK_LIT,
+    LINK_DIM,
 };

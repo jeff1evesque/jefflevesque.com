@@ -1,0 +1,1807 @@
+/**
+ * graph-3d-motion.test.jsx: how the 3D view moves, and how it stops.
+ *
+ * Everything that moves in the 3D view is written onto three.js objects, a
+ * frame at a time, outside React: a sphere's glow and swell, the dust's turn,
+ * the push a node gets from the pointer. None of it reaches the page, so it is
+ * read off the stand-ins instead -- see __stubs__/ -- which keep what the view
+ * writes. Frames are run by hand: requestAnimationFrame is replaced by a queue
+ * the suite runs when it chooses, at a time on the page's clock it chooses.
+ *
+ * What is held here:
+ *
+ *   - the beat: each node's own, out of step with its neighbors', written onto
+ *     its sphere every frame, with the dust turning far behind the graph
+ *   - the turning, which is the page's to start and stop
+ *   - the camera fitted to the settled graph ONCE, a frame after the layout
+ *     stops, and not at all once the reader has taken the camera. The library
+ *     stops the layout again after any change it is handed and whenever a
+ *     push runs down, and a fit made any of those times would take the camera
+ *     back out of the reader's hands
+ *   - the pointer's push: straight away from the pointer, as far across the
+ *     canvas whichever way the graph has turned and however near the camera
+ *     has come, sparing the node nearest it; nothing before the camera is
+ *     fitted, while a button is held, or until the layout has come to rest;
+ *     the layout warmed only while it pushes, and each node drawn back toward
+ *     where it rested
+ *   - reduced motion: nothing moves, and the graph is laid out before it is
+ *     drawn rather than drawn settling
+ *   - resizing, which reaches the canvas without laying the graph out again
+ *   - letting go: switching to 2D and back a few times must leave no frames,
+ *     listeners or WebGL contexts behind, yet StrictMode's rehearsal must not
+ *     take the renderer from a view that is still on the page
+ */
+
+import React from 'react';
+import { render, act, fireEvent } from '@testing-library/react';
+
+import Graph3D, {
+    pulse,
+    buildGraph,
+    sphereRadius,
+    GLOW,
+    GLOW_BEAT,
+    SWELL,
+    DIM_GLOW,
+    DIM_NODE,
+    TURN_SPEED,
+    COOLDOWN_TICKS,
+    FIT_MS,
+    FIT_PADDING,
+    SETTLE_TICKS,
+    PUSH_REACH,
+    PUSH,
+    PUSH_MS,
+    PUSH_ALPHA,
+    REST_ALPHA,
+    RETURN,
+    DUST_TURN,
+} from '../../import/animation/graph-3d.jsx';
+// the stand-in, as jest.config.js maps it in
+import { latestGraph, holdObjects } from 'react-force-graph-3d';
+
+const uri = (path) => `https://example.com/ontology/${path}`;
+
+// two bls types and a sec one, in a line: A to B to C
+const schema = {
+    version: '1',
+    node_types: {
+        bls_A: { count: 100, source_type_uri: uri('bls/A') },
+        bls_B: { count: 1000, source_type_uri: uri('bls/B') },
+        sec_C: { count: 1, source_type_uri: uri('sec/C') },
+    },
+    edge_types: {
+        ab: { src_type: 'bls_A', dst_type: 'bls_B', relation: 'r1', origin: 'raw', count: 10 },
+        bc: { src_type: 'bls_B', dst_type: 'sec_C', relation: 'r2', origin: 'enrichment', count: 2 },
+    },
+};
+
+//
+// the page's frames: each one asked for waits in `queued`, under the id it was
+// handed, until the suite runs it, and canceling one takes it off
+//
+let queued;
+let asked;
+
+beforeEach(() => {
+    queued = new Map();
+    asked = 0;
+    jest.spyOn(window, 'requestAnimationFrame').mockImplementation((fn) => {
+        asked += 1;
+        queued.set(asked, fn);
+
+        return asked;
+    });
+    jest.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+        queued.delete(id);
+    });
+});
+
+afterEach(() => {
+    jest.restoreAllMocks();
+});
+
+// run every frame asked for, at `ms` on the page's clock
+function frames(ms) {
+    const due = [...queued.values()];
+
+    queued.clear();
+    act(() => {
+        due.forEach((fn) => fn(ms));
+    });
+}
+
+const frameOf = () => document.querySelector('.graph-3d-frame');
+
+// a node of the graph the library was handed last, by id
+const nodeOf = (graph, id) => graph.props.graphData.nodes.find((node) => node.id === id);
+
+// each node's sphere, in the order of the nodes
+const spheresOf = (graph) => graph.props.graphData.nodes.map((node) => graph.objects.get(node));
+
+// the dust: the one cloud of points in the scene
+const dustOf = (graph) => graph.scene.children.find((object) => object.type === 'Points');
+
+// a lit sphere, drawn at `beat` of its pulse
+function expectBeat(sphere, beat) {
+    expect(sphere.material.emissiveIntensity).toBeCloseTo(GLOW + (GLOW_BEAT * beat), 12);
+    expect(sphere.material.opacity).toBe(1);
+    expect(sphere.scale.x).toBeCloseTo(1 + (SWELL * beat), 12);
+    expect(sphere.scale.y).toBeCloseTo(1 + (SWELL * beat), 12);
+    expect(sphere.scale.z).toBeCloseTo(1 + (SWELL * beat), 12);
+}
+
+//
+// the pointer moved over `target`, holding `buttons`. jsdom has no
+// PointerEvent, so a MouseEvent of its type carries the coordinates.
+//
+function point(target, clientX, clientY, buttons = 0) {
+    fireEvent(target, new MouseEvent('pointermove', { bubbles: true, clientX, clientY, buttons }));
+}
+
+describe('pulse', () => {
+    it('is 0.5 + 0.5 sin(0.9 s + 2.399 i), for node i at s seconds', () => {
+        [[0, 0], [1.5, 0], [2.5, 1], [10, 7], [123.4, 59]].forEach(([seconds, index]) => {
+            expect(pulse(seconds, index))
+                .toBeCloseTo(0.5 + (0.5 * Math.sin((seconds * 0.9) + (index * 2.399))), 12);
+        });
+    });
+
+    it('runs from 0 at the low of a beat to 1 at its height, and never past either', () => {
+        let least = Infinity;
+        let most = -Infinity;
+
+        for (let seconds = 0; seconds < 20; seconds += 0.01) {
+            for (let index = 0; index < 60; index += 1) {
+                least = Math.min(least, pulse(seconds, index));
+                most = Math.max(most, pulse(seconds, index));
+            }
+        }
+
+        expect(least).toBeGreaterThanOrEqual(0);
+        expect(most).toBeLessThanOrEqual(1);
+
+        // the first node at the height of its beat, a quarter of the way round,
+        // and at its low, three quarters
+        expect(pulse(Math.PI / 2 / 0.9, 0)).toBeCloseTo(1, 12);
+        expect(pulse((3 * Math.PI) / 2 / 0.9, 0)).toBeCloseTo(0, 12);
+    });
+
+    it('comes round about every seven seconds', () => {
+        // 0.9 rad a second: once round in 6.98 s
+        const period = (2 * Math.PI) / 0.9;
+
+        [0, 1, 2, 59].forEach((index) => {
+            expect(pulse(3 + period, index)).toBeCloseTo(pulse(3, index), 9);
+        });
+    });
+
+    it('starts each node\'s beat 2.399 radians, about a golden angle, after the one before', () => {
+        [0, 1.7, 40].forEach((seconds) => {
+            expect(pulse(seconds, 1)).toBeCloseTo(pulse(seconds + (2.399 / 0.9), 0), 12);
+        });
+
+        // so when one node is at its height, the next is near its low
+        expect(pulse(Math.PI / 2 / 0.9, 1)).toBeLessThan(0.2);
+    });
+
+    it('never swells three neighbors at once', () => {
+        //
+        // a golden angle apart, any three neighbors' beats are spread over more
+        // than half a turn, so one of them is always in the lower half of its
+        // beat: no run of nodes swells together
+        //
+        const together = [];
+
+        for (let seconds = 0; seconds < (2 * Math.PI) / 0.9; seconds += 0.005) {
+            for (let index = 0; index < 58; index += 1) {
+                if ([0, 1, 2].every((step) => pulse(seconds, index + step) > 0.5)) {
+                    together.push([seconds, index]);
+                }
+            }
+        }
+
+        expect(together).toEqual([]);
+    });
+});
+
+describe('every frame', () => {
+    it('glows and swells each lit node at its own point in its beat', () => {
+        render(<Graph3D data={schema} />);
+
+        const graph = latestGraph();
+
+        frames(2500);
+
+        spheresOf(graph).forEach((sphere, index) => {
+            expectBeat(sphere, pulse(2.5, index));
+        });
+    });
+
+    it('moves each node on through its beat from one frame to the next', () => {
+        render(<Graph3D data={schema} />);
+
+        const graph = latestGraph();
+
+        frames(1000);
+
+        const was = spheresOf(graph).map((sphere) => sphere.material.emissiveIntensity);
+
+        frames(1600);
+
+        spheresOf(graph).forEach((sphere, index) => {
+            expectBeat(sphere, pulse(1.6, index));
+            expect(sphere.material.emissiveIntensity).not.toBeCloseTo(was[index], 3);
+        });
+    });
+
+    it('holds a dimmed node faint, see-through and at its own size, off the beat', () => {
+        //
+        // the legend lights the bls namespace, which dims sec_C
+        //
+        const bls = buildGraph(schema).nodes.find((node) => node.id === 'bls_A').namespace;
+
+        render(<Graph3D data={schema} emphasis={[{ kind: 'namespace', value: bls }]} />);
+
+        const graph = latestGraph();
+        const dimmed = graph.objects.get(nodeOf(graph, 'sec_C'));
+
+        expect(nodeOf(graph, 'sec_C').namespace).not.toBe(bls);
+
+        [1000, 2600].forEach((ms) => {
+            frames(ms);
+
+            expect(dimmed.material.emissiveIntensity).toBe(DIM_GLOW);
+            expect(dimmed.material.opacity).toBe(DIM_NODE);
+            expect(dimmed.scale).toEqual({ x: 1, y: 1, z: 1 });
+            expectBeat(graph.objects.get(nodeOf(graph, 'bls_A')), pulse(ms / 1000, 0));
+        });
+    });
+
+    it('turns the dust behind the graph by the page\'s clock', () => {
+        render(<Graph3D data={schema} />);
+
+        const dust = dustOf(latestGraph());
+
+        expect(dust.rotation.y).toBe(0);
+
+        frames(2500);
+
+        expect(dust.rotation.y).toBeCloseTo(2.5 * DUST_TURN, 12);
+
+        frames(100000);
+
+        expect(dust.rotation.y).toBeCloseTo(100 * DUST_TURN, 12);
+    });
+
+    it('asks for the next frame from each one', () => {
+        render(<Graph3D data={schema} />);
+
+        expect(window.requestAnimationFrame).toHaveBeenCalledTimes(1);
+
+        frames(1000);
+        frames(1016);
+
+        expect(window.requestAnimationFrame).toHaveBeenCalledTimes(3);
+        expect(queued.size).toBe(1);
+    });
+
+    it('cancels the frame it asked for last when the view goes', () => {
+        const { unmount } = render(<Graph3D data={schema} />);
+
+        frames(1000);
+        frames(1016);
+
+        const [last] = queued.keys();
+
+        unmount();
+
+        expect(window.cancelAnimationFrame).toHaveBeenCalledWith(last);
+        expect(queued.size).toBe(0);
+    });
+
+    it('runs one loop at a time when a new build replaces the last', () => {
+        const { rerender } = render(<Graph3D data={schema} />);
+
+        frames(1000);
+        rerender(<Graph3D data={{ ...schema, version: '2' }} />);
+
+        expect(queued.size).toBe(1);
+
+        frames(2000);
+
+        expect(queued.size).toBe(1);
+        spheresOf(latestGraph()).forEach((sphere, index) => {
+            expectBeat(sphere, pulse(2, index));
+        });
+    });
+
+    it('goes on past a node the library has not made a sphere for yet', () => {
+        //
+        // the library makes the spheres outside React, a moment after it is
+        // handed a graph, so a frame can come first
+        //
+        holdObjects(true);
+
+        try {
+            render(<Graph3D data={schema} />);
+
+            const graph = latestGraph();
+
+            frames(1000);
+
+            expect(graph.objects.size).toBe(0);
+            expect(queued.size).toBe(1);
+            expect(dustOf(graph).rotation.y).toBeCloseTo(DUST_TURN, 12);
+
+            act(() => graph.digest());
+            frames(2000);
+
+            spheresOf(graph).forEach((sphere, index) => {
+                expectBeat(sphere, pulse(2, index));
+            });
+        } finally {
+            holdObjects(false);
+        }
+    });
+});
+
+describe('turning', () => {
+    it('turns the graph on its own, once in a hundred seconds', () => {
+        render(<Graph3D data={schema} />);
+
+        const { controls } = latestGraph();
+
+        expect(controls.autoRotate).toBe(true);
+        expect(controls.autoRotateSpeed).toBe(TURN_SPEED);
+
+        // OrbitControls turns once in 60 / autoRotateSpeed seconds
+        expect(60 / TURN_SPEED).toBeCloseTo(100, 9);
+    });
+
+    it('stops and starts again as the page says', () => {
+        const { rerender } = render(<Graph3D data={schema} turning={false} />);
+        const { controls } = latestGraph();
+
+        expect(controls.autoRotate).toBe(false);
+        expect(controls.autoRotateSpeed).toBe(TURN_SPEED);
+
+        rerender(<Graph3D data={schema} turning />);
+
+        expect(controls.autoRotate).toBe(true);
+
+        rerender(<Graph3D data={schema} turning={false} />);
+
+        expect(controls.autoRotate).toBe(false);
+        expect(controls.autoRotateSpeed).toBe(TURN_SPEED);
+    });
+});
+
+describe('the layout and the camera', () => {
+    it('runs the layout for COOLDOWN_TICKS frames, however long they take to come', () => {
+        //
+        // frames, not time: a tab opened in the background is given no frames,
+        // and a limit in time would run out there before the layout had moved
+        //
+        render(<Graph3D data={schema} />);
+
+        const { props } = latestGraph();
+
+        expect(props.warmupTicks).toBe(0);
+        expect(props.cooldownTicks).toBe(COOLDOWN_TICKS);
+        expect(props.cooldownTime).toBe(Infinity);
+    });
+
+    it('fits the camera to the graph a frame after it first comes to rest', () => {
+        //
+        // the library says the layout has stopped before it moves the spheres
+        // to where the layout put them, and a camera fits the spheres as they
+        // were last drawn
+        //
+        render(<Graph3D data={schema} />);
+
+        const graph = latestGraph();
+
+        graph.props.onEngineStop();
+
+        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        expect(queued.size).toBe(2);
+
+        frames(1000);
+
+        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
+        expect(graph.methods.zoomToFit).toHaveBeenCalledWith(FIT_MS, FIT_PADDING);
+
+        // and asks for no frame after that one
+        expect(queued.size).toBe(1);
+    });
+
+    it('leaves the camera where the reader has it when the layout stops again', () => {
+        //
+        // the library stops it again after any change it is handed -- here, a
+        // change of theme -- and whenever a push of the pointer's runs down
+        //
+        const { rerender } = render(<Graph3D data={schema} />);
+        const graph = latestGraph();
+
+        graph.props.onEngineStop();
+        frames(1000);
+        graph.props.onEngineStop();
+        rerender(<Graph3D data={schema} theme='dark' />);
+        graph.props.onEngineStop();
+        frames(2000);
+
+        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
+    });
+
+    it('fits a new build or day once it comes to rest, and once only', () => {
+        const { rerender } = render(<Graph3D data={schema} />);
+        const graph = latestGraph();
+
+        graph.props.onEngineStop();
+        frames(1000);
+        rerender(<Graph3D data={{ ...schema, version: '2' }} />);
+        graph.props.onEngineStop();
+        frames(2000);
+        graph.props.onEngineStop();
+        frames(3000);
+
+        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(2);
+        expect(graph.methods.zoomToFit).toHaveBeenLastCalledWith(FIT_MS, FIT_PADDING);
+    });
+
+    it('drops a fit still waiting for its frame when a new build replaces the graph, and fits the new one', () => {
+        const { rerender } = render(<Graph3D data={schema} />);
+        const graph = latestGraph();
+
+        graph.props.onEngineStop();
+
+        const waiting = asked;
+
+        rerender(<Graph3D data={{ ...schema, version: '2' }} />);
+
+        expect(window.cancelAnimationFrame).toHaveBeenCalledWith(waiting);
+        expect(queued.has(waiting)).toBe(false);
+
+        frames(1000);
+
+        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+
+        graph.props.onEngineStop();
+        frames(2000);
+
+        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
+        expect(graph.methods.zoomToFit).toHaveBeenCalledWith(FIT_MS, FIT_PADDING);
+    });
+
+    it('drops a fit still waiting for its frame when the view goes', () => {
+        const { unmount } = render(<Graph3D data={schema} />);
+        const graph = latestGraph();
+
+        graph.props.onEngineStop();
+
+        const waiting = asked;
+
+        unmount();
+
+        expect(window.cancelAnimationFrame).toHaveBeenCalledWith(waiting);
+        expect(queued.size).toBe(0);
+        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+    });
+
+    //
+    // the reader has turned the graph, zoomed it, dragged a node or clicked
+    // one to fly to it: a fit made after that would take the camera back
+    //
+    describe('once the reader has taken the camera', () => {
+        it('makes no fit after the wheel', () => {
+            render(<Graph3D data={schema} />);
+
+            const graph = latestGraph();
+
+            fireEvent.wheel(frameOf());
+            graph.props.onEngineStop();
+
+            expect(queued.size).toBe(1);
+
+            frames(1000);
+
+            expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        });
+
+        it('makes no fit after a drag', () => {
+            render(<Graph3D data={schema} />);
+
+            const graph = latestGraph();
+
+            point(frameOf(), 300, 200, 1);
+            graph.props.onEngineStop();
+            frames(1000);
+
+            expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        });
+
+        it('fits all the same for a pointer that only passes over the graph', () => {
+            render(<Graph3D data={schema} />);
+
+            const graph = latestGraph();
+
+            point(frameOf(), 300, 200);
+            graph.props.onEngineStop();
+            frames(1000);
+
+            expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
+        });
+
+        it('makes no fit after a node is clicked and the camera flown to it', () => {
+            render(<Graph3D data={schema} />);
+
+            const graph = latestGraph();
+            const node = Object.assign(nodeOf(graph, 'bls_A'), { x: 30, y: 40, z: 0 });
+
+            act(() => graph.props.onNodeClick(node));
+            graph.props.onEngineStop();
+            frames(1000);
+
+            expect(graph.methods.cameraPosition).toHaveBeenCalledTimes(1);
+            expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        });
+
+        it('drops a fit still waiting for its frame when a node is clicked', () => {
+            render(<Graph3D data={schema} />);
+
+            const graph = latestGraph();
+            const node = Object.assign(nodeOf(graph, 'bls_A'), { x: 30, y: 40, z: 0 });
+
+            graph.props.onEngineStop();
+
+            const waiting = asked;
+
+            act(() => graph.props.onNodeClick(node));
+
+            expect(queued.has(waiting)).toBe(false);
+
+            frames(1000);
+
+            expect(graph.methods.cameraPosition).toHaveBeenCalledTimes(1);
+            expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        });
+
+        it('fits a new build or day all the same', () => {
+            const { rerender } = render(<Graph3D data={schema} />);
+            const graph = latestGraph();
+
+            fireEvent.wheel(frameOf());
+            rerender(<Graph3D data={{ ...schema, version: '2' }} />);
+            graph.props.onEngineStop();
+            frames(1000);
+
+            expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
+        });
+
+        it('makes no fit for a new build or day the reader takes the camera on', () => {
+            const { rerender } = render(<Graph3D data={schema} />);
+            const graph = latestGraph();
+
+            rerender(<Graph3D data={{ ...schema, version: '2' }} />);
+            fireEvent.wheel(frameOf());
+            graph.props.onEngineStop();
+            frames(1000);
+
+            expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        });
+
+        it('listens for the wheel without holding up the page, and stops once the view has gone', () => {
+            const added = jest.spyOn(HTMLElement.prototype, 'addEventListener');
+            const removed = jest.spyOn(HTMLElement.prototype, 'removeEventListener');
+            const { unmount } = render(<Graph3D data={schema} />);
+            const frame = frameOf();
+
+            // the wheel's listeners on the frame, as `spy` saw them
+            const wheel = (spy) => spy.mock.calls.filter(([type], at) => (
+                type === 'wheel' && spy.mock.contexts[at] === frame
+            ));
+
+            expect(wheel(added)).toEqual([['wheel', expect.any(Function), { passive: true }]]);
+
+            const listener = wheel(added)[0][1];
+
+            unmount();
+
+            expect(wheel(removed).map(([, fn]) => fn)).toEqual([listener]);
+        });
+    });
+
+    it('lets a stop that lands after the view has gone pass', () => {
+        //
+        // the library stops the layout from a frame of its own, which can come
+        // after the view has unmounted
+        //
+        const { unmount } = render(<Graph3D data={schema} />);
+        const graph = latestGraph();
+        const stop = graph.props.onEngineStop;
+
+        unmount();
+        stop();
+
+        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+    });
+});
+
+describe('with reduced motion asked for', () => {
+    const real = window.matchMedia;
+
+    beforeEach(() => {
+        window.matchMedia = (query) => ({ matches: query === '(prefers-reduced-motion: reduce)' });
+    });
+
+    afterEach(() => {
+        window.matchMedia = real;
+    });
+
+    it('lays the graph out to rest before it is drawn, and moves it no further', () => {
+        render(<Graph3D data={schema} />);
+
+        const { props } = latestGraph();
+
+        expect(props.warmupTicks).toBe(SETTLE_TICKS);
+        expect(props.cooldownTicks).toBe(0);
+        expect(props.cooldownTime).toBe(Infinity);
+    });
+
+    it('lays it out for as many ticks as d3 takes to bring a layout to rest', () => {
+        //
+        // alpha starts at 1 and falls by the layout's decay, 0.0228, every
+        // tick, and d3 has a layout at rest once alpha is under its alphaMin,
+        // 0.001. SETTLE_TICKS is the first tick it is.
+        //
+        const alpha = (ticks) => (1 - 0.0228) ** ticks;
+
+        expect(alpha(SETTLE_TICKS)).toBeLessThan(0.001);
+        expect(alpha(SETTLE_TICKS - 1)).toBeGreaterThanOrEqual(0.001);
+        expect(SETTLE_TICKS).toBe(300);
+    });
+
+    it('carries no dots along any link, a pinned node\'s included', () => {
+        render(<Graph3D data={schema} />);
+
+        const graph = latestGraph();
+        const dots = () => graph.props.graphData.links.map((link) => graph.props.linkDirectionalParticles(link));
+
+        expect(dots()).toEqual([0, 0]);
+
+        const hub = Object.assign(nodeOf(graph, 'bls_B'), { x: 10, y: 20, z: 30 });
+
+        act(() => graph.props.onNodeClick(hub));
+
+        // pinned: its links are drawn as tubes
+        expect(graph.props.linkWidth(graph.props.graphData.links[0])).toBeGreaterThan(0);
+        expect(dots()).toEqual([0, 0]);
+    });
+
+    it('holds every node at the middle of its beat, frame after frame', () => {
+        render(<Graph3D data={schema} />);
+
+        const graph = latestGraph();
+
+        [0, 1234, 5000].forEach((ms) => {
+            frames(ms);
+
+            spheresOf(graph).forEach((sphere) => {
+                expectBeat(sphere, 0.5);
+            });
+        });
+    });
+
+    it('leaves the dust where it is', () => {
+        //
+        // the frames go on: they write the glow, and keep the card beside its
+        // node as the graph turns
+        //
+        render(<Graph3D data={schema} />);
+
+        const graph = latestGraph();
+
+        frames(2500);
+        frames(60000);
+
+        expect(dustOf(graph).rotation.y).toBe(0);
+        expect(queued.size).toBe(1);
+    });
+
+    it('gives the pointer nothing to push, and warms nothing', () => {
+        //
+        // every node 50 px from the pointer, once the camera is fitted: with
+        // motion, all but the nearest would be pushed, and the layout warmed
+        //
+        render(<Graph3D data={schema} />);
+
+        const graph = latestGraph();
+
+        graph.props.graphData.nodes.forEach((node) => {
+            Object.assign(node, { x: 30, y: 40, z: 0, vx: 0, vy: 0, vz: 0 });
+        });
+        graph.props.onEngineStop();
+        frames(16);
+        point(frameOf(), graph.props.width / 2, graph.props.height / 2);
+
+        expect(graph.methods.d3Force).not.toHaveBeenCalledWith('pointer', expect.any(Function));
+        expect(graph.forces.has('pointer')).toBe(false);
+        expect(graph.layout.d3AlphaTarget).not.toHaveBeenCalled();
+        expect(graph.layout.resetCountdown).not.toHaveBeenCalled();
+    });
+
+    it('fits the camera a frame after the graph is laid out, at once rather than flying it there', () => {
+        //
+        // the library stops a still graph on the first frame it draws, before
+        // it has moved a sphere. Fitted then, the camera would fit the spheres
+        // gathered at the middle, and the reader would open inside the graph.
+        //
+        render(<Graph3D data={schema} />);
+
+        const graph = latestGraph();
+
+        graph.props.onEngineStop();
+
+        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+
+        frames(16);
+
+        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
+        expect(graph.methods.zoomToFit).toHaveBeenCalledWith(0, FIT_PADDING);
+    });
+
+    it('still leaves the camera to a reader who takes it', () => {
+        render(<Graph3D data={schema} />);
+
+        const graph = latestGraph();
+
+        fireEvent.wheel(frameOf());
+        graph.props.onEngineStop();
+        frames(16);
+
+        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+    });
+
+    //
+    // the library stopping a new layout before React has run the view's
+    // passive effects: kapsule hands it the graph during the render, lays it
+    // out a millisecond later, and stops a still graph on the next frame
+    //
+    function StopsOnCommit({ data }) {
+        React.useLayoutEffect(() => {
+            latestGraph().props.onEngineStop();
+        }, [data]);
+
+        return null;
+    }
+
+    it('fits a new build that the library lays out before the view has let go of the last', () => {
+        const { rerender } = render(
+            <>
+                <Graph3D data={schema} />
+                <StopsOnCommit data={schema} />
+            </>
+        );
+        const graph = latestGraph();
+
+        frames(16);
+
+        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
+
+        const next = { ...schema, version: '2' };
+
+        rerender(
+            <>
+                <Graph3D data={next} />
+                <StopsOnCommit data={next} />
+            </>
+        );
+        frames(32);
+
+        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(2);
+        expect(graph.methods.zoomToFit).toHaveBeenLastCalledWith(0, FIT_PADDING);
+    });
+
+    it('moves the camera to a clicked node at once', () => {
+        render(<Graph3D data={schema} />);
+
+        const graph = latestGraph();
+        const node = Object.assign(nodeOf(graph, 'bls_A'), { x: 30, y: 40, z: 0 });
+
+        act(() => graph.props.onNodeClick(node));
+
+        expect(graph.methods.cameraPosition).toHaveBeenCalledTimes(1);
+        expect(graph.methods.cameraPosition.mock.calls[0][2]).toBe(0);
+    });
+
+    it('still turns when the page asks it to', () => {
+        const { rerender } = render(<Graph3D data={schema} turning={false} />);
+        const { controls } = latestGraph();
+
+        expect(controls.autoRotate).toBe(false);
+
+        rerender(<Graph3D data={schema} turning />);
+
+        expect(controls.autoRotate).toBe(true);
+        expect(controls.autoRotateSpeed).toBe(TURN_SPEED);
+    });
+
+    it('keeps to what the reader asked for as it mounted', () => {
+        const { rerender } = render(<Graph3D data={schema} />);
+
+        window.matchMedia = () => ({ matches: false });
+        rerender(<Graph3D data={{ ...schema, version: '2' }} />);
+
+        const graph = latestGraph();
+
+        expect(graph.props.warmupTicks).toBe(SETTLE_TICKS);
+        expect(graph.forces.has('pointer')).toBe(false);
+    });
+});
+
+describe('resizing', () => {
+    // the frame laid out at `width` x `height`, as the stylesheet lays it out
+    function lay(frame, width, height) {
+        Object.defineProperty(frame, 'clientWidth', { value: width, configurable: true });
+        Object.defineProperty(frame, 'clientHeight', { value: height, configurable: true });
+    }
+
+    //
+    // the frame changes size without the window doing so: a side panel folds,
+    // or the height grip is dragged. jsdom's ResizeObserver is a shim that does
+    // nothing (see setup.js), so these install one that keeps its callback, and
+    // report the change by hand.
+    //
+    describe('with a ResizeObserver', () => {
+        const real = global.ResizeObserver;
+        let observers;
+
+        beforeEach(() => {
+            observers = [];
+            global.ResizeObserver = class {
+                constructor(callback) {
+                    this.callback = callback;
+                    this.disconnected = false;
+                    observers.push(this);
+                }
+
+                observe(target) {
+                    this.target = target;
+                }
+
+                disconnect() {
+                    this.disconnected = true;
+                }
+            };
+        });
+
+        afterEach(() => {
+            global.ResizeObserver = real;
+        });
+
+        it('watches the frame the canvas is drawn in', () => {
+            render(<Graph3D data={schema} />);
+
+            expect(observers).toHaveLength(1);
+            expect(observers[0].target).toBe(frameOf());
+        });
+
+        it('gives the canvas its frame\'s new size without laying the graph out again', () => {
+            render(<Graph3D data={schema} />);
+
+            const graph = latestGraph();
+            const data = graph.props.graphData;
+            const spheres = spheresOf(graph);
+
+            lay(frameOf(), 880, 420);
+            act(() => observers[0].callback());
+
+            expect(graph.props.width).toBe(880);
+            expect(graph.props.height).toBe(420);
+            expect(graph.props.graphData).toBe(data);
+            spheresOf(graph).forEach((sphere, index) => {
+                expect(sphere).toBe(spheres[index]);
+            });
+            expect(graph.methods.d3ReheatSimulation).not.toHaveBeenCalled();
+            expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        });
+
+        it('renders nothing for a report of the size the canvas already has', () => {
+            //
+            // an observer reports the size as soon as it is attached, and the
+            // canvas was just drawn at that size
+            //
+            const rendered = jest.fn();
+
+            render(
+                <React.Profiler id='graph-3d' onRender={rendered}>
+                    <Graph3D data={schema} />
+                </React.Profiler>
+            );
+
+            const graph = latestGraph();
+            const props = graph.props;
+            const renders = rendered.mock.calls.length;
+
+            act(() => observers[0].callback());
+
+            expect(rendered).toHaveBeenCalledTimes(renders);
+            expect(graph.props).toBe(props);
+        });
+
+        it('stops watching once the view has gone', () => {
+            const { unmount } = render(<Graph3D data={schema} />);
+
+            unmount();
+
+            expect(observers[0].disconnected).toBe(true);
+        });
+    });
+
+    describe('where the browser has no ResizeObserver', () => {
+        const real = global.ResizeObserver;
+
+        beforeEach(() => {
+            delete global.ResizeObserver;
+        });
+
+        afterEach(() => {
+            global.ResizeObserver = real;
+        });
+
+        it('follows the window instead', () => {
+            render(<Graph3D data={schema} />);
+
+            const graph = latestGraph();
+            const data = graph.props.graphData;
+
+            lay(frameOf(), 700, 380);
+            act(() => {
+                window.dispatchEvent(new Event('resize'));
+            });
+
+            expect(graph.props.width).toBe(700);
+            expect(graph.props.height).toBe(380);
+            expect(graph.props.graphData).toBe(data);
+            expect(graph.methods.d3ReheatSimulation).not.toHaveBeenCalled();
+        });
+
+        it('stops following it once the view has gone', () => {
+            const added = jest.spyOn(window, 'addEventListener');
+            const removed = jest.spyOn(window, 'removeEventListener');
+            const { unmount } = render(<Graph3D data={schema} />);
+            const follows = added.mock.calls.filter(([type]) => type === 'resize');
+
+            expect(follows).toHaveLength(1);
+
+            unmount();
+
+            expect(removed).toHaveBeenCalledWith('resize', follows[0][1]);
+        });
+    });
+});
+
+describe('the pointer\'s push', () => {
+    // where the frame is on the page
+    const LEFT = 40;
+    const TOP = 25;
+
+    // the page's clock as the pointer first moves, in ms
+    const START = 5000;
+
+    //
+    // the layout's alpha as the library stops it, COOLDOWN_TICKS ticks of d3's
+    // decay from 1: a layout come to rest
+    //
+    const SETTLED = (1 - 0.0228) ** COOLDOWN_TICKS;
+
+    // where a node a case does not place is drawn: out of reach, whichever way the camera looks
+    const FAR = { x: 400, y: 0, z: 400 };
+
+    // 20 px below the pointer: where a case puts the node in reach nearest it, the one it spares
+    const NEAREST = { x: 0, y: -20, z: 0 };
+
+    // five types, so a case has a node to spare beside those it pushes
+    const crowd = {
+        version: '1',
+        node_types: {
+            ...schema.node_types,
+            sec_D: { count: 10, source_type_uri: uri('sec/D') },
+            sec_E: { count: 10, source_type_uri: uri('sec/E') },
+        },
+        edge_types: schema.edge_types,
+    };
+
+    // each of `nodes` where `at` puts it, by id, and every other one far from the pointer, all at rest
+    function place(nodes, at) {
+        nodes.forEach((node) => {
+            Object.assign(node, FAR, { vx: 0, vy: 0, vz: 0 }, at[node.id]);
+        });
+    }
+
+    //
+    // the view of `crowd`, its frame placed on the page and the page's clock
+    // held at START, with its nodes placed by `at`. The stand-in draws the
+    // scene's middle at the canvas's, a unit to a px and up the screen as y
+    // grows, as a camera looking down z does: so a node at x and y is drawn x
+    // px right of the canvas's middle and y px above it.
+    //
+    function pushing(at = {}) {
+        const view = render(<Graph3D data={crowd} />);
+        const graph = latestGraph();
+        const frame = frameOf();
+        const now = jest.spyOn(performance, 'now').mockReturnValue(START);
+
+        frame.getBoundingClientRect = () => ({ left: LEFT, top: TOP });
+        place(graph.props.graphData.nodes, at);
+
+        return {
+            ...view,
+            graph: graph,
+            frame: frame,
+            layout: graph.layout,
+            now: now,
+            node: (id) => nodeOf(graph, id),
+            // the camera fitted to the graph, as the layout stops
+            fit: () => {
+                graph.props.onEngineStop();
+                frames(16);
+            },
+            // the pointer moved `right` px right of the canvas's middle and `down` px below it
+            over: ({ right = 0, down = 0, buttons = 0 } = {}) => point(
+                frame,
+                LEFT + (graph.props.width / 2) + right,
+                TOP + (graph.props.height / 2) + down,
+                buttons
+            ),
+            // a tick of the layout, at `alpha`
+            tick: (alpha = SETTLED) => graph.forces.get('pointer')(alpha),
+        };
+    }
+
+    // the same, with the camera fitted and the layout come to rest
+    function settled(at) {
+        const view = pushing(at);
+
+        view.fit();
+        view.tick();
+
+        return view;
+    }
+
+    // how hard a node `away` px from the pointer is pushed, in px a tick
+    const strength = (away) => PUSH * (1 - (away / PUSH_REACH));
+
+    //
+    // `node` pushed straight away from the pointer, from `dx` px right of it
+    // and `dy` px below it, and as hard as a node that far away is: `strength`
+    // px of the canvas, where a unit of the scene is drawn `scale` px
+    //
+    function expectPush(node, dx, dy, scale = 1) {
+        const away = Math.hypot(dx, dy);
+        const units = strength(away) / scale;
+
+        expect(node.vx).toBeCloseTo((dx / away) * units, 12);
+        expect(node.vy).toBeCloseTo((-dy / away) * units, 12);
+        expect(node.vz).toBe(0);
+    }
+
+    // `node` given no push and no pull
+    function expectLeftAlone(node) {
+        expect(node).toMatchObject({ vx: 0, vy: 0, vz: 0 });
+    }
+
+    it('is a force of the layout\'s own', () => {
+        const { graph } = pushing();
+
+        expect(graph.methods.d3Force).toHaveBeenCalledWith('pointer', expect.any(Function));
+        expect(graph.forces.get('pointer')).toEqual(expect.any(Function));
+    });
+
+    it('pushes nothing, and warms nothing, before the pointer has moved over the frame', () => {
+        const { layout, node, tick } = settled({ bls_A: { x: 30, y: 40, z: 0 }, sec_D: NEAREST });
+
+        tick();
+
+        expectLeftAlone(node('bls_A'));
+        expectLeftAlone(node('sec_D'));
+        expect(layout.d3AlphaTarget).not.toHaveBeenCalled();
+    });
+
+    it('spares the node in its reach nearest the pointer, and pushes the rest, however near', () => {
+        //
+        // the nearest is the one a pointer gliding onto a node is reaching for:
+        // pushed, it would slip ahead of the pointer, out from under it. sec_D
+        // is 20 px below the pointer, sec_E 21 px above it, and bls_A 50 px away.
+        //
+        const { node, over, tick } = settled({
+            bls_A: { x: 30, y: 40, z: 0 },
+            sec_D: NEAREST,
+            sec_E: { x: 0, y: 21, z: 0 },
+        });
+
+        over();
+        tick();
+
+        expectLeftAlone(node('sec_D'));
+        expectPush(node('sec_E'), 0, -21);
+        expectPush(node('bls_A'), 30, -40);
+    });
+
+    it('spares whichever node is nearest the pointer as it moves', () => {
+        // bls_A is 30 px left of the canvas's middle, and sec_E 30 px right of it
+        const { node, over, tick } = settled({
+            bls_A: { x: -30, y: 0, z: 0 },
+            sec_E: { x: 30, y: 0, z: 0 },
+        });
+
+        over({ right: -10 });
+        tick();
+
+        expectLeftAlone(node('bls_A'));
+        expectPush(node('sec_E'), 40, 0);
+
+        Object.assign(node('sec_E'), { vx: 0, vy: 0, vz: 0 });
+        over({ right: 10 });
+        tick();
+
+        expectPush(node('bls_A'), -40, 0);
+        expectLeftAlone(node('sec_E'));
+    });
+
+    it('pushes nothing, and warms nothing, with only one node in its reach', () => {
+        const { layout, node, over, tick } = settled({ bls_A: { x: 30, y: 40, z: 0 } });
+
+        over();
+        tick();
+
+        expectLeftAlone(node('bls_A'));
+        expect(layout.d3AlphaTarget).not.toHaveBeenCalled();
+        expect(layout.resetCountdown).not.toHaveBeenCalled();
+    });
+
+    it('pushes a node straight away from the pointer, less the further it is, and none beyond its reach', () => {
+        //
+        // bls_A is drawn 30 px right of the pointer and 40 px above it, 50 px
+        // away; bls_B 60 px left of it and 80 px below, 100 px away; sec_C at
+        // the edge of the pointer's reach, and sec_E a px beyond it
+        //
+        const { node, over, tick } = settled({
+            bls_A: { x: 30, y: 40, z: 7 },
+            bls_B: { x: -60, y: -80, z: 0 },
+            sec_C: { x: PUSH_REACH, y: 0, z: 0 },
+            sec_D: NEAREST,
+            sec_E: { x: 0, y: -(PUSH_REACH + 1), z: 0 },
+        });
+        const speed = (id) => Math.hypot(node(id).vx, node(id).vy);
+
+        over();
+        tick();
+
+        expectPush(node('bls_A'), 30, -40);
+        expectPush(node('bls_B'), -60, 80);
+        expect(speed('bls_B')).toBeLessThan(speed('bls_A'));
+        expectLeftAlone(node('sec_C'));
+        expectLeftAlone(node('sec_E'));
+    });
+
+    it('pushes as far across the canvas however near the camera has come', () => {
+        //
+        // the camera flown in, to 2 px a unit. bls_A, at 15 and 20, is drawn
+        // where it was at 30 and 40, and is pushed half as far in the scene --
+        // as far on the canvas. bls_B, 3/4 of its sphere's radius from the
+        // middle, is drawn 1.5 radii from the pointer; but its sphere is drawn
+        // twice as large too, so the pointer is over it, and sec_D, 20 px below
+        // the pointer, is the nearest in reach.
+        //
+        const rim = sphereRadius(1000) * (1 + SWELL);
+        const { graph, node, over, tick } = settled({
+            bls_A: { x: 15, y: 20, z: 0 },
+            bls_B: { x: 0.75 * rim, y: 0, z: 0 },
+            sec_D: { x: 0, y: -10, z: 0 },
+        });
+        const { width, height } = graph.props;
+
+        graph.methods.graph2ScreenCoords.mockImplementation((x, y) => ({
+            x: (width / 2) + (2 * x),
+            y: (height / 2) - (2 * y),
+        }));
+
+        over();
+        tick();
+
+        expectPush(node('bls_A'), 30, -40, 2);
+        expectLeftAlone(node('bls_B'));
+        expectLeftAlone(node('sec_D'));
+    });
+
+    it('pushes across the screen whichever way the graph has turned, as it turns', () => {
+        //
+        // the graph turns a quarter about y between the pointer's move and the
+        // layout's tick: the camera's right is then -z, its up still y, and it
+        // looks along -x. bls_A is then drawn 30 px right of the pointer and
+        // 40 px above it, so it is pushed along -z and y, and not at all
+        // toward the camera or away from it.
+        //
+        const { graph, node, over, tick } = settled({ bls_A: { x: 9, y: 40, z: -30 }, sec_D: NEAREST });
+        const { width, height } = graph.props;
+        const k = strength(50) / 50;
+
+        over();
+
+        graph.camera.matrixWorld.elements = [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1];
+        graph.methods.graph2ScreenCoords.mockImplementation((x, y, z) => ({
+            x: (width / 2) - z,
+            y: (height / 2) - y,
+        }));
+
+        tick();
+
+        expect(node('bls_A').vx).toBe(0);
+        expect(node('bls_A').vy).toBeCloseTo(40 * k, 12);
+        expect(node('bls_A').vz).toBeCloseTo(-30 * k, 12);
+        expectLeftAlone(node('sec_D'));
+    });
+
+    it('pushes nothing, and warms nothing, before the camera is first fitted', () => {
+        // the layout is still settling until then
+        const { layout, node, fit, over, tick } = pushing({ bls_A: { x: 30, y: 40, z: 0 }, sec_D: NEAREST });
+
+        tick();
+        over();
+        tick();
+
+        expectLeftAlone(node('bls_A'));
+        expect(layout.d3AlphaTarget).not.toHaveBeenCalled();
+        expect(layout.resetCountdown).not.toHaveBeenCalled();
+
+        fit();
+        over();
+        tick();
+
+        expectPush(node('bls_A'), 30, -40);
+    });
+
+    it('pushes once the reader has taken the camera, fitted or not', () => {
+        const { frame, node, over, tick } = pushing({ bls_A: { x: 30, y: 40, z: 0 }, sec_D: NEAREST });
+
+        tick();
+        fireEvent.wheel(frame);
+        over();
+        tick();
+
+        expectPush(node('bls_A'), 30, -40);
+    });
+
+    it('pushes and warms nothing while a button is held, as when a node is dragged or the graph turned', () => {
+        const { layout, node, over, tick } = settled({ bls_A: { x: 30, y: 40, z: 0 }, sec_D: NEAREST });
+
+        over({ buttons: 1 });
+        tick();
+
+        expectLeftAlone(node('bls_A'));
+        expect(layout.d3AlphaTarget).not.toHaveBeenCalled();
+
+        // a button pressed as it pushes stops it at once, and lets the layout cool
+        over();
+        over({ buttons: 1 });
+        tick();
+
+        expectLeftAlone(node('bls_A'));
+        expect(layout.alphaTarget).toBe(0);
+
+        // and it pushes again once the button is let go
+        over();
+        tick();
+
+        expectPush(node('bls_A'), 30, -40);
+    });
+
+    it('warms nothing, and keeps no rest places, while no node is in its reach', () => {
+        const { layout, node, over, tick } = settled({ bls_A: { x: PUSH_REACH + 1, y: 0, z: 0 } });
+
+        over();
+
+        expect(layout.d3AlphaTarget).not.toHaveBeenCalled();
+        expect(layout.resetCountdown).not.toHaveBeenCalled();
+
+        //
+        // brought into reach, each is pushed from where it is then: rest
+        // places kept a move sooner would draw them back out
+        //
+        Object.assign(node('bls_A'), { x: 30, y: 40 });
+        Object.assign(node('sec_D'), NEAREST);
+        over();
+        tick();
+
+        expectPush(node('bls_A'), 30, -40);
+        expectLeftAlone(node('sec_D'));
+    });
+
+    it('never pushes the node pointed at or the pinned one', () => {
+        //
+        // a pointer resting on a node keeps it, and its card. bls_A and bls_B,
+        // pointed at and pinned, are 50 px from the pointer, and sec_D, 20 px
+        // away, is the nearest it may push: the one it spares.
+        //
+        const { graph, layout, node, over, tick } = settled({
+            bls_A: { x: 30, y: 40, z: 0 },
+            bls_B: { x: -30, y: -40, z: 0 },
+            sec_D: NEAREST,
+        });
+
+        act(() => graph.props.onNodeHover(node('bls_A')));
+        act(() => graph.props.onNodeClick(node('bls_B')));
+        over();
+        tick();
+
+        // with nothing to push but the one it spares, the layout is not warmed
+        expect(layout.d3AlphaTarget).not.toHaveBeenCalled();
+        ['bls_A', 'bls_B', 'sec_D'].forEach((id) => {
+            expectLeftAlone(node(id));
+        });
+
+        Object.assign(node('sec_E'), { x: 60, y: 0, z: 0 });
+        over();
+        tick();
+
+        expectPush(node('sec_E'), 60, 0);
+        ['bls_A', 'bls_B', 'sec_D'].forEach((id) => {
+            expectLeftAlone(node(id));
+        });
+    });
+
+    it('leaves a node the pointer is over out of its reach, but not one half a px outside it', () => {
+        //
+        // the library may not have said yet that the pointer is over a node:
+        // one the pointer is over is neither pushed nor spared. sec_C is drawn
+        // half a px outside its sphere's radius at the height of its beat, so
+        // a pointer 1 px below the middle is over it, and one at the middle is not.
+        //
+        const rim = sphereRadius(1) * (1 + SWELL);
+        const { node, over, tick } = settled({
+            sec_C: { x: 0, y: -(rim + 0.5), z: 0 },
+            sec_D: NEAREST,
+            sec_E: { x: 60, y: 0, z: 0 },
+        });
+
+        over({ down: 1 });
+        tick();
+
+        expectLeftAlone(node('sec_C'));
+        expectLeftAlone(node('sec_D'));
+        expectPush(node('sec_E'), 60, -1);
+
+        // from the middle, sec_C is in reach, and the nearest
+        Object.assign(node('sec_E'), { vx: 0, vy: 0, vz: 0 });
+        over();
+        tick();
+
+        expectLeftAlone(node('sec_C'));
+        expectPush(node('sec_D'), 0, 20);
+        expectPush(node('sec_E'), 60, 0);
+    });
+
+    it('holds the node pointed at and the pinned one where they were, as the layout moves the rest', () => {
+        //
+        // the layout keeps the graph's middle where it is by moving every
+        // node, so a node only stopped would drift as the push moved the rest
+        //
+        const { graph, node, over, tick } = settled({
+            bls_A: { x: 30, y: 40, z: 0 },
+            bls_B: { x: -30, y: -40, z: 0 },
+            sec_D: NEAREST,
+            sec_E: { x: 60, y: 0, z: 0 },
+        });
+
+        act(() => graph.props.onNodeHover(node('bls_A')));
+        act(() => graph.props.onNodeClick(node('bls_B')));
+        over();
+        tick();
+
+        // the layout moves them on
+        ['bls_A', 'bls_B'].forEach((id) => {
+            Object.assign(node(id), { x: node(id).x + 3, y: node(id).y + 4, z: 5, vx: 1, vy: 2, vz: 3 });
+        });
+        Object.assign(node('sec_E'), { vx: 0, vy: 0, vz: 0 });
+        tick();
+
+        expect(node('bls_A')).toMatchObject({ x: 30, y: 40, z: 0, vx: 0, vy: 0, vz: 0 });
+        expect(node('bls_B')).toMatchObject({ x: -30, y: -40, z: 0, vx: 0, vy: 0, vz: 0 });
+        expectLeftAlone(node('sec_D'));
+        expectPush(node('sec_E'), 60, 0);
+    });
+
+    it('lets go of a node no longer pointed at, and holds it again where it is when it is', () => {
+        const { graph, node, now, over, tick } = settled({
+            bls_A: { x: 30, y: 40, z: 0 },
+            sec_D: NEAREST,
+            sec_E: { x: 60, y: 0, z: 0 },
+        });
+
+        act(() => graph.props.onNodeHover(node('bls_A')));
+        over();
+        tick();
+
+        //
+        // the pointer moves off it, the push runs down, and it is drawn back
+        // toward its rest place from wherever the layout has moved it
+        //
+        act(() => graph.props.onNodeHover(null));
+        Object.assign(node('bls_A'), { x: 33, y: 44 });
+        now.mockReturnValue(START + PUSH_MS + 1);
+        tick();
+
+        expect(node('bls_A')).toMatchObject({ x: 33, y: 44, z: 0 });
+        expect(node('bls_A').vx).toBeCloseTo(-3 * RETURN, 12);
+        expect(node('bls_A').vy).toBeCloseTo(-4 * RETURN, 12);
+
+        // pointed at again, it is held where it is now
+        act(() => graph.props.onNodeHover(node('bls_A')));
+        tick();
+        Object.assign(node('bls_A'), { x: 35, y: 45 });
+        tick();
+
+        expect(node('bls_A')).toMatchObject({ x: 33, y: 44, z: 0, vx: 0, vy: 0, vz: 0 });
+    });
+
+    it('warms the layout toward PUSH_ALPHA as it pushes, and starts its countdown again at every move', () => {
+        //
+        // a force on a layout at rest moves nothing; never alpha 1, which lays
+        // the whole graph out afresh. The layout is found among the scene's
+        // objects, where the library puts its sky and its lights before it.
+        //
+        const { graph, layout, over } = settled({ bls_A: { x: 30, y: 40, z: 0 }, sec_D: NEAREST });
+
+        graph.scene.children.unshift({ type: 'Mesh' }, { type: 'AmbientLight' }, { type: 'DirectionalLight' });
+        over();
+
+        expect(layout.d3AlphaTarget.mock.calls).toEqual([[PUSH_ALPHA]]);
+        expect(layout.resetCountdown).toHaveBeenCalledTimes(1);
+        expect(layout.alphaTarget).toBe(PUSH_ALPHA);
+
+        over();
+
+        expect(layout.d3AlphaTarget.mock.calls).toEqual([[PUSH_ALPHA], [PUSH_ALPHA]]);
+        expect(layout.resetCountdown).toHaveBeenCalledTimes(2);
+        expect(graph.methods.d3ReheatSimulation).not.toHaveBeenCalled();
+    });
+
+    it('lets the layout cool PUSH_MS after the pointer last moved, and pushes no more', () => {
+        const { layout, node, now, over, tick } = settled({ bls_A: { x: 30, y: 40, z: 0 }, sec_D: NEAREST });
+
+        over();
+        now.mockReturnValue(START + PUSH_MS);
+        tick();
+
+        expectPush(node('bls_A'), 30, -40);
+        expect(layout.alphaTarget).toBe(PUSH_ALPHA);
+
+        Object.assign(node('bls_A'), { vx: 0, vy: 0, vz: 0 });
+        now.mockReturnValue(START + PUSH_MS + 1);
+        tick();
+        tick();
+
+        //
+        // let fall once, and its countdown not started again: the layout stops
+        // COOLDOWN_TICKS after the pointer's last move
+        //
+        expectLeftAlone(node('bls_A'));
+        expect(layout.d3AlphaTarget.mock.calls).toEqual([[PUSH_ALPHA], [0]]);
+        expect(layout.resetCountdown).toHaveBeenCalledTimes(1);
+
+        // a move starts it again
+        over();
+        tick();
+
+        expectPush(node('bls_A'), 30, -40);
+        expect(layout.alphaTarget).toBe(PUSH_ALPHA);
+    });
+
+    it('lets the layout cool as the pointer leaves the canvas, and pushes no more', () => {
+        const { frame, layout, node, over, tick, unmount } = settled({ bls_A: { x: 30, y: 40, z: 0 }, sec_D: NEAREST });
+
+        over();
+        fireEvent(frame, new MouseEvent('pointerleave'));
+
+        expect(layout.d3AlphaTarget.mock.calls).toEqual([[PUSH_ALPHA], [0]]);
+
+        tick();
+        unmount();
+
+        // and let fall once only
+        expectLeftAlone(node('bls_A'));
+        expect(layout.d3AlphaTarget).toHaveBeenCalledTimes(2);
+    });
+
+    it('lets the layout cool as the view goes, and takes its force and its listeners away', () => {
+        const added = jest.spyOn(HTMLElement.prototype, 'addEventListener');
+        const removed = jest.spyOn(HTMLElement.prototype, 'removeEventListener');
+        const { graph, frame, layout, over, unmount } = settled({ bls_A: { x: 30, y: 40, z: 0 }, sec_D: NEAREST });
+
+        // the pointer's listeners on the frame, as `spy` saw them
+        const listeners = (spy) => spy.mock.calls
+            .filter(([type], at) => type.startsWith('pointer') && spy.mock.contexts[at] === frame)
+            .map(([type, listener]) => [type, listener]);
+
+        expect(listeners(added)).toEqual(expect.arrayContaining([
+            ['pointermove', expect.any(Function)],
+            ['pointerleave', expect.any(Function)],
+        ]));
+
+        over();
+        unmount();
+
+        expect(layout.d3AlphaTarget.mock.calls).toEqual([[PUSH_ALPHA], [0]]);
+        expect(graph.methods.d3Force).toHaveBeenCalledWith('pointer', null);
+        expect(graph.forces.has('pointer')).toBe(false);
+        expect(listeners(removed)).toEqual(expect.arrayContaining(listeners(added)));
+        expect(listeners(removed)).toHaveLength(listeners(added).length);
+
+        // a move over the frame it leaves behind warms nothing
+        over();
+
+        expect(layout.d3AlphaTarget).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves the layout\'s alpha alone where it has pushed nothing', () => {
+        //
+        // the library's own drag sets it too, and is not to be undone by a
+        // pointer that only passed by
+        //
+        const { frame, layout, over, tick, unmount } = settled();
+
+        over();
+        tick();
+        fireEvent(frame, new MouseEvent('pointerleave'));
+        unmount();
+
+        expect(layout.d3AlphaTarget).not.toHaveBeenCalled();
+    });
+
+    it('pushes nothing until the layout has come to rest, and then keeps where each node rests', () => {
+        // a layout the library has stopped is at rest: its alpha is under REST_ALPHA by then
+        expect(SETTLED).toBeLessThan(REST_ALPHA);
+
+        const { layout, node, fit, now, over, tick } = pushing({
+            bls_A: { x: 30, y: 40, z: 0 },
+            bls_B: { x: 200, y: 0, z: 0 },
+            sec_D: NEAREST,
+        });
+
+        //
+        // still settling: a push now would push the nodes into the shape the
+        // layout comes to rest in, and nothing would draw them back
+        //
+        fit();
+        tick(REST_ALPHA);
+        over();
+        tick(REST_ALPHA);
+
+        expectLeftAlone(node('bls_A'));
+        expect(layout.d3AlphaTarget).not.toHaveBeenCalled();
+
+        // at rest, the next move keeps where each node is then, and pushes
+        node('bls_B').x = 210;
+        tick(SETTLED);
+        over();
+        tick();
+
+        expectPush(node('bls_A'), 30, -40);
+        expectLeftAlone(node('bls_B'));
+        expect(layout.alphaTarget).toBe(PUSH_ALPHA);
+
+        // each node is drawn back toward where it rests by RETURN of the way a tick
+        node('bls_B').x = 220;
+        tick();
+
+        expect(node('bls_B').vx).toBeCloseTo(-10 * RETURN, 12);
+
+        // kept once, and not again at every move
+        node('bls_B').vx = 0;
+        over();
+        tick();
+
+        expect(node('bls_B').vx).toBeCloseTo(-10 * RETURN, 12);
+
+        // and a node pushed aside eases back once the pointer has passed
+        Object.assign(node('bls_A'), { x: 36, y: 48, vx: 0, vy: 0 });
+        now.mockReturnValue(START + PUSH_MS + 1);
+        tick();
+
+        expect(node('bls_A').vx).toBeCloseTo(-6 * RETURN, 12);
+        expect(node('bls_A').vy).toBeCloseTo(-8 * RETURN, 12);
+    });
+
+    it('lets go of the rest places as a node is dragged, and pushes nothing until the layout is at rest again', () => {
+        //
+        // a dragged node stays where it is put, and the layout settles around
+        // it: nothing is drawn back toward where it was, and the node pointed
+        // at -- the one dragged -- is not held
+        //
+        const { graph, layout, node, now, over, tick } = settled({
+            bls_A: { x: 30, y: 40, z: 0 },
+            bls_B: { x: -30, y: -40, z: 0 },
+            sec_D: NEAREST,
+        });
+
+        act(() => graph.props.onNodeHover(node('bls_A')));
+        over();
+        tick();
+
+        // the drag: a button held, bls_A put elsewhere, and bls_B moved by the layout
+        over({ buttons: 1 });
+        Object.assign(node('bls_A'), { x: 70, y: 10, z: 5 });
+        graph.props.onNodeDrag(node('bls_A'), { x: 40, y: -30, z: 5 });
+        Object.assign(node('bls_B'), { x: -35, vx: 0, vy: 0, vz: 0 });
+        tick(0.3);
+
+        expect(node('bls_A')).toMatchObject({ x: 70, y: 10, z: 5 });
+        expectLeftAlone(node('bls_B'));
+
+        // the button let go, the pointer moves on as the layout still runs
+        now.mockReturnValue(START + 1000);
+        over();
+        tick(0.3);
+
+        expectLeftAlone(node('bls_B'));
+        expect(layout.d3AlphaTarget.mock.calls).toEqual([[PUSH_ALPHA], [0]]);
+
+        // at rest again, the next move keeps where they are now, and pushes
+        tick(SETTLED);
+        over();
+        tick();
+
+        expect(node('bls_A')).toMatchObject({ x: 70, y: 10, z: 5, vx: 0, vy: 0, vz: 0 });
+        expectPush(node('bls_B'), -35, 40);
+        expectLeftAlone(node('sec_D'));
+    });
+
+    it('pushes nothing after a drag, however soon the pointer moves on', () => {
+        const { graph, node, over, tick } = settled({
+            bls_A: { x: 30, y: 40, z: 0 },
+            bls_B: { x: -30, y: -40, z: 0 },
+            sec_D: NEAREST,
+        });
+
+        over();
+        tick();
+
+        // a flick of bls_A, and the pointer straight on, all within PUSH_MS of the push
+        over({ buttons: 1 });
+        graph.props.onNodeDrag(node('bls_A'), { x: 0, y: 0, z: 0 });
+        tick(0.3);
+        over();
+        Object.assign(node('bls_B'), { vx: 0, vy: 0, vz: 0 });
+        tick(0.3);
+
+        expectLeftAlone(node('bls_B'));
+    });
+
+    it('pushes the nodes of a new build once the camera is fitted to it, and not the last one\'s', () => {
+        const at = { bls_A: { x: 30, y: 40, z: 0 }, sec_D: NEAREST };
+        const { graph, layout, node, fit, over, rerender, tick } = settled(at);
+        const last = graph.props.graphData.nodes;
+        const was = graph.forces.get('pointer');
+
+        over();
+        rerender(<Graph3D data={{ ...crowd, version: '2' }} />);
+
+        const nodes = graph.props.graphData.nodes;
+
+        place([...last, ...nodes], at);
+
+        // the last build's force let go of, and the layout let cool
+        expect(graph.forces.get('pointer')).not.toBe(was);
+        expect(layout.alphaTarget).toBe(0);
+
+        // nor are the last build's rest places this one's
+        tick();
+
+        // the new build is not pushed before the camera is fitted to it
+        over();
+        tick();
+
+        expect(layout.alphaTarget).toBe(0);
+        nodes.forEach(expectLeftAlone);
+
+        fit();
+        over();
+        tick();
+
+        expectPush(node('bls_A'), 30, -40);
+        expectLeftAlone(node('sec_D'));
+        last.forEach(expectLeftAlone);
+    });
+});
+
+describe('letting go', () => {
+    it('stops the library\'s animation and lets go of every sphere', () => {
+        const { unmount } = render(<Graph3D data={schema} />);
+        const graph = latestGraph();
+        const spheres = spheresOf(graph);
+
+        expect(spheres).toHaveLength(3);
+
+        unmount();
+
+        expect(graph.methods.pauseAnimation).toHaveBeenCalledTimes(1);
+        spheres.forEach((sphere) => {
+            expect(sphere.geometry.dispose).toHaveBeenCalledTimes(1);
+            expect(sphere.material.dispose).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    it('takes the dust out of the scene and lets go of it', () => {
+        const { unmount } = render(<Graph3D data={schema} />);
+        const graph = latestGraph();
+        const dust = dustOf(graph);
+
+        unmount();
+
+        expect(graph.scene.children).not.toContain(dust);
+        expect(dust.geometry.dispose).toHaveBeenCalledTimes(1);
+        expect(dust.material.dispose).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets go of the renderer, and of its WebGL context at once', () => {
+        //
+        // a browser holds a page to a handful of live contexts, so switching
+        // between 2D and 3D a few times would otherwise pile them up
+        //
+        const { unmount } = render(<Graph3D data={schema} />);
+        const graph = latestGraph();
+
+        unmount();
+
+        expect(graph.renderer.dispose).toHaveBeenCalledTimes(1);
+        expect(graph.renderer.forceContextLoss).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps its renderer and spheres through StrictMode\'s rehearsal, and lets go when it really goes', () => {
+        //
+        // StrictMode unmounts every effect and mounts it again, with the frame
+        // still on the page. A view that let go of its renderer there would
+        // be blank from then on.
+        //
+        const { unmount } = render(
+            <React.StrictMode>
+                <Graph3D data={schema} />
+            </React.StrictMode>
+        );
+        const graph = latestGraph();
+        const spheres = spheresOf(graph);
+        const dust = dustOf(graph);
+
+        expect(spheres).toHaveLength(3);
+        expect(graph.methods.pauseAnimation).not.toHaveBeenCalled();
+        expect(graph.renderer.dispose).not.toHaveBeenCalled();
+        expect(graph.renderer.forceContextLoss).not.toHaveBeenCalled();
+        spheres.forEach((sphere) => {
+            expect(sphere.geometry.dispose).not.toHaveBeenCalled();
+            expect(sphere.material.dispose).not.toHaveBeenCalled();
+        });
+        expect(dust.geometry.dispose).not.toHaveBeenCalled();
+
+        // and it still draws
+        frames(2500);
+
+        spheres.forEach((sphere, index) => {
+            expectBeat(sphere, pulse(2.5, index));
+        });
+
+        unmount();
+
+        expect(graph.methods.pauseAnimation).toHaveBeenCalledTimes(1);
+        expect(graph.renderer.dispose).toHaveBeenCalledTimes(1);
+        expect(graph.renderer.forceContextLoss).toHaveBeenCalledTimes(1);
+        spheres.forEach((sphere) => {
+            expect(sphere.geometry.dispose).toHaveBeenCalledTimes(1);
+            expect(sphere.material.dispose).toHaveBeenCalledTimes(1);
+        });
+        expect(graph.scene.children).not.toContain(dust);
+        expect(dust.geometry.dispose).toHaveBeenCalledTimes(1);
+        expect(queued.size).toBe(0);
+    });
+});

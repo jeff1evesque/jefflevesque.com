@@ -42,6 +42,15 @@
  * is nothing a wider one would show that it is not showing already. The canvas
  * goes a little taller as well; see CANVAS_BEYOND.
  *
+ * The graph is drawn one of two ways (#354). On a computer it opens in 3D --
+ * turning slowly, its nodes sized by count, free to orbit and zoom; see
+ * graph-3d.jsx -- with a switch in the canvas's header back to the flat 2D view
+ * the page has always drawn. A phone, a tablet, a window narrower than 768px and
+ * a browser without WebGL draw 2D alone, and show no switch. Both views are
+ * handed the same props, so the panels, the tables and the legend's marks are
+ * the same whichever is showing; only the legend's edge samples follow it. See
+ * viewControls and flatOnly.
+ *
  * Note: this draws the same slice the front page's backdrop does, out of the
  *       same build. The two used to differ -- 60 here against 24 there -- on
  *       the recorded grounds that the selection fell apart at the smaller size.
@@ -67,19 +76,27 @@
 import React, { Component } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ErrorBoundary } from 'react-error-boundary';
+import { isMobile } from 'react-device-detect';
 import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
+import Tooltip from '@mui/material/Tooltip';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import PauseIcon from '@mui/icons-material/Pause';
+import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import ErrorFallback from '../../formatter/boundary-error.jsx';
 import GraphExplorer from '../../animation/graph-explorer.jsx';
+import { reducedMotion } from '../../animation/explorer-layout.js';
 import { API_DOCS } from '../../general/api-url.js';
 import ApiLinks from '../../general/api-links.jsx';
+import { readGraphView, writeGraphView } from '../../general/graph-view-preference.js';
 import InfoNote from '../../general/info-note.jsx';
 import { readLayout, writeLayout } from '../../general/layout-preference.js';
+import { usePhone } from '../../general/phone.js';
 import { ThemeModeContext } from '../../general/theme-mode.jsx';
+import { hasWebGL } from '../../general/webgl.js';
 import filterSchema, { GRAPH_NODE_TYPES } from '../../animation/filter-schema.js';
 import GraphTables from './tables.jsx';
 import { BUILDS, DAYS } from './source.js';
@@ -99,6 +116,22 @@ import {
     originColor,
     originName,
 } from '../../animation/encoding.js';
+
+//
+// the 3D view, fetched the first time it is drawn rather than with the page.
+//
+// It is drawn with three and react-force-graph-3d, which no other page uses, and
+// which a phone, a tablet, a narrow window and the front page never draw. Built
+// into content.js, they would be downloaded on every page of the site, by all of
+// those, for a view none of them can show. So webpack builds this into a file of
+// its own -- see `chunkFilename` in webpack.config.js -- and React.lazy asks for
+// it only once the 3D view is rendered.
+//
+// Note: while the file is on its way the canvas holds the graph's own loading
+//       placeholder, the one it holds while a build is on its way, and a file
+//       that never arrives leaves the page drawing 2D. See render, and fail3D.
+//
+const Graph3D = React.lazy(() => import(/* webpackChunkName: "graph-3d" */ '../../animation/graph-3d.jsx'));
 
 //
 // what each origin means, for the legend. The styling itself lives in
@@ -375,7 +408,30 @@ class GraphLayout extends Component {
             // the picker's menu is controlled so a page scroll can close it --
             // see openPicker
             picker_open: false,
+            //
+            // the view the READER chose, '3d' or '2d', kept between visits and
+            // shared by both graph pages -- see graph-view-preference.js. It is
+            // not always the view drawn: see flatOnly, which says where 2D is
+            // drawn whatever was chosen, and why that never writes here.
+            //
+            view: readGraphView(),
+            //
+            // whether the 3D view turns on its own. It starts still for a
+            // reader who has asked for less motion, and the pause button turns
+            // it on or off either way -- see viewControls.
+            //
+            turning: !reducedMotion(),
+            // whether the 3D view has failed, to load or to draw -- see fail3D
+            failed_3d: false,
         };
+
+        //
+        // whether this browser can draw WebGL, which the 3D view is drawn with.
+        // Asked once: the answer does not change while the page is open, and
+        // asking makes a context of its own to find out. Not asked on a phone or
+        // a tablet at all, which draws 2D whatever the answer -- see flatOnly.
+        //
+        this.webgl = !isMobile && hasWebGL();
 
         this.openPicker = this.openPicker.bind(this);
         this.closePicker = this.closePicker.bind(this);
@@ -407,6 +463,12 @@ class GraphLayout extends Component {
         this.pending = this.pending.bind(this);
         this.picker = this.picker.bind(this);
         this.caption = this.caption.bind(this);
+        this.flatOnly = this.flatOnly.bind(this);
+        this.shownView = this.shownView.bind(this);
+        this.chooseView = this.chooseView.bind(this);
+        this.toggleTurning = this.toggleTurning.bind(this);
+        this.fail3D = this.fail3D.bind(this);
+        this.viewControls = this.viewControls.bind(this);
 
         // the page's own root, so everything measured here is measured inside
         // THIS layout rather than inside whatever else the document holds
@@ -1438,10 +1500,18 @@ class GraphLayout extends Component {
     //       The panel beside it lists the sources under that name, and two
     //       different lists under one heading read as a contradiction.
     //
+    // Note: an edge's sample is drawn the way the view showing draws its
+    //       edges: dashed by origin in 2D, and solid in 3D, which tells the
+    //       origins apart by color alone -- see graph-3d.jsx. A legend says
+    //       what is on screen, and a dashed sample beside a graph with no
+    //       dashes in it is an entry a reader cannot find in the graph.
+    //
     legend(shown) {
         if (!shown) {
             return null;
         }
+
+        const solid = this.shownView() === '3d';
 
         return (
             <div className='graph-legend'>
@@ -1467,7 +1537,7 @@ class GraphLayout extends Component {
                                     x1='0' y1='5' x2='34' y2='5'
                                     stroke={originColor(origin, this.context.theme)}
                                     strokeWidth={origin === 'raw' ? 1 : 1.5}
-                                    strokeDasharray={ORIGIN_DASH[origin] || undefined}
+                                    strokeDasharray={solid ? undefined : ORIGIN_DASH[origin] || undefined}
                                 />
                             </svg>
                             {originName(origin)}
@@ -1525,12 +1595,163 @@ class GraphLayout extends Component {
         );
     }
 
+    /**
+     * whether 2D is the only view the page can draw.
+     *
+     * On a phone or a tablet, as react-device-detect reads it from the user
+     * agent, the way /data and /stream ask; in a window narrower than 768px,
+     * which is laid out as a phone's and drawn as one (see usePhone); where
+     * there is no WebGL to draw 3D with; and once the 3D view has failed, to
+     * load or to draw. See fail3D.
+     *
+     * Note: the reader's choice is kept apart from this, and nothing here ever
+     *       writes it. A window narrowed past 768px draws 2D, and widened again
+     *       draws what the reader chose -- not the 2D the narrow window drew,
+     *       which nobody chose.
+     */
+    flatOnly() {
+        return isMobile || this.props.phone || !this.webgl || this.state.failed_3d;
+    }
+
+    //
+    // the view drawn: the reader's choice where there is one to make, and 2D
+    // where there is not.
+    //
+    shownView() {
+        return this.flatOnly() ? '2d' : this.state.view;
+    }
+
+    /**
+     * the switch, choosing a view: the drawing changes, and nothing else does.
+     *
+     * Both views draw the schema already in hand, so no request is made, and
+     * the build or day selected, the panels' folds and sizes and the legend's
+     * marks stay as they were. The choice is kept for the next visit, and for
+     * the other graph page, which reads the same one.
+     *
+     * Note: choosing the view already showing does nothing, rather than
+     *       writing the same choice down again.
+     */
+    chooseView(view) {
+        if (view === this.state.view) {
+            return;
+        }
+
+        writeGraphView(view);
+        this.setState({ view: view });
+    }
+
+    toggleTurning() {
+        this.setState((state) => ({ turning: !state.turning }));
+    }
+
+    /**
+     * the 3D view could not be drawn, so the page draws the view that can.
+     *
+     * Called by the 3D view's own error boundary -- see render -- for anything
+     * the view throws: its file failing to arrive, WebGL failing once the view
+     * asks for a context of its own, which a browser can refuse after the check
+     * in webgl.js was answered yes, or the view failing as it is taken down.
+     *
+     * Note: for as long as the page is open, and with the switch gone. A file
+     *       that did not arrive is not asked for again -- React.lazy keeps the
+     *       failed answer -- and a context WebGL refused once is likely to be
+     *       refused again, so a switch back would offer a view it cannot draw.
+     */
+    fail3D() {
+        this.setState({ failed_3d: true });
+    }
+
+    /**
+     * the switch between the two views, and the 3D view's pause button.
+     *
+     * Two buttons in a group, the one pressed being the view showing, the way
+     * the model pages offer a choice of a few -- see Choices in
+     * model/parts.jsx. A single button that toggled would say one of two
+     * things, and leave the reader to work out whether it named the view
+     * showing or the one it would switch to.
+     *
+     * Note: none of it is drawn where 2D is the only view -- see flatOnly. A
+     *       switch with one of its two sides refused is a control that can
+     *       only report a limit, and offering 3D to a phone that would then not
+     *       draw it is worse.
+     *
+     * Note: the pause button sits LEFT of the switch. It comes and goes with the
+     *       3D view, and the controls sit at the header's right end, against
+     *       the api icons -- so on the switch's right it would push the switch
+     *       along each time the view changed, out from under the pointer that
+     *       had just changed it. On the left it comes and goes, and the switch
+     *       stays where it was.
+     *
+     * Note: the button names what pressing it will do, and wears that action's
+     *       icon, as a media player's does: a pause while the graph turns, a
+     *       play arrow while it is still.
+     */
+    viewControls() {
+        if (this.flatOnly()) {
+            return null;
+        }
+
+        const depth = this.state.view === '3d';
+        const label = this.state.turning ? 'Pause rotation' : 'Resume rotation';
+
+        return (
+            <div className='graph-view-controls'>
+                {depth ? (
+                    <Tooltip title={label}>
+                        <button
+                            type='button'
+                            className='graph-turn'
+                            aria-label={label}
+                            onClick={this.toggleTurning}
+                        >
+                            {this.state.turning
+                                ? <PauseIcon fontSize='medium' />
+                                : <PlayArrowIcon fontSize='medium' />}
+                        </button>
+                    </Tooltip>
+                ) : null}
+                <div className='graph-view-switch' role='group' aria-label='Graph view'>
+                    <button
+                        type='button'
+                        className='graph-view-option'
+                        aria-pressed={!depth}
+                        onClick={() => this.chooseView('2d')}
+                    >
+                        2D
+                    </button>
+                    <button
+                        type='button'
+                        className='graph-view-option'
+                        aria-pressed={depth}
+                        onClick={() => this.chooseView('3d')}
+                    >
+                        3D
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
     render() {
         const { schema, loading, failed, listing } = this.state;
         const { source } = this.props;
         const build = this.selectedChoice();
         const shown = this.onScreen();
+        const painted = shown ? shown.painted : null;
 
+        //
+        // the view the canvas draws: the one showing, once a build is on
+        // screen, and neither while one is on its way or after one has failed.
+        //
+        const view = !loading && !failed && schema ? this.shownView() : null;
+
+        //
+        // what the canvas holds that is not the 3D view: the placeholder while
+        // a build is on its way, the failure once one has failed, and the 2D
+        // view. The 3D view is drawn beside these, in a boundary of its own --
+        // see the note on it below.
+        //
         const body = () => {
             if (loading) {
                 return <PendingCanvas />;
@@ -1543,15 +1764,17 @@ class GraphLayout extends Component {
                 );
             }
 
-            return (
-                <GraphExplorer
-                    data={schema}
-                    palette={shown ? shown.painted : null}
-                    emphasis={this.emphasis()}
-                    onClear={this.clearMarks}
-                    theme={this.context.theme}
-                />
-            );
+            return view === '2d'
+                ? (
+                    <GraphExplorer
+                        data={schema}
+                        palette={painted}
+                        emphasis={this.emphasis()}
+                        onClear={this.clearMarks}
+                        theme={this.context.theme}
+                    />
+                )
+                : null;
         };
 
         const nodes = source.summary(build, this.state.build);
@@ -1659,9 +1882,15 @@ class GraphLayout extends Component {
                                 requests, and gets an icon for each -- see
                                 requests() in source.js.
 
+                                The switch between the 3D and 2D views sits
+                                between the two, for the same reason: it is
+                                about the graph, how it is drawn. The api icons
+                                keep the right end. See viewControls.
+
                             */}
                             <div className='graph-canvas-header'>
                                 {this.caption()}
+                                {this.viewControls()}
                                 <ApiLinks
                                     docs={API_DOCS.knowledgeGraph}
                                     requests={source.requests(this.state.selected)}
@@ -1669,6 +1898,57 @@ class GraphLayout extends Component {
                                 />
                             </div>
                             {body()}
+                            {/*
+
+                                the 3D view, in an error boundary of its own
+                                inside the page's. The page's replaces
+                                everything under it with an error -- the picker,
+                                both columns and the tables with it -- which is
+                                the right answer for a page that cannot draw
+                                itself and the wrong one for a view that cannot,
+                                while the 2D view can still draw the same graph.
+                                Caught here, a failure is a view that could not
+                                be drawn, and the page draws the other one -- see
+                                fail3D.
+
+                                The boundary is here on EVERY render, whatever
+                                the canvas holds, and only the view inside it
+                                comes and goes. A view can fail as it is taken
+                                down as well as when it is drawn -- disposing of a
+                                WebGL context that was lost -- and it is taken
+                                down whenever 2D is chosen, the window narrows
+                                past 768px or the next build starts loading. An
+                                error raised by something being unmounted goes to
+                                the nearest boundary that is still mounted, and a
+                                boundary unmounted along with the view would
+                                hand it on to the page's.
+
+                                The placeholder, the failure and the 2D view are
+                                drawn BESIDE it, not in it, so an error of theirs
+                                is still the page's, as it always was. Once it
+                                has caught one, it draws nothing for as long as
+                                the page is open -- which is as long as the page
+                                draws no 3D.
+
+                                Note: the placeholder inside it is what the
+                                      canvas holds while the view's file is on
+                                      its way -- see Graph3D, above.
+
+                            */}
+                            <ErrorBoundary fallbackRender={() => null} onError={this.fail3D}>
+                                {view === '3d' ? (
+                                    <React.Suspense fallback={<PendingCanvas />}>
+                                        <Graph3D
+                                            data={schema}
+                                            palette={painted}
+                                            emphasis={this.emphasis()}
+                                            onClear={this.clearMarks}
+                                            theme={this.context.theme}
+                                            turning={this.state.turning}
+                                        />
+                                    </React.Suspense>
+                                ) : null}
+                            </ErrorBoundary>
                         </div>
                         {/*
 
@@ -1712,7 +1992,7 @@ class GraphLayout extends Component {
                         <GraphTables
                             schema={this.state.build}
                             drawn={schema}
-                            painted={shown ? shown.painted : null}
+                            painted={painted}
                             loading={loading}
                             terms={source.terms}
                             lookups={source.lookups}
@@ -1730,9 +2010,10 @@ class GraphLayout extends Component {
 
 //
 // a page that names no source is the Training graph, which is what this page was
-// before there were two.
+// before there were two. One that is not told the window is a phone's width
+// draws as though it is not -- see `phone`, below.
 //
-GraphLayout.defaultProps = { source: BUILDS };
+GraphLayout.defaultProps = { source: BUILDS, phone: false };
 
 //
 // the address is injected rather than read inside the class, the way
@@ -1743,12 +2024,31 @@ GraphLayout.defaultProps = { source: BUILDS };
 // component so that moving between the two -- by the Graph menu -- mounts the
 // other rather than handing one page the other's source mid-life.
 //
+// Note: `phone` is injected the same way, for the same reason. usePhone follows
+//       the window as it is resized across 768px, and the class sees that as a
+//       prop that changes, which is all it needs to draw 2D there -- see
+//       flatOnly (#354).
+//
 export default (props) => (
-    <GraphLayout {...props} source={BUILDS} params={useParams()} navigate={useNavigate()} />
+    <GraphLayout
+        {...props}
+        source={BUILDS}
+        params={useParams()}
+        navigate={useNavigate()}
+        phone={usePhone()}
+    />
 );
 
 export function RetrievalGraph(props) {
-    return <GraphLayout {...props} source={DAYS} params={useParams()} navigate={useNavigate()} />;
+    return (
+        <GraphLayout
+            {...props}
+            source={DAYS}
+            params={useParams()}
+            navigate={useNavigate()}
+            phone={usePhone()}
+        />
+    );
 }
 
 export { GraphLayout };

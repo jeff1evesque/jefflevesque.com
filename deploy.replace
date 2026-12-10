@@ -118,7 +118,12 @@ compile_js () {
     mkdir -p "${CWD}/static/js/"
     cd "${CWD}/jsx"
     npm run "build:${ENVIRONMENT}"
-    mv dist/content.js "${CWD}/static/js/content.js"
+
+    ##
+    ## every script the build wrote: content.js, and the files split from it
+    ## that are fetched only when needed, such as the graph's 3D view.
+    ##
+    mv dist/*.js "${CWD}/static/js/"
 }
 
 compile_css () {
