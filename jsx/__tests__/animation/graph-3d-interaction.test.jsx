@@ -23,11 +23,11 @@
  *   - a pointer that leaves the canvas lets go of the node it was on, and the
  *     view hears nothing of what the library goes on finding under the spot it
  *     left until the pointer is back
- *   - a pointer resting at a node's edge keeps one steady card while the node
- *     swells and shrinks under it on its beat, and the library loses it and
- *     finds it by turns. The card goes once the pointer is EDGE_SLACK px clear
- *     of the edge, and another node, a drag, or leaving the canvas takes it at
- *     once
+ *   - a pointer resting at a node's edge keeps one steady card while the
+ *     library loses the node and finds it by turns. The card goes once the
+ *     pointer is EDGE_SLACK px clear of the edge, and another node, a drag, or
+ *     leaving the canvas takes it at once -- another node even in the frame
+ *     the view measures the pointer in
  *
  * The library and three.js are stood in for -- see __stubs__/. The stand-in
  * keeps the props it was last handed, so a hover or a click here is the suite
@@ -132,13 +132,18 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
-// run every frame asked for, at `ms` on the page's clock
-function frames(ms = 1000) {
+//
+// run every frame asked for, at `ms` on the page's clock -- after `library`,
+// in the same act(), if it is given: what the library does from a frame of
+// its own. See findInFrame.
+//
+function frames(ms = 1000, library = () => {}) {
     const due = [...queued.values()];
 
     queued.clear();
     shownAt = ms;
     act(() => {
+        library();
         due.forEach((fn) => fn(ms));
     });
 }
@@ -168,6 +173,18 @@ function pointAt(graph, id) {
     act(() => {
         graph.props.onNodeHover(id === null ? null : node(graph, id));
     });
+}
+
+//
+// the library finding node `id` under the pointer from a frame of its own, as
+// it does in a browser, and the view's frames run straight after it, at `ms`
+// on the page's clock -- all in one act(). The library's frame runs before
+// the view's, and the app renders with createRoot, which renders what the
+// library said only once the frame is done: the view's frames still read the
+// node shown before. pointAt renders what the library says at once.
+//
+function findInFrame(graph, id, ms) {
+    frames(ms, () => graph.props.onNodeHover(node(graph, id)));
 }
 
 function clickOn(graph, id) {
@@ -652,15 +669,16 @@ describe('the pointer leaving the canvas', () => {
 });
 
 //
-// each node swells and shrinks a little on its beat, so a pointer resting at
-// its edge is on it at the height of the beat and off it at the low, and the
-// library says so each time: a card that went and came with it blinked, about
-// every 150 ms. So once the library loses the node, the view keeps its card
-// while the pointer is no more than EDGE_SLACK px past the node's edge, as
-// onSphere measures it -- its radius at the height of its beat, out from its
-// middle along the camera's right -- and lets it go on the next frame once the
-// pointer is further off, with no more word from the library. Another node, a
-// drag, or the pointer leaving the canvas takes it at once, as ever.
+// a pointer resting by a node's edge was on the node and off it by turns, as
+// the library found it, and a card that went and came with it blinked, about
+// every 150 ms. Measured, the resting pointer was 6.4 to 6.8 px from the
+// node's middle, against an edge 6.1 to 6.6 px out. So once the library loses
+// the node, the view keeps its card while the pointer is no more than
+// EDGE_SLACK px past the node's edge, as onSphere measures it -- its radius at
+// the height of its beat, out from its middle along the camera's right -- and
+// lets it go on the next frame once the pointer is further off, with no more
+// word from the library. Another node, a drag, or the pointer leaving the
+// canvas takes it at once, as ever.
 //
 describe("the pointer at a node's edge", () => {
     //
@@ -705,6 +723,16 @@ describe("the pointer at a node's edge", () => {
     //
     const dragOff = (graph, id, px) => restOff(graph, id, px, 1);
 
+    //
+    // what the reader is shown of the node pointed at: the name on the card,
+    // if there is a card, the cursor, and whether the graph turns
+    //
+    const pointing = (graph) => ({
+        card: card() && cardName(),
+        cursor: frame().style.cursor,
+        turning: graph.controls.autoRotate,
+    });
+
     it('keeps the card as the library loses the node, with the pointer within EDGE_SLACK of its edge', () => {
         const { graph } = setUp();
 
@@ -723,21 +751,23 @@ describe("the pointer at a node's edge", () => {
         expect(card().style.top).toBe('100px');
     });
 
-    it('keeps one card, steady, as the library loses the node and finds it again, beat after beat', () => {
+    it('keeps one card, steady, as the library loses the node and finds it again by turns', () => {
         //
-        // the blink: the graph paused, and the pointer resting a tenth of a px
-        // inside the node's edge at the height of its beat -- on the node as
-        // it swells, and off it as it shrinks back
+        // the blink: the graph paused, and the pointer resting by the node's
+        // edge. Measured, it was 6.4 to 6.8 px from the node's middle, against
+        // an edge 6.1 to 6.6 px out. Here it rests a fifth of a px past the
+        // edge, where only the margin keeps the card, and the library loses
+        // the node and finds it again every 150 ms.
         //
         const { graph } = setUp({ turning: false });
 
         pointAt(graph, 'bls_A');
-        restOff(graph, 'bls_A', -0.1);
+        restOff(graph, 'bls_A', 0.2);
 
         const shown = card();
 
-        [1000, 1150, 1300, 1450, 1600, 1750].forEach((ms, beat) => {
-            pointAt(graph, beat % 2 === 0 ? null : 'bls_A');
+        [1000, 1150, 1300, 1450, 1600, 1750].forEach((ms, turn) => {
+            pointAt(graph, turn % 2 === 0 ? null : 'bls_A');
             frames(ms);
 
             // the same card, never taken off the page
@@ -860,6 +890,60 @@ describe("the pointer at a node's edge", () => {
         expect(card().style.top).toBe('100px');
     });
 
+    it("gives the card to another node the library finds in the same frame as the view's, from the node it found", () => {
+        //
+        // the card on bls_A, which the library found, and the pointer moved
+        // straight onto sec_C, drawn at (221, 100): EDGE_SLACK + 1 px past
+        // bls_A's edge, past its margin. The library finds sec_C from a frame
+        // of its own, and the view's frame straight after it still reads
+        // bls_A as the node pointed at.
+        //
+        const { graph } = setUp();
+
+        Object.assign(node(graph, 'sec_C'), { x: -291, y: 200, z: 0 });
+        pointAt(graph, 'bls_A');
+        restOff(graph, 'bls_A', EDGE_SLACK + 1);
+        findInFrame(graph, 'sec_C');
+
+        expect(pointing(graph)).toEqual({ card: 'C', cursor: 'pointer', turning: false });
+
+        // and two frames on, with nothing more from the library
+        frames(1016);
+        frames(1032);
+
+        expect(pointing(graph)).toEqual({ card: 'C', cursor: 'pointer', turning: false });
+    });
+
+    it("gives the card to another node the library finds in the same frame as the view's, from a card kept in the margin", () => {
+        //
+        // the card kept on bls_A with the pointer a px off its edge, in its
+        // margin and off sec_C, drawn at (221, 100) -- and the pointer then
+        // moved out of the margin onto sec_C, EDGE_SLACK + 1 px past bls_A's
+        // edge. The library finds sec_C in the frame the view first measures
+        // the pointer there, against bls_A.
+        //
+        const { graph } = setUp();
+
+        Object.assign(node(graph, 'sec_C'), { x: -291, y: 200, z: 0 });
+        pointAt(graph, 'bls_A');
+        restOff(graph, 'bls_A', 1);
+        pointAt(graph, null);
+        frames();
+
+        expect(cardName()).toBe('A');
+
+        restOff(graph, 'bls_A', EDGE_SLACK + 1);
+        findInFrame(graph, 'sec_C', 1016);
+
+        expect(pointing(graph)).toEqual({ card: 'C', cursor: 'pointer', turning: false });
+
+        // and two frames on, with nothing more from the library
+        frames(1032);
+        frames(1048);
+
+        expect(pointing(graph)).toEqual({ card: 'C', cursor: 'pointer', turning: false });
+    });
+
     it('still lets go at once as the pointer leaves the canvas', () => {
         const { graph } = setUp();
 
@@ -926,6 +1010,22 @@ describe("the pointer at a node's edge", () => {
             expect(frame().style.cursor).toBe('');
         });
 
+        it('takes the card at once all the same with the right button held, as in a pan', () => {
+            //
+            // the same drag begun with the right button -- 2 in a pointer
+            // event's buttons -- which pans the graph in OrbitControls rather
+            // than turning it
+            //
+            const { graph } = setUp();
+
+            pointAt(graph, 'bls_A');
+            restOff(graph, 'bls_A', 1, 2);
+            pointAt(graph, null);
+
+            expect(card()).toBeNull();
+            expect(frame().style.cursor).toBe('');
+        });
+
         it('takes a card already kept a frame after the pointer moves, with nothing more from the library', () => {
             const { graph } = setUp();
 
@@ -957,7 +1057,7 @@ describe("the pointer at a node's edge", () => {
 
             //
             // let go where the drag left the pointer, the library finds the
-            // node under it again, and loses it on the beat
+            // node under it again, and loses it again
             //
             release();
             pointAt(graph, 'bls_A');
