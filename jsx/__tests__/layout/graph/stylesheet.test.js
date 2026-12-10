@@ -1,8 +1,9 @@
 /**
  * stylesheet.test.js: what the graph page's stylesheet promises about the legend,
  * the reference columns, the page's title, a phone's rows of controls, each on
- * one line (#224), and the tables' tabs and filter, on two (#228), spaced and
- * sized as a phone's other controls (#272), read out of '_graph.scss'.
+ * one line (#224), the tables' tabs and filter, on two (#228), spaced and sized
+ * as a phone's other controls (#272), and the 3D view's controls and frame
+ * (#354), read out of '_graph.scss'.
  *
  * jsdom lays nothing out, so no suite can see a name run past the edge of its
  * column. What can be held is the rule that decides it: a namespace's name wraps
@@ -210,7 +211,7 @@ describe('a day\'s totals, in the side column', () => {
 // a block's value for one property, in rem, as a number
 //
 function rem(block, property) {
-    const [, value] = (block || '').match(new RegExp(`(?:^|[\\s;{])${property}\\s*:\\s*([\\d.]+)rem\\s*;`)) || [];
+    const [, value] = (block || '').match(new RegExp(`(?:^|[\\s;{])${property}\\s*:\\s*(-?[\\d.]+)rem\\s*;`)) || [];
 
     return value === undefined ? undefined : Number(value);
 }
@@ -270,36 +271,39 @@ describe('the rule dividing each side column', () => {
     });
 });
 
+//
+// a color's value as '_variables.scss' writes it: '#777' for 'gray-6'
+//
+const VARIABLES = path.resolve(__dirname, '../../../../scss/_variables.scss');
+const variables = fs.readFileSync(VARIABLES, 'utf8');
+
+const value = (name) => (variables.match(new RegExp(`^\\$${name}\\s*:\\s*(#[0-9a-f]{3,6})\\s*;`, 'im')) || [])[1];
+
+//
+// the WCAG relative luminance of '#rgb' or '#rrggbb', and the ratio of two
+//
+const luminance = (hex) => {
+    const digits = hex.slice(1);
+    const full = digits.length === 3 ? digits.replace(/./g, '$&$&') : digits;
+    const [r, g, b] = [0, 2, 4].map((at) => {
+        const c = parseInt(full.slice(at, at + 2), 16) / 255;
+
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => {
+    const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+
+    return (light + 0.05) / (dark + 0.05);
+};
+
 describe('the tint, against the labels on it', () => {
     //
     // small text wants 4.5:1. The page's own '$gray-6' falls short of it on the
     // day's tint, which is the reason the labels change at all.
     //
-    const VARIABLES = path.resolve(__dirname, '../../../../scss/_variables.scss');
-    const variables = fs.readFileSync(VARIABLES, 'utf8');
-
-    const value = (name) => (variables.match(new RegExp(`^\\$${name}\\s*:\\s*(#[0-9a-f]{3,6})\\s*;`, 'im')) || [])[1];
-
-    //
-    // the WCAG relative luminance of '#rgb' or '#rrggbb', and the ratio of two
-    //
-    const luminance = (hex) => {
-        const digits = hex.slice(1);
-        const full = digits.length === 3 ? digits.replace(/./g, '$&$&') : digits;
-        const [r, g, b] = [0, 2, 4].map((at) => {
-            const c = parseInt(full.slice(at, at + 2), 16) / 255;
-
-            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-        });
-
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    const contrast = (a, b) => {
-        const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-
-        return (light + 0.05) / (dark + 0.05);
-    };
-
     it('holds the day\'s labels at 4.5:1 or better', () => {
         expect(contrast(value('graph-panel-label'), value('graph-panel'))).toBeGreaterThanOrEqual(4.5);
     });
@@ -503,5 +507,246 @@ describe('a phone\'s table tabs and filter, on two lines as wide as the page (#2
     it('makes the tabs and the filter box 2.75rem tall, as a phone\'s other controls are (#272)', () => {
         expect(within('.graph-tables-tab')).toMatch(/min-height\s*:\s*2\.75rem\s*;/);
         expect(within('.graph-tables-search')).toMatch(/min-height\s*:\s*2\.75rem\s*;/);
+    });
+});
+
+//
+// a block's own declarations, with the blocks nested in it taken out
+//
+function own(block) {
+    let text = block || '';
+
+    while (/\{[^{}]*\}/.test(text)) {
+        text = text.replace(/[^;{}]*\{[^{}]*\}/g, '');
+    }
+
+    return text;
+}
+
+//
+// a block's value for one property, as it is written: '#555' for 'color: #555;'
+//
+function declared(block, property) {
+    const [, written] = (block || '').match(new RegExp(`(?:^|[\\s;{])${property}\\s*:\\s*([^;{}]+?)\\s*;`)) || [];
+
+    return written;
+}
+
+//
+// the weight of a selector that names no id and no element: its classes,
+// attributes and pseudo-classes, counted
+//
+const weight = (selector) => (selector.match(/[.[:]/g) || []).length;
+
+const API_LINKS = path.resolve(__dirname, '../../../../scss/_api-links.scss');
+const links = fs.readFileSync(API_LINKS, 'utf8').replace(/\/\/.*$/gm, '');
+
+describe('the 3D view\'s controls, at the end of the graph\'s header (#354)', () => {
+    //
+    // the pause button and the 2D / 3D switch, which only a computer draws. They
+    // take the push to the right end of the row that the api icons take when
+    // they are alone, and the icons follow them. See the notes above
+    // '.graph-view-controls'.
+    //
+    const STYLE = path.resolve(__dirname, '../../../../scss/style.scss');
+    const style = fs.readFileSync(STYLE, 'utf8').replace(/\/\/.*$/gm, '');
+
+    const FOLLOW = '.graph-canvas-header .graph-view-controls + .api-links';
+    const PUSH = '.graph-canvas-header .api-links';
+
+    const [header] = blocks(source, '.graph-canvas-header');
+    const [controls] = blocks(source, '.graph-view-controls');
+    const [follow] = blocks(source, FOLLOW);
+    const [push] = blocks(links, PUSH);
+    const icons = blocks(links, '.api-links').find((block) => /display\s*:\s*flex/.test(block));
+
+    it('take the push to the right end of the row, which the icons take without them', () => {
+        expect(controls).toMatch(/margin-left\s*:\s*auto\s*;/);
+        expect(controls).toMatch(/flex\s*:\s*none\s*;/);
+        expect(push).toMatch(/margin-left\s*:\s*auto\s*;/);
+    });
+
+    it('stand level with the icons, as far apart as the icons stand', () => {
+        expect(controls).toMatch(/display\s*:\s*flex\s*;/);
+        expect(controls).toMatch(/align-items\s*:\s*center\s*;/);
+        expect(rem(controls, 'gap')).toBe(rem(icons, 'gap'));
+    });
+
+    it('are followed by the icons 0.5rem off: the row\'s gap, less what the icons give back of it', () => {
+        expect(rem(icons, 'gap')).toBe(0.5);
+        expect(rem(header, 'column-gap') + rem(follow, 'margin-left')).toBeCloseTo(rem(icons, 'gap'));
+    });
+
+    it('outweigh the rule that pushes the icons, which the stylesheet reads after them', () => {
+        //
+        // at the same weight the later rule's 'auto' would win, and two auto
+        // margins would split the free space, leaving the controls mid-row
+        //
+        expect(style.indexOf("@import 'graph';")).toBeGreaterThan(-1);
+        expect(style.indexOf("@import 'graph';")).toBeLessThan(style.indexOf("@import 'api-links';"));
+        expect(weight(FOLLOW)).toBeGreaterThan(weight(PUSH));
+    });
+});
+
+describe('the 2D / 3D switch (#354)', () => {
+    //
+    // one box, a rule between its two buttons, and the view showing filled, as
+    // /model's score buttons are, at the header row's height: text at 4.5:1 and
+    // edges at 3:1 against the page, in either theme. See the notes above
+    // '.graph-view-switch'.
+    //
+    const THEME = path.resolve(__dirname, '../../../../scss/_theme.scss');
+    const theme = fs.readFileSync(THEME, 'utf8').replace(/\/\/.*$/gm, '');
+
+    const [header] = blocks(source, '.graph-canvas-header');
+    const [box] = blocks(source, '.graph-view-switch');
+    const [option] = blocks(source, '.graph-view-option');
+    const [rule] = option ? blocks(option, '& + &') : [];
+    const [hover] = option ? blocks(option, '&:hover') : [];
+    const [pressed] = option ? blocks(option, "&[aria-pressed='true']") : [];
+    const [ring] = option ? blocks(option, '&:focus-visible') : [];
+
+    //
+    // the theme's name a declaration paints with -- 'gray-6' for
+    // 'border: 1px solid $gray-6' -- and that name's color by day and by night,
+    // as '_theme.scss' pairs them
+    //
+    const named = (block, property) => ((declared(block, property) || '').match(/\$([\w-]+)$/) || [])[1];
+    const pair = (name) => {
+        const [, day, night] = theme.match(new RegExp(`'${name}'\\s*:\\s*\\(\\$([\\w-]+),\\s*\\$([\\w-]+)\\)`)) || [];
+
+        return [value(day), value(night)];
+    };
+
+    it('is one box as tall as the header row, with a rule between its two buttons', () => {
+        expect(box).toMatch(/display\s*:\s*flex\s*;/);
+        expect(declared(box, 'border')).toMatch(/^1px solid \$/);
+        expect(declared(rule, 'border-left')).toBe(declared(box, 'border'));
+        expect(rem(box, 'min-height')).toBe(rem(header, 'min-height'));
+
+        // padded only at their sides, so the box's height is the buttons'
+        expect(declared(own(option), 'padding')).toMatch(/^0 /);
+    });
+
+    it('fills the button showing in the page\'s dark gray, and keeps it filled under the pointer', () => {
+        expect(named(pressed, 'background-color')).toBe('gray-7');
+        expect(named(pressed, 'color')).toBe('white-1');
+
+        //
+        // the two weigh the same, so the later is the one a pressed button
+        // under the pointer wears
+        //
+        expect(option.indexOf("&[aria-pressed='true']")).toBeGreaterThan(option.indexOf('&:hover'));
+    });
+
+    it('draws both themes from the theme\'s own names, with no dark rules of its own', () => {
+        [
+            named(box, 'border'),
+            named(rule, 'border-left'),
+            named(own(option), 'color'),
+            named(hover, 'background-color'),
+            named(pressed, 'background-color'),
+            named(pressed, 'color'),
+        ].forEach((name) => {
+            expect(pair(name)).toEqual([expect.stringMatching(/^#/), expect.stringMatching(/^#/)]);
+        });
+
+        expect(`${box}${option}`).not.toMatch(/@include dark/);
+    });
+
+    it.each([['by day', 0], ['by night', 1]])('holds its text at 4.5:1 and its edges at 3:1 against the page, %s', (when, at) => {
+        const page = pair('white-1')[at];
+        const text = pair(named(own(option), 'color'))[at];
+        const fill = pair(named(pressed, 'background-color'))[at];
+
+        expect(contrast(pair(named(box, 'border'))[at], page)).toBeGreaterThanOrEqual(3);
+        expect(contrast(pair(named(rule, 'border-left'))[at], page)).toBeGreaterThanOrEqual(3);
+        expect(contrast(text, page)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(text, pair(named(hover, 'background-color'))[at])).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(pair(named(pressed, 'color'))[at], fill)).toBeGreaterThanOrEqual(4.5);
+
+        // and the filled button stands off the page, so the view showing can be told
+        expect(contrast(fill, page)).toBeGreaterThanOrEqual(3);
+    });
+
+    it('shows the keyboard\'s ring outside the button, lifted over the one beside it', () => {
+        expect(ring).toMatch(/outline\s*:\s*2px solid \$focus\s*;/);
+        expect(ring).toMatch(/z-index\s*:\s*1\s*;/);
+        expect(ring).not.toMatch(/outline-offset\s*:\s*-/);
+
+        // a box that clipped its buttons would clip the ring with them
+        expect(box).not.toMatch(/overflow/);
+    });
+});
+
+describe('the button that pauses the 3D graph\'s turning (#354)', () => {
+    //
+    // a bare icon beside the api icons, in their colors in either theme. See the
+    // note above '.graph-turn'.
+    //
+    const [icon] = blocks(links, '#bootstrap-override .api-links a.api-link');
+    const [turn] = blocks(source, '.graph-turn');
+    const [iconNight] = icon ? blocks(icon, '@include dark') : [];
+    const [turnNight] = turn ? blocks(turn, '@include dark') : [];
+
+    //
+    // a rule's color at rest, and under the pointer or the keyboard
+    //
+    const colors = (block) => ({
+        rest: declared(own(block), 'color'),
+        pointed: declared(blocks(block || '', '&:focus-visible').find((within) => /(^|[\s;{])color\s*:/.test(within)), 'color'),
+    });
+
+    it('is a bare icon, as the api icons are: no border, background or padding', () => {
+        const rule = own(turn);
+
+        expect(rule).toMatch(/background\s*:\s*none\s*;/);
+        expect(rule).toMatch(/border\s*:\s*0\s*;/);
+        expect(rule).toMatch(/padding\s*:\s*0\s*;/);
+        expect(rule).toMatch(/line-height\s*:\s*0\s*;/);
+        expect(rule).toMatch(/cursor\s*:\s*pointer\s*;/);
+    });
+
+    it('takes the icons\' gray by day, and their darker gray under the pointer or the keyboard', () => {
+        expect(colors(turn)).toEqual(colors(icon));
+        expect(colors(turn)).toEqual({ rest: '#555', pointed: '$gray-9' });
+    });
+
+    it('takes the icons\' lighter gray by night, and the darker gray again under the pointer', () => {
+        expect(colors(turnNight)).toEqual(colors(iconNight));
+        expect(colors(turnNight)).toEqual({ rest: '$gray-6', pointed: '$gray-9' });
+    });
+
+    it('shows the page\'s ring for the keyboard', () => {
+        const ring = blocks(turn, '&:focus-visible').find((within) => /outline/.test(within));
+
+        expect(ring).toMatch(/outline\s*:\s*2px solid \$focus\s*;/);
+    });
+});
+
+describe('the 3D view\'s frame (#354)', () => {
+    //
+    // sized as the 2D view's frame is, clipped where that one need not be, and
+    // with no gap under its canvas. See the notes above '.graph-3d-frame'.
+    //
+    const [frame] = blocks(source, '.graph-3d-frame');
+    const [flat] = blocks(source, '.graph-explorer-frame');
+    const [canvas] = frame ? blocks(frame, 'canvas') : [];
+
+    it.each([['flex', '1'], ['min-height', '0'], ['position', 'relative']])('fills what the header leaves, as the 2D frame does -- %s: %s', (property, written) => {
+        expect(declared(own(frame), property)).toBe(written);
+        expect(declared(flat, property)).toBe(written);
+    });
+
+    it('clips the scene at its edges', () => {
+        expect(declared(own(frame), 'overflow')).toBe('hidden');
+    });
+
+    it('draws its canvas as a block, with no line\'s room for descenders under it', () => {
+        expect(declared(canvas, 'display')).toBe('block');
+    });
+
+    it('leaves the cursor to the script', () => {
+        expect(frame).not.toMatch(/cursor/);
     });
 });
