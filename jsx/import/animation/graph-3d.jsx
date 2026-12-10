@@ -1173,7 +1173,8 @@ export default function Graph3D({
         fg.d3Force('pointer', (alpha) => {
             const homes = rest.current;
             const { hovered, pinned } = held.current;
-            const pushing = pointer !== null && performance.now() - pushedAt <= PUSH_MS;
+            // no push without rest places, a drag having let go of them since -- see move
+            const pushing = homes !== null && pointer !== null && performance.now() - pushedAt <= PUSH_MS;
             let nodes = null;
 
             alphaNow = alpha;
