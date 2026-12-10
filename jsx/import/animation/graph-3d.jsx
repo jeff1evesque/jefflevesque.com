@@ -726,13 +726,14 @@ export default function Graph3D({
     // whether the pointer, at the spot it was last seen, is on `node` or no
     // more than EDGE_SLACK px past its edge. Never before the pointer has been
     // seen; nor once the view has gone, as the library can report on the
-    // pointer from a frame of its own after the ref has emptied.
+    // pointer from a frame of its own after the ref has emptied; nor with a
+    // button held there, as a drag keeps no card -- see hover.
     //
     const nearEdge = useCallback((node) => {
         const fg = fgRef.current;
         const seen = pointerAt.current;
 
-        if (!fg || !seen) {
+        if (!fg || !seen || seen.buttons !== 0) {
             return false;
         }
 
@@ -753,6 +754,10 @@ export default function Graph3D({
     // frames take the card away once the pointer is clear of that, whether the
     // pointer moved or the node did -- see below. Another node takes the card
     // at once.
+    //
+    // So does a drag, turning the graph or dragging a node: the card stays only
+    // while no button is held. The library says the pointer left as every drag
+    // starts, wherever the pointer is, and says nothing more until it ends.
     //
     const hover = useCallback((node) => {
         const shown = held.current.hovered;
@@ -997,7 +1002,9 @@ export default function Graph3D({
     // held at the middle of it for a still graph -- the dust's turn, and the
     // card's place. A card kept for a pointer just off its node goes once the
     // pointer is clear of the node's edge, however it got clear: the pointer
-    // moved, or the node did, as the wheel zooms or the layout runs. See hover.
+    // moved, or the node did, as the wheel zooms or the layout runs. It goes as
+    // well on the first frame a button is held: the library has said the
+    // pointer left already, and has nothing to say as a drag starts. See hover.
     //
     useEffect(() => {
         const fg = fgRef.current;
@@ -1060,10 +1067,18 @@ export default function Graph3D({
     // the library finds what is there -- the node the library last found is
     // under the spot the pointer left, not under the pointer.
     //
-    // Every move is kept, in `pointerAt`, as where the pointer was last seen:
-    // a card stays while the pointer is just off its node, and hover and the
-    // frames measure how far off from there. It is kept as the page has it,
-    // and read against where the frame is when it is measured.
+    // Every move is kept, in `pointerAt`, as where the pointer was last seen,
+    // with the buttons it held there: a card stays while the pointer is just
+    // off its node with no button held, and hover and the frames measure how
+    // far off from there. A button held keeps no card: the library says the
+    // pointer left as every drag starts. See hover. The spot is kept as the
+    // page has it, and read against where the frame is when it is measured.
+    //
+    // A button let go is kept too, as none held at the spot last seen: a drag
+    // can end with no move after it, and the pointer resting there is not
+    // dragging. The canvas holds the pointer while a button is down --
+    // OrbitControls captures it -- so the pointerup comes up through the frame
+    // wherever the button is let go.
     //
     // A drag -- turning the graph, or dragging a node -- and the wheel take the
     // camera. See holdCamera.
@@ -1072,7 +1087,7 @@ export default function Graph3D({
         const frame = frameRef.current;
 
         const move = (event) => {
-            pointerAt.current = { x: event.clientX, y: event.clientY };
+            pointerAt.current = { x: event.clientX, y: event.clientY, buttons: event.buttons };
 
             if (away.current) {
                 const node = reported.current;
@@ -1090,17 +1105,26 @@ export default function Graph3D({
             }
         };
 
+        // a button let go, where the pointer was last seen -- if it has been
+        const up = () => {
+            if (pointerAt.current) {
+                pointerAt.current = { ...pointerAt.current, buttons: 0 };
+            }
+        };
+
         const leave = () => {
             away.current = true;
             setHovered(null);
         };
 
         frame.addEventListener('pointermove', move);
+        frame.addEventListener('pointerup', up);
         frame.addEventListener('pointerleave', leave);
         frame.addEventListener('wheel', holdCamera, { passive: true });
 
         return () => {
             frame.removeEventListener('pointermove', move);
+            frame.removeEventListener('pointerup', up);
             frame.removeEventListener('pointerleave', leave);
             frame.removeEventListener('wheel', holdCamera);
         };
