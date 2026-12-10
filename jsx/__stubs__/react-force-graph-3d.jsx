@@ -22,6 +22,13 @@
  *   - binds every method the real component binds to its ref, each a jest.fn.
  *     The scene, camera, controls and renderer they hand out are plain objects
  *     a suite can read, and d3Force keeps the forces it is given
+ *   - hands a force the nodes it lays out, as d3 does: through the force's
+ *     `initialize`, if it has one, as the force is given and again whenever
+ *     the graph changes
+ *   - holds the library's own layout in the scene, as the library does -- a
+ *     three.js object among the others there -- with the two methods of it a
+ *     view reaches for: d3AlphaTarget, which keeps the target it is set to, and
+ *     resetCountdown, each a jest.fn
  *
  * What it does NOT do is lay anything out, draw, or dispose of anything. The
  * real library lets go of its own objects as it drops them, and a suite here
@@ -30,7 +37,8 @@
  * latestGraph() is the instance mounted last: what it was handed (`props`),
  * what it holds (`objects`, node -> the object made for it, and `forces`), and
  * what it hands out (`scene`, `camera`, `controls`, `renderer`, and `methods`,
- * which is what the ref holds).
+ * which is what the ref holds). `layout` is the layout in its scene, and
+ * `layout.alphaTarget` the target it was last set to.
  *
  * Note: the library makes its objects outside React, a moment after it is
  *       handed a graph, so a view's frames can come before them. holdObjects
@@ -85,6 +93,11 @@ export function holdObjects(hold) {
     held = hold;
 }
 
+// the nodes the stand-in was last handed, for a force to be given
+function nodesOf(graph) {
+    return graph.props.graphData ? graph.props.graphData.nodes : [];
+}
+
 function standIn() {
     const graph = {
         props: {},
@@ -92,7 +105,29 @@ function standIn() {
         forces: new Map(),
         made: null,
     };
-    const children = [];
+
+    //
+    // the library's layout, in its scene: three-forcegraph's object, whose
+    // setters hand back the object itself, so calls chain as they do there
+    //
+    const layout = {
+        type: 'Group',
+        alphaTarget: 0,
+    };
+
+    layout.d3AlphaTarget = jest.fn((target) => {
+        if (target === undefined) {
+            return layout.alphaTarget;
+        }
+
+        layout.alphaTarget = target;
+
+        return layout;
+    });
+    layout.resetCountdown = jest.fn(() => layout);
+    graph.layout = layout;
+
+    const children = [layout];
 
     graph.scene = {
         children: children,
@@ -106,6 +141,7 @@ function standIn() {
                 children.splice(at, 1);
             }
         }),
+        updateMatrixWorld: jest.fn(),
     };
 
     // looking down its own z, as the library's starts: its right is x, its up y
@@ -142,6 +178,10 @@ function standIn() {
             graph.forces.delete(name);
         } else {
             graph.forces.set(name, force);
+
+            if (force.initialize) {
+                force.initialize(nodesOf(graph));
+            }
         }
 
         return methods;
@@ -209,6 +249,15 @@ const ForceGraph3D = forwardRef(function ForceGraph3D(props, ref) {
             graph.digest();
         }
     }, [props.graphData, props.nodeThreeObject]);
+
+    // a new graph's nodes, handed to every force that takes them, as d3 does
+    useEffect(() => {
+        graph.forces.forEach((force) => {
+            if (force.initialize) {
+                force.initialize(nodesOf(graph));
+            }
+        });
+    }, [props.graphData]);
 
     useImperativeHandle(ref, () => graph.methods, [graph]);
 
