@@ -178,7 +178,7 @@ function plural(n, one, many) {
  *       than with a copy of it, so the two views cannot come to describe one
  *       node differently. See graph-3d.jsx.
  */
-export function NodeCard({ focus = null, width, height }) {
+export function NodeCard({ focus, width, height }) {
     if (!focus) {
         return null;
     }
