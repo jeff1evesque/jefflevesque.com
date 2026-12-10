@@ -4,12 +4,13 @@ describe('hasWebGL', () => {
     let getContext;
 
     beforeEach(() => {
-        window.WebGLRenderingContext = function WebGLRenderingContext() {};
+        window.WebGL2RenderingContext = function WebGL2RenderingContext() {};
         getContext = jest.spyOn(window.HTMLCanvasElement.prototype, 'getContext');
     });
 
     afterEach(() => {
         getContext.mockRestore();
+        delete window.WebGL2RenderingContext;
         delete window.WebGLRenderingContext;
     });
 
@@ -18,8 +19,16 @@ describe('hasWebGL', () => {
         getContext.mockImplementation((kind) => (kinds.includes(kind) ? context : null));
     };
 
-    it('is false, without making a canvas context, where there is no WebGLRenderingContext', () => {
-        delete window.WebGLRenderingContext;
+    it('is false, without making a canvas context, where there is no WebGL2RenderingContext', () => {
+        delete window.WebGL2RenderingContext;
+
+        expect(hasWebGL()).toBe(false);
+        expect(getContext).not.toHaveBeenCalled();
+    });
+
+    it('is false, without making a canvas context, where only WebGL 1 is known', () => {
+        delete window.WebGL2RenderingContext;
+        window.WebGLRenderingContext = function WebGLRenderingContext() {};
 
         expect(hasWebGL()).toBe(false);
         expect(getContext).not.toHaveBeenCalled();
@@ -33,18 +42,11 @@ describe('hasWebGL', () => {
         expect(getContext).toHaveBeenCalledWith('webgl2');
     });
 
-    it('is true when only webgl is offered', () => {
-        offering(['webgl']);
+    it('is false when only webgl or experimental-webgl is offered, asking for neither', () => {
+        offering(['webgl', 'experimental-webgl']);
 
-        expect(hasWebGL()).toBe(true);
-        expect(getContext.mock.calls.map((c) => c[0])).toEqual(['webgl2', 'webgl']);
-    });
-
-    it('is true when only experimental-webgl is offered', () => {
-        offering(['experimental-webgl']);
-
-        expect(hasWebGL()).toBe(true);
-        expect(getContext.mock.calls.map((c) => c[0])).toEqual(['webgl2', 'webgl', 'experimental-webgl']);
+        expect(hasWebGL()).toBe(false);
+        expect(getContext.mock.calls.map((c) => c[0])).toEqual(['webgl2']);
     });
 
     it('is false when no context is offered', () => {
