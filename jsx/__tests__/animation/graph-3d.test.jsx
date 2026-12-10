@@ -115,13 +115,17 @@ describe('the 3D view', () => {
 
         expect(graph.renderer.dispose).not.toHaveBeenCalled();
         expect(graph.methods.pauseAnimation).not.toHaveBeenCalled();
-        expect(graph.scene.children).toHaveLength(1);
+        // the library's own layout, and one dust: the rehearsal's was taken out
+        expect(graph.scene.children).toHaveLength(2);
+        expect(graph.scene.children).toContain(graph.layout);
         expect(queued.size).toBe(1);
 
         unmount();
 
         expect(graph.renderer.dispose).toHaveBeenCalledTimes(1);
-        expect(graph.scene.children).toHaveLength(0);
+        // the dust gone, and the layout left for the library to let go of
+        expect(graph.scene.children).toHaveLength(1);
+        expect(graph.scene.children[0]).toBe(graph.layout);
     });
 
     it('lets go of its frames, spheres and renderer when it goes', () => {
