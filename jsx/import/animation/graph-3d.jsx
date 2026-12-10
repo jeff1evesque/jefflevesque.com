@@ -897,12 +897,18 @@ export default function Graph3D({
         dust.current.material.color.set(dustColor(theme));
     }, [colorOf, theme]);
 
+    //
+    // the graph turns while the page says so -- and holds still while a node is
+    // pointed at, so the node stays under the pointer and its card with it. A
+    // node a few px across, carried a few px a second, would slip out from under
+    // a resting pointer within a second.
+    //
     useEffect(() => {
         const controls = fgRef.current.controls();
 
-        controls.autoRotate = turning;
+        controls.autoRotate = turning && !hoveredNode;
         controls.autoRotateSpeed = TURN_SPEED;
-    }, [turning]);
+    }, [turning, hoveredNode]);
 
     // what the canvas is, for assistive technology, as the 2D view's svg says
     useEffect(() => {
