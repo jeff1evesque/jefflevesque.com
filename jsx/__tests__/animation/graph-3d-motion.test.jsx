@@ -1718,13 +1718,14 @@ describe('the pointer\'s push', () => {
     });
 
     //
-    // a pointer resting at a node's edge: each sphere swells and shrinks on its
-    // beat, and the library says the pointer is on the node and off it by
-    // turns. Within EDGE_SLACK px of the edge the card is kept, and the node is
-    // still the one pointed at, held where it is -- not pushed out from under
-    // the pointer, nor carried off by the turning. Here the pointer rests at
-    // the canvas's middle, half EDGE_SLACK off bls_A's edge, with sec_D 20 px
-    // below it and sec_E 60 px to its left.
+    // a pointer resting at a node's edge, which the library says is on the
+    // node and off it by turns: measured, the pointer was 6.4 to 6.8 px from
+    // the node's middle, against an edge 6.1 to 6.6 px out. Within EDGE_SLACK
+    // px of the edge the card is kept, and the node is still the one pointed
+    // at, held where it is -- not pushed out from under the pointer, nor
+    // carried off by the turning. Here the pointer rests at the canvas's
+    // middle, half EDGE_SLACK off bls_A's edge, with sec_D 20 px below it and
+    // sec_E 60 px to its left.
     //
     describe('while a card is kept for a pointer just off its node', () => {
         // bls_A's radius at the height of its beat, in px: a type of 100 nodes
