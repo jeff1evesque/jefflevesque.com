@@ -26,7 +26,8 @@
  *   - a pointer resting at a node's edge keeps one steady card while the node
  *     swells and shrinks under it on its beat, and the library loses it and
  *     finds it by turns. The card goes once the pointer is EDGE_SLACK px clear
- *     of the edge, and another node, or leaving the canvas, takes it at once
+ *     of the edge, and another node, a drag, or leaving the canvas takes it at
+ *     once
  *
  * The library and three.js are stood in for -- see __stubs__/. The stand-in
  * keeps the props it was last handed, so a hover or a click here is the suite
@@ -658,8 +659,8 @@ describe('the pointer leaving the canvas', () => {
 // while the pointer is no more than EDGE_SLACK px past the node's edge, as
 // onSphere measures it -- its radius at the height of its beat, out from its
 // middle along the camera's right -- and lets it go on the next frame once the
-// pointer is further off, with no more word from the library. Another node, or
-// the pointer leaving the canvas, takes it at once, as ever.
+// pointer is further off, with no more word from the library. Another node, a
+// drag, or the pointer leaving the canvas takes it at once, as ever.
 //
 describe("the pointer at a node's edge", () => {
     //
@@ -679,15 +680,15 @@ describe("the pointer at a node's edge", () => {
     }
 
     //
-    // the pointer moved to rest `px` past node `id`'s edge, to its right, with
-    // no button down -- inside it, for less than none. A browser's pointer
-    // events carry fractions of a px and jsdom's MouseEvent keeps only whole
-    // ones, so the spot is set on the event itself.
+    // the pointer moved to rest `px` past node `id`'s edge, to its right --
+    // inside it, for less than none -- with `buttons` down, none unless said.
+    // A browser's pointer events carry fractions of a px and jsdom's
+    // MouseEvent keeps only whole ones, so the spot is set on the event itself.
     //
-    function restOff(graph, id, px) {
+    function restOff(graph, id, px, buttons = 0) {
         const n = node(graph, id);
         const at = graph.methods.graph2ScreenCoords(n.x, n.y, n.z);
-        const event = new MouseEvent('pointermove', { bubbles: true, buttons: 0 });
+        const event = new MouseEvent('pointermove', { bubbles: true, buttons: buttons });
 
         Object.defineProperties(event, {
             clientX: { value: at.x + edgeOf(graph, id) + px },
@@ -697,6 +698,12 @@ describe("the pointer at a node's edge", () => {
             frame().dispatchEvent(event);
         });
     }
+
+    //
+    // the same move with the main button held: a drag's, turning the graph or
+    // dragging a node
+    //
+    const dragOff = (graph, id, px) => restOff(graph, id, px, 1);
 
     it('keeps the card as the library loses the node, with the pointer within EDGE_SLACK of its edge', () => {
         const { graph } = setUp();
@@ -879,6 +886,96 @@ describe("the pointer at a node's edge", () => {
         frames(1016);
 
         expect(graph.controls.autoRotate).toBe(true);
+    });
+
+    //
+    // the library says the pointer has left the node as every drag starts --
+    // turning the graph or dragging a node, wherever the pointer is -- and
+    // looks for no node again until the button is let go. So the card is kept
+    // only with no button held: a drag takes it as the library says so, or, if
+    // it was kept already, on the next frame, the library having nothing more
+    // to say.
+    //
+    describe('with a button held, as in a drag', () => {
+        //
+        // the button let go where the pointer is, with no move: the pointerup
+        // on the canvas, which OrbitControls holds the pointer to through a
+        // drag, coming up through the frame
+        //
+        function release() {
+            act(() => {
+                frame().querySelector('canvas').dispatchEvent(new MouseEvent('pointerup', {
+                    bubbles: true,
+                    buttons: 0,
+                }));
+            });
+        }
+
+        it('takes the card at once as the library loses the node, though the pointer is within the margin', () => {
+            //
+            // a drag begun on bls_A: its first move, a px off the edge, and
+            // the library's word as it starts
+            //
+            const { graph } = setUp();
+
+            pointAt(graph, 'bls_A');
+            dragOff(graph, 'bls_A', 1);
+            pointAt(graph, null);
+
+            expect(card()).toBeNull();
+            expect(frame().style.cursor).toBe('');
+        });
+
+        it('takes a card already kept a frame after the pointer moves, with nothing more from the library', () => {
+            const { graph } = setUp();
+
+            pointAt(graph, 'bls_A');
+            restOff(graph, 'bls_A', 1);
+            pointAt(graph, null);
+
+            expect(cardName()).toBe('A');
+
+            //
+            // a drag begun where the pointer rests, which the library has
+            // already said is off the node
+            //
+            dragOff(graph, 'bls_A', 1);
+            frames();
+
+            expect(card()).toBeNull();
+            expect(frame().style.cursor).toBe('');
+        });
+
+        it('keeps the card again once the button is let go, with no move after it', () => {
+            const { graph } = setUp();
+
+            pointAt(graph, 'bls_A');
+            dragOff(graph, 'bls_A', 1);
+            pointAt(graph, null);
+
+            expect(card()).toBeNull();
+
+            //
+            // let go where the drag left the pointer, the library finds the
+            // node under it again, and loses it on the beat
+            //
+            release();
+            pointAt(graph, 'bls_A');
+            pointAt(graph, null);
+            frames();
+
+            expect(cardName()).toBe('A');
+        });
+
+        it('takes the card at once after a button let go before any move, with still no spot to measure', () => {
+            const { graph } = setUp();
+
+            pointAt(graph, 'bls_A');
+            release();
+            pointAt(graph, null);
+
+            expect(card()).toBeNull();
+        });
     });
 
     describe('under reduced motion', () => {
