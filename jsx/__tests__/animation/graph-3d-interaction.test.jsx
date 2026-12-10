@@ -8,8 +8,9 @@
  * 2D view:
  *
  *   - a click pins a node: it and its neighbors stay lit and the rest dims, as
- *     in 2D -- and the camera flies to it. A second click on it lets go, and so
- *     does a click on empty space, which alone lets go of the legend as well
+ *     in 2D -- and the camera flies to it, and the layout's fit never takes it
+ *     back. A second click on it lets go, and so does a click on empty space or
+ *     on a link, which alone let go of the legend as well
  *   - the legend's namespaces and origins light the nodes and links they light
  *     in 2D, and a pinned node outranks them. One block below draws the 2D view
  *     beside this one and reads both, rather than trusting a list of its own
@@ -19,6 +20,9 @@
  *     set the whole graph flickering
  *   - the card follows its node as the graph turns, but not for every fraction
  *     of a pixel, which would render the page on every frame for nothing
+ *   - a pointer that leaves the canvas lets go of the node it was on, and the
+ *     view hears nothing of what the library goes on finding under the spot it
+ *     left until the pointer is back
  *
  * The library and three.js are stood in for -- see __stubs__/. The stand-in
  * keeps the props it was last handed, so a hover or a click here is the suite
@@ -44,6 +48,8 @@ import Graph3D, {
     LIT_WIDTH,
     DOTS,
     DOTS_PINNED,
+    DOT_WIDTH,
+    DOT_WIDTH_PINNED,
     FLY_MS,
     FLY_BACK,
     STILL_PX,
@@ -169,6 +175,30 @@ function clickBackground(graph) {
     });
 }
 
+//
+// the pointer leaving the canvas, and moving on it with no button down: to
+// (x, y) on the canvas -- which jsdom lays out nowhere, so the canvas's corner
+// is the page's -- and by default to a spot well clear of every node. jsdom
+// implements no PointerEvent, so each is a MouseEvent of the pointer event's
+// type, which carries `buttons` as a pointer event does.
+//
+function leave() {
+    act(() => {
+        frame().dispatchEvent(new MouseEvent('pointerleave'));
+    });
+}
+
+function moveTo(x = 1000, y = 20) {
+    act(() => {
+        frame().dispatchEvent(new MouseEvent('pointermove', {
+            bubbles: true,
+            buttons: 0,
+            clientX: x,
+            clientY: y,
+        }));
+    });
+}
+
 // a sphere as the last frame drew it
 const look = (sphere) => ({
     glow: sphere.material.emissiveIntensity,
@@ -229,6 +259,8 @@ const linkWidths = (graph) => graph.props.graphData.links
     .map((l) => graph.props.linkWidth(l));
 const linkDots = (graph) => graph.props.graphData.links
     .map((l) => graph.props.linkDirectionalParticles(l));
+const linkDotWidths = (graph) => graph.props.graphData.links
+    .map((l) => graph.props.linkDirectionalParticleWidth(l));
 
 const frame = () => document.querySelector('.graph-3d-frame');
 const card = () => document.querySelector('.graph-3d-frame .graph-card');
@@ -406,6 +438,172 @@ describe('pointing at a node', () => {
         pointAt(graph, null);
 
         expect(card()).toBeNull();
+    });
+});
+
+//
+// the library looks for the node under the pointer at the spot where it last
+// saw it, every few frames, and never hears that the pointer has left the
+// canvas -- and with the graph turning, nodes go on passing under that spot. So
+// the view hears the pointer leave for itself, lets go of the node it was on,
+// and listens to nothing the library finds until the pointer is back.
+//
+describe('the pointer leaving the canvas', () => {
+    it('takes the card and the pointing cursor away', () => {
+        const { graph } = setUp();
+
+        pointAt(graph, 'bls_B');
+        leave();
+
+        expect(card()).toBeNull();
+        expect(frame().style.cursor).toBe('');
+    });
+
+    it('names nothing the library goes on finding while the pointer is away', () => {
+        const { graph } = setUp();
+
+        pointAt(graph, 'bls_B');
+        leave();
+        pointAt(graph, 'sec_C');
+        frames();
+
+        expect(card()).toBeNull();
+        expect(frame().style.cursor).toBe('');
+    });
+
+    it("goes back to the pinned node's card, and keeps it while the pointer is away", () => {
+        const { graph } = setUp();
+
+        clickOn(graph, 'sec_C');
+        pointAt(graph, 'bls_A');
+        leave();
+
+        expect(cardName()).toBe('C');
+        expect(card().style.left).toBe('762px');
+        expect(card().style.top).toBe('360px');
+
+        pointAt(graph, 'bls_B');
+        frames();
+
+        expect(cardName()).toBe('C');
+        expect(frame().style.cursor).toBe('');
+        // and the pin lights what it lit
+        expect(drawn(graph)).toEqual({
+            bls_A: 'dimmed',
+            bls_B: 'lit',
+            sec_C: 'lit',
+            sec_D: 'lit',
+        });
+    });
+
+    it('listens to the library again once the pointer moves back onto the canvas', () => {
+        const { graph } = setUp();
+
+        pointAt(graph, 'bls_B');
+        leave();
+        pointAt(graph, 'sec_C');
+        moveTo();
+        pointAt(graph, 'sec_D');
+
+        expect(cardName()).toBe('D');
+        expect(frame().style.cursor).toBe('pointer');
+    });
+
+    //
+    // back, the pointer is shown what the library last found, which is what the
+    // library holds as under it -- and the library tells within a few frames if
+    // what is there is something else, or nothing.
+    //
+    it('names what the library last found as the pointer comes back, until it finds otherwise', () => {
+        const { graph } = setUp();
+
+        pointAt(graph, 'bls_B');
+        leave();
+        moveTo();
+
+        expect(cardName()).toBe('B');
+        expect(frame().style.cursor).toBe('pointer');
+
+        pointAt(graph, null);
+
+        expect(card()).toBeNull();
+        expect(frame().style.cursor).toBe('');
+    });
+
+    //
+    // the library tells of a node only as it comes under the pointer. One it
+    // found at the spot the pointer left while the pointer was away is under the
+    // pointer if it comes back there, and the library does not tell of it again.
+    //
+    it('names the node the library holds once the pointer comes back onto it', () => {
+        const { graph } = setUp();
+
+        pointAt(graph, 'bls_B');
+        leave();
+        pointAt(graph, 'sec_C');
+        // back onto sec_C, at (762, 360)
+        moveTo(762, 360);
+
+        expect(card()).not.toBeNull();
+        expect(cardName()).toBe('C');
+        expect(frame().style.cursor).toBe('pointer');
+    });
+
+    describe('under reduced motion', () => {
+        const real = window.matchMedia;
+
+        beforeEach(() => {
+            window.matchMedia = (query) => ({ matches: query === '(prefers-reduced-motion: reduce)' });
+        });
+
+        afterEach(() => {
+            window.matchMedia = real;
+        });
+
+        it('still lets go of the node pointed at, and listens to nothing while away', () => {
+            //
+            // nothing moves on its own here, but the camera still flies to a
+            // node clicked, and the reader can still start the graph turning
+            //
+            const { graph } = setUp();
+
+            // still: no dots travel
+            expect(linkDots(graph)).toEqual([0, 0, 0]);
+
+            pointAt(graph, 'bls_B');
+            leave();
+
+            expect(card()).toBeNull();
+            expect(frame().style.cursor).toBe('');
+
+            pointAt(graph, 'sec_C');
+            expect(card()).toBeNull();
+
+            moveTo();
+            pointAt(graph, 'sec_D');
+            expect(cardName()).toBe('D');
+        });
+
+        it('takes its leave listener off the frame when it goes', () => {
+            //
+            // under reduced motion nothing pushes the nodes, so what listens for
+            // the pointer leaving the frame is what lets go of the node it was on
+            //
+            const added = jest.spyOn(HTMLElement.prototype, 'addEventListener');
+            const removed = jest.spyOn(HTMLElement.prototype, 'removeEventListener');
+            const { unmount } = setUp();
+            const el = frame();
+            const leaves = (spy) => spy.mock.calls
+                .filter(([type], at) => type === 'pointerleave' && spy.mock.contexts[at] === el)
+                .map(([, listener]) => listener);
+
+            expect(leaves(added)).not.toHaveLength(0);
+            expect(leaves(removed)).toHaveLength(0);
+
+            unmount();
+
+            expect(new Set(leaves(removed))).toEqual(new Set(leaves(added)));
+        });
     });
 });
 
@@ -812,6 +1010,41 @@ describe('clicking a node', () => {
 
         expect(cleared).not.toHaveBeenCalled();
     });
+
+    //
+    // the layout's fit, the first time it comes to rest, would take the camera
+    // back from a reader who has flown it to a node
+    //
+    it('keeps the camera where it flew when the layout comes to rest after', () => {
+        const { graph } = setUp();
+
+        clickOn(graph, 'bls_A');
+        graph.props.onEngineStop();
+        frames();
+
+        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+    });
+
+    it('cancels a fit already waiting for its frame', () => {
+        const { graph } = setUp();
+
+        graph.props.onEngineStop();
+        clickOn(graph, 'bls_A');
+        frames();
+
+        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+    });
+
+    it('keeps the camera from the fit once the pin is let go, too', () => {
+        const { graph } = setUp();
+
+        clickOn(graph, 'bls_A');
+        clickOn(graph, 'bls_A');
+        graph.props.onEngineStop();
+        frames();
+
+        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+    });
 });
 
 describe('clicking empty space', () => {
@@ -884,6 +1117,76 @@ describe('clicking empty space', () => {
         expect(drawn(graph)).toEqual(ALL_LIT);
         expect(linkWidths(graph)).toEqual([0, 0, 0]);
         expect(cleared).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the camera to the layout's fit, which a click on a node would not", () => {
+        const { graph } = setUp();
+
+        clickBackground(graph);
+        act(() => {
+            graph.props.onLinkClick(graph.props.graphData.links[0]);
+        });
+        graph.props.onEngineStop();
+        frames();
+
+        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("the dots along a pinned node's links", () => {
+    it('are DOT_WIDTH along every link with nothing pinned', () => {
+        const { graph } = setUp();
+
+        expect(linkDotWidths(graph)).toEqual([DOT_WIDTH, DOT_WIDTH, DOT_WIDTH]);
+    });
+
+    it('widen to DOT_WIDTH_PINNED, past the tube they run along', () => {
+        //
+        // a dot no wider than its tube, and in its color, would run inside it
+        // unseen
+        //
+        const { graph } = setUp();
+
+        clickOn(graph, 'bls_B');
+
+        const tubes = linkWidths(graph);
+        const dots = linkDotWidths(graph);
+
+        expect(dots).toEqual([DOT_WIDTH_PINNED, DOT_WIDTH_PINNED, DOT_WIDTH]);
+        expect(dots[0]).toBeGreaterThan(tubes[0]);
+        expect(dots[1]).toBeGreaterThan(tubes[1]);
+    });
+
+    it('move with the pin to another node', () => {
+        const { graph } = setUp();
+
+        clickOn(graph, 'bls_A');
+        expect(linkDotWidths(graph)).toEqual([DOT_WIDTH_PINNED, DOT_WIDTH, DOT_WIDTH]);
+
+        clickOn(graph, 'sec_D');
+        expect(linkDotWidths(graph)).toEqual([DOT_WIDTH, DOT_WIDTH, DOT_WIDTH_PINNED]);
+    });
+
+    it.each([
+        ['the pinned node is clicked again', (graph) => clickOn(graph, 'bls_A')],
+        ['empty space is clicked', (graph) => clickBackground(graph)],
+        ['a link is clicked', (graph) => act(() => {
+            graph.props.onLinkClick(graph.props.graphData.links[2]);
+        })],
+    ])('narrow back to DOT_WIDTH once %s', (label, letGo) => {
+        const { graph } = setUp();
+
+        clickOn(graph, 'bls_A');
+        letGo(graph);
+
+        expect(linkDotWidths(graph)).toEqual([DOT_WIDTH, DOT_WIDTH, DOT_WIDTH]);
+    });
+
+    it('stay DOT_WIDTH along the links the legend lights', () => {
+        const { graph } = setUp({ emphasis: [origin('enrichment')] });
+
+        expect(linkDots(graph)).toEqual([0, DOTS, 0]);
+        expect(linkDotWidths(graph)).toEqual([DOT_WIDTH, DOT_WIDTH, DOT_WIDTH]);
     });
 });
 
@@ -1081,6 +1384,7 @@ describe('a new graph', () => {
         expect(drawn(graph)).toEqual(ALL_LIT);
         expect(linkWidths(graph)).toEqual([0, 0, 0]);
         expect(linkOpacities(graph)).toEqual([LINK_REST, LINK_REST, LINK_REST]);
+        expect(linkDotWidths(graph)).toEqual([DOT_WIDTH, DOT_WIDTH, DOT_WIDTH]);
         expect(card()).toBeNull();
     });
 
