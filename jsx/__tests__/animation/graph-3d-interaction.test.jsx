@@ -439,6 +439,31 @@ describe('pointing at a node', () => {
 
         expect(card()).toBeNull();
     });
+
+    //
+    // a node a few px across, carried by the turning a few px a second, would
+    // slip out from under a resting pointer -- and take its card with it.
+    //
+    it('holds the graph still while a node is pointed at, and turns it again after', () => {
+        const { graph } = setUp();
+
+        expect(graph.controls.autoRotate).toBe(true);
+
+        pointAt(graph, 'bls_B');
+        expect(graph.controls.autoRotate).toBe(false);
+
+        pointAt(graph, null);
+        expect(graph.controls.autoRotate).toBe(true);
+    });
+
+    it('leaves a paused graph paused once the pointer moves off a node', () => {
+        const { graph } = setUp({ turning: false });
+
+        pointAt(graph, 'bls_B');
+        pointAt(graph, null);
+
+        expect(graph.controls.autoRotate).toBe(false);
+    });
 });
 
 //
