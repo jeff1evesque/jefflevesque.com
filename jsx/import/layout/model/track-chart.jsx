@@ -76,10 +76,10 @@ import {
     popupOf,
     tickGap,
     useFolds,
-    usePhone,
     usePopup,
     valueAxis,
 } from './parts.jsx';
+import { usePhone } from '../../general/phone.js';
 import {
     COMBINED,
     COMPARE_COLORS,

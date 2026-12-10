@@ -50,7 +50,8 @@ import Tooltip from '@mui/material/Tooltip';
 import { isMobile } from 'react-device-detect';
 import { ThemeModeContext } from '../../general/theme-mode.jsx';
 import InfoNote from '../../general/info-note.jsx';
-import { AlarmBell, Mark, StatusPill, gapWords, partGap, usePhone } from './parts.jsx';
+import { AlarmBell, Mark, StatusPill, gapWords, partGap } from './parts.jsx';
+import { usePhone } from '../../general/phone.js';
 import { PendingBar } from '../graph/pending.jsx';
 import {
     BASELINE_DASH,
