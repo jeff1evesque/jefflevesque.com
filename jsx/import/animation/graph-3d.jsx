@@ -1021,9 +1021,12 @@ export default function Graph3D({
     // until then the layout is still settling. It never pushes the node pointed
     // at, the pinned one, or one the pointer is over and the library has not
     // yet said so: a pointer resting on a node keeps it, and the card with it,
-    // and a click there lands on it. Nothing is pushed while the pointer holds
-    // anything down -- a node being dragged, or the graph being turned -- or
-    // once it leaves the canvas.
+    // and a click there lands on it. Nor the node in its reach nearest to it,
+    // which is the one a pointer gliding onto a node is reaching for: pushed, it
+    // went 8 to 9 px ahead of the pointer, out from under a sphere 5 or 6 px
+    // across, and its card came late or not at all. Nothing is pushed while the
+    // pointer holds anything down -- a node being dragged, or the graph being
+    // turned -- or once it leaves the canvas.
     //
     // Note: a force on a layout at rest moves nothing. So a move that finds a
     //       node in its reach draws the layout's alpha toward PUSH_ALPHA, as
@@ -1115,15 +1118,42 @@ export default function Graph3D({
             }
         };
 
+        //
+        // the nodes the pointer pushes, each with where it is from the pointer:
+        // those in its reach, but the nearest -- see above
+        //
+        const pushed = () => {
+            const near = new Map();
+            let nearest = null;
+
+            graph.nodes.forEach((node) => {
+                const at = reach(node);
+
+                if (at) {
+                    near.set(node, at);
+
+                    if (!nearest || at.away < near.get(nearest).away) {
+                        nearest = node;
+                    }
+                }
+            });
+
+            near.delete(nearest);
+
+            return near;
+        };
+
         fg.d3Force('pointer', (alpha) => {
             const homes = rest.current;
             const { hovered, pinned } = held.current;
             const pushing = pointer !== null && performance.now() - pushedAt <= PUSH_MS;
+            let nodes = null;
 
             alphaNow = alpha;
 
             if (pushing) {
                 aim();
+                nodes = pushed();
             } else {
                 letUp();
             }
@@ -1159,7 +1189,7 @@ export default function Graph3D({
                     node.vz += (home.z - node.z) * RETURN;
                 }
 
-                const near = pushing ? reach(node) : null;
+                const near = nodes ? nodes.get(node) : null;
 
                 if (!near) {
                     return;
@@ -1194,7 +1224,7 @@ export default function Graph3D({
 
             aim();
 
-            if (!graph.nodes.some(reach)) {
+            if (pushed().size === 0) {
                 return;
             }
 
