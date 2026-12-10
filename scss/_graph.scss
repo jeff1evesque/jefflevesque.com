@@ -750,6 +750,174 @@ $graph-held-edge: $green-4;
   min-width: 0;
 }
 
+//
+// what the 3D view adds to the row, at its right end: the button that pauses
+// the graph's turning, and the switch between the 2D and 3D views. Only a
+// computer draws them. A phone, a tablet, a narrow window and a browser without
+// WebGL draw neither, and their row is the one above, unchanged -- see
+// graph.jsx.
+//
+// 'margin-left: auto' is the push to the right end that the api icons take for
+// themselves when they are alone in the row -- see '_api-links.scss'. Here the
+// controls take it and the icons follow them, so the icons end the row either
+// way.
+//
+// Note: 0.5rem between the button and the switch, the room the api icons keep
+//       between themselves, so the four at the end of the row read as one set.
+//
+.graph-view-controls {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+//
+// the api icons, following the controls rather than pushed off on their own.
+//
+// The row keeps 1rem between its items, the room between the caption and
+// whatever follows it, and the icons give half of it back. They stand 0.5rem
+// from the switch, as they stand from each other.
+//
+// Note: three classes, to outweigh the two of the rule in '_api-links.scss'
+//       that pushes the icons. That partial is read after this one, so at the
+//       same weight its 'auto' would win, and the free space would be split
+//       between two auto margins, leaving the controls adrift mid-row.
+//
+.graph-canvas-header .graph-view-controls + .api-links {
+  margin-left: -0.5rem;
+}
+
+//
+// the button that pauses the graph's turning, and starts it again: a bare icon
+// in the api icons' gray, darker under the pointer -- their own rule, worn the
+// way /stream's refresh button wears it beside its icons.
+//
+// Note: one class, where the icons' rule carries '#bootstrap-override'. The id
+//       is there to outrank the site's LINK color, and this is a plain button,
+//       which no rule under the id colors. mui styles only the icon inside it,
+//       which takes the button's color.
+//
+// Note: the keyboard's ring is the one every other control on this page shows,
+//       the switch beside it included, rather than the browser's own.
+//
+.graph-turn {
+  background: none;
+  border: 0;
+  border-radius: 0.25rem;
+  color: #555;
+  cursor: pointer;
+  display: inline-flex;
+  line-height: 0;
+  padding: 0;
+
+  &:hover,
+  &:focus-visible {
+    color: $gray-9;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $focus;
+  }
+
+  //
+  // the icons' lighter gray on a dark page: '#555' is 2.2:1 there, under the
+  // 3:1 a control needs, and '$gray-6' is 6.4:1.
+  //
+  // Note: the hover is said again, because this rule outranks the one above.
+  //
+  @include dark {
+    color: $gray-6;
+
+    &:hover,
+    &:focus-visible {
+      color: $gray-9;
+    }
+  }
+}
+
+//
+// the switch between the two views, '2D | 3D': one box, a rule between its two
+// buttons, and the view showing filled in the page's dark gray. It is the look
+// of /model's score buttons, the site's other choice among a few, brought down
+// to this row's 1.5rem -- the api icons' own height, so the switch sits level
+// with them and makes the row no taller than they do.
+//
+// Note: '$gray-6' for the box and the rule, where /model's are '$gray-3'. A
+//       control's edge needs 3:1 against the page, and '$gray-3' is 1.6:1.
+//       '$gray-6' is the first step of the theme's ramp, counting from the
+//       page, that clears it in both themes: 4.5:1 by day and 6.4:1 by night.
+//
+// Note: no '@include dark', here or below. Every color is one of the theme's
+//       names, so the same rules draw the dark theme -- see '_theme.scss'.
+//
+.graph-view-switch {
+  border: 1px solid $gray-6;
+  border-radius: 0.25rem;
+  display: flex;
+  min-height: 1.5rem;
+}
+
+//
+// each of its two buttons, at the caption's size, so the row's words are one
+// size. The text is '$gray-7', 12.6:1 on the page by day and 10.8:1 by night,
+// and the filled button's is the page's own color, at the same figures.
+//
+// Note: the ends are rounded to the box's inside edge, its radius less its
+//       border, so the filled button follows the box's corners. /model clips
+//       its buttons to their box instead, with 'overflow: hidden', which would
+//       clip the ring below as well.
+//
+.graph-view-option {
+  background-color: transparent;
+  border: 0;
+  color: $gray-7;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1;
+  padding: 0 0.5rem;
+
+  &:first-child {
+    border-radius: calc(0.25rem - 1px) 0 0 calc(0.25rem - 1px);
+  }
+
+  &:last-child {
+    border-radius: 0 calc(0.25rem - 1px) calc(0.25rem - 1px) 0;
+  }
+
+  & + & {
+    border-left: 1px solid $gray-6;
+  }
+
+  //
+  // the gray a table's tab takes under the pointer, and BEFORE the pressed
+  // rule, as the tabs order theirs. The two weigh the same, so the view showing
+  // stays filled under the pointer: pointing at it is not a preview of anything.
+  //
+  &:hover {
+    background-color: $gray-1;
+  }
+
+  &[aria-pressed='true'] {
+    background-color: $gray-7;
+    color: $white-1;
+  }
+
+  //
+  // the page's ring, outside the button rather than inside it as /model's is.
+  // Outside, three of its sides lie on the page, the same in either theme.
+  // Inside, all four would lie on the filled button, whose light gray by night
+  // is 1.07:1 against it. 'z-index' lifts it over the button beside it: '2D'
+  // is painted first, and '3D' would otherwise cover its ring where they meet.
+  //
+  &:focus-visible {
+    outline: 2px solid $focus;
+    z-index: 1;
+  }
+}
+
 .graph-explorer-frame {
   flex: 1;
   min-height: 0;
@@ -760,6 +928,39 @@ $graph-held-edge: $green-4;
   display: block;
   height: 100%;
   width: 100%;
+}
+
+//
+// the frame the 3D view draws into, in place of the 2D view's, and sized the
+// same way: it fills what the header leaves of the canvas, so switching views
+// leaves the graph the size it was, and the scene is sized from it as the 2D
+// view's svg is from its own -- following the panels and the height grip.
+//
+// Note: 'overflow: hidden', which the 2D frame does without. The svg is sized
+//       by this stylesheet, at the frame's own width and height, and cannot be
+//       larger than it. The 3D view's canvas is sized in pixels by script,
+//       after the frame has changed size, so a frame that has just shrunk -- a
+//       panel opened, the rule above the tables dragged up -- holds for a
+//       moment a canvas that has not, which would spill out over the column
+//       beside it or the tables below.
+//
+// Note: the canvas is a block. Inline, as a canvas is by default, it sits on a
+//       line of text, and the line keeps room under it for descenders: the
+//       scene would stand a few pixels taller than its canvas, and so taller
+//       than the frame, overflowing it under every graph drawn.
+//
+// Note: no cursor here. The script sets the scene's as the pointer moves over
+//       it.
+//
+.graph-3d-frame {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+
+  canvas {
+    display: block;
+  }
 }
 
 //
