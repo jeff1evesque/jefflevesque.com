@@ -144,9 +144,17 @@ function standIn() {
         updateMatrixWorld: jest.fn(),
     };
 
-    // looking down its own z, as the library's starts: its right is x, its up y
+    //
+    // looking down its own z, as the library's starts: its right is x, its up y,
+    // and its back -- from what it looks at, toward it -- z. At three's own
+    // field of view, which the library keeps, 50 degrees from the frame's top to
+    // its bottom. updateMatrixWorld, which three's camera works its matrix out
+    // with, leaves the matrix as a suite set it.
+    //
     graph.camera = {
+        fov: 50,
         matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+        updateMatrixWorld: jest.fn(),
     };
 
     // OrbitControls' own defaults
