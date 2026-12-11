@@ -56,7 +56,6 @@ import Graph3D, {
     DOTS_PINNED,
     DOT_WIDTH,
     DOT_WIDTH_PINNED,
-    FIT_MS,
     FLY_MS,
     FLY_BACK,
     STILL_PX,
@@ -1643,9 +1642,9 @@ describe('clicking empty space', () => {
         graph.props.onEngineStop();
         frames();
 
-        // moved once, by the fit: over FIT_MS, where a fly takes FLY_MS
+        // moved once, by the fit: at once, where a fly takes FLY_MS
         expect(graph.methods.cameraPosition).toHaveBeenCalledTimes(1);
-        expect(graph.methods.cameraPosition.mock.calls[0][2]).toBe(FIT_MS);
+        expect(graph.methods.cameraPosition.mock.calls[0][2]).toBe(0);
     });
 });
 
