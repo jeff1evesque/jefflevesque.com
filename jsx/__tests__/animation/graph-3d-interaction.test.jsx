@@ -56,6 +56,7 @@ import Graph3D, {
     DOTS_PINNED,
     DOT_WIDTH,
     DOT_WIDTH_PINNED,
+    FIT_MS,
     FLY_MS,
     FLY_BACK,
     STILL_PX,
@@ -1520,7 +1521,10 @@ describe('clicking a node', () => {
 
     //
     // the layout's fit, the first time it comes to rest, would take the camera
-    // back from a reader who has flown it to a node
+    // back from a reader who has flown it to a node. The fit moves the camera
+    // as the fly does, with cameraPosition, but to look at the middle of the
+    // graph -- so each of these finds one move, looking at bls_A: the fly, and
+    // no fit.
     //
     it('keeps the camera where it flew when the layout comes to rest after', () => {
         const { graph } = setUp();
@@ -1529,7 +1533,8 @@ describe('clicking a node', () => {
         graph.props.onEngineStop();
         frames();
 
-        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        expect(graph.methods.cameraPosition).toHaveBeenCalledTimes(1);
+        expect(graph.methods.cameraPosition.mock.calls[0][1]).toEqual(AT.bls_A);
     });
 
     it('cancels a fit already waiting for its frame', () => {
@@ -1539,7 +1544,8 @@ describe('clicking a node', () => {
         clickOn(graph, 'bls_A');
         frames();
 
-        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        expect(graph.methods.cameraPosition).toHaveBeenCalledTimes(1);
+        expect(graph.methods.cameraPosition.mock.calls[0][1]).toEqual(AT.bls_A);
     });
 
     it('keeps the camera from the fit once the pin is let go, too', () => {
@@ -1550,7 +1556,8 @@ describe('clicking a node', () => {
         graph.props.onEngineStop();
         frames();
 
-        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        expect(graph.methods.cameraPosition).toHaveBeenCalledTimes(1);
+        expect(graph.methods.cameraPosition.mock.calls[0][1]).toEqual(AT.bls_A);
     });
 });
 
@@ -1636,7 +1643,9 @@ describe('clicking empty space', () => {
         graph.props.onEngineStop();
         frames();
 
-        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
+        // moved once, by the fit: over FIT_MS, where a fly takes FLY_MS
+        expect(graph.methods.cameraPosition).toHaveBeenCalledTimes(1);
+        expect(graph.methods.cameraPosition.mock.calls[0][2]).toBe(FIT_MS);
     });
 });
 
@@ -1961,8 +1970,12 @@ describe('after the view has gone', () => {
 
         unmount();
 
-        expect(() => graph.props.onEngineStop()).not.toThrow();
-        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        // a fit is made a frame later, so the frames after it are run too
+        expect(() => {
+            graph.props.onEngineStop();
+            frames();
+        }).not.toThrow();
+        expect(graph.methods.cameraPosition).not.toHaveBeenCalled();
     });
 
     it('takes a late report of the pointer leaving a node without throwing', () => {
