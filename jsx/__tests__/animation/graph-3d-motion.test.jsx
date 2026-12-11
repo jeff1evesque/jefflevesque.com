@@ -561,6 +561,7 @@ describe('the layout and the camera', () => {
         const { rerender } = render(<Graph3D data={schema} />);
         const graph = latestGraph();
 
+        layOut(graph);
         graph.props.onEngineStop();
         frames(1000);
         graph.props.onEngineStop();
@@ -575,6 +576,7 @@ describe('the layout and the camera', () => {
         const { rerender } = render(<Graph3D data={schema} />);
         const graph = latestGraph();
 
+        layOut(graph);
         graph.props.onEngineStop();
         frames(1000);
         rerender(<Graph3D data={{ ...schema, version: '2' }} />);
@@ -629,6 +631,32 @@ describe('the layout and the camera', () => {
         expect(window.cancelAnimationFrame).toHaveBeenCalledWith(waiting);
         expect(queued.size).toBe(0);
         expect(graph.methods.cameraPosition).not.toHaveBeenCalled();
+    });
+
+    it('leaves the camera where it is for nodes the layout has not yet placed, and fits the next build', () => {
+        //
+        // the library can say the layout has stopped a moment before it hands
+        // a new graph's nodes to the layout, which places them. A camera moved
+        // to a start worked out then would be no number at all, and lost for
+        // good: every start after reads the way it looks.
+        //
+        const { rerender } = render(<Graph3D data={schema} />);
+        const graph = latestGraph();
+
+        graph.props.onEngineStop();
+        frames(1000);
+
+        expect(graph.methods.cameraPosition).not.toHaveBeenCalled();
+
+        rerender(<Graph3D data={{ ...schema, version: '2' }} />);
+        layOut(graph);
+        graph.props.onEngineStop();
+        frames(2000);
+
+        const start = startOf(graph);
+
+        expect(movesOf(graph)).toEqual([[start.position, start.center, FIT_MS]]);
+        expect(Object.values(start.position).every(Number.isFinite)).toBe(true);
     });
 
     it('leaves the camera where it is for a graph of no nodes', () => {
@@ -952,6 +980,7 @@ describe('with reduced motion asked for', () => {
         );
         const graph = latestGraph();
 
+        layOut(graph);
         frames(16);
 
         expect(graph.methods.cameraPosition).toHaveBeenCalledTimes(1);
