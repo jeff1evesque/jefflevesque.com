@@ -535,7 +535,7 @@ function closestFor(at, r, middle, back, slopes) {
  * now, from as close as it can stand with every node and link FIT_MARGIN px
  * inside a frame of `frame`'s size, at every angle of the turn. Returns
  * `{position, center}`, what the library's cameraPosition is handed, or null
- * for a graph of no nodes.
+ * for a graph of no nodes, or of nodes the layout has not yet placed.
  *
  * Kept inside: each node's sphere at the height of its beat, and each point
  * the library drew each curved link through -- a type's loop to itself. A
@@ -564,6 +564,11 @@ function closestFor(at, r, middle, back, slopes) {
  *       is read, and the way it looks is kept: it starts out looking at
  *       `center` along the line it looks along now. So a camera that stood
  *       level -- as the library's does until a reader turns it -- starts level.
+ *
+ * Note: the library can say the layout has stopped a moment before it hands a
+ *       new graph's nodes to the layout, which places them. A start worked out
+ *       then would be no number at all, and a camera moved there would be lost
+ *       for good: the next start reads the way it looks.
  */
 export function startCamera(graph, camera, frame) {
     if (!graph.nodes.length) {
@@ -588,14 +593,17 @@ export function startCamera(graph, camera, frame) {
         ...curves.map((point) => closestFor(point, 0, center, back, slopes))
     );
 
-    return {
-        position: {
-            x: center.x + (back.x * distance),
-            y: center.y + (back.y * distance),
-            z: center.z + (back.z * distance),
-        },
-        center: center,
+    const position = {
+        x: center.x + (back.x * distance),
+        y: center.y + (back.y * distance),
+        z: center.z + (back.z * distance),
     };
+
+    if (![position.x, position.y, position.z].every(Number.isFinite)) {
+        return null;
+    }
+
+    return { position: position, center: center };
 }
 
 //
