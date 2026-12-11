@@ -23,7 +23,8 @@
  *     has come, sparing the node nearest it; nothing before the camera is
  *     fitted, while a button is held, or until the layout has come to rest;
  *     the layout warmed only while it pushes, and each node drawn back toward
- *     where it rested
+ *     where it rested; a node whose card is kept for a pointer just off its
+ *     edge held where it is, until the card goes
  *   - reduced motion: nothing moves, and the graph is laid out before it is
  *     drawn rather than drawn settling
  *   - resizing, which reaches the canvas without laying the graph out again
@@ -56,6 +57,7 @@ import Graph3D, {
     REST_ALPHA,
     RETURN,
     DUST_TURN,
+    EDGE_SLACK,
 } from '../../import/animation/graph-3d.jsx';
 // the stand-in, as jest.config.js maps it in
 import { latestGraph, holdObjects } from 'react-force-graph-3d';
@@ -1713,6 +1715,84 @@ describe('the pointer\'s push', () => {
         expectPush(node('bls_A'), 30, -40);
         expectLeftAlone(node('sec_D'));
         last.forEach(expectLeftAlone);
+    });
+
+    //
+    // a pointer resting at a node's edge, which the library says is on the
+    // node and off it by turns: measured, the pointer was 6.4 to 6.8 px from
+    // the node's middle, against an edge 6.1 to 6.6 px out. Within EDGE_SLACK
+    // px of the edge the card is kept, and the node is still the one pointed
+    // at, held where it is -- not pushed out from under the pointer, nor
+    // carried off by the turning. Here the pointer rests at the canvas's
+    // middle, half EDGE_SLACK off bls_A's edge, with sec_D 20 px below it and
+    // sec_E 60 px to its left.
+    //
+    describe('while a card is kept for a pointer just off its node', () => {
+        // bls_A's radius at the height of its beat, in px: a type of 100 nodes
+        const rim = sphereRadius(100) * (1 + SWELL);
+
+        // where bls_A is drawn: its edge half EDGE_SLACK right of the canvas's middle
+        const JUST_OFF = { x: rim + (EDGE_SLACK / 2), y: 0, z: 0 };
+
+        //
+        // the view, with bls_A pointed at, the pointer moved to the canvas's
+        // middle, and the library saying the pointer is on no node
+        //
+        function restingOff() {
+            const view = settled({ bls_A: JUST_OFF, sec_D: NEAREST, sec_E: { x: -60, y: 0, z: 0 } });
+
+            act(() => view.graph.props.onNodeHover(view.node('bls_A')));
+            view.over();
+            act(() => view.graph.props.onNodeHover(null));
+
+            return view;
+        }
+
+        it('holds the node where it is, though the library has said the pointer left it', () => {
+            //
+            // bls_A is in the push's reach and off its sphere as drawn, so only
+            // its card keeps it. Held, it is out of the running, and sec_D is
+            // the nearest the push may push: the one it spares.
+            //
+            const { graph, node, tick } = restingOff();
+
+            frames(32);
+            tick();
+
+            // the layout moves it on
+            Object.assign(node('bls_A'), { x: JUST_OFF.x + 3, y: 4, z: 5, vx: 1, vy: 2, vz: 3 });
+            Object.assign(node('sec_E'), { vx: 0, vy: 0, vz: 0 });
+            tick();
+            frames(48);
+
+            expect(node('bls_A')).toMatchObject({ ...JUST_OFF, vx: 0, vy: 0, vz: 0 });
+            expectLeftAlone(node('sec_D'));
+            expectPush(node('sec_E'), -60, 0);
+            // and the graph holds still
+            expect(graph.controls.autoRotate).toBe(false);
+        });
+
+        it('lets go of the node once the pointer moves past EDGE_SLACK and a frame has run, and pushes it as any other', () => {
+            //
+            // 10 px down, the pointer is 11.7 px from bls_A's middle, past
+            // EDGE_SLACK off its edge, and 10 px from sec_D's: sec_D is the
+            // nearest now, the one it spares, and bls_A is pushed straight away
+            // from the pointer
+            //
+            const { graph, node, over, tick } = restingOff();
+
+            tick();
+            over({ down: 10 });
+            frames(32);
+            Object.assign(node('sec_E'), { vx: 0, vy: 0, vz: 0 });
+            tick();
+
+            expectPush(node('bls_A'), JUST_OFF.x, -10);
+            expectLeftAlone(node('sec_D'));
+            expectPush(node('sec_E'), -60, -10);
+            // and the graph turns again
+            expect(graph.controls.autoRotate).toBe(true);
+        });
     });
 });
 
