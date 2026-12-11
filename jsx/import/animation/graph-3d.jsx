@@ -122,9 +122,10 @@ const TURN_SPEED = 0.6;
 
 //
 // how many frames the layout runs before the library stops it -- four seconds at
-// sixty a second -- and the camera's moves: fitting the settled graph, with its
-// padding in px, and flying to a node that was clicked, to stop FLY_BACK short
-// of it.
+// sixty a second -- and the camera's moves: to its start once the graph has
+// settled, as close as keeps the whole graph FIT_MARGIN px inside the frame as
+// it turns -- see startCamera -- and flying to a node that was clicked, to stop
+// FLY_BACK short of it.
 //
 // Note: frames, not time. A tab opened in the background is given no frames,
 //       and a limit in time would run out there before the layout had taken a
@@ -132,9 +133,16 @@ const TURN_SPEED = 0.6;
 //
 const COOLDOWN_TICKS = 240;
 const FIT_MS = 800;
-const FIT_PADDING = 80;
+const FIT_MARGIN = 16;
 const FLY_MS = 900;
 const FLY_BACK = 140;
+
+//
+// how many segments the library draws a curved link in: three-forcegraph draws
+// every curve as a line through this many and one points along it, and those
+// points are what the camera's start keeps in the frame. See startCamera.
+//
+const CURVE_SEGMENTS = 30;
 
 //
 // how many ticks the layout takes to come to rest from a standing start: alpha
@@ -488,6 +496,109 @@ function curvature(link) {
 }
 
 //
+// how close to `middle` the camera can stand, looking at it from along `back`,
+// and keep a ball of radius `r` at `at` -- a point, for an `r` of 0 -- inside
+// the frame at every angle of the turn. `slopes` are how far the frame reaches
+// out to either side and up from its middle, less its margin, for each unit of
+// depth in front of the camera.
+//
+// The ball is `h` above the middle and `rho` out from the upright line the
+// graph turns about, and the camera looks at the middle from above it -- or
+// below -- at the angle whose sine is `rise` and whose cosine is `level`. All
+// four hold however far the graph has turned, so the closest the camera can
+// stand is the most that any angle of the turn asks for:
+//
+//   - across the frame, the most is asked part of the way round from the near
+//     side, where the ball has swung out to one side and is still near
+//   - up and down, at the near side or the far side, where the ball stands
+//     furthest above or below the middle of the frame
+//
+// and a ball stays inside an edge while its middle is at least `r` inside the
+// plane through the camera and that edge, which the last of each adds.
+//
+function closestFor(at, r, middle, back, slopes) {
+    const h = at.y - middle.y;
+    const rho = Math.hypot(at.x - middle.x, at.z - middle.z);
+    const rise = back.y;
+    const level = Math.hypot(back.x, back.z);
+    const across = (h * rise) + (rho * Math.hypot(level, 1 / slopes.across)) + (r * Math.hypot(1, 1 / slopes.across));
+    const upright = Math.max(
+        (h * rise) + (rho * level) + (Math.abs((h * level) - (rho * rise)) / slopes.up),
+        (h * rise) - (rho * level) + (Math.abs((h * level) + (rho * rise)) / slopes.up)
+    ) + (r * Math.hypot(1, 1 / slopes.up));
+
+    return Math.max(across, upright);
+}
+
+/**
+ * where the camera starts: looking at the middle of `graph` the way it looks
+ * now, from as close as it can stand with every node and link FIT_MARGIN px
+ * inside a frame of `frame`'s size, at every angle of the turn. Returns
+ * `{position, center}`, what the library's cameraPosition is handed, or null
+ * for a graph of no nodes.
+ *
+ * Kept inside: each node's sphere at the height of its beat, and each point
+ * the library drew each curved link through -- a type's loop to itself. A
+ * straight link needs nothing of its own. It runs from the middle of one
+ * sphere to the middle of another, and a line between two points that stay
+ * inside all the way round stays inside too.
+ *
+ * The graph turns about the upright line through `center`, the middle of the
+ * box around its spheres, where the library's own fit had it turn:
+ * OrbitControls takes the camera round that line, looking at `center`, at the
+ * same distance and the same height. So a point keeps its height and its
+ * distance from the line however far the graph has turned, and how close the
+ * camera can stand for it is worked out from those two. See closestFor.
+ *
+ * Note: the library's zoomToFit, which started the camera before, fits the
+ *       eight corners of the box around the spheres, and a rounded graph lies
+ *       well inside them. It fits them in a frame narrowed by about 80 px at
+ *       the top and the bottom as well, and by as large a share at the sides.
+ *       Measured at 1440x900 on the Training graph of 2026-12-09, it drew the
+ *       graph across 40% of the frame's width and 49% of its height. This
+ *       starts the camera about 1.3 times closer, and no closer will do: the
+ *       graph is about one and a half times as deep as it is wide, and the
+ *       turn brings its deep side round.
+ *
+ * Note: `camera` is the library's, as the last frame drew it. Its field of view
+ *       is read, and the way it looks is kept: it starts out looking at
+ *       `center` along the line it looks along now. So a camera that stood
+ *       level -- as the library's does until a reader turns it -- starts level.
+ */
+export function startCamera(graph, camera, frame) {
+    if (!graph.nodes.length) {
+        return null;
+    }
+
+    const radius = (node) => sphereRadius(node.count) * (1 + SWELL);
+    const [x, y, z] = ['x', 'y', 'z'].map((axis) => (
+        Math.min(...graph.nodes.map((node) => node[axis] - radius(node)))
+        + Math.max(...graph.nodes.map((node) => node[axis] + radius(node)))
+    ) / 2);
+    const center = { x: x, y: y, z: z };
+    const back = new Vector3().setFromMatrixColumn(camera.matrixWorld, 2);
+    const tan = Math.tan((camera.fov * Math.PI) / 360);
+    const slopes = {
+        across: (tan * (frame.width - (2 * FIT_MARGIN))) / frame.height,
+        up: (tan * (frame.height - (2 * FIT_MARGIN))) / frame.height,
+    };
+    const curves = graph.links.flatMap((link) => (link.__curve ? link.__curve.getPoints(CURVE_SEGMENTS) : []));
+    const distance = Math.max(
+        ...graph.nodes.map((node) => closestFor(node, radius(node), center, back, slopes)),
+        ...curves.map((point) => closestFor(point, 0, center, back, slopes))
+    );
+
+    return {
+        position: {
+            x: center.x + (back.x * distance),
+            y: center.y + (back.y * distance),
+            z: center.z + (back.z * distance),
+        },
+        center: center,
+    };
+}
+
+//
 // whether a pointer at `x` and `y` on the canvas is on `node`'s sphere as it is
 // drawn there: within its radius, at the height of its beat, of its middle --
 // or within `slack` px past that edge. The camera's right is the way across the
@@ -590,6 +701,9 @@ export default function Graph3D({
     const [pinned, setPinned] = useState(null);
     const [spot, setSpot] = useState(null);
 
+    // the canvas's size, for the camera's start, which is worked out in a frame of its own
+    const sized = useRef(size);
+
     const graph = useMemo(() => buildGraph(data), [data]);
     const neighbors = useMemo(() => neighborsOf(graph), [graph]);
     const byId = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph]);
@@ -674,23 +788,22 @@ export default function Graph3D({
     }, []);
 
     //
-    // the camera fitted to the whole graph, once, when it first comes to rest.
-    // The library calls this again after any change it is handed, and whenever a
-    // push of the pointer's has run down, and a camera fitted again each time
-    // would take the graph out of the reader's hands. A new graph is fitted
-    // anew.
+    // the camera moved to its start, once, when the graph first comes to rest --
+    // see startCamera -- over FIT_MS, or at once for a still graph. The library
+    // calls this again after any change it is handed, and whenever a push of
+    // the pointer's has run down, and a camera moved back each time would take
+    // the graph out of the reader's hands. A new graph is fitted anew.
     //
     // Note: the library calls this from a frame of its own, which can land
     //       after the view has gone and the ref with it.
     //
-    // Note: fitted a frame later, and to where the spheres are now. The library
-    //       says the layout has come to rest before it moves the spheres to
-    //       where the layout put them, and a camera fits the spheres where three
-    //       last worked out they were, which it does only as it draws them -- so
-    //       fitted at once, or before they are drawn there, it would fit a graph
-    //       still gathered at the middle, where every sphere is made. Under
-    //       reduced motion that is the first frame, and the reader would open
-    //       inside the graph.
+    // Note: fitted a frame later. The library says the layout has come to rest
+    //       before it draws the links where the layout put them, and works out
+    //       a curved link's points only as it draws it -- so fitted at once, a
+    //       loop would be kept in the frame where the layout had it a frame
+    //       before, or under reduced motion, where the graph is laid out before
+    //       its first frame, not at all. And the camera is read as the last
+    //       frame drew it, as the library's own fit read it.
     //
     const fit = useCallback(() => {
         const fg = fgRef.current;
@@ -702,9 +815,16 @@ export default function Graph3D({
         fitted.current = graph;
         cancelAnimationFrame(fitting.current);
         fitting.current = requestAnimationFrame(() => {
+            const camera = fg.camera();
+
             fitting.current = null;
-            fg.scene().updateMatrixWorld(true);
-            fg.zoomToFit(still ? 0 : FIT_MS, FIT_PADDING);
+            camera.updateMatrixWorld();
+
+            const start = startCamera(graph, camera, sized.current);
+
+            if (start) {
+                fg.cameraPosition(start.position, start.center, still ? 0 : FIT_MS);
+            }
         });
     }, [graph, still]);
 
@@ -898,6 +1018,11 @@ export default function Graph3D({
     useLayoutEffect(() => {
         paint.current = colorOf;
     }, [colorOf]);
+
+    // and the size the library was handed last, for the camera's start
+    useLayoutEffect(() => {
+        sized.current = size;
+    }, [size]);
 
     //
     // the spheres of a graph no longer drawn: the library takes them out of the
@@ -1531,7 +1656,8 @@ export {
     TURN_SPEED,
     COOLDOWN_TICKS,
     FIT_MS,
-    FIT_PADDING,
+    FIT_MARGIN,
+    CURVE_SEGMENTS,
     FLY_MS,
     FLY_BACK,
     SETTLE_TICKS,
