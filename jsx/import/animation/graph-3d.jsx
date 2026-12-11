@@ -27,9 +27,11 @@
  * far behind the graph turns slowly on its own, so the space reads as a space
  * rather than as a backdrop.
  *
- * With reduced motion asked for, none of that moves -- see `still` -- and the
- * graph is laid out before its first frame rather than drawn settling. The page
- * starts it without turning, and its pause button can still start the turning.
+ * Every graph is laid out before its first frame, and shown once the camera is
+ * at its start -- see fit -- so it opens at its full size, rather than drawn
+ * small and settling and then grown into. With reduced motion asked for, none
+ * of the rest moves -- see `still`. The page starts it without turning, and its
+ * pause button can still start the turning.
  *
  * Note: three.js objects are made here and handed to the library, which draws
  *       them every frame of its own. React holds only what the card says, how
@@ -121,18 +123,17 @@ const SELF_CURVE = 0.8;
 const TURN_SPEED = 0.6;
 
 //
-// how many frames the layout runs before the library stops it -- four seconds at
-// sixty a second -- and the camera's moves: to its start once the graph has
-// settled, as close as keeps the whole graph FIT_MARGIN px inside the frame as
-// it turns -- see startCamera -- and flying to a node that was clicked, to stop
-// FLY_BACK short of it.
+// how many frames the layout runs once drawn, and after each push of the
+// pointer's, before the library stops it -- four seconds at sixty a second --
+// and the camera's moves: to its start, at once, as close as keeps the whole
+// graph FIT_MARGIN px inside the frame as it turns -- see startCamera -- and
+// flying to a node that was clicked, to stop FLY_BACK short of it.
 //
 // Note: frames, not time. A tab opened in the background is given no frames,
-//       and a limit in time would run out there before the layout had taken a
-//       step, leaving every node where it started.
+//       and a limit in time would run out there before a push had moved
+//       anything.
 //
 const COOLDOWN_TICKS = 240;
-const FIT_MS = 800;
 const FIT_MARGIN = 16;
 const FLY_MS = 900;
 const FLY_BACK = 140;
@@ -147,8 +148,8 @@ const CURVE_SEGMENTS = 30;
 //
 // how many ticks the layout takes to come to rest from a standing start: alpha
 // falls from 1 by d3's decay every tick, and the layout is at rest once it is
-// under d3's alphaMin. That is about 300, and it is the warm-up a still graph
-// is laid out with before it is drawn -- see `still`.
+// under d3's alphaMin. That is about 300, and it is the warm-up every graph is
+// laid out with before it is drawn.
 //
 const ALPHA_MIN = 0.001;
 const ALPHA_DECAY = 0.0228;
@@ -657,9 +658,9 @@ const Graph = React.memo(ForceGraph3D);
  *
  * Note: what a reader asked for is read ONCE, as the view mounts, into
  *       `still`. Reduced motion stops the beat, the dots, the dust and the
- *       pointer's push, lays the graph out before its first frame rather than
- *       drawing it settling, and moves the camera at once instead of flying it.
- *       Turning is the page's to say, through `turning`.
+ *       pointer's push, stops the layout on its first frame, and moves the
+ *       camera to a clicked node at once instead of flying it. Turning is the
+ *       page's to say, through `turning`.
  *
  * Note: a sphere is made by the library, a moment after the view renders, by
  *       calling makeSphere for each node -- and made again for EVERY node
@@ -708,6 +709,9 @@ export default function Graph3D({
     const [hovered, setHovered] = useState(null);
     const [pinned, setPinned] = useState(null);
     const [spot, setSpot] = useState(null);
+
+    // the graph the camera has been put in place for, which is shown -- see fit
+    const [placed, setPlaced] = useState(null);
 
     // the canvas's size, for the camera's start, which is worked out in a frame of its own
     const sized = useRef(size);
@@ -796,22 +800,25 @@ export default function Graph3D({
     }, []);
 
     //
-    // the camera moved to its start, once, when the graph first comes to rest --
-    // see startCamera -- over FIT_MS, or at once for a still graph. The library
-    // calls this again after any change it is handed, and whenever a push of
-    // the pointer's has run down, and a camera moved back each time would take
-    // the graph out of the reader's hands. A new graph is fitted anew.
+    // the camera moved to its start, at once, on the first frame the graph is
+    // drawn in -- see startCamera -- and the graph shown. It is laid out before
+    // that frame, so it opens at its full size, where it stays. The library
+    // calls this on every frame the layout runs, and whenever it stops: after
+    // any change it is handed, and whenever a push of the pointer's has run
+    // down. A camera moved back each time would take the graph out of the
+    // reader's hands, so a graph is fitted once. A new graph is fitted anew.
     //
     // Note: the library calls this from a frame of its own, which can land
     //       after the view has gone and the ref with it.
     //
-    // Note: fitted a frame later. The library says the layout has come to rest
-    //       before it draws the links where the layout put them, and works out
-    //       a curved link's points only as it draws it -- so fitted at once, a
-    //       loop would be kept in the frame where the layout had it a frame
-    //       before, or under reduced motion, where the graph is laid out before
-    //       its first frame, not at all. And the camera is read as the last
-    //       frame drew it, as the library's own fit read it.
+    // Note: fitted a frame later. The library runs the layout's step, and says
+    //       so, before it draws the links where the layout put them, and works
+    //       out a curved link's points only as it draws it -- so fitted at once,
+    //       a loop would not be kept in the frame at all. And the camera is read
+    //       as the last frame drew it, as the library's own fit read it.
+    //
+    // Note: hidden until then, as the frame before it was drawn from where the
+    //       library first puts the camera, well back from the graph.
     //
     const fit = useCallback(() => {
         const fg = fgRef.current;
@@ -831,22 +838,25 @@ export default function Graph3D({
             const start = startCamera(graph, camera, sized.current);
 
             if (start) {
-                fg.cameraPosition(start.position, start.center, still ? 0 : FIT_MS);
+                fg.cameraPosition(start.position, start.center, 0);
             }
+
+            setPlaced(graph);
         });
-    }, [graph, still]);
+    }, [graph]);
 
     //
     // the reader has taken the camera -- turned the graph, zoomed it, dragged a
     // node or clicked one to fly to it -- so the fit the layout would make when
     // it came to rest is not made, nor one already waiting for its frame: either
     // would take the camera back from them. `fitted` holds the graph the camera
-    // is no longer the layout's to move for.
+    // is no longer the layout's to move for, and the graph is shown as it is.
     //
     const holdCamera = useCallback(() => {
         fitted.current = graph;
         cancelAnimationFrame(fitting.current);
         fitting.current = null;
+        setPlaced(graph);
     }, [graph]);
 
     //
@@ -1584,7 +1594,11 @@ export default function Graph3D({
         : null;
 
     return (
-        <div className='graph-3d-frame' ref={frameRef} style={hoveredNode ? POINTING : undefined}>
+        <div
+            className={placed === graph ? 'graph-3d-frame' : 'graph-3d-frame graph-3d-placing'}
+            ref={frameRef}
+            style={hoveredNode ? POINTING : undefined}
+        >
             <Graph
                 ref={fgRef}
                 graphData={graph}
@@ -1605,9 +1619,10 @@ export default function Graph3D({
                 linkDirectionalParticleColor={dotColor}
                 linkDirectionalParticleWidth={dotWidth}
                 linkDirectionalParticleSpeed={DOT_SPEED}
-                warmupTicks={still ? SETTLE_TICKS : 0}
+                warmupTicks={SETTLE_TICKS}
                 cooldownTicks={still ? 0 : COOLDOWN_TICKS}
                 cooldownTime={Infinity}
+                onEngineTick={fit}
                 onEngineStop={fit}
                 onNodeHover={hover}
                 onNodeClick={pin}
@@ -1663,7 +1678,6 @@ export {
     SELF_CURVE,
     TURN_SPEED,
     COOLDOWN_TICKS,
-    FIT_MS,
     FIT_MARGIN,
     CURVE_SEGMENTS,
     FLY_MS,
