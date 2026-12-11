@@ -13,11 +13,14 @@
  *   - the beat: each node's own, out of step with its neighbors', written onto
  *     its sphere every frame, with the dust turning far behind the graph
  *   - the turning, which is the page's to start and stop
- *   - the camera fitted to the settled graph ONCE, a frame after the layout
- *     stops, and not at all once the reader has taken the camera. The library
- *     stops the layout again after any change it is handed and whenever a
- *     push runs down, and a fit made any of those times would take the camera
- *     back out of the reader's hands
+ *   - the camera moved to its start ONCE, a frame after the layout stops, and
+ *     not at all once the reader has taken the camera. The library stops the
+ *     layout again after any change it is handed and whenever a push runs
+ *     down, and a move made any of those times would take the camera back out
+ *     of the reader's hands
+ *   - the start: looking at the middle of the graph the way the camera looks
+ *     as the last frame drew it, for the canvas's size as it is then, with
+ *     each loop's curve as the library worked it out
  *   - the pointer's push: straight away from the pointer, as far across the
  *     canvas whichever way the graph has turned and however near the camera
  *     has come, sparing the node nearest it; nothing before the camera is
@@ -40,15 +43,18 @@ import Graph3D, {
     pulse,
     buildGraph,
     sphereRadius,
+    startCamera,
     GLOW,
     GLOW_BEAT,
     SWELL,
     DIM_GLOW,
     DIM_NODE,
+    SELF_CURVE,
     TURN_SPEED,
     COOLDOWN_TICKS,
     FIT_MS,
-    FIT_PADDING,
+    CURVE_SEGMENTS,
+    FLY_MS,
     SETTLE_TICKS,
     PUSH_REACH,
     PUSH,
@@ -123,6 +129,25 @@ const spheresOf = (graph) => graph.props.graphData.nodes.map((node) => graph.obj
 
 // the dust: the one cloud of points in the scene
 const dustOf = (graph) => graph.scene.children.find((object) => object.type === 'Points');
+
+//
+// the graph the library holds, laid out: each node somewhere of its own, as
+// the layout leaves them. The stand-in lays nothing out, and the camera's start
+// is worked out from where the nodes are.
+//
+function layOut(graph) {
+    graph.props.graphData.nodes.forEach((node, index) => {
+        Object.assign(node, { x: (60 * index) - 50, y: 30 - (45 * index), z: 25 * index });
+    });
+}
+
+// where the camera starts on the graph the library holds, in the canvas it was handed
+const startOf = (graph, size = { width: graph.props.width, height: graph.props.height }) => (
+    startCamera(graph.props.graphData, graph.camera, size)
+);
+
+// the camera's moves, as the library was asked for them: [position, what it looks at, ms]
+const movesOf = (graph) => graph.methods.cameraPosition.mock.calls;
 
 // a lit sphere, drawn at `beat` of its pulse
 function expectBeat(sphere, beat) {
@@ -396,26 +421,136 @@ describe('the layout and the camera', () => {
 
     it('fits the camera to the graph a frame after it first comes to rest', () => {
         //
-        // the library says the layout has stopped before it moves the spheres
-        // to where the layout put them, and a camera fits the spheres as they
-        // were last drawn
+        // the library says the layout has stopped before it draws the links
+        // where the layout put them, and works a loop's curve out only as it
+        // draws it -- see the loop below
         //
         render(<Graph3D data={schema} />);
 
         const graph = latestGraph();
 
+        layOut(graph);
         graph.props.onEngineStop();
 
-        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        expect(graph.methods.cameraPosition).not.toHaveBeenCalled();
         expect(queued.size).toBe(2);
 
         frames(1000);
 
-        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
-        expect(graph.methods.zoomToFit).toHaveBeenCalledWith(FIT_MS, FIT_PADDING);
+        const start = startOf(graph);
+
+        expect(movesOf(graph)).toEqual([[start.position, start.center, FIT_MS]]);
 
         // and asks for no frame after that one
         expect(queued.size).toBe(1);
+    });
+
+    it('starts the camera looking at the middle of the graph, the way it looks now, over FIT_MS', () => {
+        //
+        // the middle of the box around the spheres, each at full swell: the
+        // graph turns about the upright line through it. The stand-in's camera
+        // looks down its own z, so the start is straight back from the middle
+        // along z.
+        //
+        render(<Graph3D data={schema} />);
+
+        const graph = latestGraph();
+        const radius = (node) => sphereRadius(node.count) * (1 + SWELL);
+
+        layOut(graph);
+        graph.props.onEngineStop();
+        frames(1000);
+
+        const [[position, center, ms]] = movesOf(graph);
+        const { nodes } = graph.props.graphData;
+
+        ['x', 'y', 'z'].forEach((axis) => {
+            const low = Math.min(...nodes.map((node) => node[axis] - radius(node)));
+            const high = Math.max(...nodes.map((node) => node[axis] + radius(node)));
+
+            expect(center[axis]).toBeCloseTo((low + high) / 2, 9);
+        });
+        expect(position.x).toBeCloseTo(center.x, 9);
+        expect(position.y).toBeCloseTo(center.y, 9);
+        expect(position.z).toBeGreaterThan(center.z);
+        expect(ms).toBe(FIT_MS);
+    });
+
+    it('keeps the way the camera looks as the last frame drew it, tilted or not', () => {
+        //
+        // three works a camera's matrix out as it draws, and when asked: here,
+        // asked, it finds the camera tilted to look down on the graph -- as a
+        // reader may have left it before a new build is fitted
+        //
+        render(<Graph3D data={schema} />);
+
+        const graph = latestGraph();
+        const tilt = Math.PI / 5;
+        const [cos, sin] = [Math.cos(tilt), Math.sin(tilt)];
+
+        graph.camera.updateMatrixWorld.mockImplementation(() => {
+            graph.camera.matrixWorld = { elements: [1, 0, 0, 0, 0, cos, -sin, 0, 0, sin, cos, 0, 0, 0, 0, 1] };
+        });
+        layOut(graph);
+        graph.props.onEngineStop();
+        frames(1000);
+
+        const start = startOf(graph);
+        const [[position, center]] = movesOf(graph);
+        const back = Math.hypot(position.x - center.x, position.y - center.y, position.z - center.z);
+
+        // straight back from the middle along the tilted camera's own z
+        expect(graph.camera.updateMatrixWorld).toHaveBeenCalled();
+        expect((position.x - center.x) / back).toBeCloseTo(0, 9);
+        expect((position.y - center.y) / back).toBeCloseTo(sin, 9);
+        expect((position.z - center.z) / back).toBeCloseTo(cos, 9);
+        expect(movesOf(graph)).toEqual([[start.position, start.center, FIT_MS]]);
+    });
+
+    it('keeps in the frame a loop the library works out only as it draws it', () => {
+        //
+        // a type linked to itself is drawn as a loop. The library works its
+        // curve out only as it draws it, after it has said the layout stopped,
+        // so a camera started at once would leave out a loop -- here, one that
+        // reaches far above the graph
+        //
+        const looped = {
+            ...schema,
+            edge_types: {
+                ...schema.edge_types,
+                aa: { src_type: 'bls_A', dst_type: 'bls_A', relation: 'r3', origin: 'raw', count: 4 },
+            },
+        };
+
+        render(<Graph3D data={looped} />);
+
+        const graph = latestGraph();
+        const loop = graph.props.graphData.links.find((link) => graph.props.linkCurvature(link) === SELF_CURVE);
+
+        layOut(graph);
+
+        const without = startOf(graph);
+
+        graph.props.onEngineStop();
+
+        // drawn: the loop's curve, worked out
+        loop.__curve = {
+            getPoints: jest.fn((segments) => Array.from({ length: segments + 1 }, (_, at) => ({
+                x: -50,
+                y: 30 + (400 * Math.sin((Math.PI * at) / segments)),
+                z: 0,
+            }))),
+        };
+        frames(1000);
+
+        const start = startOf(graph);
+
+        expect(loop.__curve.getPoints).toHaveBeenCalledWith(CURVE_SEGMENTS);
+        expect(movesOf(graph)).toEqual([[start.position, start.center, FIT_MS]]);
+
+        // the loop is what sets it: the spheres alone would have it closer
+        expect(start.center).toEqual(without.center);
+        expect(start.position.z).toBeGreaterThan(without.position.z);
     });
 
     it('leaves the camera where the reader has it when the layout stops again', () => {
@@ -433,7 +568,7 @@ describe('the layout and the camera', () => {
         graph.props.onEngineStop();
         frames(2000);
 
-        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
+        expect(graph.methods.cameraPosition).toHaveBeenCalledTimes(1);
     });
 
     it('fits a new build or day once it comes to rest, and once only', () => {
@@ -443,13 +578,16 @@ describe('the layout and the camera', () => {
         graph.props.onEngineStop();
         frames(1000);
         rerender(<Graph3D data={{ ...schema, version: '2' }} />);
+        layOut(graph);
         graph.props.onEngineStop();
         frames(2000);
         graph.props.onEngineStop();
         frames(3000);
 
-        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(2);
-        expect(graph.methods.zoomToFit).toHaveBeenLastCalledWith(FIT_MS, FIT_PADDING);
+        const start = startOf(graph);
+
+        expect(graph.methods.cameraPosition).toHaveBeenCalledTimes(2);
+        expect(graph.methods.cameraPosition).toHaveBeenLastCalledWith(start.position, start.center, FIT_MS);
     });
 
     it('drops a fit still waiting for its frame when a new build replaces the graph, and fits the new one', () => {
@@ -467,13 +605,15 @@ describe('the layout and the camera', () => {
 
         frames(1000);
 
-        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        expect(graph.methods.cameraPosition).not.toHaveBeenCalled();
 
+        layOut(graph);
         graph.props.onEngineStop();
         frames(2000);
 
-        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
-        expect(graph.methods.zoomToFit).toHaveBeenCalledWith(FIT_MS, FIT_PADDING);
+        const start = startOf(graph);
+
+        expect(movesOf(graph)).toEqual([[start.position, start.center, FIT_MS]]);
     });
 
     it('drops a fit still waiting for its frame when the view goes', () => {
@@ -488,7 +628,23 @@ describe('the layout and the camera', () => {
 
         expect(window.cancelAnimationFrame).toHaveBeenCalledWith(waiting);
         expect(queued.size).toBe(0);
-        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        expect(graph.methods.cameraPosition).not.toHaveBeenCalled();
+    });
+
+    it('leaves the camera where it is for a graph of no nodes', () => {
+        //
+        // the filters can leave nothing to draw, and there is nothing to start
+        // the camera on
+        //
+        render(<Graph3D data={{ version: '1', node_types: {}, edge_types: {} }} />);
+
+        const graph = latestGraph();
+
+        graph.props.onEngineStop();
+        frames(1000);
+
+        expect(graph.props.graphData.nodes).toEqual([]);
+        expect(graph.methods.cameraPosition).not.toHaveBeenCalled();
     });
 
     //
@@ -508,7 +664,7 @@ describe('the layout and the camera', () => {
 
             frames(1000);
 
-            expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+            expect(graph.methods.cameraPosition).not.toHaveBeenCalled();
         });
 
         it('makes no fit after a drag', () => {
@@ -520,7 +676,7 @@ describe('the layout and the camera', () => {
             graph.props.onEngineStop();
             frames(1000);
 
-            expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+            expect(graph.methods.cameraPosition).not.toHaveBeenCalled();
         });
 
         it('fits all the same for a pointer that only passes over the graph', () => {
@@ -528,11 +684,14 @@ describe('the layout and the camera', () => {
 
             const graph = latestGraph();
 
+            layOut(graph);
             point(frameOf(), 300, 200);
             graph.props.onEngineStop();
             frames(1000);
 
-            expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
+            const start = startOf(graph);
+
+            expect(movesOf(graph)).toEqual([[start.position, start.center, FIT_MS]]);
         });
 
         it('makes no fit after a node is clicked and the camera flown to it', () => {
@@ -545,8 +704,8 @@ describe('the layout and the camera', () => {
             graph.props.onEngineStop();
             frames(1000);
 
-            expect(graph.methods.cameraPosition).toHaveBeenCalledTimes(1);
-            expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+            // one move, the fly's: to look at the node, over FLY_MS
+            expect(movesOf(graph)).toEqual([[expect.any(Object), { x: 30, y: 40, z: 0 }, FLY_MS]]);
         });
 
         it('drops a fit still waiting for its frame when a node is clicked', () => {
@@ -565,8 +724,8 @@ describe('the layout and the camera', () => {
 
             frames(1000);
 
-            expect(graph.methods.cameraPosition).toHaveBeenCalledTimes(1);
-            expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+            // one move, the fly's: to look at the node, over FLY_MS
+            expect(movesOf(graph)).toEqual([[expect.any(Object), { x: 30, y: 40, z: 0 }, FLY_MS]]);
         });
 
         it('fits a new build or day all the same', () => {
@@ -575,10 +734,13 @@ describe('the layout and the camera', () => {
 
             fireEvent.wheel(frameOf());
             rerender(<Graph3D data={{ ...schema, version: '2' }} />);
+            layOut(graph);
             graph.props.onEngineStop();
             frames(1000);
 
-            expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
+            const start = startOf(graph);
+
+            expect(movesOf(graph)).toEqual([[start.position, start.center, FIT_MS]]);
         });
 
         it('makes no fit for a new build or day the reader takes the camera on', () => {
@@ -590,7 +752,7 @@ describe('the layout and the camera', () => {
             graph.props.onEngineStop();
             frames(1000);
 
-            expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+            expect(graph.methods.cameraPosition).not.toHaveBeenCalled();
         });
 
         it('listens for the wheel without holding up the page, and stops once the view has gone', () => {
@@ -625,8 +787,9 @@ describe('the layout and the camera', () => {
 
         unmount();
         stop();
+        frames(1000);
 
-        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        expect(graph.methods.cameraPosition).not.toHaveBeenCalled();
     });
 });
 
@@ -735,22 +898,24 @@ describe('with reduced motion asked for', () => {
 
     it('fits the camera a frame after the graph is laid out, at once rather than flying it there', () => {
         //
-        // the library stops a still graph on the first frame it draws, before
-        // it has moved a sphere. Fitted then, the camera would fit the spheres
-        // gathered at the middle, and the reader would open inside the graph.
+        // the library lays a still graph out before its first frame, and stops
+        // it on that frame -- before it has drawn a link, and worked out a
+        // loop's curve. Fitted then, the camera would leave every loop out.
         //
         render(<Graph3D data={schema} />);
 
         const graph = latestGraph();
 
+        layOut(graph);
         graph.props.onEngineStop();
 
-        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        expect(graph.methods.cameraPosition).not.toHaveBeenCalled();
 
         frames(16);
 
-        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
-        expect(graph.methods.zoomToFit).toHaveBeenCalledWith(0, FIT_PADDING);
+        const start = startOf(graph);
+
+        expect(movesOf(graph)).toEqual([[start.position, start.center, 0]]);
     });
 
     it('still leaves the camera to a reader who takes it', () => {
@@ -762,7 +927,7 @@ describe('with reduced motion asked for', () => {
         graph.props.onEngineStop();
         frames(16);
 
-        expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+        expect(graph.methods.cameraPosition).not.toHaveBeenCalled();
     });
 
     //
@@ -789,7 +954,7 @@ describe('with reduced motion asked for', () => {
 
         frames(16);
 
-        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(1);
+        expect(graph.methods.cameraPosition).toHaveBeenCalledTimes(1);
 
         const next = { ...schema, version: '2' };
 
@@ -799,10 +964,13 @@ describe('with reduced motion asked for', () => {
                 <StopsOnCommit data={next} />
             </>
         );
+        layOut(graph);
         frames(32);
 
-        expect(graph.methods.zoomToFit).toHaveBeenCalledTimes(2);
-        expect(graph.methods.zoomToFit).toHaveBeenLastCalledWith(0, FIT_PADDING);
+        const start = startOf(graph);
+
+        expect(graph.methods.cameraPosition).toHaveBeenCalledTimes(2);
+        expect(graph.methods.cameraPosition).toHaveBeenLastCalledWith(start.position, start.center, 0);
     });
 
     it('moves the camera to a clicked node at once', () => {
@@ -906,7 +1074,29 @@ describe('resizing', () => {
                 expect(sphere).toBe(spheres[index]);
             });
             expect(graph.methods.d3ReheatSimulation).not.toHaveBeenCalled();
-            expect(graph.methods.zoomToFit).not.toHaveBeenCalled();
+            expect(graph.methods.cameraPosition).not.toHaveBeenCalled();
+        });
+
+        it('starts the camera for the frame\'s size as it is when the graph comes to rest', () => {
+            //
+            // the camera's start is worked out a frame after the layout stops,
+            // and the frame can have changed size since the view was drawn
+            //
+            render(<Graph3D data={schema} />);
+
+            const graph = latestGraph();
+            const first = { width: graph.props.width, height: graph.props.height };
+
+            layOut(graph);
+            lay(frameOf(), 880, 420);
+            act(() => observers[0].callback());
+            graph.props.onEngineStop();
+            frames(1000);
+
+            const start = startOf(graph, { width: 880, height: 420 });
+
+            expect(movesOf(graph)).toEqual([[start.position, start.center, FIT_MS]]);
+            expect(start.position).not.toEqual(startOf(graph, first).position);
         });
 
         it('renders nothing for a report of the size the canvas already has', () => {
