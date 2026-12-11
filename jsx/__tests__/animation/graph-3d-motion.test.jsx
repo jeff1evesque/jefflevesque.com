@@ -19,8 +19,11 @@
  *     down, and a move made any of those times would take the camera back out
  *     of the reader's hands
  *   - the start: looking at the middle of the graph the way the camera looks
- *     as the last frame drew it, for the canvas's size as it is then, with
- *     each loop's curve as the library worked it out
+ *     as the last frame drew it, and as close as keeps every sphere and every
+ *     point of a loop FIT_MARGIN px inside the canvas, at its size then, at
+ *     every angle of the turn. Held to the camera as it would stand at each
+ *     angle, worked out here rather than with the view's own sums -- see
+ *     leastRoom
  *   - the pointer's push: straight away from the pointer, as far across the
  *     canvas whichever way the graph has turned and however near the camera
  *     has come, sparing the node nearest it; nothing before the camera is
@@ -38,6 +41,7 @@
 
 import React from 'react';
 import { render, act, fireEvent } from '@testing-library/react';
+import { randomLcg } from 'd3';
 
 import Graph3D, {
     pulse,
@@ -53,6 +57,7 @@ import Graph3D, {
     TURN_SPEED,
     COOLDOWN_TICKS,
     FIT_MS,
+    FIT_MARGIN,
     CURVE_SEGMENTS,
     FLY_MS,
     SETTLE_TICKS,
@@ -818,6 +823,610 @@ describe('the layout and the camera', () => {
         frames(1000);
 
         expect(graph.methods.cameraPosition).not.toHaveBeenCalled();
+    });
+
+    describe('the camera\'s start', () => {
+        //
+        // the room is measured at ANGLES angles all the way round the turn, and
+        // then again about each of the DIPS lowest dips in it that come within DIP
+        // px of the least: LOOKS times more, each time five times as finely, about
+        // the tightest angle the look before found. That finds the least to well
+        // within a billionth of a px.
+        //
+        const ANGLES = 720;
+        const DIP = 1;
+        const DIPS = 4;
+        const LOOKS = 8;
+
+        // the scene's up, which OrbitControls keeps the camera's up toward
+        const UP = { x: 0, y: 1, z: 0 };
+
+        // a frame the size a computer's page draws the graph in
+        const FRAME = { width: 1440, height: 900 };
+
+        const minus = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+        const dot = (a, b) => (a.x * b.x) + (a.y * b.y) + (a.z * b.z);
+        const cross = (a, b) => ({
+            x: (a.y * b.z) - (a.z * b.y),
+            y: (a.z * b.x) - (a.x * b.z),
+            z: (a.x * b.y) - (a.y * b.x),
+        });
+        const length = (a) => Math.hypot(a.x, a.y, a.z);
+        const unit = (a) => ({ x: a.x / length(a), y: a.y / length(a), z: a.z / length(a) });
+
+        // a node's sphere at the height of its beat
+        const swollen = (node) => sphereRadius(node.count) * (1 + SWELL);
+
+        // the way the camera looks: its back, the third column of its matrix
+        const backOf = (camera) => {
+            const [x, y, z] = camera.matrixWorld.elements.slice(8, 11);
+
+            return { x: x, y: y, z: z };
+        };
+
+        //
+        // the library's camera, as a reader may have left it: turned `yaw` degrees
+        // round the upright line from the way the library's looks -- down its -z
+        // -- and tilted to look `pitch` degrees down, or up for a negative pitch,
+        // with `fov` degrees from the frame's top to its bottom, three's own 50
+        // unless said otherwise. Its matrix is three's rotation about x by -pitch,
+        // then about y by yaw, kept column by column as three keeps it: the
+        // camera's right, its up and its back, then where it stands.
+        //
+        function aimed(yaw, pitch, fov = 50) {
+            const turn = (yaw * Math.PI) / 180;
+            const tilt = (pitch * Math.PI) / 180;
+            const right = [Math.cos(turn), 0, -Math.sin(turn)];
+            const up = [-Math.sin(tilt) * Math.sin(turn), Math.cos(tilt), -Math.sin(tilt) * Math.cos(turn)];
+            const back = [Math.cos(tilt) * Math.sin(turn), Math.sin(tilt), Math.cos(tilt) * Math.cos(turn)];
+
+            return { fov: fov, matrixWorld: { elements: [...right, 0, ...up, 0, ...back, 0, 0, 0, 0, 1] } };
+        }
+
+        //
+        // the library's loop for a type to itself, stood in for: three's cubic
+        // from the node's middle out along its y and its x, SELF_CURVE * 70 out --
+        // three-forcegraph's own reach for a loop -- and back. Like three's, its
+        // getPoints(n) hands back n + 1 points from one end to the other;
+        // `pointsOf` hands back the same to the suite, without counting as a call.
+        //
+        function loopAt(node) {
+            const out = SELF_CURVE * 70;
+            const along = (t) => ({
+                x: node.x + (3 * (1 - t) * t * t * out),
+                y: node.y + (3 * (1 - t) * (1 - t) * t * out),
+                z: node.z,
+            });
+            const pointsOf = (n) => Array.from({ length: n + 1 }, (_, at) => along(at / n));
+
+            return { getPoints: jest.fn(pointsOf), pointsOf: pointsOf };
+        }
+
+        // the points the library draws each curved link through
+        const curvesOf = (graph) => graph.links.flatMap((link) => (
+            link.__curve ? link.__curve.pointsOf(CURVE_SEGMENTS) : []
+        ));
+
+        //
+        // how far a ball reaches out from the middle of the frame along one of
+        // its axes, as the least and the most slope -- how far out along the axis
+        // for each unit in front of the camera -- of the two planes through the
+        // camera that hold the frame's other axis and just touch the ball. `side`
+        // is how far out along the axis its middle is, `depth` how far in front
+        // of the camera, and `r` its radius, 0 for a point. A ball that reaches
+        // back to the camera's own plane reaches every edge.
+        //
+        function reach(side, depth, r) {
+            if (depth <= r) {
+                return [-Infinity, Infinity];
+            }
+
+            const near = (depth * depth) - (r * r);
+            const spread = r * Math.sqrt((side * side) + near);
+
+            return [((side * depth) - spread) / near, ((side * depth) + spread) / near];
+        }
+
+        //
+        // what the camera is to keep inside the frame: each node's sphere at the
+        // height of its beat, and each of `points`, a ball of no size
+        //
+        const thingsOf = (nodes, points) => [
+            ...nodes.map((node) => ({ at: node, r: swollen(node), thing: node })),
+            ...points.map((at) => ({ at: at, r: 0, thing: at })),
+        ];
+
+        //
+        // how many px of the frame one unit of slope is: three's field of view
+        // runs from the frame's top to its bottom
+        //
+        const focalOf = (frame, camera) => (frame.height / 2) / Math.tan((camera.fov * Math.PI) / 360);
+
+        //
+        // the room, in px, between the frame's edges and whatever comes nearest
+        // one, with the camera turned `turn` radians round from `start`: about the
+        // upright line through the middle, at the same distance and height, and
+        // looking at the middle as OrbitControls has it look -- its right level,
+        // and its up as near the scene's as its tilt allows. Returns the room,
+        // what it is for, which edge, and the angle.
+        //
+        function roomAt(turn, start, things, frame, focal) {
+            const { position, center } = start;
+            const out = minus(position, center);
+            const eye = {
+                x: center.x + (out.x * Math.cos(turn)) + (out.z * Math.sin(turn)),
+                y: position.y,
+                z: center.z - (out.x * Math.sin(turn)) + (out.z * Math.cos(turn)),
+            };
+            const back = unit(minus(eye, center));
+            const right = unit(cross(UP, back));
+            const up = cross(back, right);
+            let least = { room: Infinity, thing: null, edge: null, turn: turn };
+
+            things.forEach(({ at, r, thing }) => {
+                const from = minus(at, eye);
+                const depth = -dot(from, back);
+                const [leftmost, rightmost] = reach(dot(from, right), depth, r);
+                const [lowest, highest] = reach(dot(from, up), depth, r);
+                const keep = (edge, room) => {
+                    if (room < least.room) {
+                        least = { room: room, thing: thing, edge: edge, turn: turn };
+                    }
+                };
+
+                keep('left', (frame.width / 2) + (leftmost * focal));
+                keep('right', (frame.width / 2) - (rightmost * focal));
+                keep('bottom', (frame.height / 2) + (lowest * focal));
+                keep('top', (frame.height / 2) - (highest * focal));
+            });
+
+            return least;
+        }
+
+        //
+        // the least room, in px, between the frame's edges and anything the camera
+        // is to keep inside them -- see thingsOf -- at any angle of the turn.
+        // Worked out with the camera standing where the turn takes it, as it would
+        // see them there, rather than with the view's own sums. Returns the room,
+        // what it is for, which edge and the angle -- and, as `unturned`, the
+        // least room at the start itself, before the graph has turned at all.
+        //
+        function leastRoom(start, nodes, points, frame, camera) {
+            const things = thingsOf(nodes, points);
+            const focal = focalOf(frame, camera);
+            const room = (turn) => roomAt(turn, start, things, frame, focal);
+            const step = (2 * Math.PI) / ANGLES;
+            const round = Array.from({ length: ANGLES }, (_, at) => room(at * step));
+            const lowest = Math.min(...round.map((here) => here.room));
+            const dips = round
+                .filter((here, at) => (
+                    here.room <= lowest + DIP
+                    && here.room <= round[(at + ANGLES - 1) % ANGLES].room
+                    && here.room <= round[(at + 1) % ANGLES].room
+                ))
+                .sort((a, b) => a.room - b.room)
+                .slice(0, DIPS);
+            const least = dips
+                .map((dip) => {
+                    let best = dip;
+
+                    for (let look = 1; look <= LOOKS; look += 1) {
+                        const apart = step / (5 ** look);
+                        const about = best.turn;
+
+                        for (let at = -5; at <= 5; at += 1) {
+                            const there = room(about + (at * apart));
+
+                            if (there.room < best.room) {
+                                best = there;
+                            }
+                        }
+                    }
+
+                    return best;
+                })
+                .reduce((a, b) => (b.room < a.room ? b : a));
+
+            return { ...least, unturned: round[0].room };
+        }
+
+        // the start brought `share` of the way in toward the middle it looks at
+        function nearer(start, share) {
+            const { position, center } = start;
+
+            return {
+                position: {
+                    x: center.x + ((position.x - center.x) * (1 - share)),
+                    y: center.y + ((position.y - center.y) * (1 - share)),
+                    z: center.z + ((position.z - center.z) * (1 - share)),
+                },
+                center: center,
+            };
+        }
+
+        // how far the start stands from the middle it looks at
+        const standoff = (start) => length(minus(start.position, start.center));
+
+        //
+        // where the camera starts for `graph`, the least room that leaves, and
+        // the room a camera a hundredth of the way closer would leave at the
+        // angle where the start leaves the least
+        //
+        function measured(graph, camera, frame) {
+            const start = startCamera(graph, camera, frame);
+            const points = curvesOf(graph);
+            const least = leastRoom(start, graph.nodes, points, frame, camera);
+            const things = thingsOf(graph.nodes, points);
+
+            return {
+                start: start,
+                points: points,
+                least: least,
+                closer: roomAt(least.turn, nearer(start, 0.01), things, frame, focalOf(frame, camera)).room,
+            };
+        }
+
+        //
+        // held to the start: FIT_MARGIN px of room at the tightest angle of the
+        // turn, and never less -- and less than that, there, for a camera a
+        // hundredth of the way closer
+        //
+        function expectClosest(graph, camera, frame) {
+            const fit = measured(graph, camera, frame);
+
+            expect(fit.least.room).toBeGreaterThanOrEqual(FIT_MARGIN - 1e-9);
+            expect(fit.least.room).toBeCloseTo(FIT_MARGIN, 6);
+            expect(fit.closer).toBeLessThan(FIT_MARGIN);
+
+            return fit;
+        }
+
+        //
+        // the rest of a graph, gathered about the scene's middle, for a node far
+        // out from it to be added to
+        //
+        const rest = [
+            { count: 120, x: 0, y: 0, z: 0 },
+            { count: 3000, x: -20, y: 15, z: 10 },
+            { count: 40, x: 25, y: -20, z: -15 },
+            { count: 800, x: 5, y: 25, z: 20 },
+        ];
+
+        //
+        // a graph as tall as it is wide and deep: a node at the middle, and one 60
+        // out along each way
+        //
+        const ball = {
+            nodes: [[0, 0, 0], [60, 0, 0], [-60, 0, 0], [0, 60, 0], [0, -60, 0], [0, 0, 60], [0, 0, -60]]
+                .map(([x, y, z]) => ({ count: 100, x: x, y: y, z: z })),
+            links: [],
+        };
+
+        //
+        // three types, the third related to itself, as a build's schema carries
+        // them
+        //
+        const looped = {
+            version: '1',
+            node_types: {
+                bls_A: { count: 200, source_type_uri: 'https://example.com/ontology/bls/A' },
+                bls_B: { count: 4000, source_type_uri: 'https://example.com/ontology/bls/B' },
+                sec_C: { count: 30, source_type_uri: 'https://example.com/ontology/sec/C' },
+            },
+            edge_types: {
+                ab: { src_type: 'bls_A', dst_type: 'bls_B', relation: 'r1', origin: 'raw', count: 10 },
+                bc: { src_type: 'bls_B', dst_type: 'sec_C', relation: 'r2', origin: 'enrichment', count: 2 },
+                cc: { src_type: 'sec_C', dst_type: 'sec_C', relation: 'r3', origin: 'raw', count: 5 },
+            },
+        };
+
+        //
+        // a seeded run of graphs, each with a frame and a camera: one node to
+        // eighteen, of one to ten million each, spread through a box 40 to 600
+        // across, with now and then one two to four times as far out; a loop on
+        // about one in five, and a straight link; frames from a phone's to a
+        // large screen's; and cameras turned any way round, level or tilted as
+        // much as 70 degrees down or up, mostly at three's own field of view
+        //
+        function seeded(count) {
+            const random = randomLcg(358);
+            const between = (low, high) => low + (random() * (high - low));
+
+            return Array.from({ length: count }, () => {
+                const spread = between(20, 300);
+                const nodes = Array.from({ length: 1 + Math.floor(random() * 18) }, () => {
+                    const out = random() < 0.15 ? between(2, 4) : 1;
+
+                    return {
+                        count: Math.round(10 ** between(0, 7)),
+                        x: between(-spread, spread) * out,
+                        y: between(-spread, spread) * out,
+                        z: between(-spread, spread) * out,
+                    };
+                });
+                const links = [
+                    { source: nodes[0], target: nodes[nodes.length - 1], __curve: null },
+                    ...nodes
+                        .filter(() => random() < 0.2)
+                        .map((node) => ({ source: node, target: node, __curve: loopAt(node) })),
+                ];
+                const aim = {
+                    yaw: between(-180, 180),
+                    pitch: random() < 0.4 ? 0 : between(-70, 70),
+                    fov: random() < 0.7 ? 50 : between(30, 75),
+                };
+
+                return {
+                    graph: { nodes: nodes, links: links },
+                    frame: { width: Math.round(between(320, 2560)), height: Math.round(between(240, 1440)) },
+                    aim: aim,
+                    camera: aimed(aim.yaw, aim.pitch, aim.fov),
+                };
+            });
+        }
+
+        it('is null for a graph of no nodes, or of nodes the layout has not yet placed', () => {
+            expect(startCamera({ nodes: [], links: [] }, aimed(0, 0), FRAME)).toBeNull();
+
+            // as a day with no build reads
+            expect(startCamera(buildGraph(null), aimed(0, 0), FRAME)).toBeNull();
+
+            // as buildGraph hands a build's nodes to the library, before the layout has placed them
+            expect(startCamera(buildGraph(looped), aimed(0, 0), FRAME)).toBeNull();
+        });
+
+        it('keeps a node far out to the side FIT_MARGIN px inside the frame, and no closer will do', () => {
+            //
+            // the turn swings it round toward the camera and out to the frame's
+            // sides, and part of the way round from the side, where it is nearer
+            // the camera, is where it comes closest to an edge. It reaches further
+            // from the upright line the graph turns about than any other node: as
+            // far out along x as the node at the box's other end -- the box's
+            // middle is halfway between them -- and a little off the line in z
+            // besides.
+            //
+            const side = { count: 5000, x: 320, y: -10, z: 40 };
+            const { least } = expectClosest({ nodes: [...rest, side], links: [] }, aimed(0, 0), FRAME);
+
+            expect(least.thing).toBe(side);
+            expect(['left', 'right']).toContain(least.edge);
+
+            //
+            // and the start stands back for where the turn will take it. Before
+            // the graph has turned, the node has more than 50 px of room past
+            // FIT_MARGIN: a camera fitted to the graph only as it stands would
+            // come in closer, and the turn would then carry the node over the
+            // margin.
+            //
+            expect(least.unturned).toBeGreaterThan(FIT_MARGIN + 50);
+        });
+
+        it('keeps a node far above the rest FIT_MARGIN px below the top of the frame, and no closer will do', () => {
+            const high = { count: 20000, x: 30, y: 300, z: -10 };
+            const { least } = expectClosest({ nodes: [...rest, high], links: [] }, aimed(0, 0), FRAME);
+
+            expect(least.thing).toBe(high);
+            expect(least.edge).toBe('top');
+        });
+
+        it('keeps a node far out toward the camera FIT_MARGIN px inside the frame as the turn swings it out to the side', () => {
+            //
+            // at the start it stands right in front of the middle, nowhere near an
+            // edge: the frame's sides come for it only as the graph turns
+            //
+            const toward = { count: 5000, x: 50, y: -5, z: 320 };
+            const { least } = expectClosest({ nodes: [...rest, toward], links: [] }, aimed(0, 0), FRAME);
+
+            expect(least.thing).toBe(toward);
+            expect(['left', 'right']).toContain(least.edge);
+            expect(least.unturned).toBeGreaterThan(FIT_MARGIN + 250);
+        });
+
+        it('stands back for a loop that reaches past every node, as the library draws it in CURVE_SEGMENTS segments', () => {
+            //
+            // the graph as buildGraph hands it to the library, which lays the
+            // nodes out, draws each link between two types as a straight line
+            // with no curve, and the loop as a curve through CURVE_SEGMENTS + 1
+            // points. The loop reaches about 25 out past its node's middle, and
+            // further from the line the graph turns about than any node does.
+            //
+            const camera = aimed(0, 0);
+            const graph = buildGraph(looped);
+            const places = {
+                bls_A: { x: -70, y: 20, z: 15 },
+                bls_B: { x: 0, y: -15, z: -20 },
+                sec_C: { x: 80, y: 10, z: 5 },
+            };
+
+            graph.nodes.forEach((node) => Object.assign(node, places[node.id]));
+            graph.links.forEach((link) => {
+                const self = link.source === link.target;
+
+                link.__curve = self ? loopAt(graph.nodes.find((node) => node.id === link.source)) : null;
+            });
+
+            const loop = graph.links.find((link) => link.__curve).__curve;
+            const fit = expectClosest(graph, camera, FRAME);
+
+            expect(loop.getPoints).toHaveBeenCalledTimes(1);
+            expect(loop.getPoints).toHaveBeenCalledWith(CURVE_SEGMENTS);
+            expect(fit.points).toHaveLength(CURVE_SEGMENTS + 1);
+
+            // held by a point of the loop, with a hundred px to spare around every node
+            expect(fit.points).toContain(fit.least.thing);
+            expect(leastRoom(fit.start, graph.nodes, [], FRAME, camera).room).toBeGreaterThan(FIT_MARGIN + 100);
+
+            // so without it the camera would stand closer, looking at the same middle
+            const unlooped = startCamera({ nodes: graph.nodes, links: [] }, camera, FRAME);
+
+            expect(unlooped.center).toEqual(fit.start.center);
+            expect(standoff(unlooped)).toBeLessThan(standoff(fit.start));
+        });
+
+        it('adds nothing for a link the library draws straight', () => {
+            //
+            // a straight line between two points that stay inside the frame stays
+            // inside it. buildGraph hands such a link to the library with no
+            // curve, and the library leaves its curve null.
+            //
+            const graph = buildGraph(looped);
+
+            graph.nodes.forEach((node, index) => Object.assign(node, { x: 90 * index, y: -30 * index, z: 20 }));
+
+            const straight = graph.links.filter((link) => link.source !== link.target);
+            const alone = startCamera({ nodes: graph.nodes, links: [] }, aimed(0, 0), FRAME);
+
+            expect(straight.length).toBe(2);
+            expect(straight.every((link) => !('__curve' in link))).toBe(true);
+            expect(startCamera({ nodes: graph.nodes, links: straight }, aimed(0, 0), FRAME)).toEqual(alone);
+
+            straight.forEach((link) => {
+                link.__curve = null;
+            });
+
+            expect(startCamera({ nodes: graph.nodes, links: straight }, aimed(0, 0), FRAME)).toEqual(alone);
+        });
+
+        it('holds a graph as tall as it is wide by its top and bottom in a frame wider than it is tall', () => {
+            const { least } = expectClosest(ball, aimed(0, 0), { width: 1600, height: 500 });
+
+            expect(['top', 'bottom']).toContain(least.edge);
+            expect([ball.nodes[3], ball.nodes[4]]).toContain(least.thing);
+        });
+
+        it('holds a graph as tall as it is wide by its sides in a frame taller than it is wide', () => {
+            const { least } = expectClosest(ball, aimed(0, 0), { width: 500, height: 1200 });
+
+            expect(['left', 'right']).toContain(least.edge);
+            expect([ball.nodes[1], ball.nodes[2], ball.nodes[5], ball.nodes[6]]).toContain(least.thing);
+        });
+
+        it('turns about the middle of the box around every sphere at full swell', () => {
+            //
+            // a large sphere at one end of the graph and a small one at the other:
+            // the middle is neither the middle of the nodes' own middles nor that
+            // of the box around the spheres at rest
+            //
+            const nodes = [
+                { count: 1, x: -100, y: -40, z: 10 },
+                { count: 1000000, x: 120, y: 30, z: -60 },
+                { count: 1000, x: 10, y: 90, z: 50 },
+            ];
+            const start = startCamera({ nodes: nodes, links: [] }, aimed(0, 0), FRAME);
+            const middle = (radius, axis) => (
+                Math.min(...nodes.map((node) => node[axis] - radius(node)))
+                + Math.max(...nodes.map((node) => node[axis] + radius(node)))
+            ) / 2;
+
+            ['x', 'y', 'z'].forEach((axis) => {
+                expect(start.center[axis]).toBeCloseTo(middle(swollen, axis), 9);
+            });
+
+            expect(start.center.x).not.toBeCloseTo(middle((node) => sphereRadius(node.count), 'x'), 3);
+            expect(start.center.x).not.toBeCloseTo(middle(() => 0, 'x'), 3);
+        });
+
+        it('looks at the middle along the line the camera looks along now, wherever the camera stands', () => {
+            const graph = { nodes: [...rest, { count: 5000, x: 320, y: -10, z: 40 }], links: [] };
+            const level = startCamera(graph, aimed(0, 0), FRAME);
+
+            [[0, 0], [40, 0], [-120, 25], [75, -35], [180, 60]].forEach(([yaw, pitch]) => {
+                const camera = aimed(yaw, pitch);
+                const back = backOf(camera);
+                const start = startCamera(graph, camera, FRAME);
+                const out = minus(start.position, start.center);
+
+                expect(start.center).toEqual(level.center);
+                expect(out.x / length(out)).toBeCloseTo(back.x, 9);
+                expect(out.y / length(out)).toBeCloseTo(back.y, 9);
+                expect(out.z / length(out)).toBeCloseTo(back.z, 9);
+
+                // where the camera stands now is not asked
+                const elsewhere = {
+                    fov: camera.fov,
+                    matrixWorld: { elements: [...camera.matrixWorld.elements.slice(0, 12), 400, -250, 900, 1] },
+                };
+
+                expect(startCamera(graph, elsewhere, FRAME)).toEqual(start);
+            });
+        });
+
+        it('keeps a camera a reader has tilted to look down at the graph tilted, as close as the turn allows', () => {
+            //
+            // a reader who turned the graph to look down on it before a new build
+            // came: three's rotation about x by -30 degrees, set in the camera's
+            // matrix column by column
+            //
+            const tilt = -Math.PI / 6;
+            const camera = {
+                fov: 50,
+                matrixWorld: {
+                    elements: [
+                        1, 0, 0, 0,
+                        0, Math.cos(tilt), Math.sin(tilt), 0,
+                        0, -Math.sin(tilt), Math.cos(tilt), 0,
+                        0, 0, 0, 1,
+                    ],
+                },
+            };
+            const graph = {
+                nodes: [
+                    ...rest,
+                    { count: 5000, x: 320, y: -10, z: 40 },
+                    { count: 20000, x: 30, y: 300, z: -10 },
+                    { count: 5000, x: 50, y: -5, z: 320 },
+                ],
+                links: [],
+            };
+            const { start } = expectClosest(graph, camera, FRAME);
+            const out = minus(start.position, start.center);
+
+            // above the middle, looking down on it at 30 degrees, from out along z
+            expect(out.x / length(out)).toBeCloseTo(0, 9);
+            expect(out.y / length(out)).toBeCloseTo(Math.sin(Math.PI / 6), 9);
+            expect(out.z / length(out)).toBeCloseTo(Math.cos(Math.PI / 6), 9);
+        });
+
+        it('holds for every graph, frame and camera of a seeded run', () => {
+            //
+            // each must start FIT_MARGIN px from an edge at the tightest angle of
+            // the turn, and never nearer; a hundredth of the way closer must come
+            // nearer; and the camera must look at the middle of the box around
+            // the spheres at full swell, along the line it looked along
+            //
+            const misses = [];
+
+            seeded(40).forEach(({ graph, frame, aim, camera }, index) => {
+                const fit = measured(graph, camera, frame);
+                const out = minus(fit.start.position, fit.start.center);
+                const back = backOf(camera);
+                const turned = ['x', 'y', 'z'].some((axis) => (
+                    Math.abs((out[axis] / length(out)) - back[axis]) > 1e-9
+                ));
+                const moved = ['x', 'y', 'z'].some((axis) => {
+                    const low = Math.min(...graph.nodes.map((node) => node[axis] - swollen(node)));
+                    const high = Math.max(...graph.nodes.map((node) => node[axis] + swollen(node)));
+
+                    return Math.abs(fit.start.center[axis] - ((low + high) / 2)) > 1e-9;
+                });
+
+                if (Math.abs(fit.least.room - FIT_MARGIN) > 1e-6 || fit.closer >= FIT_MARGIN || turned || moved) {
+                    misses.push({
+                        index: index,
+                        nodes: graph.nodes.length,
+                        points: fit.points.length,
+                        frame: frame,
+                        aim: aim,
+                        room: fit.least.room,
+                        closer: fit.closer,
+                        turned: turned,
+                        moved: moved,
+                    });
+                }
+            });
+
+            expect(misses).toEqual([]);
+        });
     });
 });
 
