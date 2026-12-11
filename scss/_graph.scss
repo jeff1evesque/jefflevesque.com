@@ -964,6 +964,14 @@ $graph-held-edge: $green-4;
 }
 
 //
+// the 3D view's canvas, hidden for the few frames before the graph is first
+// drawn at its full size -- see fit in graph-3d.jsx
+//
+.graph-3d-placing canvas {
+  visibility: hidden;
+}
+
+//
 // the graph's own nodes, once it has arrived: at their own colors, glinting
 // brighter in the time the placeholder kept -- see graph-node-glint in
 // '_animation.scss'.
