@@ -16,6 +16,13 @@
  * -- see withoutRates -- and the next business day is when a day's prime rate is
  * posted -- see nextBusinessDay.
  *
+ * A page shows only what its model predicts (#361). A model that predicts less
+ * than the rest of its task is in one table, PREDICTS_ONLY, which every page asks
+ * through the helpers under it: tables-gnn-prices predicts the size of the next
+ * trading day's move and nothing else. And the model of 5-minute moves counts
+ * minutes: its holds are 5, 15 and 30 of them -- see MINUTE_HOLDS -- and its loss
+ * adds up two scores, as it doesn't predict the size of the move.
+ *
  * The api scores the stock models four ways, which a listing before format 3
  * gives every task:
  *
@@ -40,14 +47,19 @@
  * difference here is signed the same way: positive is better, whichever way the
  * score runs. See betterBy.
  *
- * Note: nothing here says how a model is built. The api serves scores, and an
- *       options model's picks, and so do the pages.
+ * Note: but for what ONLY_WORDS says of one model (#361), nothing here says how a
+ *       model is built. The api serves scores, and an options model's picks, and
+ *       so do the pages.
  *
- * Note: no task is named here but home values (#350), whose models count months
- *       -- see inMonths. Its one score, loss, could be a stock task's, so the
- *       scores it names cannot tell it apart. A task that trades options is
- *       told apart by the scores it names -- see tradesOptions -- so a new task
- *       of days is drawn from the listing alone.
+ * Note: two tasks are named here, by their ids: home values (#350), whose models
+ *       count months -- see inMonths -- and 5-minute moves (#361), whose model
+ *       counts minutes -- see inMinutes. The scores each names could be a stock
+ *       task's, so they cannot tell it apart. A task that trades options is told
+ *       apart by the scores it names -- see tradesOptions -- so a new task of
+ *       days is drawn from the listing alone.
+ *
+ * Note: and one model is, in PREDICTS_ONLY, as the listing cannot say what a model
+ *       predicts: a hold that will never come looks there like one on its way.
  */
 
 import { colors_categorical, themeColors } from '../../general/colors.js';
@@ -58,8 +70,9 @@ import { federalHoliday } from '../../general/federal-holidays.js';
 // measures, and which way is better. Without one, loss read as a single log
 // loss, and a log loss of 1.7 would be poor on most tasks. A score whose note
 // is another for a task that trades options has that one as `optionsNote`
-// (#279), and one whose note is another on Combined has it as `combinedNote`
-// (#300) -- see noteOf
+// (#279), one whose note is another on Combined has it as `combinedNote` (#300),
+// and one whose note is another for 5-minute moves as `minutesNote` (#361) -- see
+// noteOf
 //
 export const SCORES = [
     {
@@ -69,6 +82,7 @@ export const SCORES = [
         note: 'Loss adds three scores: up or down, beating the average stock, and the size of the move. Lower is better. A coin flip scores 0.693 on each of the first two. The baseline is what knowing nothing scored on the same days.',
         optionsNote: 'Loss adds two scores: whether the option makes money, and the size of its gain. Lower is better. The baseline is what knowing nothing scored on the same days.',
         combinedNote: 'On Combined, loss is the average of the day’s 1, 5 and 20-day losses. Each adds three scores: up or down, beating the average stock, and the size of the move. Lower is better. The baseline is what knowing nothing scored on the same days.',
+        minutesNote: 'Loss adds two scores: up or down, and beating the average stock. Lower is better. A coin flip scores 0.693 on each. The baseline is what knowing nothing scored on the same days.',
     },
     {
         key: 'auc_up',
@@ -108,11 +122,13 @@ export const RATES_CREDIT = 'Mortgage rates: the CFPB. Prime rate: the Federal R
 //
 // what each night's 10 best picks are, for a task of stocks and one of options,
 // as the top 10's notes say it, and a stock's on its 5 and 20-day holds (#300),
-// which are sold days after they are bought
+// which are sold days after they are bought -- and for 5-minute moves (#361),
+// which picks 10 at each 5-minute mark of the day rather than each night
 //
 const TOP_STOCKS = 'the 10 stocks the model is surest will go up, bought at the 9:40 AM ask and sold at the 3:40 PM bid the same day';
 const TOP_OPTIONS = 'the model’s 10 best options for the hold, bought at the 9:40 AM ask and sold at the 3:40 PM bid on the sell day';
 const TOP_HELD = 'the 10 stocks the model is surest will go up, bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid on the sell day';
+const TOP_MINUTES = 'the 10 stocks the model is surest will go up at each 5-minute mark, bought at the ask then and sold at the bid when the hold ends';
 const AT_RANDOM = 'Higher is better, and the baseline is the average of everything it could have picked: what a random pick got.';
 
 //
@@ -150,6 +166,7 @@ export const TRADE_SCORES = [
         note: `The average gain of each night’s top 10: ${TOP_STOCKS}. ${AT_RANDOM}`,
         optionsNote: `The average gain of each night’s top 10: ${TOP_OPTIONS}. ${AT_RANDOM}`,
         heldNote: `The average gain of each night’s top 10: ${TOP_HELD}. ${AT_RANDOM}`,
+        minutesNote: `The average gain of its top 10: ${TOP_MINUTES}. ${AT_RANDOM}`,
     },
     {
         key: 'top10_wins',
@@ -160,20 +177,41 @@ export const TRADE_SCORES = [
         note: `How many of each night’s top 10 made money: ${TOP_STOCKS}. ${AT_RANDOM}`,
         optionsNote: `How many of each night’s top 10 made money: ${TOP_OPTIONS}. ${AT_RANDOM}`,
         heldNote: `How many of each night’s top 10 made money: ${TOP_HELD}. ${AT_RANDOM}`,
+        minutesNote: `How many of its top 10 made money: ${TOP_MINUTES}. ${AT_RANDOM}`,
+    },
+];
+
+//
+// the scores a task can name, which its models' pickers offer -- see scoresFor
+//
+const TASK_SCORES = SCORES.concat(TRADE_SCORES);
+
+//
+// a score no task names, offered only by a model that lists it in PREDICTS_ONLY
+// (#361): the size of the move's part of loss on its own, which is all that
+// tables-gnn-prices predicts. The listing gives no average of it, so a page takes
+// the average from the model's track record
+//
+export const OWN_SCORES = [
+    {
+        key: 'move_pinball',
+        label: 'Size of the move',
+        lower: true,
+        note: 'How far off its guesses of each move’s size were. It makes three for each stock: a low, a middle and a high one. Lower is better. The baseline is what knowing nothing scored on the same days.',
     },
 ];
 
 //
 // every score the pages know, and so can offer, print and store a choice of
 //
-export const KNOWN_SCORES = SCORES.concat(TRADE_SCORES);
+export const KNOWN_SCORES = TASK_SCORES.concat(OWN_SCORES);
 
 //
 // the three scores loss adds up (#265), each by the column a history and a track
 // record give it, and by its name on the pages: the log loss of whether each
 // stock went up, and of whether it beat the average stock, and the pinball loss
 // of the size of its move. Each is lower-is-better, as loss is, and is compared
-// and printed as loss is. The picker offers none of them
+// and printed as loss is. No task's picker offers any of them
 //
 export const LOSS_PARTS = [
     { key: 'up_log_loss', label: 'Up or down' },
@@ -193,12 +231,22 @@ export const OPTION_LOSS_PARTS = [
     { key: 'gain_pinball', label: 'Size of the gain' },
 ];
 
+//
+// the two scores the loss of 5-minute moves adds up (#361): its model doesn't
+// predict the size of a move, so its reports have no such part
+//
+export const MINUTE_LOSS_PARTS = LOSS_PARTS.filter((part) => part.key !== 'move_pinball');
+
 /**
  * the parts loss adds up for the models of `task` (#322): an options model's
- * two, or a stock model's three.
+ * two, a stock model's three, or the two of 5-minute moves (#361).
  */
 export function partsOf(task) {
-    return tradesOptions(task) ? OPTION_LOSS_PARTS : LOSS_PARTS;
+    if (tradesOptions(task)) {
+        return OPTION_LOSS_PARTS;
+    }
+
+    return inMinutes(task) ? MINUTE_LOSS_PARTS : LOSS_PARTS;
 }
 
 //
@@ -219,6 +267,13 @@ export const WINDOW = 20;
 // stock task could, so it is known by its id -- see inMonths
 //
 export const HOME_VALUES = 'home-values';
+
+//
+// the task whose model counts minutes (#361): 5-minute moves, how each stock
+// moves over the next 5, 15 and 30 minutes. It names the stock scores, so it too
+// is known by its id -- see inMinutes
+//
+export const MINUTE_MOVES = 'next-5-minutes';
 
 //
 // how many of a home-values model's scored months its scores average, and how
@@ -306,8 +361,8 @@ export const HOLD_SCHEDULE = {
 // a home-values model's holds (#350): how far ahead each prediction looks, 1, 3
 // or 12 months, each kept by its key in the listing's `holds`, as Combined is by
 // its name, and picked from the same picker. Its 1-month hold's scores are a
-// track record's own columns, and the others' end `_3m` and `_12m`. Unlike
-// tables-minutes' 5m, 15m and 30m, which are minutes and no hold of the pages'
+// track record's own columns, and the others' end `_3m` and `_12m`. The `m` is
+// months here, and minutes in MINUTE_HOLDS
 //
 export const MONTH_HOLDS = [
     { days: '1m', label: '1 month' },
@@ -318,11 +373,79 @@ export const MONTH_HOLDS = [
 const ONE_MONTH = MONTH_HOLDS[0].days;
 
 //
+// the holds of 5-minute moves (#361): how far ahead each prediction looks, 5, 15
+// or 30 minutes, each kept by its key in the listing's `holds`, as a month hold
+// is. Its 5-minute hold's scores are a track record's own columns, and the
+// others' end `_15m` and `_30m`. Every prediction is made at a 5-minute mark of
+// the day, the last of them, `until`, early enough for the hold to end by the
+// close
+//
+export const MINUTE_HOLDS = [
+    { days: '5m', label: '5 minutes', until: '3:55 PM' },
+    { days: '15m', label: '15 minutes', until: '3:45 PM' },
+    { days: '30m', label: '30 minutes', until: '3:30 PM' },
+];
+
+const FIVE_MINUTES = MINUTE_HOLDS[0].days;
+
+//
+// the hold each kind of task opens on, whose scores are the listing's own: 1 day,
+// 1 month (#350) or 5 minutes (#361)
+//
+const FIRST_HOLDS = [DEFAULT_HOLD, ONE_MONTH, FIVE_MINUTES];
+
+//
 // every hold a daily task's picker can offer, in its order -- never a month
-// hold (#350) -- and every hold the pages know, the month holds after them
+// hold (#350) or a minute hold (#361) -- and every hold the pages know
 //
 const DAY_HOLDS = HOLDS.concat([COMBINED_HOLD]);
-const ALL_HOLDS = DAY_HOLDS.concat(MONTH_HOLDS);
+const ALL_HOLDS = DAY_HOLDS.concat(MONTH_HOLDS, MINUTE_HOLDS);
+
+//
+// the holds kept by a name rather than a number of days (#361): Combined, the
+// month holds and the minute holds. A picker hands one up as it is, and every
+// other as a number, and a component that takes a hold takes a number or one of
+// these
+//
+export const NAMED_HOLDS = ALL_HOLDS.map((hold) => hold.days).filter((days) => typeof days !== 'number');
+
+//
+// what a model predicts, where that is less than the rest of its task does
+// (#361), by the model's name. The listing cannot say it: a hold that will never
+// come looks there like one on its way, with no scored days. A model that isn't
+// here predicts all that its task has
+//
+export const PREDICTS_ONLY = {
+    'tables-gnn-prices': {
+        holds: [1],
+        scores: ['move_pinball', 'loss'],   // in the picker's order; the first is the default
+        parts: ['move_pinball'],            // the loss parts that are its own
+        beside: 'tables-gnn',               // the model it starts from
+        weekly: true,                       // one attempt a week
+    },
+};
+
+//
+// what the pages say of each model in PREDICTS_ONLY, in place of what they say of
+// its task's (#361):
+//
+//     about       the text under its name, in place of the task's and its own
+//     loss        the note on Loss
+//     row         on /model's list, in place of the loss parts that aren't its own
+//     against     what its gap to the model it starts from means, by the score
+//                 picked
+//
+const ONLY_WORDS = {
+    'tables-gnn-prices': {
+        about: 'How big each S&P 500 stock’s move will be from 9:40 AM to 3:40 PM on the next trading day, scored once that day’s prices are in. It doesn’t say which way a stock goes. It averages tables-gnn’s size of the move with one worked out from each stock’s daily prices.',
+        loss: 'Loss adds three scores: up or down, beating the average stock, and the size of the move. This model only predicts the size of the move. For the other two it uses the baseline’s. Lower is better. The baseline is what knowing nothing scored on the same days.',
+        row: 'Only predicts the size of the move. The loss’s other two parts are the baseline’s.',
+        against: {
+            move_pinball: 'tables-gnn-prices starts from tables-gnn’s size of the move, so the gap between the two is what the daily prices add. Both are scored on the same days. Lower is better.',
+            loss: 'On loss, the gap also counts tables-gnn’s predictions of up or down and of beating the average stock, which tables-gnn-prices doesn’t make. To see only what the daily prices add, pick “Size of the move”. Both are scored on the same days. Lower is better.',
+        },
+    },
+};
 
 //
 // the scores Combined has (#300): the four. The top 10 has none, a 20-day
@@ -330,17 +453,133 @@ const ALL_HOLDS = DAY_HOLDS.concat(MONTH_HOLDS);
 //
 const COMBINED_SCORES = SCORES.map((score) => score.key);
 
+//
+// a model's entry in a table keyed by models' names, or null for a model it
+// hasn't
+//
+function entryOf(table, model) {
+    const name = model ? model.name : null;
+
+    return typeof name === 'string' && Object.prototype.hasOwnProperty.call(table, name) ? table[name] : null;
+}
+
 /**
- * whether a value is a hold the pages know: 1, 5 or 20 days, Combined, or a
- * home-values model's 1, 3 or 12 months, '3m' (#350).
+ * what a model predicts, where that is less than the rest of its task does
+ * (#361): its entry in PREDICTS_ONLY, by its `name`. Null for every other model,
+ * and for nothing.
+ */
+export function predictsOnly(model) {
+    return entryOf(PREDICTS_ONLY, model);
+}
+
+/**
+ * what the pages say of a model in PREDICTS_ONLY in its own words (#361) -- see
+ * ONLY_WORDS -- or null for every other model.
+ */
+export function onlyWords(model) {
+    return entryOf(ONLY_WORDS, model);
+}
+
+/**
+ * the holds of `holds` a model predicts (#361): every one of them, but for a
+ * model in PREDICTS_ONLY, whose others will never come.
+ */
+export function holdsPredicted(model, holds) {
+    const only = predictsOnly(model);
+
+    return only ? holds.filter((hold) => only.holds.includes(hold.days)) : holds;
+}
+
+/**
+ * whether a model predicts one hold and no other (#361), so its page offers no
+ * hold and names none.
+ */
+export function oneHold(model) {
+    const only = predictsOnly(model);
+
+    return Boolean(only) && only.holds.length === 1;
+}
+
+/**
+ * whether a model has `score` on `hold`, or at all for no hold (#361). Every
+ * model does but one in PREDICTS_ONLY, so this says only what the table can: that
+ * tables-gnn-prices is listed, ranked and compared on Loss and the size of the
+ * move, on the 1-day hold, and nowhere else.
+ */
+export function hasScore(model, score, hold = null) {
+    const only = predictsOnly(model);
+
+    return !only || (only.scores.includes(score) && (!hold || only.holds.includes(hold)));
+}
+
+/**
+ * whether a part of loss, by its key, is a model's own (#361). Every part is, but
+ * for a model in PREDICTS_ONLY, whose other parts are the baseline's.
+ */
+export function isOwnPart(model, key) {
+    const only = predictsOnly(model);
+
+    return !only || only.parts.includes(key);
+}
+
+/**
+ * whether a model makes one attempt a week, where the others make one a night
+ * (#361).
+ */
+export function isWeekly(model) {
+    const only = predictsOnly(model);
+
+    return Boolean(only) && only.weekly === true;
+}
+
+/**
+ * the model another starts from, which its page sets it beside (#361): the one of
+ * `models`, the listing's, that PREDICTS_ONLY names -- tables-gnn for
+ * tables-gnn-prices. Null where the table names none, or it isn't listed.
+ */
+export function besideModel(model, models) {
+    const only = predictsOnly(model);
+
+    return only && only.beside && Array.isArray(models) ? models.find((each) => each.name === only.beside) || null : null;
+}
+
+/**
+ * whether a value is a hold the pages know: 1, 5 or 20 days, Combined, a
+ * home-values model's 1, 3 or 12 months, '3m' (#350), or 5, 15 or 30 minutes,
+ * '15m' (#361).
  */
 export function isHold(hold) {
     return ALL_HOLDS.some((each) => each.days === hold);
 }
 
 /**
+ * whether a hold is one of 5-minute moves', of minutes (#361): '5m', '15m' or
+ * '30m', and never a home-values model's '3m', which is months.
+ */
+export function isMinuteHold(hold) {
+    return MINUTE_HOLDS.some((each) => each.days === hold);
+}
+
+/**
+ * how many minutes a minute hold looks ahead (#361): 5, 15 or 30, or null for a
+ * hold that is not one.
+ */
+export function minutesIn(hold) {
+    return isMinuteHold(hold) ? parseInt(hold, 10) : null;
+}
+
+/**
+ * whether a task, or a model by its task, counts minutes where the others count
+ * days (#361): 5-minute moves, `{ id: 'next-5-minutes' }`, and its model, `{
+ * task: 'next-5-minutes' }`. False for nothing.
+ */
+export function inMinutes(source) {
+    return Boolean(source) && (source.id === MINUTE_MOVES || source.task === MINUTE_MOVES);
+}
+
+/**
  * whether a hold is a home-values model's, of months (#350): '1m', '3m' or
- * '12m', and never tables-minutes' '5m'.
+ * '12m', and never tables-minutes' '5m', which is minutes.
  */
 export function isMonthHold(hold) {
     return MONTH_HOLDS.some((each) => each.days === hold);
@@ -366,19 +605,20 @@ export function inMonths(source) {
 /**
  * the key a hold's scores are given under (#300): '5d', or 'combined' -- the
  * listing's `holds` and a track record's `hold_days` key them so -- and a month
- * hold by itself, '3m' (#350).
+ * hold by itself, '3m' (#350), as a minute hold is, '15m' (#361).
  */
 export function holdKey(hold) {
-    return hold === COMBINED || isMonthHold(hold) ? hold : `${hold}d`;
+    return NAMED_HOLDS.includes(hold) ? hold : `${hold}d`;
 }
 
 /**
  * the column a score is in for a hold (#279): 'top10_gain_5d', or from format
  * 5 'loss_combined' (#300), or the score's own for no hold. A home-values
- * model's 1-month hold's are its own too, and its others' 'loss_3m' (#350).
+ * model's 1-month hold's are its own too, and its others' 'loss_3m' (#350), as
+ * the 5-minute hold's are, and the 15-minute's 'loss_15m' (#361).
  */
 export function columnOf(key, hold = null) {
-    return hold && hold !== ONE_MONTH ? `${key}_${holdKey(hold)}` : key;
+    return hold && hold !== ONE_MONTH && hold !== FIVE_MINUTES ? `${key}_${holdKey(hold)}` : key;
 }
 
 /**
@@ -392,6 +632,10 @@ export function columnOf(key, hold = null) {
  * its `month`, as the worker makes them only for a record kept by month. A
  * daily record with a `month` column too keeps its own days and its holds of
  * days: its first day may fall on a 1st, so its first row alone cannot tell.
+ *
+ * The record of 5-minute moves (#361) has its 5-minute hold in its own columns,
+ * and is told by the columns of its 15 and 30-minute holds, which no other
+ * record has.
  */
 export function holdsOf(rows) {
     const first = Array.isArray(rows) && rows.length ? rows[0] : null;
@@ -402,16 +646,21 @@ export function holdsOf(rows) {
         return MONTH_HOLDS.filter((hold) => hold.days === ONE_MONTH || has(hold));
     }
 
-    return DAY_HOLDS.filter(has);
+    const minutes = MINUTE_HOLDS.filter((hold) => hold.days === FIVE_MINUTES || has(hold));
+
+    return minutes.length > 1 ? minutes : DAY_HOLDS.filter(has);
 }
 
 /**
  * the holds the listing gives a model's scores on, from format 5 on (#300) --
  * see worker/model/report.js -- or none for a listing before it. A home-values
- * model's are its months, '1m', '3m' and '12m' (#350).
+ * model's are its months, '1m', '3m' and '12m' (#350), and those of 5-minute
+ * moves its minutes, '5m', '15m' and '30m' (#361). Only the holds the model
+ * predicts: the listing gives tables-gnn-prices the holds of its task, and all
+ * but the first will never have a score -- see PREDICTS_ONLY.
  */
 export function listedHolds(model) {
-    return model && model.holds ? ALL_HOLDS.filter((hold) => model.holds[holdKey(hold.days)]) : [];
+    return model && model.holds ? holdsPredicted(model, ALL_HOLDS).filter((hold) => model.holds[holdKey(hold.days)]) : [];
 }
 
 /**
@@ -427,11 +676,16 @@ export function holdsAmong(models) {
  * the holds a task's pickers offer where the listing names none of its models'
  * (#311): an options task's three, and a stock task's three and Combined, each
  * grayed out until its first result comes in -- see emptyHolds. Home values'
- * are its 1, 3 and 12 months (#350), which no task of days is offered.
+ * are its 1, 3 and 12 months (#350), and 5-minute moves' its 5, 15 and 30
+ * minutes (#361), which no task of days is offered.
  */
 export function holdsFor(task) {
     if (inMonths(task)) {
         return MONTH_HOLDS;
+    }
+
+    if (inMinutes(task)) {
+        return MINUTE_HOLDS;
     }
 
     return tradesOptions(task) ? HOLDS : DAY_HOLDS;
@@ -439,18 +693,28 @@ export function holdsFor(task) {
 
 /**
  * a hold as the pages name it: '5-day hold', or 'combined' in a line of text
- * (#300) -- its picker's button is 'Combined' -- or '3-month hold' (#350).
+ * (#300) -- its picker's button is 'Combined' -- or '3-month hold' (#350), or
+ * '15-minute hold' (#361).
  */
 export function holdName(hold) {
-    if (hold === COMBINED) {
-        return COMBINED;
+    return hold === COMBINED ? COMBINED : `${lengthOf(hold)} hold`;
+}
+
+//
+// how long a hold is, before the word it measures: '5-day', '3-month' (#350),
+// '15-minute' (#361)
+//
+function lengthOf(hold) {
+    if (isMinuteHold(hold)) {
+        return `${minutesIn(hold)}-minute`;
     }
 
-    return isMonthHold(hold) ? `${monthsIn(hold)}-month hold` : `${hold}-day hold`;
+    return isMonthHold(hold) ? `${monthsIn(hold)}-month` : `${hold}-day`;
 }
 
 /**
- * a hold as its picker names it: '5 days', or 'Combined', or '3 months' (#350).
+ * a hold as its picker names it: '5 days', or 'Combined', or '3 months' (#350),
+ * or '15 minutes' (#361).
  */
 export function holdLabel(hold) {
     return (ALL_HOLDS.find((each) => each.days === hold) || { label: `${hold} days` }).label;
@@ -461,11 +725,11 @@ export function holdLabel(hold) {
  * hold' or ', combined', and nothing for no hold. /model's list leaves the
  * 1-day hold unnamed too, `quiet`, so it reads as it did before format 5 until
  * another hold is picked; a model's page names it, beside its picker. A
- * home-values model's 1-month hold is left unnamed as the 1-day hold is (#350):
- * its scores are the listing's own.
+ * home-values model's 1-month hold is left unnamed as the 1-day hold is (#350),
+ * and so is the 5-minute hold (#361): its scores are the listing's own.
  */
 export function namedHold(hold, quiet = false) {
-    return hold && !(quiet && (hold === DEFAULT_HOLD || hold === ONE_MONTH)) ? `, ${holdName(hold)}` : '';
+    return hold && !(quiet && FIRST_HOLDS.includes(hold)) ? `, ${holdName(hold)}` : '';
 }
 
 /**
@@ -493,6 +757,7 @@ export function scoreOnHold(score, hold) {
  *
  * A home-values model's come in by month, not trading days (#350): this many
  * months after its prediction, 1, 3 or 12 -- see monthResultDay for the day.
+ * Those of 5-minute moves are all in the same day, once its minutes are: 0 (#361).
  */
 export function resultDays(task, hold) {
     if (hold === COMBINED) {
@@ -503,18 +768,31 @@ export function resultDays(task, hold) {
         return monthsIn(hold);
     }
 
+    if (isMinuteHold(hold)) {
+        return 0;
+    }
+
     return tradesOptions(task) || hold !== DEFAULT_HOLD ? hold + 1 : 1;
 }
+
+//
+// when each result of 5-minute moves comes in, on any of its holds (#361)
+//
+const MINUTES_IN = 'once the day’s minutes are in';
 
 /**
  * when each of a hold's results comes in, after its prediction (#300): 'the next
  * trading day', or '6 trading days after its prediction' -- or after `whose`,
  * 'the prediction', where a line names no one prediction. A home-values model's
  * by month (#350): 'a month after its prediction', '3 months after the
- * prediction'.
+ * prediction'. One of 5-minute moves', 'once the day’s minutes are in' (#361).
  */
 export function comesIn(task, hold, whose = 'its') {
     const days = resultDays(task, hold);
+
+    if (isMinuteHold(hold)) {
+        return MINUTES_IN;
+    }
 
     if (isMonthHold(hold)) {
         return `${days === 1 ? 'a month' : `${days} months`} after ${whose} prediction`;
@@ -535,13 +813,18 @@ export function comesInLine(task, hold) {
 /**
  * the same in fewer words, where a row names what it is (#300): 'the next
  * trading day', '6 trading days later', or Combined's 'with the 20-day result'
- * -- or a month hold's '1 month later', '3 months later' (#350).
+ * -- or a month hold's '1 month later', '3 months later' (#350), or a minute
+ * hold's 'once the day’s minutes are in' (#361).
  */
 export function resultLag(task, hold) {
     const days = resultDays(task, hold);
 
     if (hold === COMBINED) {
         return 'with the 20-day result';
+    }
+
+    if (isMinuteHold(hold)) {
+        return MINUTES_IN;
     }
 
     if (isMonthHold(hold)) {
@@ -553,14 +836,10 @@ export function resultLag(task, hold) {
 
 /**
  * one of a hold's results as a sentence names it (#300): '5-day result', or
- * 'combined score', or '3-month result' (#350).
+ * 'combined score', or '3-month result' (#350), or '15-minute result' (#361).
  */
 export function resultName(hold) {
-    if (hold === COMBINED) {
-        return 'combined score';
-    }
-
-    return isMonthHold(hold) ? `${monthsIn(hold)}-month result` : `${hold}-day result`;
+    return hold === COMBINED ? 'combined score' : `${lengthOf(hold)} result`;
 }
 
 /**
@@ -568,9 +847,15 @@ export function resultName(hold) {
  * (#279, #300): 'No 5-day results yet: each one comes in 6 trading days after
  * its prediction.' A month hold's by month (#350): 'No 3-month results yet:
  * each one comes in 3 months after its prediction.' -- see firstMonthLine for
- * one whose first month is known.
+ * one whose first month is known. For no hold, as on the page of a model that
+ * predicts one and names none (#361), 'No results yet: each one comes in the next
+ * trading day.'
  */
-export function noResultsYet(task, hold) {
+export function noResultsYet(task, hold = null) {
+    if (!hold) {
+        return `No results yet: each one comes in ${comesIn(task, DEFAULT_HOLD)}.`;
+    }
+
     const when = hold === COMBINED ? `with its day’s 20-day result, ${comesIn(task, hold)}` : comesIn(task, hold);
 
     return `No ${resultName(hold)}s yet: each one comes in ${when}.`;
@@ -597,9 +882,14 @@ export function onThe(hold) {
  *
  * A home-values model's month hold says what it predicts and when each result
  * comes in (#350): '3-month hold: how much each ZIP code’s home value changes
- * over the next 3 months. Each result comes in 3 months later.'
+ * over the next 3 months. Each result comes in 3 months later.' One of 5-minute
+ * moves' says which minutes of the day it runs over -- see minuteLine (#361).
  */
 export function holdLine(task, hold) {
+    if (isMinuteHold(hold)) {
+        return minuteLine(hold);
+    }
+
     if (isMonthHold(hold)) {
         const months = monthsIn(hold);
 
@@ -621,15 +911,31 @@ export function holdLine(task, hold) {
     return `${holdName(hold)}: bought at 9:40 AM on the next trading day and sold at 3:40 PM ${hold} trading days later${days}. Each result comes in ${comesIn(task, hold)}${hold === 20 ? ', about a month' : ''}.`;
 }
 
+//
+// what a minute hold is (#361), as the line under its pickers says it on the
+// model's page and on /model's list alike: '15-minute hold: from each 5-minute
+// mark to 15 minutes later, 9:35 AM to 3:45 PM.'
+//
+function minuteLine(hold) {
+    const { until } = MINUTE_HOLDS.find((each) => each.days === hold);
+
+    return `${holdName(hold)}: from each 5-minute mark to ${minutesIn(hold)} minutes later, 9:35 AM to ${until}.`;
+}
+
 /**
  * what the hold a list of /model is on is, as the line under its pickers says
  * it (#300): a task of stocks' and a task of options' in their own words,
  * '5-day hold: sold at the 3:40 PM bid 5 trading days after the buy day.' Home
  * values' month holds in theirs (#350): '3-month hold: from a month’s home
  * values to those 3 months later. Each result comes in once that month’s values
- * are in, about the 20th of the month after it.'
+ * are in, about the 20th of the month after it.' And the minute holds of 5-minute
+ * moves as their model's page does (#361).
  */
 export function listLine(task, hold) {
+    if (isMinuteHold(hold)) {
+        return minuteLine(hold);
+    }
+
     if (isMonthHold(hold)) {
         const after = 'Each result comes in once that month’s values are in, about the 20th of the month after it.';
 
@@ -657,21 +963,25 @@ export function listLine(task, hold) {
  * the note after a Hold picker's name (#311): how long a task's options or
  * stocks are held, and while any of its holds is grayed out, `grayed`, why --
  * see emptyHolds. A task of stocks' says what Combined is too. Home values'
- * says how far ahead each prediction looks, and has no Combined (#350).
+ * says how far ahead each prediction looks, and has no Combined (#350), as
+ * 5-minute moves' does (#361).
  */
 export function holdNote(task, grayed = false) {
     const options = tradesOptions(task);
     const months = inMonths(task);
+    const minutes = inMinutes(task);
     let held = `How long each ${options ? 'option' : 'stock'} is held before it’s sold.`;
 
     if (months) {
         held = 'How far ahead each prediction looks: 1, 3 or 12 months.';
+    } else if (minutes) {
+        held = 'How far ahead each prediction looks.';
     }
 
     return [
         held,
         grayed ? 'A hold is grayed out until its first results come in.' : '',
-        options || months ? '' : 'Combined is the average of the three.',
+        options || months || minutes ? '' : 'Combined is the average of the three.',
     ].filter(Boolean).join(' ');
 }
 
@@ -720,7 +1030,7 @@ export function emptyHolds(model, rows, holds) {
 export function scoresAt(model, hold, rows) {
     const on = scoresOn(model, hold);
 
-    if (on.hold || !hold || hold === DEFAULT_HOLD) {
+    if (on.hold || !hold || hold === DEFAULT_HOLD || hold === FIVE_MINUTES) {
         return on;
     }
 
@@ -731,7 +1041,7 @@ export function scoresAt(model, hold, rows) {
     const scored = Array.isArray(rows) ? rows.filter((row) => scoreIn(row.score, columnOf(DEFAULT_SCORE, hold)) !== null) : [];
     const newest = scored.length ? scored[scored.length - 1] : null;
     const of = (field) => (newest
-        ? Object.fromEntries(KNOWN_SCORES.map((each) => [each.key, scoreIn(newest[field], columnOf(each.key, hold))]))
+        ? Object.fromEntries(TASK_SCORES.map((each) => [each.key, scoreIn(newest[field], columnOf(each.key, hold))]))
         : null);
 
     return { score: of('average'), baseline: of('baseline_average'), days: scored.length, hold: hold };
@@ -748,11 +1058,16 @@ export function scoresAt(model, hold, rows) {
  * A home-values model's record goes by month (#350), each scored once the home
  * values its hold ends in count, beside the two simple guesses it is set
  * against: 'Each month’s prediction, scored once the home values for 3 months
- * later count, beside the two simple guesses.'
+ * later count, beside the two simple guesses.' The days of 5-minute moves are
+ * scored once their minutes are in, on every hold (#361).
  */
 export function trackLine(task, hold) {
     if (!hold) {
         return 'The actual predictions the site published each day, scored once that day’s prices are in.';
+    }
+
+    if (isMinuteHold(hold)) {
+        return 'The actual predictions the site published each day, scored once that day’s minutes are in.';
     }
 
     if (isMonthHold(hold)) {
@@ -771,17 +1086,19 @@ export function trackLine(task, hold) {
 }
 
 //
-// a few holds' days in a line of text: '1 day', '1 and 5 days', '1, 5 and 20
-// days', or nothing for none
+// a few holds in a line of text: '1 day', '1 and 5 days', '1, 5 and 20 days', or
+// '5, 15 and 30 minutes' (#361), or nothing for none
 //
-function listDays(days) {
-    if (!days.length) {
+function listDays(holds) {
+    if (!holds.length) {
         return '';
     }
 
-    const words = days.length === 1 ? String(days[0]) : `${days.slice(0, -1).join(', ')} and ${days[days.length - 1]}`;
+    const counts = holds.map((hold) => minutesIn(hold) || hold);
+    const words = counts.length === 1 ? String(counts[0]) : `${counts.slice(0, -1).join(', ')} and ${counts[counts.length - 1]}`;
+    const unit = isMinuteHold(holds[0]) ? 'minute' : 'day';
 
-    return `${words} ${days.length === 1 && days[0] === 1 ? 'day' : 'days'}`;
+    return `${words} ${unit}${counts.length === 1 && counts[0] === 1 ? '' : 's'}`;
 }
 
 //
@@ -798,9 +1115,15 @@ function notOnYet(model, hold, today) {
  * the holds a stock model predicts, as its Live version card's Predicts row says
  * it (#300): '1, 5 and 20 days', or while one has yet to switch on, when it does
  * -- '1 and 5 days; 20 days from the Nov 21 retrain'. `today` is New York's,
- * 'YYYY-MM-DD'. Nothing for a model the listing gives no holds.
+ * 'YYYY-MM-DD'. Nothing for a model the listing gives no holds. The model of
+ * 5-minute moves predicts '5, 15 and 30 minutes', and one that predicts the 1-day
+ * hold alone 'the next trading day', naming no hold (#361).
  */
 export function predictsLine(model, today) {
+    if (oneHold(model)) {
+        return 'the next trading day';
+    }
+
     const holds = listedHolds(model).map((hold) => hold.days).filter((days) => days !== COMBINED);
     const waiting = holds.filter((days) => notOnYet(model, days, today));
 
@@ -934,17 +1257,28 @@ export function whenRows(task, model, rows, today) {
  * the note under the take-down checks (#300): what 'not yet' means, and what a
  * check that reaches its limit does -- and while a stock model, `stock`, has a
  * hold yet to switch on, when it does: 'The 20-day hold switches on at the Nov 21
- * retrain.' A model with no holds says it of its checks alone.
+ * retrain.' A model with no holds says it of its checks alone, and so does one
+ * that predicts one hold and names none, which says what 'not yet' means only
+ * while a check says it (#361).
  */
 export function checksNote(model, today, stock = false) {
-    const held = Array.isArray(model.behind) && model.behind.some((check) => check.hold);
+    const behind = Array.isArray(model.behind) ? model.behind : [];
+    const takesDown = 'One that reaches its limit takes the version down.';
+
+    if (oneHold(model)) {
+        return behind.some((check) => !finite(check.in_a_row))
+            ? `A check says “not yet” until it has the scored days it needs. ${takesDown}`
+            : takesDown;
+    }
+
+    const held = behind.some((check) => check.hold);
     const waiting = stock ? listedHolds(model).filter((hold) => notOnYet(model, hold.days, today)) : [];
 
     return waiting
         .map((hold) => `The ${holdName(hold.days)} switches on at the ${shortDay(HOLD_SCHEDULE[hold.days].on)} retrain.`)
         .concat(held
             ? 'A check says “not yet” until its hold has the scored days it needs. A hold that reaches its limit takes the version down.'
-            : 'A check says “not yet” until it has the scored days it needs. One that reaches its limit takes the version down.')
+            : `A check says “not yet” until it has the scored days it needs. ${takesDown}`)
         .join(' ');
 }
 
@@ -1032,16 +1366,28 @@ export function isScore(key) {
  * the scores a task's models have, in the order its picker offers them (#279):
  * those the listing names that the pages know, or the four stock scores for a
  * task that names none, as every task before format 3. Loss, which every
- * listing gives, for one that names only scores the pages do not know.
+ * listing gives, for one that names only scores the pages do not know. Never the
+ * size of the move on its own, which only a model that lists it in PREDICTS_ONLY
+ * offers (#361) -- see scoresBy.
  */
 export function scoresFor(task) {
     if (!task || !Array.isArray(task.scores)) {
         return SCORES.map((score) => score.key);
     }
 
-    const known = task.scores.filter(isScore);
+    const known = task.scores.filter((key) => TASK_SCORES.some((score) => score.key === key));
 
     return known.length ? known : [DEFAULT_SCORE];
+}
+
+/**
+ * the scores a model has, in the order its page's picker offers them (#361): its
+ * own from PREDICTS_ONLY, or its `task`'s -- see scoresFor.
+ */
+export function scoresBy(model, task) {
+    const only = predictsOnly(model);
+
+    return only ? only.scores : scoresFor(task);
 }
 
 /**
@@ -1068,10 +1414,21 @@ export function orderTasks(tasks) {
  * mean something else for a task that trades options. On a stock model's `hold`
  * (#300), loss on Combined is an average of its holds' losses, and the top 10 on
  * its 5 and 20-day holds is sold days after it is bought. A home-values task's
- * loss, or its model's, has a note of its own (#350) -- see HOME_LOSS_NOTE.
+ * loss, or its model's, has a note of its own (#350) -- see HOME_LOSS_NOTE -- and
+ * so do the loss and the top 10's of 5-minute moves (#361). On its own page, a
+ * `model` whose loss is partly the baseline's says so.
  */
-export function noteOf(key, task, hold = null) {
+export function noteOf(key, task, hold = null, model = null) {
     const score = scoreOf(key);
+    const words = onlyWords(model);
+
+    if (words && score.key === DEFAULT_SCORE) {
+        return words.loss;
+    }
+
+    if (inMinutes(task)) {
+        return score.minutesNote || score.note;
+    }
 
     if (inMonths(task) && score.key === DEFAULT_SCORE) {
         return HOME_LOSS_NOTE;
@@ -1091,16 +1448,34 @@ export function noteOf(key, task, hold = null) {
 /**
  * the score a task's list and pages show (#279): the one `scores` holds for it,
  * which the reader picked, where the task has it, and otherwise loss.
+ *
+ * The page of a `model` in PREDICTS_ONLY has a pick of its own (#361), which
+ * `scores` holds under the model's name -- see scoreKeeper -- so picking a score
+ * no other model has leaves the list and the other pages on theirs. Until there
+ * is one, it is on the score picked for its task, where that is one it has, and
+ * otherwise on the first of its own.
  */
-export function chosenScore(scores, task) {
-    const offered = scoresFor(task);
-    const chosen = scores && task ? scores[task.id] : null;
+export function chosenScore(scores, task, model = null) {
+    const only = predictsOnly(model);
+    const offered = scoresBy(model, task);
+    const picked = [only ? model.name : null, task ? task.id : null]
+        .map((key) => (scores && key ? scores[key] : null))
+        .find((key) => offered.includes(key));
 
-    if (offered.includes(chosen)) {
-        return chosen;
+    if (picked) {
+        return picked;
     }
 
-    return offered.includes(DEFAULT_SCORE) ? DEFAULT_SCORE : offered[0];
+    return !only && offered.includes(DEFAULT_SCORE) ? DEFAULT_SCORE : offered[0];
+}
+
+/**
+ * what a score picked on a model's page is kept under (#361): its task, as the
+ * list's and every page's of the task is, or the model itself where its page has a
+ * pick of its own -- see chosenScore.
+ */
+export function scoreKeeper(model) {
+    return predictsOnly(model) ? model.name : model.task;
 }
 
 /**
@@ -1182,9 +1557,18 @@ export function formatGap(value, key, task = null) {
     return `${(Math.abs(value) * scale).toFixed(places)}${gap}`;
 }
 
+//
+// whether a score is drawn on an axis of round steps (#361) -- see roundAxis
+//
+function onRoundAxis(key) {
+    return OWN_SCORES.some((score) => score.key === key);
+}
+
 /**
  * a value on an axis: as few places as it needs, up to three, or a share's
- * percentage to one -- or up to four for a home-values `task`'s loss (#350).
+ * percentage to one -- or up to four for a home-values `task`'s loss (#350), and
+ * for the size of the move on its own (#361), whose axis can step by half of its
+ * third place: 0.26, 0.2605, 0.261.
  */
 export function formatTick(value, key, task = null) {
     if (!finite(value)) {
@@ -1193,7 +1577,38 @@ export function formatTick(value, key, task = null) {
 
     const { scale, places, unit } = printOf(key, task);
 
-    return `${signed(String(Number((value * scale).toFixed(places))))}${unit}`;
+    return `${signed(String(Number((value * scale).toFixed(places + (onRoundAxis(key) ? 1 : 0)))))}${unit}`;
+}
+
+/**
+ * the side axis of a chart that draws each of `fields` of its `points`, on the
+ * score `key`: the chart's own, but for the size of the move (#361). Its values
+ * are so close together that the chart's own steps fall between the thousandths
+ * it prints, 0.2596 and 0.2607, so it has round ones: from one round number to
+ * another past every value, with a line every 1, 2 or 5 of a power of ten between
+ * them, 0.259, 0.26 and 0.261.
+ */
+export function roundAxis(points, fields, key) {
+    const values = onRoundAxis(key) ? points.flatMap((point) => fields.map((field) => point[field])).filter(finite) : [];
+
+    if (!values.length) {
+        return { domain: ['auto', 'auto'] };
+    }
+
+    //
+    // at least a thousandth each way where every value is the same, so the axis
+    // has a length
+    //
+    const same = Math.max(...values) === Math.min(...values) ? 0.001 : 0;
+    const low = Math.min(...values) - same;
+    const high = Math.max(...values) + same;
+    const power = 10 ** Math.floor(Math.log10((high - low) / 5));
+    const step = [1, 2, 5, 10].map((each) => each * power).find((each) => (high - low) / each <= 5);
+    const from = Math.floor(low / step + 1e-6);
+    const to = Math.ceil(high / step - 1e-6);
+    const ticks = Array.from({ length: to - from + 1 }, (each, at) => Number(((from + at) * step).toFixed(8)));
+
+    return { domain: [ticks[0], ticks[ticks.length - 1]], ticks: ticks };
 }
 
 /**
@@ -1258,12 +1673,15 @@ export function standing(gap, key, task = null) {
  * the listing's `holds` has its loss. An options model's are only a hold's: on
  * none, the 1-day hold's, which its plain columns repeat.
  *
+ * Where some of a `model`'s parts are the baseline's (#361), each says whether it
+ * is the model's `own`, and its own come first.
+ *
  * Note: compared as the two are printed, since the page prints the word beside
  *       them. tables-gnn's size of the move was 0.26018 against the baseline's
  *       0.26065 over its first five days: less than half a thousandth apart,
  *       which standing calls level, and printed as 0.260 and 0.261.
  */
-export function lossParts(row, hold = null, task = undefined) {
+export function lossParts(row, hold = null, task = undefined, model = null) {
     const on = hold || (tradesOptions(task) ? DEFAULT_HOLD : null);
     const averageOf = (field, key) => (row && row[field] ? row[field][columnOf(key, on)] : null);
     const printed = (value) => Number(formatScore(value, 'loss'));
@@ -1280,7 +1698,48 @@ export function lossParts(row, hold = null, task = undefined) {
         };
     });
 
-    return parts.every((part) => finite(part.value)) ? parts : [];
+    if (!parts.every((part) => finite(part.value))) {
+        return [];
+    }
+
+    if (!predictsOnly(model)) {
+        return parts;
+    }
+
+    const owned = parts.map((part) => ({ ...part, own: isOwnPart(model, part.key) }));
+
+    return owned.filter((part) => part.own).concat(owned.filter((part) => !part.own));
+}
+
+/**
+ * the days a model's newest average of a score takes in (#361), oldest first: the
+ * latest `window` days of its track record, `rows`, that have the score. None for
+ * a record not in, or with no day on it.
+ */
+export function daysAveraged(rows, score, window) {
+    return (Array.isArray(rows) ? rows : [])
+        .filter((row) => scoreIn(row.score, score) !== null)
+        .slice(-window)
+        .map((row) => row.day);
+}
+
+/**
+ * a model's average on a score over `days` and no others (#361), from its track
+ * record, `rows`, so two models are compared on the same days. Null where it did
+ * not score every one of them, for no days, and for a record not in.
+ */
+export function averageOver(rows, score, days) {
+    const on = {};
+
+    (Array.isArray(rows) ? rows : []).forEach((row) => {
+        on[row.day] = scoreIn(row.score, score);
+    });
+
+    if (!days.length || !days.every((day) => finite(on[day]))) {
+        return null;
+    }
+
+    return days.reduce((sum, day) => sum + on[day], 0) / days.length;
 }
 
 /**
@@ -1377,6 +1836,18 @@ export function trainedOn(live, months = false) {
 }
 
 /**
+ * how many days a live version trained on (#361), '400 days', for a model that
+ * trains on every day of a long run of them: the first and last of two years,
+ * without their years, read as days of one week. Nothing where the listing gives
+ * none.
+ */
+export function trainedDays(live) {
+    const count = live && live.days ? live.days.training : null;
+
+    return finite(count) ? `${count} ${count === 1 ? 'day' : 'days'}` : '';
+}
+
+/**
  * the check of a live version's fine-tune, from the trainer's format 6 (#315),
  * in words: whether it passed, and how much better or worse than the tested
  * model it did on days neither trained on -- 'Passed, 0.002 better', 'Passed,
@@ -1434,9 +1905,12 @@ export function takenDown(day) {
  * `not_ahead` never does: an attempt is judged on the 1-day hold.
  *
  * `down` is the listing's, or { days, in_a_row, hold } as a track record gives
- * the day whose score set it off.
+ * the day whose score set it off. A `model` that predicts one hold names none
+ * (#361): 'worse than the baseline 5 scored days in a row'.
  */
-export function checkWords({ reason = 'worse', days, in_a_row: inARow, hold = null }) {
+export function checkWords({ reason = 'worse', days, in_a_row: inARow, hold: checked = null }, model = null) {
+    const hold = oneHold(model) ? null : checked;
+
     if (reason === 'not_ahead') {
         return 'it went live without beating the baseline';
     }
@@ -1510,14 +1984,15 @@ function byHold(behind) {
  * days', counts: ['0 of 5', 'not yet'] } -- with how many scored days in a row
  * it has been worse for each column, 'not yet' while it has too few days to
  * say, or a dash where the hold has no such check. A model with no holds has
- * one row, named for none. Null for a listing that gives no checks, as one
- * before format 2.
+ * one row, named for none, and so has a `model` that predicts one hold and names
+ * none (#361). Null for a listing that gives no checks, as one before format 2.
  */
-export function checksTable(behind) {
-    if (!Array.isArray(behind) || !behind.length) {
+export function checksTable(checks, model = null) {
+    if (!Array.isArray(checks) || !checks.length) {
         return null;
     }
 
+    const behind = oneHold(model) ? checks.map((check) => ({ ...check, hold: null })) : checks;
     const days = behind.map((check) => check.days).filter((each, at, all) => all.indexOf(each) === at);
 
     return {
@@ -1970,8 +2445,14 @@ export function sortModels(models, sort, key, hold = null, records = null) {
  * A home-values model is never ticked (#350), even with none ticked: no other
  * model predicts what it does, and its months are on no other model's axis.
  * Its task is named as the listing names it, 'home values' where it does not.
+ *
+ * A ticked model can be left out of the comparison (#361), while its list is on a
+ * score or a hold it doesn't have: `compared` are those that are in it, every one
+ * `picked` unless it says otherwise. One left out still counts toward the three,
+ * and says nothing of what the others can be compared on. And a model without the
+ * score compared on can't be ticked across tasks, where its task's others can.
  */
-export function compareBlocked(model, picked, score = DEFAULT_SCORE, tasks = []) {
+export function compareBlocked(model, picked, score = DEFAULT_SCORE, tasks = [], compared = picked) {
     if (inMonths(model)) {
         const task = tasks.find((each) => each.id === model.task);
         const name = task && task.name ? `${task.name.charAt(0).toLowerCase()}${task.name.slice(1)}` : 'home values';
@@ -1983,10 +2464,11 @@ export function compareBlocked(model, picked, score = DEFAULT_SCORE, tasks = [])
         return null;
     }
 
-    const ids = picked.map((each) => each.task).concat([model.task])
+    const ids = compared.map((each) => each.task).concat([model.task])
         .filter((id, at, all) => all.indexOf(id) === at);
+    const shared = ids.length > 1 ? sharedScores(ids.map((id) => tasks.find((task) => task.id === id))) : [];
 
-    if (ids.length > 1 && !sharedScores(ids.map((id) => tasks.find((task) => task.id === id))).includes(score)) {
+    if (ids.length > 1 && !(shared.includes(score) && hasScore(model, score))) {
         return 'Predicts something else, so it can’t be compared with the ticked models';
     }
 
