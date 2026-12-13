@@ -316,6 +316,13 @@ describe('PendingSummary', () => {
         expect(container.querySelectorAll('.stream-focus-figure-value > .graph-pending-bar')).toHaveLength(3);
     });
 
+    it('names a score no task offers as its model\'s page does, Size of the move, in the cards and the boxes (#361)', () => {
+        const { container } = render(<PendingSummary score='move_pinball' />);
+
+        expect(textsOf(container, '.model-stat-label')[2]).toBe('Size of the move');
+        expect(textsOf(container, '.stream-focus-figure-label')[2]).toBe('Size of the move');
+    });
+
     it('gives a phone\'s Live version box a second bar, for the \'in charge\' under its day, and the other two none (#334)', () => {
         const { container } = render(<PendingSummary score='loss' />);
         const boxes = [...container.querySelectorAll('.model-summary-boxes .stream-focus-figure')];
