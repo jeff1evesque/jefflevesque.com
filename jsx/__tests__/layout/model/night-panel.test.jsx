@@ -37,16 +37,18 @@ import NightPanel, {
     whyWords,
 } from '../../../import/layout/model/night-panel.jsx';
 import { attemptPoints } from '../../../import/layout/model/attempts-chart.jsx';
-import { readLayout } from '../../../import/general/layout-preference.js';
+import { readLayout, writeLayout } from '../../../import/general/layout-preference.js';
 import {
     HOUSING_TASK,
     historyOf,
     housingHistoryOf,
+    phoneScreen,
     pricesHistoryOf,
     ptGnnHistory,
     ptOptionsHistory,
     timedHistoryOf,
     weekdays,
+    wideScreen,
 } from '../../../test-support/model-fixtures.js';
 
 //
@@ -1066,6 +1068,128 @@ describe('NightPanel\'s strip by the month, for more than a year of days (#361)'
         keepsDays(container, 506);
         expect(container.querySelectorAll('.model-day-row .model-day-tuned')).toHaveLength(6);
         expect(keyOf(container).slice(-1)).toEqual(['Fine-tuned on after the test']);
+    });
+});
+
+describe('folding "Which days it used" (#363)', () => {
+    // a fold is kept, as a reader's is: none is left for the cases after these
+    beforeEach(() => window.localStorage.clear());
+    afterEach(() => {
+        window.localStorage.clear();
+        wideScreen();
+    });
+
+    const title = () => screen.getByRole('button', { name: 'Which days it used' });
+    const daysIn = (container) => container.querySelector('.model-night-days');
+
+    it.each([
+        ['a full strip of days', () => draw(listedNight(OCT_26)), '.model-day-rows'],
+        ['a strip by the month', () => drawWeek(pricesWeek(0)), '.model-day-years'],
+        ['the test days alone, and a count of the rest', () => draw(optionsNight(3)), '.model-day-strip'],
+    ])('is open on a first visit, and folds down to its title: %s', async (name, shown, strip) => {
+        const { container } = shown();
+
+        expect(title()).toHaveAttribute('aria-expanded', 'true');
+        expect(title().parentElement).toHaveClass('model-fold-title', 'model-night-days-title');
+        expect(screen.getByRole('heading', { level: 6, name: 'Which days it used' })).toBe(title().parentElement);
+        expect(container.querySelector(strip)).not.toBeNull();
+
+        await userEvent.click(title());
+
+        expect(title()).toHaveAttribute('aria-expanded', 'false');
+        expect(daysIn(container).textContent).toBe('Which days it used');
+        expect(daysIn(container).children).toHaveLength(1);
+        expect(container.querySelector('.model-night-boxes')).not.toBeNull();
+
+        await userEvent.click(title());
+
+        expect(title()).toHaveAttribute('aria-expanded', 'true');
+        expect(container.querySelector(strip)).not.toBeNull();
+        expect(container.querySelector('.model-day-legend')).not.toBeNull();
+        expect(container.querySelector('.model-day-lists')).not.toBeNull();
+    });
+
+    it('folds and opens from the keyboard', async () => {
+        const { container } = draw(listedNight(OCT_26));
+
+        title().focus();
+        await userEvent.keyboard('{Enter}');
+
+        expect(title()).toHaveAttribute('aria-expanded', 'false');
+        expect(title()).toHaveFocus();
+
+        await userEvent.keyboard(' ');
+
+        expect(title()).toHaveAttribute('aria-expanded', 'true');
+        expect(container.querySelector('.model-day-strip')).not.toBeNull();
+    });
+
+    it('stays folded from one night to the next, and on the next visit', async () => {
+        const { container, rerender, unmount } = draw(listedNight(OCT_26));
+
+        await userEvent.click(title());
+        rerender(<NightPanel point={listedNight(NOV_23)} score='loss' marks={MARKS} />);
+
+        expect(title()).toHaveAttribute('aria-expanded', 'false');
+        expect(container.querySelector('.model-day-strip')).toBeNull();
+
+        unmount();
+
+        const next = draw(listedNight(OCT_26)).container;
+
+        expect(title()).toHaveAttribute('aria-expanded', 'false');
+        expect(next.querySelector('.model-day-strip')).toBeNull();
+    });
+
+    it('keeps a strip by the month apart from one by the day, so folding tables-gnn-prices\' leaves the other models\' open', async () => {
+        const week = drawWeek(pricesWeek(0));
+
+        await userEvent.click(title());
+        week.unmount();
+
+        expect(readLayout('model-page', 'wide').fold).toEqual({ days_by_month: true });
+
+        const night = draw(listedNight(OCT_26));
+
+        expect(title()).toHaveAttribute('aria-expanded', 'true');
+
+        await userEvent.click(title());
+        await userEvent.click(title());
+        night.unmount();
+
+        expect(readLayout('model-page', 'wide').fold).toEqual({ days_by_month: true, days: false });
+
+        drawWeek(pricesWeek(0));
+
+        expect(title()).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('is kept apart on a phone and a computer, and leaves the cards\' folds as they were', async () => {
+        writeLayout('model-page', 'wide', { fold: { track: true }, size: {} });
+
+        const wide = draw(listedNight(OCT_26));
+
+        await userEvent.click(title());
+        wide.unmount();
+
+        expect(readLayout('model-page', 'wide').fold).toEqual({ track: true, days: true });
+
+        phoneScreen();
+        draw(listedNight(OCT_26));
+
+        expect(title()).toHaveAttribute('aria-expanded', 'true');
+
+        await userEvent.click(title());
+
+        expect(readLayout('model-page', 'narrow').fold).toEqual({ days: true });
+    });
+
+    it('draws no title, and no fold, where the history says neither', () => {
+        const [older] = attemptPoints(historyOf(1, { 0: { held_out_days: undefined, training_days: undefined } }), 'loss');
+
+        draw(older);
+
+        expect(screen.queryByRole('button', { name: 'Which days it used' })).toBeNull();
     });
 });
 
