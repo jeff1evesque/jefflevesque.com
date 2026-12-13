@@ -762,7 +762,7 @@ describe('a listing that says how many scored days its models\' scores average, 
         expect(stat('Loss, last 10 days')).toBeInTheDocument();
     });
 
-    it('says them in the track record\'s legend, its popup and its table (#300)', async () => {
+    it('says them in the track record\'s legend and its table (#300), and in its popup the days a day\'s averages take in (#363)', async () => {
         answer({ listing: over(30), track: trackOf(5) });
         await open();
 
@@ -775,8 +775,8 @@ describe('a listing that says how many scored days its models\' scores average, 
 
         const popup = track.querySelector('.model-chart-tip');
 
-        expect(within(popup).getByText('Baseline, last 30 days')).toBeInTheDocument();
-        expect(within(popup).getByText(/^Last \d+ days’ average$/)).toBeInTheDocument();
+        expect(within(popup).getByText('Last 3 days’ average')).toBeInTheDocument();
+        expect(within(popup).getByText('Baseline, last 3 days')).toBeInTheDocument();
 
         await userEvent.click(within(track).getByRole('button', { name: 'Show the numbers' }));
 
