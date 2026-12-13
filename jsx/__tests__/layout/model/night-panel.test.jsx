@@ -18,10 +18,13 @@ import NightPanel, {
     MONTH_TITLE,
     SCRATCH_NOTE,
     TUNED,
+    builtWords,
     chargeWords,
     dayList,
+    dayRange,
     daysDrawn,
     kindWords,
+    leftOutWords,
     monthList,
     monthsUsed,
     ranOn,
@@ -39,9 +42,11 @@ import {
     HOUSING_TASK,
     historyOf,
     housingHistoryOf,
+    pricesHistoryOf,
     ptGnnHistory,
     ptOptionsHistory,
     timedHistoryOf,
+    weekdays,
 } from '../../../test-support/model-fixtures.js';
 
 //
@@ -163,6 +168,43 @@ function withTuned(point, tuned = TUNED_DAYS) {
 }
 
 //
+// tables-gnn-prices' weekly attempts (#361): the first version, the real one of
+// Sat Dec 12, 2026, then one a week, made up, the third of them kept back.
+// `lists` are days the history lists in place of the week's own
+//
+function pricesWeek(at = 0, score = 'move_pinball', lists = {}) {
+    const rows = pricesHistoryOf();
+
+    rows[at] = { ...rows[at], ...lists };
+
+    return attemptPoints(rows, score)[at];
+}
+
+function drawWeek(point, score = 'move_pinball') {
+    return render(<NightPanel point={point} score={score} marks={MARKS} weekly />);
+}
+
+//
+// what a strip by the month draws (#361): each year's row, its year and then its
+// boxes, each its words and its kind's class
+//
+function yearsOf(container) {
+    return [...container.querySelectorAll('.model-day-years .model-day-row')].map((row) => ({
+        year: row.querySelector('.model-day-month.model-day-year').textContent,
+        boxes: [...row.querySelectorAll('.model-day')].map((box) => [box.textContent, box.className.replace('model-day model-day-span ', '')]),
+    }));
+}
+
+//
+// boxes of one kind, as yearsOf gives them
+//
+function boxesIn(look, names) {
+    return names.map((name) => [name, look]);
+}
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+//
 // the note on the days fine-tuning trained on, as the key gives it (#334)
 //
 const TUNED_NOTE = 'Once a new version beats the simple guess on its 3 test days, it’s trained a little more on those days, plus 3 older days it '
@@ -232,6 +274,18 @@ describe('resultWords', () => {
     it('says the gap it has where the night has only one, and nothing where it has neither', () => {
         expect(resultWords({ first: false, lossGaps: { guess: null, charge: 0.01 } })).toBe('On loss it beat the version in charge by 0.010.');
         expect(resultWords({ first: false, lossGaps: { guess: null, charge: null } })).toBe('');
+    });
+
+    it('names the score picked where it is handed one, by that score\'s gaps and not loss\'s, as two versions\' baselines can differ (#361)', () => {
+        const week = { ...pricesWeek(1), gap: 0.001, lossGaps: { guess: 0.003, charge: -0.002 } };
+
+        expect(resultWords(week, 'move_pinball')).toBe('On the size of the move it beat the simple guess by 0.003 and the version in charge by 0.001.');
+        expect(resultWords(week)).toBe('On loss it beat the simple guess by 0.003 and lost to the version in charge by 0.002.');
+        expect(resultWords(pricesWeek(1, 'loss'), 'loss')).toBe('On loss it beat the simple guess by 0.003 and tied the version in charge.');
+    });
+
+    it('says nothing on a score picked that the night has no gap on (#361)', () => {
+        expect(resultWords({ ...pricesWeek(1), gap: null, baselineGap: null }, 'move_pinball')).toBe('');
     });
 });
 
@@ -351,6 +405,17 @@ describe('tookWords', () => {
     });
 });
 
+describe('builtWords (#361)', () => {
+    it('says a weekly attempt was built from scratch, and in how long', () => {
+        expect(builtWords(pricesWeek(0))).toBe('Built from scratch in 2.1 s.');
+        expect(builtWords(pricesWeek(1))).toBe('Built from scratch in 2.0 s.');
+    });
+
+    it('says so alone where the night has no times', () => {
+        expect(builtWords({ ...pricesWeek(0), took: null })).toBe('Built from scratch.');
+    });
+});
+
 describe('dayList', () => {
     it('names days of one month by the month once', () => {
         expect(dayList(['2026-10-20', '2026-10-21', '2026-10-22'])).toBe('Oct 20, 21 and 22');
@@ -365,6 +430,30 @@ describe('dayList', () => {
 
     it('names none for no days', () => {
         expect(dayList([])).toBe('');
+    });
+});
+
+describe('dayRange (#361)', () => {
+    it('gives a run of days by its first and last, with their years, and how many it has', () => {
+        expect(dayRange(['2026-12-08', '2026-12-09', '2026-12-10'])).toBe('Dec 8, 2026 to Dec 10, 2026, 3 days');
+        expect(dayRange(pricesWeek(0).days.studied)).toBe('Dec 5, 2024 to Jul 14, 2026, 400 days');
+    });
+
+    it('gives one day as itself', () => {
+        expect(dayRange(['2026-12-11'])).toBe('Dec 11, 2026, 1 day');
+    });
+});
+
+describe('leftOutWords (#361)', () => {
+    it('names the days left out between the kinds, and says why', () => {
+        expect(leftOutWords(['2026-08-17', '2027-01-11']))
+            .toBe('Left out: Aug 17 and Jan 11, since each one’s result comes from the first day of the next group.');
+        expect(leftOutWords(['2026-08-17', '2027-01-11', '2027-01-15']))
+            .toBe('Left out: Aug 17, Jan 11 and Jan 15, since each one’s result comes from the first day of the next group.');
+    });
+
+    it('says it of one day as one', () => {
+        expect(leftOutWords(['2026-08-17'])).toBe('Left out: Aug 17, since its result comes from the first day of the next group.');
     });
 });
 
@@ -755,6 +844,303 @@ describe('NightPanel\'s full strip, once the history lists the days (#318)', () 
         expect([...container.querySelectorAll('.model-day-lists dt')].map((name) => name.textContent)).toEqual(['Training and validation', 'Test']);
         expect(container.querySelector('.model-day-tuned')).toBeNull();
         expect(screen.queryByText('Fine-tuned on after the test')).toBeNull();
+    });
+});
+
+describe('NightPanel\'s strip by the month, for more than a year of days (#361)', () => {
+    //
+    // the first attempt's own lists, and the days it trained on without Mon Mar 2,
+    // 2026, in the middle of them
+    //
+    const [FIRST] = pricesHistoryOf(1);
+    const WITHOUT_MAR_2 = FIRST.studied_days.filter((day) => day !== '2026-03-02');
+
+    const keyOf = (container) => [...container.querySelectorAll('.model-day-legend li')].map((item) => item.textContent);
+
+    //
+    // that a night's strip keeps a box for each day, `count` of them, under a key
+    // with no counts, as every night's did
+    //
+    const keepsDays = (container, count) => {
+        expect(container.querySelector('.model-day-strip').className).toBe('model-day-strip model-day-rows');
+        expect(container.querySelectorAll('.model-day-row .model-day')).toHaveLength(count);
+        expect(container.querySelector('.model-day-years')).toBeNull();
+        expect(container.querySelector('.model-day-year')).toBeNull();
+        expect(container.querySelector('.model-day-span')).toBeNull();
+        expect(container.querySelector('.model-day-left-out')).toBeNull();
+        expect(keyOf(container)[0]).toBe('Trained on');
+        expect(container.querySelector('.model-day-lists').textContent).not.toMatch(/\d days?\b/);
+    };
+
+    it('draws the attempt of Sat Dec 12, 2026 in three rows, a row for each year and a box for each month, or for each kind in it', () => {
+        const { container } = drawWeek(pricesWeek(0));
+        const strip = container.querySelector('.model-day-strip');
+
+        expect(strip.className).toBe('model-day-strip model-day-rows model-day-years');
+        expect(strip).toHaveAttribute('aria-hidden', 'true');
+        expect(yearsOf(container)).toEqual([
+            { year: '2024', boxes: boxesIn('model-day-studied', ['Dec 5–31']) },
+            { year: '2025', boxes: boxesIn('model-day-studied', MONTH_NAMES) },
+            {
+                year: '2026',
+                boxes: [
+                    ...boxesIn('model-day-studied', ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul 1–14']),
+                    ...boxesIn('model-day-stopping', ['Jul 16–31', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec 1–4']),
+                    ...boxesIn('model-day-test', ['Dec 8–10']),
+                    ...boxesIn('model-day-pending', ['Dec 11']),
+                ],
+            },
+        ]);
+        [...strip.children].forEach((row) => expect(row.firstChild).toHaveClass('model-day-month', 'model-day-year'));
+    });
+
+    it('titles each box with its words and what its days were, as a day\'s box is', () => {
+        const { container } = drawWeek(pricesWeek(0));
+        const titles = [...container.querySelectorAll('.model-day-span')].map((box) => box.getAttribute('title'));
+
+        expect(titles).toHaveLength(28);
+        expect(titles.slice(0, 2)).toEqual(['Dec 5–31: trained on', 'Jan: trained on']);
+        expect(titles.slice(-4)).toEqual([
+            'Nov: validation, never trained on', 'Dec 1–4: validation, never trained on', 'Dec 8–10: test, never trained on', 'Dec 11: results not in yet',
+        ]);
+    });
+
+    it('keys each kind with how many days it has, but for the results not in yet, and keeps the validation days\' note', () => {
+        const { container } = drawWeek(pricesWeek(0));
+        const key = [...container.querySelectorAll('.model-day-legend li')];
+        const noted = container.querySelectorAll('.model-day-legend .model-noted');
+
+        expect(key.map((item) => item.textContent)).toEqual([
+            'Trained on, 400 days', 'Validation, never trained on, 100 days', 'Test, never trained on, 3 days', 'Results not in yet',
+        ]);
+        expect(key.map((item) => item.querySelector('.model-day-swatch').className.replace('model-day-swatch ', ''))).toEqual([
+            'model-day-studied', 'model-day-stopping', 'model-day-test', 'model-day-pending',
+        ]);
+        expect(noted).toHaveLength(1);
+        expect(noted[0]).toHaveTextContent(/^Validation, never trained on, 100 days$/);
+        expect(noted[0]).toHaveAccessibleDescription(/^The model never trains on these days\./);
+    });
+
+    it('says in one line under the key which days were left out, and gives them no box, key or list of their own', () => {
+        const { container } = drawWeek(pricesWeek(0));
+        const line = container.querySelector('.model-day-left-out');
+
+        expect(line).toHaveTextContent(/^Left out: Jul 15 and Dec 7, since each one’s result comes from the first day of the next group\.$/);
+        expect(line.previousElementSibling).toHaveClass('model-day-legend');
+        expect(container.querySelector('.model-day-unpicked')).toBeNull();
+        expect(container.querySelector('.model-night-days').textContent).not.toMatch(/Not picked this night/);
+    });
+
+    it('says one day left out as one, and has no line where none was', () => {
+        const one = drawWeek(pricesWeek(0, 'move_pinball', { studied_days: [...FIRST.studied_days, '2026-07-15'], unpicked_days: ['2026-12-07'] }));
+
+        expect(one.container.querySelector('.model-day-left-out'))
+            .toHaveTextContent(/^Left out: Dec 7, since its result comes from the first day of the next group\.$/);
+        expect(keyOf(one.container)[0]).toBe('Trained on, 401 days');
+        one.unmount();
+
+        const none = drawWeek(pricesWeek(0, 'move_pinball', { unpicked_days: [] }));
+
+        expect(yearsOf(none.container)).toHaveLength(3);
+        expect(none.container.querySelector('.model-day-left-out')).toBeNull();
+    });
+
+    it('gives a screen reader each kind\'s first and last day, with their years, and how many it has, in place of 500 dates', () => {
+        const { container } = drawWeek(pricesWeek(0));
+        const lists = container.querySelector('.model-day-lists');
+
+        expect(lists).toHaveClass('visually-hidden');
+        expect([...lists.children].map((line) => [line.querySelector('dt').textContent, line.querySelector('dd').textContent])).toEqual([
+            ['Trained on', 'Dec 5, 2024 to Jul 14, 2026, 400 days'],
+            ['Validation', 'Jul 16, 2026 to Dec 4, 2026, 100 days'],
+            ['Test', 'Dec 8, 2026 to Dec 10, 2026, 3 days'],
+            ['Results not in yet', 'Dec 11, 2026, 1 day'],
+        ]);
+    });
+
+    it('counts one day as a day in the key', () => {
+        const { container } = drawWeek(pricesWeek(0, 'move_pinball', { held_out_days: ['2026-12-10'] }));
+
+        expect(keyOf(container)[2]).toBe('Test, never trained on, 1 day');
+        expect(yearsOf(container)[2].boxes.slice(-2)).toEqual([['Dec 10', 'model-day-test'], ['Dec 11', 'model-day-pending']]);
+    });
+
+    it('says a month alone where its kind has every day listed of it, and its days where it shares the month with a day left out', () => {
+        const { container } = drawWeek(pricesWeek(3));
+        const boxes = yearsOf(container)[2].boxes.map(([name]) => name);
+
+        expect(container.querySelector('.model-day-left-out')).toHaveTextContent(/^Left out: Aug 3 and Dec 24, since/);
+        expect(boxes).toEqual([
+            'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug 4–31', 'Sep', 'Oct', 'Nov', 'Dec 1–23', 'Dec 28–30', 'Dec 31',
+        ]);
+    });
+
+    it('always says the days of the first and last months, though one kind has them all', () => {
+        const { container } = drawWeek(pricesWeek(4));
+
+        expect(yearsOf(container)).toEqual([
+            { year: '2025', boxes: boxesIn('model-day-studied', ['Jan 2–31', ...MONTH_NAMES.slice(1)]) },
+            {
+                year: '2026',
+                boxes: [
+                    ...boxesIn('model-day-studied', [...MONTH_NAMES.slice(0, 7), 'Aug 3–7']),
+                    ...boxesIn('model-day-stopping', ['Aug 11–31', 'Sep', 'Oct', 'Nov', 'Dec']),
+                ],
+            },
+            { year: '2027', boxes: [['Jan 5–7', 'model-day-test'], ['Jan 8', 'model-day-pending']] },
+        ]);
+    });
+
+    it('gives a kind that runs into the next year a box in each year\'s row', () => {
+        const { container } = drawWeek(pricesWeek(5));
+
+        expect(yearsOf(container)[0].boxes[0]).toEqual(['Jan 10–31', 'model-day-studied']);
+        expect(yearsOf(container)[2]).toEqual({
+            year: '2027',
+            boxes: [['Jan 4–8', 'model-day-stopping'], ['Jan 12–14', 'model-day-test'], ['Jan 15', 'model-day-pending']],
+        });
+        expect(container.querySelector('.model-day-lists').children[1]).toHaveTextContent(/^ValidationAug 18, 2026 to Jan 8, 2027, 100 days$/);
+    });
+
+    it('goes by the days a night lists, whichever model\'s it is', () => {
+        const { container } = draw(pricesWeek(0));
+
+        expect(yearsOf(container).map((row) => row.year)).toEqual(['2024', '2025', '2026']);
+    });
+
+    it('keeps a box for each day for a nightly update', () => {
+        const october = draw(listedNight(OCT_26));
+
+        keepsDays(october.container, 16);
+        october.unmount();
+        keepsDays(draw(listedNight(NOV_23, 4)).container, 36);
+    });
+
+    it('keeps a box for each day for a weekly full retrain of 45 days, though each kind is one unbroken run', () => {
+        const days = weekdays(49, '2026-10-05');
+        const { container } = draw(listedNight({
+            studied_days: days.slice(0, 42),
+            stopping_days: days.slice(42, 45),
+            held_out_days: days.slice(45, 48),
+            pending_days: days.slice(48),
+        }, 2));
+
+        expect(screen.getByRole('heading', { name: 'Sat Oct 24 · weekly full retrain' })).toBeInTheDocument();
+        keepsDays(container, 49);
+        expect(stripOf(container).map((row) => [row.month, row.days.length])).toEqual([['Oct', 20], ['Nov', 21], ['Dec', 8]]);
+    });
+
+    it('keeps a box for each day until the days cover more than a year', () => {
+        const from = (first) => pricesWeek(0, 'move_pinball', { studied_days: FIRST.studied_days.filter((day) => day >= first) });
+        const year = drawWeek(from('2025-12-11'));
+
+        keepsDays(year.container, 252);
+        year.unmount();
+        expect(yearsOf(drawWeek(from('2025-12-10')).container)[0]).toEqual({ year: '2025', boxes: [['Dec 10–31', 'model-day-studied']] });
+    });
+
+    it('keeps a box for each day where a kind isn\'t one unbroken run, as one picked at random isn\'t, over more than a year too', () => {
+        [
+            { studied_days: WITHOUT_MAR_2, stopping_days: ['2026-03-02', ...FIRST.stopping_days] },
+            { studied_days: WITHOUT_MAR_2, unpicked_days: ['2026-03-02', ...FIRST.unpicked_days] },
+        ].forEach((lists) => {
+            const { container, unmount } = drawWeek(pricesWeek(0, 'move_pinball', lists));
+
+            keepsDays(container, 506);
+            unmount();
+        });
+    });
+
+    it('keeps a box for each day where days were skipped, over more than a year too', () => {
+        const { container } = drawWeek(pricesWeek(0, 'move_pinball', { skipped_days: ['2026-07-15'], unpicked_days: ['2026-12-07'] }));
+
+        keepsDays(container, 506);
+        expect(container.querySelector('.model-day-row .model-day-skipped')).toHaveAttribute('title', 'Jul 15: skipped, incomplete data');
+    });
+
+    it('keeps a box for each day on a night that was fine-tuned, over more than a year too', () => {
+        const { container } = drawWeek(pricesWeek(0, 'move_pinball', {
+            trained_again_days: ['2025-02-03', '2025-06-02', '2026-03-02', ...FIRST.held_out_days],
+        }));
+
+        keepsDays(container, 506);
+        expect(container.querySelectorAll('.model-day-row .model-day-tuned')).toHaveLength(6);
+        expect(keyOf(container).slice(-1)).toEqual(['Fine-tuned on after the test']);
+    });
+});
+
+describe('NightPanel, for a model with one attempt a week (#361)', () => {
+    const linesOf = (container) => [...container.querySelectorAll('.model-night-line')].map((line) => line.textContent);
+
+    it('says what came of it on the score picked, the size of the move or loss', () => {
+        const move = drawWeek(pricesWeek(1));
+
+        expect(move.container.querySelector('.model-night-result'))
+            .toHaveTextContent(/^Took over\. On the size of the move it beat the simple guess by 0\.003 and tied the version in charge\.$/);
+        move.unmount();
+
+        const loss = drawWeek(pricesWeek(1, 'loss'), 'loss');
+
+        expect(loss.container.querySelector('.model-night-result'))
+            .toHaveTextContent(/^Took over\. On loss it beat the simple guess by 0\.003 and tied the version in charge\.$/);
+    });
+
+    it('says a week was kept back, and how far behind the simple guess it was', () => {
+        const { container } = drawWeek(pricesWeek(2));
+
+        expect(container.querySelector('.model-night-result'))
+            .toHaveTextContent(/^Kept back\. On the size of the move it lost to the simple guess by 0\.001 and tied the version in charge\.$/);
+    });
+
+    it('says in one plain line that it was built from scratch, and in how long, on either score', () => {
+        ['move_pinball', 'loss'].forEach((score) => {
+            const { container, unmount } = drawWeek(pricesWeek(1, score), score);
+
+            expect(linesOf(container)).toEqual(['Built from scratch in 2.0 s.']);
+            expect(container.querySelector('.model-night-line .model-noted')).toBeNull();
+            expect(container.querySelector('.model-night-line svg')).toBeNull();
+            expect(container.textContent).not.toMatch(/How long it took/);
+            unmount();
+        });
+    });
+
+    it('says so without the time where the night has none', () => {
+        const { container } = drawWeek({ ...pricesWeek(1), took: null });
+
+        expect(linesOf(container)).toEqual(['Built from scratch.']);
+        expect(container.querySelector('.model-night-line .model-noted')).toBeNull();
+    });
+
+    it('keeps the title, the day it was tested after and the three boxes as they are', () => {
+        const { container } = drawWeek(pricesWeek(1));
+
+        expect(screen.getByRole('heading', { name: 'Sat Dec 19 · weekly full retrain' })).toHaveClass('model-night-title');
+        expect(container.querySelector('.model-night-sub')).toHaveTextContent(/^Tested after the market closed on Fri Dec 18\.$/);
+        expect(boxesOf(container)).toEqual([['New version', '0.264'], ['Version in charge', '0.264'], ['Simple guess', '0.267']]);
+        expect(container.querySelector('.model-night-box-since')).toHaveTextContent(/^took over Sat Dec 12$/);
+    });
+
+    it('gives its first version no version in charge, in its boxes or its result', () => {
+        const { container } = drawWeek(pricesWeek(0));
+
+        expect(screen.getByRole('heading', { name: 'Sat Dec 12 · first version' })).toBeInTheDocument();
+        expect(container.querySelector('.model-night-sub')).toHaveTextContent(/^Tested after the market closed on Fri Dec 11\.$/);
+        expect(boxesOf(container)).toEqual([['New version', '0.260'], ['Version in charge', 'none yet'], ['Simple guess', '0.264']]);
+        expect(container.querySelector('.model-night-box-since')).toBeNull();
+        expect(container.querySelector('.model-night-result'))
+            .toHaveTextContent(/^Took over\. On the size of the move it beat the simple guess by 0\.004\.$/);
+        expect(linesOf(container)).toEqual(['Built from scratch in 2.1 s.']);
+    });
+
+    it('leaves every other model\'s panel as it was: its result on loss, and where it started and how long it took', () => {
+        const { container } = draw(pricesWeek(1), 'move_pinball');
+
+        expect(container.querySelector('.model-night-result')).toHaveTextContent(/^Took over\. On loss it beat/);
+        expect(linesOf(container)).toEqual([
+            'Built from scratch.',
+            'How long it took: 2.0 s in all: 1.5 s training, then 0.5 s scoring the test days. Started Sat Dec 19, 4:21 AM ET.',
+        ]);
+        expect(container.querySelector('.model-night-from .model-noted')).toHaveAccessibleDescription(SCRATCH_NOTE);
     });
 });
 
