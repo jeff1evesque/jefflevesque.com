@@ -12,6 +12,9 @@
  * tables-gnn-prices' record on the size of the move, and its card against the
  * model it starts from, and tables-minutes' record on its holds of minutes (#361).
  *
+ * How many days each number in the popup averages, and which days' results are
+ * still on their way (#363).
+ *
  * Note: recharts is drawn for real, in a container given a size -- see
  *       sizedRecharts in test-support/model-fixtures.js.
  */
@@ -397,7 +400,7 @@ describe('the popup (#300)', () => {
         expect(tip).toHaveClass('model-tip', 'model-chart-tip');
         expect(tip.querySelector('.model-tip-title')).toHaveTextContent('Tue, Sep 1, 2026');
         expect([...tip.querySelectorAll('.model-tip-name')].map((name) => name.textContent))
-            .toEqual(['This day', 'Last day’s average', 'tables, last 20 days', 'Baseline, last 20 days']);
+            .toEqual(['This day', 'Last day’s average', 'tables, last day', 'Baseline, last day']);
     });
 
     it('goes once the pointer leaves the chart', () => {
@@ -821,10 +824,14 @@ describe('an options model\'s holds (#279)', () => {
 
 describe('the days each average takes in, the listing\'s average_days (#293)', () => {
     //
-    // a record whose days each count as many rows as the worker counts over a
-    // listing of 30: every row so far, up to 30
+    // a record whose averages each take in as many days as the worker counts over
+    // a listing of 30: every day so far, up to 30
     //
-    const counted = (count) => trackOf(count).map((row, at) => ({ ...row, days: Math.min(at + 1, 30) }));
+    const counted = (count) => trackOf(count).map((row, at) => {
+        const counts = { loss: Math.min(at + 1, 30) };
+
+        return { ...row, average_counts: counts, baseline_average_counts: counts };
+    });
 
     //
     // the popup of the newest day (#300)
@@ -844,12 +851,18 @@ describe('the days each average takes in, the listing\'s average_days (#293)', (
         const filling = draw({ rows: counted(25), days: 30 }).container;
 
         expect(newest(filling).getByText('Last 25 days’ average')).toBeInTheDocument();
+        expect(newest(filling).getByText('Baseline, last 25 days')).toBeInTheDocument();
     });
 
-    it('name the other model\'s line by them', () => {
-        const { container } = draw({ rows: counted(2), other: 'tables', otherRows: counted(2), days: 30 });
+    it('name the other model\'s line by its own days, and by them once it has that many (#363)', () => {
+        const { container } = draw({ rows: counted(32), other: 'tables', otherRows: counted(32).slice(30), days: 30 });
 
+        expect(newest(container).getByText('Last 30 days’ average')).toBeInTheDocument();
         expect(newest(container).getByText('tables, last 30 days')).toBeInTheDocument();
+
+        const fewer = draw({ rows: counted(32), other: 'tables', otherRows: trackOf(2, '2026-10-13'), days: 30 }).container;
+
+        expect(newest(fewer).getByText('tables, last 2 days')).toBeInTheDocument();
     });
 
     it('are said in the legend and to a screen reader (#300)', () => {
@@ -999,7 +1012,7 @@ describe('tables-gnn-prices\' track record, on the size of the move (#361)', () 
 
         point(before, 100);
 
-        expect(rowsIn(popupIn(before))).toEqual([['tables-gnn, last 20 days', '0.262']]);
+        expect(rowsIn(popupIn(before))).toEqual([['tables-gnn, last 6 days', '0.262']]);
         expect(popupIn(before).querySelector('.model-tip-foot')).toHaveTextContent('tables-gnn-prices has no score this day');
     });
 
@@ -1060,8 +1073,7 @@ describe('tables-gnn-prices\' track record, on the size of the move (#361)', () 
 
 describe('tables-minutes\' track record, on its holds of minutes (#361)', () => {
     //
-    // 17 days from Thu Nov 12, the 5-minute hold's in the plain columns, so
-    // `hold_days` counts those of the other two alone
+    // 17 days from Thu Nov 12, the 5-minute hold's in the plain columns
     //
     const MINUTES = { name: 'tables-minutes', rows: minutesTrackOf(), others: [] };
 
@@ -1083,7 +1095,7 @@ describe('tables-minutes\' track record, on its holds of minutes (#361)', () => 
         expect(rowsIn(popupIn(container))).toEqual([
             ['This day', single],
             ['Last 17 days’ average', average],
-            ['Baseline, last 20 days', baseline],
+            ['Baseline, last 17 days', baseline],
         ]);
 
         await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
@@ -1105,19 +1117,20 @@ describe('tables-minutes\' track record, on its holds of minutes (#361)', () => 
 
         point(container, 100);
 
-        expect(rowsIn(popupIn(container))).toEqual([['tables-gnn, last 20 days', '0.12%']]);
+        expect(rowsIn(popupIn(container))).toEqual([['tables-gnn, last 4 days', '0.12%']]);
         expect(popupIn(container).querySelector('.model-tip-foot').textContent).toBe('tables-minutes has no score this day');
     });
 });
 
 describe('notIn, the newest days a hold\'s result is not in for (#300)', () => {
     it('counts the days after the last one in, and is none for no hold or where every one is in', () => {
-        const points = trackPoints('tables-gnn', heldTrackOf(30), null, undefined, 'loss', 5);
+        const on = (hold) => trackPoints('tables-gnn', heldTrackOf(30), null, undefined, 'loss', hold);
+        const points = on(5);
 
-        expect(notIn(points, 5)).toEqual({ from: points[24].day, to: points[29].day, steps: 5, count: 5 });
-        expect(notIn(points, null)).toBeNull();
-        expect(notIn(trackPoints('tables-gnn', heldTrackOf(30), null, undefined, 'loss', 1), 1)).toBeNull();
-        expect(notIn(trackPoints('tables-gnn', heldTrackOf(30), null, undefined, 'loss', 20), 20)).toBeNull();
+        expect(notIn(points)).toEqual({ from: points[24].day, to: points[29].day, steps: 5, count: 5 });
+        expect(notIn(on(null))).toBeNull();
+        expect(notIn(on(1))).toBeNull();
+        expect(notIn(on(20))).toBeNull();
     });
 
     it('counts only this model\'s own days, not one only the other model has', () => {
@@ -1125,13 +1138,133 @@ describe('notIn, the newest days a hold\'s result is not in for (#300)', () => {
         const theirs = trackOf(11);
         const points = trackPoints('tables-gnn', mine, 'pt-gnn', theirs, 'loss', 5);
 
-        expect(notIn(points, 5)).toMatchObject({ steps: 6, count: 5 });
+        expect(notIn(points)).toMatchObject({ steps: 6, count: 5 });
     });
 
     it('is none where only the other model\'s days come after this one\'s last', () => {
         const points = trackPoints('tables-gnn', heldTrackOf(10, { notIn: 0 }), 'pt-gnn', trackOf(11), 'loss', 5);
 
-        expect(notIn(points, 5)).toBeNull();
+        expect(notIn(points)).toBeNull();
+    });
+
+    it('is none for 5-minute moves, whose results all come in with the day (#363)', () => {
+        const rows = minutesTrackOf().map((row, at) => (at === 16 ? { ...row, score: { ...row.score, loss_30m: null } } : row));
+        const points = trackPoints('tables-minutes', rows, null, undefined, 'loss', '30m');
+
+        expect(points[16]).toMatchObject({ single: null, waiting: false });
+        expect(notIn(points)).toBeNull();
+    });
+});
+
+describe('a record whose results started late, as the live ones\' did (#363)', () => {
+    //
+    // forty days from Sep 1: the first 5-day result the 16th day's, the last the
+    // 35th's, and the top 10's from the 7th day
+    //
+    const rows = heldTrackOf(40, { five: 15, top: 6 });
+    const HELD = { name: 'tables-gnn', rows: rows, others: ['pt-gnn'], hold: 5 };
+
+    //
+    // the popup of the day at `at`, counted from 0, of `count` on the chart: its
+    // rows' names, and what it says under them
+    //
+    const said = (props, at, count = 40) => {
+        const { container, unmount } = draw({ ...HELD, ...props });
+
+        point(container, 56 + (at * 532) / (count - 1));
+
+        const tip = popupIn(container);
+        const foot = tip.querySelector('.model-tip-foot');
+        const read = { names: rowsIn(tip).map(([name]) => name), foot: foot ? foot.textContent : null };
+
+        unmount();
+
+        return read;
+    };
+
+    it.each([
+        ['the first 5-day result', 15, 'Last day’s average', 'Baseline, last day'],
+        ['the third', 17, 'Last 3 days’ average', 'Baseline, last 3 days'],
+        ['the twentieth', 34, 'Last 20 days’ average', 'Baseline, last 20 days'],
+    ])('says how many days each average takes in, on the day of %s', (label, at, average, baseline) => {
+        expect(said({}, at)).toEqual({ names: ['This day', average, baseline], foot: null });
+    });
+
+    it('counts a score added later from its own first day, on a hold every day has a result on', () => {
+        const onGain = (at) => said({ hold: 1, score: 'top10_gain' }, at);
+
+        expect(onGain(6)).toEqual({ names: ['This day', 'Last day’s average', 'Baseline, last day'], foot: null });
+        expect(onGain(39).names).toEqual(['This day', 'Last 20 days’ average', 'Baseline, last 20 days']);
+        expect(onGain(5)).toEqual({ names: [], foot: 'tables-gnn has no score this day' });
+    });
+
+    it('says an early day has no score, as its result will never come in, and a newest one that it is not in yet', () => {
+        expect(said({}, 0)).toEqual({ names: [], foot: 'tables-gnn has no score this day' });
+        expect(said({}, 14).foot).toBe('tables-gnn has no score this day');
+        expect(said({}, 35)).toEqual({ names: [], foot: 'tables-gnn’s 5-day result for this day is not in yet' });
+        expect(said({}, 39).foot).toBe('tables-gnn’s 5-day result for this day is not in yet');
+    });
+
+    it('shows a day\'s popup where it draws nothing, so its note can be read, as on a day it draws on', () => {
+        [0, 15, 35].forEach((at) => {
+            const { container, unmount } = draw(HELD);
+
+            point(container, 56 + (at * 532) / 39);
+
+            expect(popupIn(container)).toBeVisible();
+            unmount();
+        });
+    });
+
+    it('lays its band over the newest days alone', () => {
+        const { container } = draw(HELD);
+
+        expect(container.querySelector('.model-not-in')).toHaveTextContent('Not in yet: newest 5 days');
+    });
+
+    it('says every day\'s is not in yet, while the hold has no result at all', () => {
+        const none = heldTrackOf(8, { notIn: 8 });
+
+        expect(said({ rows: none }, 0, 8).foot).toBe('tables-gnn’s 5-day result for this day is not in yet');
+        expect(said({ rows: none }, 7, 8).foot).toBe('tables-gnn’s 5-day result for this day is not in yet');
+    });
+
+    it('says a day among the newest that only the other model has is one this model has no score on, and does not count it', () => {
+        const mine = rows.filter((row, at) => at !== 37);
+        const beside = { name: 'pt-gnn', rows: mine, others: ['tables-gnn'], other: 'tables-gnn', otherRows: rows };
+
+        expect(said(beside, 36).foot).toBe('pt-gnn’s 5-day result for this day is not in yet');
+        expect(said(beside, 37).foot).toBe('pt-gnn has no score this day');
+        expect(notIn(trackPoints('pt-gnn', mine, 'tables-gnn', rows, 'loss', 5))).toMatchObject({ steps: 5, count: 4 });
+    });
+
+    it('ends the other model\'s line at its own last result, and counts that model\'s own days', () => {
+        const points = trackPoints('pt-gnn', heldTrackOf(40, { notIn: 2 }), 'tables-gnn', rows, 'loss', 5);
+
+        expect(points[34].other).toBe(rows[34].average.loss_5d);
+        expect(points[34].otherDays).toBe(20);
+        expect(points[15].otherDays).toBe(1);
+        points.slice(35).forEach((each) => expect(each).toMatchObject({ other: null, otherDays: null }));
+        expect(points[37].single).not.toBeNull();
+        expect(said({ name: 'pt-gnn', rows: heldTrackOf(40, { notIn: 2 }), other: 'tables-gnn', otherRows: rows }, 15).names)
+            .toEqual(['This day', 'Last 16 days’ average', 'tables-gnn, last day', 'Baseline, last 16 days']);
+    });
+
+    it('still draws another model with no such hold to its newest day', () => {
+        const points = trackPoints('tables-gnn', rows, 'old', trackOf(40), 'loss', 5);
+
+        expect(points[39]).toMatchObject({ other: trackOf(40)[39].average.loss, otherDays: 20 });
+    });
+
+    it('keeps the legend and the table named by the listing\'s days', async () => {
+        draw(HELD);
+
+        expect(within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((item) => item.textContent).slice(0, 3))
+            .toEqual(['Each day', 'Last 20 days’ average', 'Baseline, last 20 days']);
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Day', 'This day', '20 days', 'Baseline, 20 days']);
     });
 });
 
