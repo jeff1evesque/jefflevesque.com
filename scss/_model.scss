@@ -801,6 +801,14 @@
   > .model-hold-line {
     margin: -4px 0 0;
   }
+
+  //
+  // what a list says in place of its rows where none of its models has the score
+  // and hold it is on (#361), the column's 14px under the line above it
+  //
+  > .model-status {
+    margin: 0;
+  }
 }
 
 //
@@ -1138,9 +1146,9 @@
 // loss's parts in place of its sum (#283), as #300 lays them out: a line over
 // them saying what they add up to, over a rule as wide as the three, as #283
 // drew it, so the line reads as theirs, and a column each, its name over its
-// figure over how it stands -- a stock model's three, or an options model's two
-// (#322), see below. A phone's card lays them out a line each -- see further
-// below
+// figure over how it stands -- a stock model's three, the 5-minute model's two
+// (#361), or an options model's two (#322), see below. A phone's card lays them
+// out a line each -- see further below
 //
 .model-parts-note {
   border-bottom: 1px solid $gray-3;
@@ -1209,6 +1217,23 @@ $model-parts-inset: clamp(0px, calc((100% - 21rem) / 2), 20%);
   font-size: 16px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+}
+
+//
+// in place of two of the three parts, that the model only predicts the third
+// (#361): across the two columns they'd have, so its own part lines up with the
+// other rows'. In the middle of that part's height, in the muted gray, at most
+// 30ch wide.
+//
+// Note: two classes, as a phone's rule for a part's line sets a size too -- see
+//       further below
+//
+.model-part-cell.model-part-cell-only {
+  align-self: center;
+  color: $gray-6;
+  font-size: 13px;
+  grid-column: span 2;
+  max-width: 30ch;
 }
 
 //
@@ -1544,11 +1569,13 @@ $model-parts-inset: clamp(0px, calc((100% - 21rem) / 2), 20%);
 }
 
 //
-// the line under Scores by hold's title, and under the attempts' (#320), across
-// the whole card, as the line under the model's name runs across the page
+// the line under Scores by hold's title, under the attempts' (#320), and under
+// the Against card's (#361), across the whole card, as the line under the model's
+// name runs across the page
 //
 .model-page .model-by-hold .model-card-sub,
-.model-page .model-attempts > .model-card-head > .model-card-sub {
+.model-page .model-attempts > .model-card-head > .model-card-sub,
+.model-page .model-against .model-card-sub {
   max-width: none;
 }
 
@@ -1878,6 +1905,27 @@ $dark-day-teal: #14b8a6;
     margin-right: 0;
     min-width: 30px;
   }
+
+  //
+  // a year's name, where the rows are years (#361): a month's, but wider. In
+  // here, as the rule above would outrank one class alone
+  //
+  > .model-day-year {
+    min-width: 36px;
+  }
+}
+
+//
+// a box for a month, or for some of its days (#361), where an attempt used more
+// than a year of them -- see night-panel.jsx. As tall as a day's, and as wide as
+// its words, 'Feb' or 'Jul 16–31', on one line. It takes its kind's look, as a
+// day's does, each kind's border within its 30px
+//
+.model-day.model-day-span {
+  min-width: 46px;
+  padding: 0 8px;
+  white-space: nowrap;
+  width: auto;
 }
 
 .model-day-studied {
@@ -2016,6 +2064,16 @@ $day-fold-key: #8a8a8a;
   right: -1px;
   top: -1px;
   width: 6px;
+}
+
+//
+// which days were left out, and why (#361), since a strip of months has no box
+// for them: 8px under its key, where the strip and the key are 10px apart
+//
+.model-day-left-out {
+  color: $gray-6;
+  font-size: 13px;
+  margin: -2px 0 0;
 }
 
 //
@@ -2989,6 +3047,26 @@ $day-fold-key: #8a8a8a;
   }
 }
 
+//
+// the checks of a model that predicts one hold (#361): one row, with no hold's
+// name before it, so each check's name and its count stand at the left of their
+// column, the first under the table's title
+//
+.model-checks-alone {
+  table-layout: fixed;
+
+  th,
+  td {
+    padding-left: 0;
+    padding-right: 8px;
+    text-align: left;
+  }
+
+  th:first-child {
+    width: 30%;
+  }
+}
+
 .model-stat-row-value {
   color: $gray-9;
   font-variant-numeric: tabular-nums;
@@ -3067,6 +3145,14 @@ $day-fold-key: #8a8a8a;
 
 .model-part-value {
   color: $gray-9;
+}
+
+//
+// whose figure a part is where the model doesn't predict it (#361): the
+// baseline's, in the muted gray, where the other parts say better or worse
+//
+.model-part-theirs {
+  color: $gray-6;
 }
 
 //
@@ -3595,6 +3681,17 @@ $day-fold-key: #8a8a8a;
   }
 
   //
+  // that a model only predicts one part (#361), as plain text across the card,
+  // over that part's line and ruled off from it as the parts are
+  //
+  .model-part-cell.model-part-cell-only {
+    align-self: auto;
+    display: block;
+    grid-column: auto;
+    max-width: none;
+  }
+
+  //
   // when its live version went live, and under it how many attempts did: 'Live
   // since Oct 23, nightly update' over '7 of 11 attempts went live'. As one line
   // they wrapped wherever the card ran out of room
@@ -3763,6 +3860,18 @@ $day-fold-key: #8a8a8a;
   .model-summary-boxes .stream-focus-figure-label {
     color: $gray-6;
     font-size: 12px;
+  }
+
+  //
+  // a score's name too long for its box on two lines of about one length (#361),
+  // 'Size of the' over 'move' and its icon, where it ran out of both its sides.
+  // The name may stand 4px from the box's rule, so a short one keeps its line on
+  // the narrowest phone
+  //
+  .model-summary-boxes .stream-focus-noted {
+    margin: 0 -6px;
+    text-wrap: balance;
+    white-space: normal;
   }
 
   .model-summary-boxes .stream-focus-figure-value {
