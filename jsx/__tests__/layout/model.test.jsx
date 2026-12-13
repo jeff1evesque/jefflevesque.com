@@ -2771,8 +2771,8 @@ describe('a format 13 listing: Model type under Filters, and the Option pairs li
     const PAIRS = 'Option pairs';
     const MOVES = 'Stock moves';
     const PAIR_MODELS = ['tables-pairs', 'tables-pairs-trained', 'tables-pairs-lstm'];
-    const TYPES = ['Graph neural network', 'Recurrent neural network', 'Linear regression', 'Formula'];
-    const COUNTED = ['Graph neural network8', 'Recurrent neural network1', 'Linear regression2', 'Formula1'];
+    const TYPES = ['GNN', 'RNN', 'Linear regression', 'Formula'];
+    const COUNTED = ['GNN8', 'RNN1', 'Linear regression2', 'Formula1'];
 
     //
     // how many nights a pairs model's record has with each of its listing's
@@ -2914,19 +2914,19 @@ describe('a format 13 listing: Model type under Filters, and the Option pairs li
             expect(setNames()).toEqual(['What it predicts', 'Status']);
         });
 
-        it('takes its rows from the listing\'s types, by their names and in their order, so a type it adds needs nothing more', async () => {
+        it('takes its rows from the listing\'s types, in their order and by their names but GNN and RNN (#368), so a type it adds needs nothing more', async () => {
             await thirteen('both', {}, (listing) => ({
                 ...listing,
                 types: [{ id: 'formula', name: 'Formula' }, { id: 'gnn', name: 'Graph network' }, { id: 'tree', name: 'Decision trees' }],
             }));
 
-            expect(typeRows()).toEqual(['Formula1', 'Graph network8', 'Decision trees0']);
+            expect(typeRows()).toEqual(['Formula1', 'GNN8', 'Decision trees0']);
         });
 
         it('hides the models of a type when its row is pressed, and shows them again when it is pressed again', async () => {
             await thirteen();
 
-            const row = within(typeSet()).getByRole('button', { name: 'Recurrent neural network 1' });
+            const row = within(typeSet()).getByRole('button', { name: 'RNN 1' });
 
             fireEvent.click(row);
 
@@ -2943,9 +2943,9 @@ describe('a format 13 listing: Model type under Filters, and the Option pairs li
             expect(count()).toBe('12');
         });
 
-        it('leaves tables-gnn-prices, tables-pairs, tables-pairs-trained and tables-pairs-lstm once Graph neural network is turned off', async () => {
+        it('leaves tables-gnn-prices, tables-pairs, tables-pairs-trained and tables-pairs-lstm once GNN is turned off', async () => {
             await thirteen();
-            filter('Graph neural network');
+            filter('GNN');
 
             expect(lists()).toEqual([MOVES, PAIRS]);
             expect(namesIn(MOVES)).toEqual(['tables-gnn-prices']);
@@ -2974,7 +2974,7 @@ describe('a format 13 listing: Model type under Filters, and the Option pairs li
 
             await thirteen('both', {}, (listing) => unnamed(untyped(listing)));
 
-            expect(typeRows()).toEqual(['Graph neural network6', 'Recurrent neural network1', 'Linear regression2', 'Formula1']);
+            expect(typeRows()).toEqual(['GNN6', 'RNN1', 'Linear regression2', 'Formula1']);
 
             TYPES.forEach(filter);
 
@@ -2995,12 +2995,107 @@ describe('a format 13 listing: Model type under Filters, and the Option pairs li
 
         it('changes the folded column\'s count of models, as it does the count beside the title: 9 of 12', async () => {
             await thirteen();
-            filter('Recurrent neural network');
+            filter('RNN');
             filter('Linear regression');
             fireEvent.click(within(filters()).getByRole('button', { name: 'Collapse the filters' }));
 
             expect(filters().querySelector('.model-filters-summary')).toHaveTextContent(/^9 of 12 models$/);
             expect(count()).toBe('9 of 12');
+        });
+    });
+
+    describe('a type badge on each row (#368)', () => {
+        //
+        // what each type's badge says: its row's name in the filters
+        //
+        const SAID = { gnn: 'GNN', rnn: 'RNN', linear: 'Linear regression', formula: 'Formula' };
+
+        const nameLine = (name) => rowOf(name).querySelector('.model-name-line');
+        const badgesOf = (name) => [...rowOf(name).querySelectorAll('.model-pill-type')];
+
+        it('puts each row\'s type right after its status, in the words of its row in the filters', async () => {
+            await thirteen();
+
+            const { models } = format13ListingOf();
+
+            expect(models).toHaveLength(12);
+            models.forEach((model) => {
+                const badges = badgesOf(model.name);
+
+                expect(badges.map((badge) => badge.textContent)).toEqual([SAID[model.type]]);
+                expect(badges[0].className).toBe('model-pill model-pill-type');
+                expect(badges[0].previousElementSibling).toBe(nameLine(model.name).querySelector('.model-pill:not(.model-pill-type)'));
+            });
+            expect(badgesOf('tables-pairs-lstm')[0]).toHaveTextContent(/^RNN$/);
+            expect(badgesOf('tables-gnn-prices')[0]).toHaveTextContent(/^Linear regression$/);
+        });
+
+        it('comes before the bell, and ends the line of a formula, which has no bell', async () => {
+            await thirteen();
+
+            expect([...nameLine('tables-gnn').children].map((part) => part.className)).toEqual([
+                'model-name',
+                'model-pill model-pill-live',
+                'model-pill model-pill-type',
+                'control-tray model-bell',
+            ]);
+            expect([...nameLine('tables-pairs').children].map((part) => part.className)).toEqual([
+                'model-name',
+                'model-pill model-pill-live',
+                'model-pill model-pill-type',
+            ]);
+        });
+
+        it('leaves the status pills as they were: the same pill, with its dot, before it', async () => {
+            await thirteen();
+
+            const status = nameLine('tables-gnn').querySelector('.model-pill-live');
+
+            expect(status).toHaveTextContent(/^Live$/);
+            expect(status.querySelector('.model-pill-dot')).not.toBeNull();
+            expect(badgesOf('tables-gnn')[0].querySelector('.model-pill-dot')).toBeNull();
+        });
+
+        it('is on a retired row and a row behind its baseline too', async () => {
+            const retired = changing('pt-gnn', (model) => ({ ...model, retired: '2026-12-01' }));
+            const down = changing('tables-options', (model) => ({ ...model, down: { since: '2026-12-10', days: 1, in_a_row: 5 } }));
+
+            await thirteen('both', {}, (listing) => down(retired(listing)));
+
+            expect(nameLine('pt-gnn').querySelector('.model-pill-retired')).not.toBeNull();
+            expect(badgesOf('pt-gnn').map((badge) => badge.textContent)).toEqual(['GNN']);
+            expect(nameLine('tables-options').querySelector('.model-pill-down')).not.toBeNull();
+            expect(badgesOf('tables-options').map((badge) => badge.textContent)).toEqual(['GNN']);
+        });
+
+        it('says the listing\'s name for a type it adds', async () => {
+            await thirteen('both', {}, (listing) => changing('tables-minutes', (model) => ({ ...model, type: 'tree' }))({
+                ...listing,
+                types: listing.types.concat([{ id: 'tree', name: 'Decision trees' }]),
+            }));
+
+            expect(badgesOf('tables-minutes').map((badge) => badge.textContent)).toEqual(['Decision trees']);
+        });
+
+        it('isn\'t on a row whose model has no type, or one the listing\'s types don\'t name', async () => {
+            const untyped = changing('tables-housing', (model) => without(model, 'type'));
+            const unnamed = changing('tables-minutes', (model) => ({ ...model, type: 'transformer' }));
+
+            await thirteen('both', {}, (listing) => unnamed(untyped(listing)));
+
+            expect(badgesOf('tables-housing')).toEqual([]);
+            expect(badgesOf('tables-minutes')).toEqual([]);
+            expect(badgesOf('tables-gnn').map((badge) => badge.textContent)).toEqual(['GNN']);
+        });
+
+        it.each([
+            ['at format 12', (listing) => format12Of(listing)],
+            ['before format 13, even where the listing names types', (listing) => ({ ...listing, format_version: 12 })],
+        ])('isn\'t on any row %s', async (which, change) => {
+            await stored(change(format13ListingOf()), recordsOf());
+
+            expect(document.querySelectorAll('.model-row').length).toBeGreaterThan(0);
+            expect(document.querySelectorAll('.model-pill-type')).toHaveLength(0);
         });
     });
 
@@ -3204,6 +3299,15 @@ describe('a format 13 listing: Model type under Filters, and the Option pairs li
             .replace(/recharts\d+-clip/g, 'recharts-clip'));
 
         //
+        // a list's markup with its rows' type badges taken out, which a format 12
+        // listing has none of (#368), and the badges each list's rows have
+        //
+        const BADGE = /<span class="model-pill model-pill-type">[^<]*<\/span>/g;
+        const unbadged = (html) => html.replace(BADGE, '');
+        const badgesIn = () => OTHERS.map((name) => [...group(name).querySelectorAll('.model-row')]
+            .map((row) => [...row.querySelectorAll('.model-pill-type')].map((badge) => badge.textContent).join(',')));
+
+        //
         // the pairs models' records end on Thu Jan 14, 2027, the newest night the
         // other records have, tables-gnn-prices': a pairs night is in its record
         // only once its 20-day result is, 21 trading days on, so it never runs
@@ -3220,16 +3324,20 @@ describe('a format 13 listing: Model type under Filters, and the Option pairs li
                 scores: { 'next-5-minutes': 'auc_up', 'next-day-move': 'top10_gain', 'option-picks': 'top10_wins' },
                 holds: { 'next-5-minutes': '15m', 'next-day-move': 5, 'home-values': '3m' },
             }],
-        ])('looks as it does with a format 12 listing, %s', async (which, results, nights, props) => {
+        ])('looks as it does with a format 12 listing, but for a type badge on each row, %s', async (which, results, nights, props) => {
             const listing = format13ListingOf(results);
             const records = recordsOf(results, nights);
             const first = await stored(listing, records, props);
             const before = drawn();
+            const badges = badgesIn();
 
             first.unmount();
             await stored(format12Of(listing), records, props);
 
-            expect(drawn()).toEqual(before);
+            expect(badges.flat().length).toBeGreaterThan(0);
+            badges.flat().forEach((badge) => expect(['GNN', 'Linear regression']).toContain(badge));
+            expect(document.querySelectorAll('.model-pill-type')).toHaveLength(0);
+            expect(drawn()).toEqual(before.map(unbadged));
         });
     });
 });
