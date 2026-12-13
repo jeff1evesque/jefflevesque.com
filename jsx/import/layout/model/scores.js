@@ -639,6 +639,49 @@ export function formulaOf(model, models) {
     return models.find((each) => Boolean(each) && each.task === model.task && isFormula(each)) || null;
 }
 
+//
+// the format whose listing first says what type of model each one is (#365)
+//
+const TYPES_FORMAT = 13;
+
+/**
+ * the types of model a listing names (#365): its `types`, each { id, name }, in
+ * its order, from format 13 on -- the worker drops one without an id and a name
+ * -- and none before then, where it names none, or for no listing at all.
+ */
+export function typesOf(listing) {
+    return Boolean(listing) && listing.format_version >= TYPES_FORMAT && Array.isArray(listing.types)
+        ? listing.types
+        : [];
+}
+
+//
+// the types the pages name in short (#368), as the listing's three words each
+// wrapped in the filters' column
+//
+const TYPE_SHORT = { gnn: 'GNN', rnn: 'RNN' };
+
+/**
+ * what the pages call a type of model (#368), in the filters and on its models'
+ * badges: GNN and RNN for the two they name in short, and the listing's own name
+ * for any other, Linear regression and Formula among them, so a new type needs no
+ * change here.
+ */
+export function typeName(type) {
+    return Object.prototype.hasOwnProperty.call(TYPE_SHORT, type.id) ? TYPE_SHORT[type.id] : type.name;
+}
+
+/**
+ * the name of a model's type, for its badge (#368), from `listing`'s types: null
+ * for a model with no type, or one the listing's types don't name, and before
+ * format 13, as for no model or no listing yet.
+ */
+export function modelTypeName(model, listing) {
+    const type = model ? typesOf(listing).find((each) => each.id === model.type) : null;
+
+    return type ? typeName(type) : null;
+}
+
 /**
  * whether a value is a hold the pages know: 1, 5 or 20 days, Combined, a
  * home-values model's 1, 3 or 12 months, '3m' (#350), 5, 15 or 30 minutes,
