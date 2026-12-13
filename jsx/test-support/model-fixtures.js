@@ -298,6 +298,20 @@ export function ptGnnHistory() {
     ];
 }
 
+//
+// how many of `days` have each score, as the worker counts the days each of its
+// averages takes in (#363)
+//
+function countsOf(days, field) {
+    const counts = {};
+
+    Object.keys(days[days.length - 1][field]).forEach((key) => {
+        counts[key] = days.filter((row) => row[field][key] !== null).length;
+    });
+
+    return counts;
+}
+
 /**
  * a track record, its averages worked out as the worker works them: each day
  * over the rows so far, up to 20. `loss(at)` is each day's loss, and
@@ -325,9 +339,10 @@ export function trackOf(count = 5, from = '2026-09-01', loss = (at) => 1.6 + (at
             return average;
         };
 
-        row.days = recent.length;
         row.average = mean('score');
+        row.average_counts = countsOf(recent, 'score');
         row.baseline_average = mean('baseline');
+        row.baseline_average_counts = countsOf(recent, 'baseline');
     });
 
     return rows;
@@ -335,18 +350,21 @@ export function trackOf(count = 5, from = '2026-09-01', loss = (at) => 1.6 + (at
 
 /**
  * a track record without loss's three parts (#265), as the worker reads one:
- * each part null on every day, in its scores and in its averages, and the rest
- * as trackOf has it.
+ * each part null on every day, in its scores and in its averages, over no days,
+ * and the rest as trackOf has it.
  */
 export function olderTrackOf(count = 5) {
     const without = (scores) => ({ ...scores, ...NO_PARTS });
+    const uncounted = (counts) => ({ ...counts, ...Object.fromEntries(Object.keys(NO_PARTS).map((part) => [part, 0])) });
 
     return trackOf(count).map((row) => ({
         ...row,
         score: without(row.score),
         baseline: without(row.baseline),
         average: without(row.average),
+        average_counts: uncounted(row.average_counts),
         baseline_average: without(row.baseline_average),
+        baseline_average_counts: uncounted(row.baseline_average_counts),
     }));
 }
 
@@ -481,17 +499,17 @@ function meanOf(recent, field) {
 /**
  * a track record's averages, worked out as the worker works them: each day's
  * over the last 20 rows, and from #300 each hold's columns, those ending in
- * `ends`, over the hold's own latest 20 days that have its result, with
- * `hold_days` saying how many each takes in.
+ * `ends`, over the hold's own latest 20 days that have its result, each with how
+ * many days it takes in (#363).
  */
 function withAverages(rows, ends) {
     rows.forEach((row, at) => {
         const recent = rows.slice(Math.max(0, at - 19), at + 1);
 
-        row.days = recent.length;
         row.average = meanOf(recent, 'score');
+        row.average_counts = countsOf(recent, 'score');
         row.baseline_average = meanOf(recent, 'baseline');
-        row.hold_days = {};
+        row.baseline_average_counts = countsOf(recent, 'baseline');
 
         ends.forEach((end) => {
             const has = (each) => Object.keys(each.score).some((name) => name.endsWith(end) && each.score[name] !== null);
@@ -502,10 +520,9 @@ function withAverages(rows, ends) {
                     const values = scored.map((each) => each[from][name]).filter((value) => value !== null);
 
                     row[field][name] = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+                    row[`${field}_counts`][name] = values.length;
                 });
             });
-
-            row.hold_days[end.slice(1)] = scored.length;
         });
     });
 
@@ -542,13 +559,16 @@ export function optionsTrackOf(count = 30, from = '2026-09-01', loss = (at) => 0
  */
 export function withTop10(rows, gain = 0.0012) {
     const top = (scores, value, wins) => ({ ...scores, top10_gain: value, top10_wins: wins });
+    const counted = (counts) => ({ ...counts, top10_gain: counts.loss, top10_wins: counts.loss });
 
     return rows.map((row) => ({
         ...row,
         score: top(row.score, gain, 5.5),
         baseline: top(row.baseline, 0.0003, 5.1),
         average: top(row.average, gain, 5.5),
+        average_counts: counted(row.average_counts),
         baseline_average: top(row.baseline_average, 0.0003, 5.1),
+        baseline_average_counts: counted(row.baseline_average_counts),
     }));
 }
 
@@ -590,22 +610,35 @@ function heldScoresAt(loss, held, baseline = false) {
     return scores;
 }
 
+//
+// a day's scores without the top 10's, on any hold, as a day scored before they
+// were added has them
+//
+function withoutTop(scores) {
+    return Object.fromEntries(Object.entries(scores).map(([name, value]) => [name, name.startsWith('top10_') ? null : value]));
+}
+
 /**
  * a format 5 stock model's track record (#300), its averages worked out as the
  * worker works them: the plain columns over the last 20 rows, and each hold's
- * over its own latest 20 days that have its result, with `hold_days` saying how
- * many. Every day's 1-day hold is in; the 5-day hold's for all but the newest
- * `notIn` days; and the 20-day hold's, and Combined with it, for the oldest
- * `twenty` -- none, unless a case says so. `loss(at)` is each day's 1-day loss.
+ * over its own latest 20 days that have its result. Every day's 1-day hold is
+ * in; the 5-day hold's for all but the newest `notIn` days; and the 20-day
+ * hold's, and Combined with it, for the oldest `twenty` -- none, unless a case
+ * says so. `loss(at)` is each day's 1-day loss.
+ *
+ * A live record's 5-day results and its top 10's both start after its first day
+ * (#363): `five` is the first day with a 5-day result, counted from 0, and `top`
+ * the first with a top 10's.
  */
-export function heldTrackOf(count = 30, { notIn = 5, twenty = 0, from = '2026-09-01', loss = (at) => 1.6 + (at % 3) * 0.01 } = {}) {
+export function heldTrackOf(count = 30, { notIn = 5, twenty = 0, five = 0, top = 0, from = '2026-09-01', loss = (at) => 1.6 + (at % 3) * 0.01 } = {}) {
     const rows = weekdays(count, from).map((day, at) => {
-        const held = { '1d': true, '5d': at < count - notIn, '20d': at < twenty };
+        const held = { '1d': true, '5d': at >= five && at < count - notIn, '20d': at < twenty };
+        const had = at < top ? withoutTop : (scores) => scores;
 
         return {
             day: day,
-            score: heldScoresAt(loss(at), held),
-            baseline: heldScoresAt(BASELINE.loss, held, true),
+            score: had(heldScoresAt(loss(at), held)),
+            baseline: had(heldScoresAt(BASELINE.loss, held, true)),
             down_days: null,
             down_in_a_row: null,
             down_hold: null,
@@ -625,9 +658,10 @@ export function heldTrackOf(count = 30, { notIn = 5, twenty = 0, from = '2026-09
  */
 export function holdsFrom(rows, keys = STOCK_SCORES) {
     const newest = rows[rows.length - 1];
+    const held = Object.keys(newest.score).filter((name) => name.startsWith('loss_')).map((name) => name.slice('loss_'.length));
     const holds = {};
 
-    Object.keys(newest.hold_days).forEach((key) => {
+    held.forEach((key) => {
         const days = rows.filter((row) => Object.keys(row.score).some((name) => name.endsWith(`_${key}`) && row.score[name] !== null)).length;
         const set = (field) => {
             const scores = { ...NO_PARTS };
@@ -934,22 +968,24 @@ function historyRowsOf(cells) {
 // a record's averages as the worker works them out (#350): each of `sets`'
 // over the latest `window` rows -- the model's own as `average`, the rest as
 // `<set>_average` -- and each hold's columns, those ending in one of `ends`,
-// over the hold's own latest `window` rows that have its result, with
-// `hold_days` saying how many each hold's take in
+// over the hold's own latest `window` rows that have its result. Beside the
+// model's averages and the baseline's are how many rows each takes in (#363),
+// `average_counts` and `baseline_average_counts`, and none beside the rest's
 //
 function averagedOver(rows, window, sets, ends) {
     const named = (set) => (set === 'score' ? 'average' : `${set}_average`);
+    const counted = sets.filter((set) => ['score', 'baseline'].includes(set));
 
     rows.forEach((row, at) => {
         const recent = rows.slice(Math.max(0, at - window + 1), at + 1);
-
-        row.days = recent.length;
 
         sets.forEach((set) => {
             row[named(set)] = meanOf(recent, set);
         });
 
-        row.hold_days = {};
+        counted.forEach((set) => {
+            row[`${named(set)}_counts`] = countsOf(recent, set);
+        });
 
         ends.forEach((end) => {
             const has = (each) => Object.keys(each.score).some((name) => name.endsWith(end) && each.score[name] !== null);
@@ -962,10 +998,12 @@ function averagedOver(rows, window, sets, ends) {
                     const values = scored.map((each) => each[set][name]).filter((value) => value !== null);
 
                     average[name] = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+
+                    if (counted.includes(set)) {
+                        row[`${named(set)}_counts`][name] = values.length;
+                    }
                 });
             });
-
-            row.hold_days[end.slice(1)] = scored.length;
         });
     });
 
