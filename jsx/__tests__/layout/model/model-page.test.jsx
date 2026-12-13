@@ -56,6 +56,7 @@ import ModelPageRoute, {
     CardRows,
     Checks,
     ChecksTable,
+    FORMULA_DOWN_LINE,
     FORMULA_NOTE,
     HowItWorks,
     IN_CHARGE,
@@ -5406,6 +5407,25 @@ describe('the option pairs models\' pages (#365)', () => {
     });
 
     describe('tables-pairs, the formula', () => {
+        //
+        // a formula never gets a new version, so taken down it waits on its next
+        // go-live check, as its pairs page says, and never on a new version
+        //
+        it('says, taken down, that nothing predicts until it passes a go-live check again, in its card and in a phone\'s line', async () => {
+            const listing = format13ListingOf('both');
+            const formula = listing.models.find((each) => each.name === FORMULA);
+
+            formula.down = { since: '2027-01-20', reason: 'worse', days: 1, in_a_row: 5, hold: 20 };
+            pairs({ listing: listing });
+            await open(FORMULA);
+
+            expect(FORMULA_DOWN_LINE).toBe('Nothing predicts until it passes a go-live check again.');
+            expect(document.querySelector('.model-pill').textContent).toBe('Behind baseline');
+            expect(textsOf('.model-stat-head > *', cardOf('Live version'))).toContain(FORMULA_DOWN_LINE);
+            expect(document.querySelector('.model-down-line').textContent).toMatch(/ Nothing predicts until it passes a go-live check again\.$/);
+            expect(document.querySelector('.model-page')).not.toHaveTextContent(/new version beats the baseline/);
+        });
+
         it('has no bell, no attempts chart and no card against anything, and asks for its own two reports alone', async () => {
             pairs();
             await open(FORMULA);
