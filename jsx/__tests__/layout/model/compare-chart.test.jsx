@@ -20,11 +20,15 @@ import {
     heldModelOf,
     heldTrackOf,
     listingOf,
+    minutesListingOf,
+    minutesTrackOf,
     optionsListingOf,
     optionsTrackOf,
     ownBaselines,
     phoneScreen,
     pointAt,
+    pricesListingOf,
+    pricesRecordsOf,
     tapAt,
     trackOf,
     wideScreen,
@@ -505,5 +509,93 @@ describe('models on their lists\' holds, from format 5 on (#300)', () => {
         onHolds({ 'tables-gnn': 1, 'pt-gnn': 1 });
 
         expect(screen.getByRole('list', { name: 'Legend' })).not.toHaveTextContent('hold');
+    });
+});
+
+describe('tables-gnn-prices compared on Loss, on its 1-day hold (#361)', () => {
+    //
+    // tables-gnn-prices beside tables-gnn, as their list hands them on Loss with
+    // the 1-day hold, once it has `count` scored days
+    //
+    function besideGnn(count) {
+        const { models, tasks } = pricesListingOf(count);
+        const named = (name) => models.find((model) => model.name === name);
+
+        return draw({
+            picks: [{ model: named('tables-gnn-prices'), slot: 0, hold: 1 }, { model: named('tables-gnn'), slot: 1, hold: 1 }],
+            records: pricesRecordsOf(count),
+            task: tasks[0],
+        });
+    }
+
+    const rowsOf = (container) => [...container.querySelectorAll('.model-tip-row')].map((row) => row.textContent);
+
+    it('draws it beside another Stock moves model, each with its own baseline, naming no hold', () => {
+        const { container } = besideGnn(23);
+
+        expect(screen.getByRole('heading', { name: 'Comparing tables-gnn-prices and tables-gnn' })).toBeInTheDocument();
+        expect(container.querySelectorAll('.recharts-line-curve')).toHaveLength(4);
+        expect(screen.getByRole('list', { name: 'Legend' })).not.toHaveTextContent('hold');
+        expect(container.querySelector('.model-readout')).not.toHaveTextContent('not in yet');
+        expect(rowsOf(container)).toEqual([
+            'tables-gnn-prices1.647',
+            'tables-gnn1.651',
+            'tables-gnn-prices’s baseline1.650',
+            'tables-gnn’s baseline1.650',
+        ]);
+    });
+
+    it('counts its days so far while it has fewer than 20', () => {
+        expect(rowsOf(besideGnn(3).container).slice(0, 2)).toEqual(expect.arrayContaining([expect.stringMatching(/^tables-gnn-prices \(3 days\)/)]));
+    });
+
+    it('says it had not started on a day before its first', () => {
+        const { container } = besideGnn(23);
+
+        pointAt(container.querySelector('.recharts-wrapper'), 120);
+
+        expect(container.querySelector('.model-tip-foot')).toHaveTextContent('tables-gnn-prices: not started yet');
+    });
+});
+
+describe('tables-minutes on each of its holds (#361)', () => {
+    //
+    // tables-minutes beside tables-gnn on the top 10's gain, the one way their
+    // tasks meet, to tables-minutes' last day
+    //
+    function onMinutes(hold) {
+        const { models: [minutes], tasks: [minutesTask] } = minutesListingOf();
+        const { models: [tablesGnn], tasks: [stocks] } = pricesListingOf(0);
+
+        return draw({
+            picks: [{ model: minutes, slot: 0, hold: hold }, { model: tablesGnn, slot: 1, hold: 1 }],
+            records: {
+                'tables-minutes': minutesTrackOf(),
+                'tables-gnn': pricesRecordsOf(0)['tables-gnn'].filter((row) => row.day <= '2026-12-07'),
+            },
+            score: 'top10_gain',
+            task: minutesTask,
+            tasks: [minutesTask, stocks],
+            onScore: jest.fn(),
+        });
+    }
+
+    it.each([
+        ['5m', 'tables-minutes'],
+        ['15m', 'tables-minutes, 15-minute hold'],
+        ['30m', 'tables-minutes, 30-minute hold'],
+    ])('draws it on %s, counting its days so far, and names the hold unless it is the 5-minute one', (hold, named) => {
+        const { container } = onMinutes(hold);
+        const legend = [...screen.getByRole('list', { name: 'Legend' }).querySelectorAll('li')].map((item) => item.textContent);
+        const rows = [...container.querySelectorAll('.model-tip-row')].map((row) => row.textContent);
+
+        expect(legend[0]).toBe(named);
+        expect(container.querySelector('.model-tip-title')).toHaveTextContent('Mon, Dec 7, 2026');
+        expect(rows).toEqual([
+            'tables-gnn0.12%',
+            'tables-minutes (17 days)−0.21%',
+            'tables-gnn’s baseline0.12%',
+            'tables-minutes’s baseline−0.15%',
+        ]);
     });
 });
