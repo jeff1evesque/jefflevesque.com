@@ -28,7 +28,7 @@ jest.mock('../../import/general/account-api.js', () => ({
     listSubscriptions: jest.fn(),
 }));
 
-import React from 'react';
+import React, { useReducer } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -39,6 +39,8 @@ import { loadListing, loadReport } from '../../import/layout/model/source.js';
 import { listSubscriptions } from '../../import/general/account-api.js';
 import { COMPARE_COLORS, SCORES, formatScore, noteOf, recentDays } from '../../import/layout/model/scores.js';
 import { readLayout, writeLayout } from '../../import/general/layout-preference.js';
+import { setModelListHold, setModelScore } from '../../import/redux/action/model.jsx';
+import modelReducer from '../../import/redux/reducer/model.jsx';
 import {
     OPTIONS_TASK,
     behindOf,
@@ -65,6 +67,12 @@ import {
     ratesModelOf,
     ratesTrackOf,
     twinTrackOf,
+} from '../../test-support/model-fixtures.js';
+import {
+    minutesListingOf,
+    minutesTrackOf,
+    pricesListingOf,
+    pricesRecordsOf,
 } from '../../test-support/model-fixtures.js';
 
 function deferred() {
@@ -2057,5 +2065,666 @@ describe('a format 12 listing: the rates models and Home values (#350)', () => {
         expect(buttons('Option picks', 'Hold').map((button) => button.textContent)).toEqual(['1 day', '5 days', '20 days']);
         expect(rowOf('tables-gnn').querySelector('.model-trend-span')).toHaveTextContent(trendSpan(recentDays({ a: heldTrackOf(30) }), 20));
         expect(document.querySelector('.model-list-wide, .model-newest, .model-credit, .model-guesses, .recharts-line-dot')).toBeNull();
+    });
+});
+
+describe('only what each model predicts (#361)', () => {
+    //
+    // the page over the store it has in the app: what a picker hands up comes back
+    // as its list's score or hold, as redux/container/model.jsx has it
+    //
+    function Stored({ scores = {}, holds = {} }) {
+        const [kept, dispatch] = useReducer(modelReducer, { scores: scores, holds: holds });
+
+        return (
+            <ModelLayout
+                scores={kept.scores}
+                holds={kept.holds}
+                onScore={(task, score) => dispatch(setModelScore(task, score))}
+                onHold={(task, hold) => dispatch(setModelListHold(task, hold))}
+            />
+        );
+    }
+
+    async function stored(listing, records, props = {}) {
+        answer(listing, (name) => records[name]);
+
+        let view;
+
+        await act(async () => {
+            view = render(
+                <MemoryRouter>
+                    <Stored {...props} />
+                </MemoryRouter>
+            );
+        });
+
+        return view;
+    }
+
+    //
+    // the Stock moves list, with tables-gnn-prices once it has `count` scored days
+    //
+    const moves = (count = 23, props = {}, change = (listing) => listing) => stored(change(pricesListingOf(count)), pricesRecordsOf(count), props);
+
+    //
+    // a list of each kind, in the order the listing's ids sort them: Home values,
+    // 5-minute moves, Stock moves with tables-gnn-prices in it, and Option picks
+    //
+    function everyKind(props = {}) {
+        const twelve = format12ListingOf();
+        const minutes = minutesListingOf();
+        const [housing, ...rest] = twelve.tasks;
+
+        return stored(
+            {
+                ...twelve,
+                tasks: [housing, ...minutes.tasks, ...rest],
+                models: minutes.models.concat(pricesListingOf().models, twelve.models.filter((model) => model.task !== 'next-day-move')),
+            },
+            {
+                ...pricesRecordsOf(),
+                'tables-minutes': minutesTrackOf(),
+                'pt-options': optionsTrackOf(30),
+                'tables-options': twinTrackOf({ name: 'tables-options-rates' }),
+                'tables-options-rates': ratesTrackOf({ name: 'tables-options-rates' }),
+                'tables-housing': housingTrackOf(),
+            },
+            props,
+        );
+    }
+
+    const PRICES = 'tables-gnn-prices';
+    const MOVES = 'Stock moves';
+    const MINUTES = '5-minute moves';
+    const picker = (name, which) => within(within(group(name)).getByRole('group', { name: which }));
+    const buttons = (name, which) => picker(name, which).getAllByRole('button');
+    const offered = (name, which) => buttons(name, which).map((button) => button.textContent);
+    const offIn = (name, which) => buttons(name, which).filter((button) => button.disabled).map((button) => button.textContent);
+    const pressedIn = (name, which) => buttons(name, which).filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent);
+    const press = (name, which, label) => fireEvent.click(picker(name, which).getByRole('button', { name: label }));
+    const rowOf = (name) => screen.getByRole('link', { name: name }).closest('.model-row');
+    const countOf = (name) => group(name).querySelector('.model-group-count').textContent;
+    const holdLine = (name) => group(name).querySelector('.model-hold-line').textContent;
+    const filter = (name) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name} \\d+$`) }));
+
+    const OTHER_SCORES = ['Up/down AUC', 'Beat-the-average AUC', 'Up/down accuracy', 'Top 10 gain', 'Top 10 wins'];
+
+    describe('tables-gnn-prices, listed only where it has a score', () => {
+        it('is listed on Loss with the 1-day hold, by its score, and its list counts all four', async () => {
+            await moves();
+
+            expect(pressedIn(MOVES, 'Score')).toEqual(['Loss']);
+            expect(pressedIn(MOVES, 'Hold')).toEqual(['1 day']);
+            expect(namesIn(MOVES)).toEqual([PRICES, 'tables-gnn', 'pt-gnn', 'tables-gnn-rates']);
+            expect(countOf(MOVES)).toBe('4 models');
+        });
+
+        it('shows the one part of loss it predicts, and a sentence in place of the other two', async () => {
+            await moves();
+
+            const partsOf = (name) => [...rowOf(name).querySelectorAll('.model-part-cell-name')].map((part) => part.textContent);
+
+            expect(partsOf(PRICES)).toEqual(['Size of the move']);
+            expect(rowOf(PRICES).querySelector('.model-part-cell-only'))
+                .toHaveTextContent(/^Only predicts the size of the move\. The loss’s other two parts are the baseline’s\.$/);
+            expect(partsOf('tables-gnn')).toEqual(['Up or down', 'Beats the average stock', 'Size of the move']);
+        });
+
+        it.each([23, 0])('is left out on every other score, whose list says 3 of 4 models, and is back on Loss, with %i scored days', async (count) => {
+            await moves(count);
+
+            OTHER_SCORES.forEach((score) => {
+                press(MOVES, 'Score', score);
+
+                expect(pressedIn(MOVES, 'Score')).toEqual([score]);
+                expect(namesIn(MOVES).sort()).toEqual(['pt-gnn', 'tables-gnn', 'tables-gnn-rates']);
+                expect(countOf(MOVES)).toBe('3 of 4 models');
+            });
+
+            press(MOVES, 'Score', 'Loss');
+
+            expect(namesIn(MOVES)).toContain(PRICES);
+            expect(countOf(MOVES)).toBe('4 models');
+        });
+
+        it.each([23, 0])('is left out on every other hold, Loss or not, and is back on 1 day, with %i scored days', async (count) => {
+            await moves(count);
+
+            ['5 days', '20 days', 'Combined'].forEach((hold) => {
+                press(MOVES, 'Hold', hold);
+
+                expect(pressedIn(MOVES, 'Hold')).toEqual([hold]);
+                expect(pressedIn(MOVES, 'Score')).toEqual(['Loss']);
+                expect(namesIn(MOVES).sort()).toEqual(['pt-gnn', 'tables-gnn', 'tables-gnn-rates']);
+                expect(countOf(MOVES)).toBe('3 of 4 models');
+            });
+
+            press(MOVES, 'Hold', '1 day');
+
+            expect(namesIn(MOVES)).toContain(PRICES);
+            expect(countOf(MOVES)).toBe('4 models');
+        });
+
+        it('is listed before its first scored day, New, and after the models with a score', async () => {
+            await moves(0);
+
+            expect(namesIn(MOVES)).toEqual(['tables-gnn', 'pt-gnn', 'tables-gnn-rates', PRICES]);
+            expect(rowOf(PRICES).querySelector('.model-pill')).toHaveTextContent(/^New$/);
+        });
+
+        it('takes nothing from its list\'s pickers, and adds nothing to them', async () => {
+            await moves();
+
+            expect(offered(MOVES, 'Score')).toEqual(['Loss', ...OTHER_SCORES]);
+            expect(offered(MOVES, 'Hold')).toEqual(['1 day', '5 days', '20 days', 'Combined']);
+            expect(offIn(MOVES, 'Hold')).toEqual([]);
+        });
+
+        it('leaves its list on Loss whatever score its own page keeps, which no list offers', async () => {
+            await moves(23, { scores: { [PRICES]: 'move_pinball', 'next-day-move': 'move_pinball' } });
+
+            expect(pressedIn(MOVES, 'Score')).toEqual(['Loss']);
+            expect(namesIn(MOVES)).toContain(PRICES);
+        });
+
+        it('says how many of the models the filters leave are listed, and counts them alone where none is left out', async () => {
+            await moves(23, {}, (listing) => ({
+                ...listing,
+                models: listing.models.map((model) => (model.name === 'pt-gnn' ? { ...model, retired: '2027-01-08' } : model)),
+            }));
+
+            press(MOVES, 'Score', 'Up/down AUC');
+            filter('Retired');
+
+            expect(namesIn(MOVES)).toEqual(['tables-gnn', 'tables-gnn-rates']);
+            expect(countOf(MOVES)).toBe('2 of 3 models');
+
+            press(MOVES, 'Score', 'Loss');
+
+            expect(countOf(MOVES)).toBe('3 models');
+            expect(document.querySelector('.model-count')).toHaveTextContent(/^3 of 4$/);
+        });
+
+        it('counts no model left out where the filters already hide it', async () => {
+            await moves(3);
+
+            press(MOVES, 'Score', 'Up/down AUC');
+            filter('New');
+
+            expect(countOf(MOVES)).toBe('3 models');
+        });
+
+        it('keeps its list\'s pickers, and says why there is no row, where the filters leave the list no other model', async () => {
+            await moves(3);
+
+            filter('Live');
+
+            expect(namesIn(MOVES)).toEqual([PRICES]);
+            expect(countOf(MOVES)).toBe('1 model');
+
+            press(MOVES, 'Score', 'Up/down AUC');
+
+            expect(screen.queryByRole('list', { name: `${MOVES} models` })).toBeNull();
+            expect(group(MOVES).querySelector('.model-list')).toBeNull();
+            expect(countOf(MOVES)).toBe('0 of 1 model');
+            expect(within(group(MOVES)).getByText('No model here has this score on this hold.')).toHaveClass('model-status');
+            expect(screen.queryByText('No model matches these filters.')).toBeNull();
+
+            press(MOVES, 'Score', 'Loss');
+
+            expect(namesIn(MOVES)).toEqual([PRICES]);
+            expect(within(group(MOVES)).queryByText('No model here has this score on this hold.')).toBeNull();
+        });
+
+        it('keeps the count of a list folded away, as it is listed', async () => {
+            await moves();
+
+            press(MOVES, 'Score', 'Top 10 gain');
+            fireEvent.click(within(group(MOVES)).getByRole('button', { name: MOVES }));
+
+            expect(screen.queryByRole('list', { name: `${MOVES} models` })).toBeNull();
+            expect(countOf(MOVES)).toBe('3 of 4 models');
+        });
+
+        it('leaves a hold on its way grayed out, as tables-gnn\'s 20-day hold is until its first result, and offers one it will never have', async () => {
+            const none = { days: 0, score: null, baseline: null };
+
+            await moves(3, {}, (listing) => ({
+                ...listing,
+                models: listing.models.map((model) => ({ ...model, holds: { ...model.holds, '20d': none, combined: none } })),
+            }));
+
+            expect(offered(MOVES, 'Hold')).toEqual(['1 day', '5 days', '20 days', 'Combined']);
+            expect(offIn(MOVES, 'Hold')).toEqual(['20 days', 'Combined']);
+            expect(group(MOVES).querySelector('.model-holds > .model-control-label')).toHaveAccessibleDescription(
+                'How long each stock is held before it’s sold. A hold is grayed out until its first results come in. Combined is the average of the three.',
+            );
+        });
+    });
+
+    describe('tables-gnn-prices ticked', () => {
+        //
+        // each box ticked, or unticked, as a reader would: only one that is not
+        // disabled, as fireEvent clicks either
+        //
+        const tick = (...names) => names.forEach((name) => {
+            expect(box(name)).toBeEnabled();
+            fireEvent.click(box(name));
+        });
+
+        const compared = () => screen.queryByRole('heading', { name: /^Comparing / });
+        const chart = () => screen.getByRole('region', { name: 'Comparison' }).querySelector('.model-chart').getAttribute('aria-label');
+        const strokes = () => [...new Set([...document.querySelectorAll('.model-compare .recharts-line-curve')].map((line) => line.getAttribute('stroke')))].sort();
+        const hint = () => document.querySelector('.model-lead > .model-hint');
+        const whyNot = async (name) => {
+            await userEvent.hover(box(name).parentElement);
+
+            return (await screen.findByRole('tooltip')).textContent;
+        };
+
+        it.each([
+            ['a score it doesn\'t have', 'Score', 'Up/down AUC', 'Loss'],
+            ['a hold it doesn\'t have', 'Hold', '5 days', '1 day'],
+        ])('stays ticked while its list is on %s, and the comparison leaves it out until the list is back', async (which, name, away, back) => {
+            await moves();
+            tick('tables-gnn', PRICES, 'pt-gnn');
+
+            expect(compared()).toHaveTextContent('Comparing tables-gnn, tables-gnn-prices and pt-gnn');
+
+            press(MOVES, name, away);
+
+            expect(screen.queryByRole('checkbox', { name: `Compare ${PRICES}` })).toBeNull();
+            expect(compared()).toHaveTextContent(/^Comparing tables-gnn and pt-gnn$/);
+            expect(strokes()).toEqual([COMPARE_COLORS[0], COMPARE_COLORS[2]].sort());
+            expect(window.location.search).toBe('?compare=tables-gnn,tables-gnn-prices,pt-gnn');
+
+            press(MOVES, name, back);
+
+            expect(box(PRICES)).toBeChecked();
+            expect(rowOf(PRICES).querySelector('.model-swatch')).toHaveStyle({ backgroundColor: COMPARE_COLORS[1] });
+            expect(compared()).toHaveTextContent('Comparing tables-gnn, tables-gnn-prices and pt-gnn');
+            expect(strokes()).toEqual(COMPARE_COLORS.slice().sort());
+        });
+
+        it.each([
+            ['Score', 'Top 10 wins', 'Loss'],
+            ['Hold', 'Combined', '1 day'],
+        ])('gives way to the hint where that leaves one model, and the comparison is back with it: %s', async (name, away, back) => {
+            await moves();
+            tick(PRICES, 'tables-gnn');
+            press(MOVES, name, away);
+
+            expect(compared()).toBeNull();
+            expect(box('tables-gnn')).toBeChecked();
+            expect(hint()).toHaveTextContent(/^Tick one more Stock moves model to compare it with tables-gnn\.$/);
+
+            press(MOVES, name, back);
+
+            expect(compared()).toHaveTextContent(/^Comparing tables-gnn-prices and tables-gnn$/);
+            expect(chart()).toMatch(/^Loss, 20-day averages of tables-gnn-prices and tables-gnn,/);
+            expect(hint()).toBeNull();
+        });
+
+        it('counts toward the three while it is left out, so one model more can be ticked, and then none', async () => {
+            await moves();
+            tick(PRICES, 'tables-gnn');
+            press(MOVES, 'Score', 'Up/down accuracy');
+
+            expect(box('pt-gnn')).toBeEnabled();
+
+            tick('pt-gnn');
+
+            expect(compared()).toHaveTextContent(/^Comparing tables-gnn and pt-gnn$/);
+            expect(chart()).toMatch(/^Up\/down accuracy, /);
+            expect(box('tables-gnn-rates')).toBeDisabled();
+            expect(await whyNot('tables-gnn-rates')).toBe('Up to three at once, so the colors stay easy to tell apart');
+        });
+
+        it('says how many more can be ticked, at each step, with it left out and then back', async () => {
+            await moves();
+            tick(PRICES);
+
+            expect(hint()).toHaveTextContent(/^Tick one or two more Stock moves models to compare them with tables-gnn-prices\.$/);
+
+            press(MOVES, 'Score', 'Up/down AUC');
+
+            expect(hint()).toHaveTextContent(/^Tick two more models that predict the same thing to compare them\.$/);
+
+            tick('pt-gnn');
+
+            expect(hint()).toHaveTextContent(/^Tick one more Stock moves model to compare it with pt-gnn\.$/);
+
+            tick('tables-gnn');
+
+            expect(hint()).toBeNull();
+            expect(compared()).toHaveTextContent(/^Comparing pt-gnn and tables-gnn$/);
+
+            press(MOVES, 'Score', 'Loss');
+
+            expect(compared()).toHaveTextContent(/^Comparing tables-gnn-prices, pt-gnn and tables-gnn$/);
+        });
+
+        it('is unticked with the rest by Clear, left out or not', async () => {
+            await moves();
+            tick('tables-gnn', 'pt-gnn', PRICES);
+            press(MOVES, 'Hold', '5 days');
+            fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+            press(MOVES, 'Hold', '1 day');
+
+            expect(box(PRICES)).not.toBeChecked();
+            expect(window.location.search).toBe('');
+            expect(hint()).toHaveTextContent(/^Tick two or three models that predict the same thing to compare them\.$/);
+        });
+
+        describe('beside a model of another task', () => {
+            const OPTIONS = 'Option picks';
+
+            it('is left out of a comparison on the top 10, on whatever its own list is', async () => {
+                await everyKind();
+                tick('tables-gnn', PRICES);
+                press(MOVES, 'Score', 'Top 10 gain');
+                tick('tables-options');
+
+                expect(compared()).toHaveTextContent(/^Comparing tables-gnn and tables-options$/);
+                expect(chart()).toMatch(/^Top 10 gain, /);
+
+                press(MOVES, 'Score', 'Loss');
+
+                expect(box(PRICES)).toBeChecked();
+                expect(compared()).toHaveTextContent(/^Comparing tables-gnn and tables-options$/);
+                expect(chart()).toMatch(/^Top 10 gain, /);
+
+                tick('tables-gnn');
+
+                expect(compared()).toBeNull();
+                expect(hint()).toHaveTextContent(/^Tick one more Option picks model to compare it with tables-options\.$/);
+
+                tick('tables-options', 'tables-gnn');
+
+                expect(compared()).toHaveTextContent(/^Comparing tables-gnn and tables-gnn-prices$/);
+                expect(chart()).toMatch(/^Loss, /);
+            });
+
+            it('says nothing of what the others can be compared on while it is left out: two options models, on their own list\'s score', async () => {
+                await everyKind();
+                tick(PRICES);
+                press(MOVES, 'Score', 'Up/down AUC');
+                tick('tables-options', 'pt-options');
+
+                expect(compared()).toHaveTextContent(/^Comparing tables-options and pt-options$/);
+                expect(chart()).toMatch(/^Loss, /);
+
+                press(OPTIONS, 'Score', 'Profit AUC');
+
+                expect(chart()).toMatch(/^Profit AUC, /);
+
+                press(MOVES, 'Score', 'Loss');
+
+                expect(box(PRICES)).toBeChecked();
+                expect(compared()).toHaveTextContent(/^Comparing tables-options and pt-options$/);
+                expect(chart()).toMatch(/^Profit AUC, /);
+            });
+
+            it('can\'t be ticked while the models compared are of two tasks, as it has none of the scores they share', async () => {
+                await everyKind({ scores: { 'next-day-move': 'top10_gain' } });
+                tick('tables-gnn', 'tables-options');
+                press(MOVES, 'Score', 'Loss');
+
+                expect(box('pt-gnn')).toBeEnabled();
+                expect(box(PRICES)).toBeDisabled();
+                expect(await whyNot(PRICES)).toBe('Predicts something else, so it can’t be compared with the ticked models');
+            });
+        });
+
+        describe('from an address', () => {
+            it('is read beside another Stock moves model, in either order, and not after a model of another task', () => {
+                const { models, tasks } = pricesListingOf();
+                const twelve = format12ListingOf();
+                const named = (search) => linkedCompare(search, models.concat(twelve.models.filter((model) => model.task === 'option-picks')), tasks.concat([OPTIONS_TASK]))
+                    .map((each) => each.name);
+
+                expect(named('?compare=tables-gnn,tables-gnn-prices')).toEqual(['tables-gnn', PRICES]);
+                expect(named('?compare=tables-gnn-prices,pt-gnn,tables-gnn')).toEqual([PRICES, 'pt-gnn', 'tables-gnn']);
+                expect(named('?compare=tables-options,tables-gnn-prices,tables-gnn')).toEqual(['tables-options', 'tables-gnn']);
+            });
+
+            it('opens compared with another Stock moves model on loss, the score they share', async () => {
+                at('/model?compare=tables-gnn,tables-gnn-prices');
+                await moves();
+
+                expect(box('tables-gnn')).toBeChecked();
+                expect(box(PRICES)).toBeChecked();
+                expect(compared()).toHaveTextContent(/^Comparing tables-gnn and tables-gnn-prices$/);
+                expect(chart()).toMatch(/^Loss, 20-day averages of tables-gnn and tables-gnn-prices,/);
+                expect(window.location.search).toBe('?compare=tables-gnn,tables-gnn-prices');
+            });
+
+            it('stays ticked where its list is already on a score it doesn\'t have, and joins the comparison on Loss', async () => {
+                at('/model?compare=tables-gnn,tables-gnn-prices');
+                await moves(23, { scores: { 'next-day-move': 'auc_up' } });
+
+                expect(compared()).toBeNull();
+                expect(hint()).toHaveTextContent(/^Tick one more Stock moves model to compare it with tables-gnn\.$/);
+                expect(window.location.search).toBe('?compare=tables-gnn,tables-gnn-prices');
+
+                press(MOVES, 'Score', 'Loss');
+
+                expect(compared()).toHaveTextContent(/^Comparing tables-gnn and tables-gnn-prices$/);
+            });
+
+            it('reopens a comparison it was left out of as it was', async () => {
+                at('/model?compare=tables-gnn-prices,tables-options,pt-options');
+                await everyKind();
+
+                expect(box(PRICES)).toBeChecked();
+                expect(compared()).toHaveTextContent(/^Comparing tables-options and pt-options$/);
+                expect(chart()).toMatch(/^Loss, /);
+                expect(window.location.search).toBe('?compare=tables-gnn-prices,tables-options,pt-options');
+            });
+        });
+    });
+
+    describe('tables-minutes\' list, its holds in minutes', () => {
+        //
+        // tables-minutes, and a second model of 5-minute moves that is ahead of it
+        // on the 5-minute hold and behind it on the other two
+        //
+        function minutes(props = {}, others = []) {
+            const listing = minutesListingOf();
+
+            return stored(
+                { ...listing, models: listing.models.concat(others) },
+                { 'tables-minutes': minutesTrackOf(), 'pt-minutes': minutesTrackOf() },
+                props,
+            );
+        }
+
+        function secondModel() {
+            const [model] = minutesListingOf().models;
+            const on = (hold, loss) => ({ ...model.holds[hold], score: { ...model.holds[hold].score, loss: loss } });
+
+            return {
+                ...model,
+                name: 'pt-minutes',
+                score: { ...model.score, loss: 1.384 },
+                holds: { '5m': on('5m', 1.384), '15m': on('15m', 1.39), '30m': on('30m', 1.392) },
+            };
+        }
+
+        it('offers 5, 15 and 30 minutes, with a score on each, on 5 minutes, and no Combined', async () => {
+            await minutes();
+
+            expect(offered(MINUTES, 'Hold')).toEqual(['5 minutes', '15 minutes', '30 minutes']);
+            expect(offIn(MINUTES, 'Hold')).toEqual([]);
+            expect(pressedIn(MINUTES, 'Hold')).toEqual(['5 minutes']);
+            expect(offered(MINUTES, 'Score')).toEqual(['Loss', ...OTHER_SCORES]);
+            expect(countOf(MINUTES)).toBe('1 model');
+        });
+
+        it('says how far ahead each prediction looks after Hold, and what the hold is under the pickers', async () => {
+            await minutes();
+
+            expect(group(MINUTES).querySelector('.model-holds > .model-control-label')).toHaveAccessibleDescription('How far ahead each prediction looks.');
+            expect(holdLine(MINUTES)).toBe('5-minute hold: from each 5-minute mark to 5 minutes later, 9:35 AM to 3:55 PM.');
+
+            press(MINUTES, 'Hold', '15 minutes');
+
+            expect(holdLine(MINUTES)).toBe('15-minute hold: from each 5-minute mark to 15 minutes later, 9:35 AM to 3:45 PM.');
+
+            press(MINUTES, 'Hold', '30 minutes');
+
+            expect(holdLine(MINUTES)).toBe('30-minute hold: from each 5-minute mark to 30 minutes later, 9:35 AM to 3:30 PM.');
+        });
+
+        it.each([
+            ['5 minutes', '5m', '', ''],
+            ['15 minutes', '15m', '_15m', ', 15-minute hold'],
+            ['30 minutes', '30m', '_30m', ', 30-minute hold'],
+        ])('puts its row\'s loss, its two parts and its trend line on the hold picked: %s', async (label, hold, end, named) => {
+            await minutes();
+            press(MINUTES, 'Hold', label);
+
+            const [newest] = minutesTrackOf().slice(-1);
+            const row = rowOf('tables-minutes');
+
+            expect(pressedIn(MINUTES, 'Hold')).toEqual([label]);
+            expect(row.querySelector('.model-parts-note'))
+                .toHaveTextContent(`Loss ${formatScore(minutesListingOf().models[0].holds[hold].score.loss, 'loss')}, part by part, 17 days so far`);
+            expect([...row.querySelectorAll('.model-part-cell-name')].map((name) => name.textContent)).toEqual(['Up or down', 'Beats the average stock']);
+            expect([...row.querySelectorAll('.model-part-cell-value')].map((value) => value.textContent)).toEqual([
+                formatScore(newest.average[`up_log_loss${end}`], 'loss'),
+                formatScore(newest.average[`beats_log_loss${end}`], 'loss'),
+            ]);
+            expect(within(row).getByRole('img', { name: /^tables-minutes's Loss/ }))
+                .toHaveAccessibleName(expect.stringMatching(new RegExp(`^tables-minutes's Loss${named}, 20-day average, Nov 12 – Dec 7$`)));
+        });
+
+        it('puts any other score on it too, named with it past 5 minutes', async () => {
+            await minutes({ scores: { 'next-5-minutes': 'auc_up' } });
+
+            const score = () => rowOf('tables-minutes').querySelector('.model-cell-score');
+
+            expect(score().querySelector('.visually-hidden')).toHaveTextContent(/^Up\/down AUC:$/);
+
+            press(MINUTES, 'Hold', '30 minutes');
+
+            expect(score().querySelector('.visually-hidden')).toHaveTextContent(/^Up\/down AUC, 30-minute hold:$/);
+            expect(score().querySelector('.model-score-value')).toHaveTextContent(/^0\.515$/);
+            expect(score().querySelector('.model-score-days')).toHaveTextContent(/^17 days so far$/);
+        });
+
+        it('sorts its models by their scores on the hold picked', async () => {
+            await minutes({}, [secondModel()]);
+
+            expect(namesIn(MINUTES)).toEqual(['pt-minutes', 'tables-minutes']);
+
+            press(MINUTES, 'Hold', '15 minutes');
+
+            expect(namesIn(MINUTES)).toEqual(['tables-minutes', 'pt-minutes']);
+
+            press(MINUTES, 'Hold', '5 minutes');
+
+            expect(namesIn(MINUTES)).toEqual(['pt-minutes', 'tables-minutes']);
+        });
+
+        it('hands the hold picked up with its task', async () => {
+            const onHold = jest.fn();
+
+            answer(minutesListingOf(), () => minutesTrackOf());
+            await open({ onHold: onHold });
+
+            press(MINUTES, 'Hold', '15 minutes');
+            press(MINUTES, 'Hold', '30 minutes');
+
+            expect(onHold.mock.calls).toEqual([['next-5-minutes', '15m'], ['next-5-minutes', '30m']]);
+        });
+
+        it.each([5, '3m', 'combined'])('stays on 5 minutes where the hold kept for it is none of its own: %s', async (hold) => {
+            await minutes({ holds: { 'next-5-minutes': hold } });
+
+            expect(pressedIn(MINUTES, 'Hold')).toEqual(['5 minutes']);
+            expect(holdLine(MINUTES)).toMatch(/^5-minute hold: /);
+        });
+
+        it('grays out a longer hold until its first result comes in, as any list does', async () => {
+            const listing = minutesListingOf();
+            const [model] = listing.models;
+
+            await stored(
+                { ...listing, models: [{ ...model, holds: { ...model.holds, '30m': { days: 0, score: null, baseline: null } } }] },
+                { 'tables-minutes': minutesTrackOf() },
+                { holds: { 'next-5-minutes': '30m' } },
+            );
+
+            expect(offIn(MINUTES, 'Hold')).toEqual(['30 minutes']);
+            expect(pressedIn(MINUTES, 'Hold')).toEqual(['5 minutes']);
+        });
+    });
+
+    describe('every kind of list on one page', () => {
+        const LISTS = [MINUTES, MOVES, 'Option picks', 'Home values'];
+        const holdsIn = () => LISTS.map((name) => pressedIn(name, 'Hold').join());
+
+        it('gives each list the holds of its own task, on its own first', async () => {
+            await everyKind();
+
+            expect([...document.querySelectorAll('.model-list > [role="list"]')].map((list) => list.getAttribute('aria-label')))
+                .toEqual(LISTS.map((name) => `${name} models`));
+            expect(LISTS.map((name) => offered(name, 'Hold'))).toEqual([
+                ['5 minutes', '15 minutes', '30 minutes'],
+                ['1 day', '5 days', '20 days', 'Combined'],
+                ['1 day', '5 days', '20 days'],
+                ['1 month', '3 months', '12 months'],
+            ]);
+            expect(holdsIn()).toEqual(['5 minutes', '1 day', '1 day', '1 month']);
+        });
+
+        it('moves one list\'s hold and no other\'s', async () => {
+            await everyKind();
+
+            press(MINUTES, 'Hold', '15 minutes');
+
+            expect(holdsIn()).toEqual(['15 minutes', '1 day', '1 day', '1 month']);
+            expect(countOf(MOVES)).toBe('4 models');
+
+            press(MOVES, 'Hold', '5 days');
+            press('Home values', 'Hold', '3 months');
+
+            expect(holdsIn()).toEqual(['15 minutes', '5 days', '1 day', '3 months']);
+            expect(LISTS.map(countOf)).toEqual(['1 model', '3 of 4 models', '3 models', '1 model']);
+            expect(holdLine(MOVES)).toMatch(/^5-day hold: /);
+            expect(holdLine('Home values')).toMatch(/^3-month hold: /);
+        });
+
+        it('falls back to each list\'s own first hold where another task\'s is kept for it', async () => {
+            await everyKind({ holds: { 'next-5-minutes': '3m', 'next-day-move': '15m', 'option-picks': '5m', 'home-values': '30m' } });
+
+            expect(holdsIn()).toEqual(['5 minutes', '1 day', '1 day', '1 month']);
+            expect(countOf(MOVES)).toBe('4 models');
+        });
+
+        it('draws tables-minutes\' trend line on the days every daily row shares', async () => {
+            await everyKind();
+
+            const spanOf = (name) => rowOf(name).querySelector('.model-trend-span').textContent;
+
+            expect(spanOf('tables-minutes')).toBe(spanOf('tables-gnn'));
+            expect(spanOf(PRICES)).toBe(spanOf('tables-gnn'));
+            expect(spanOf('tables-minutes')).toMatch(/^20-day average, /);
+        });
+
+        it('compares tables-minutes with a stock model on the top 10, each on its list\'s hold', async () => {
+            await everyKind({ scores: { 'next-5-minutes': 'top10_wins' }, holds: { 'next-5-minutes': '15m' } });
+
+            fireEvent.click(box('tables-minutes'));
+            fireEvent.click(box('tables-gnn'));
+
+            const comparison = screen.getByRole('region', { name: 'Comparison' });
+
+            expect(within(comparison).getByRole('heading', { name: 'Comparing tables-minutes and tables-gnn' })).toBeInTheDocument();
+            expect(within(comparison).getByRole('list', { name: 'Legend' })).toHaveTextContent('tables-minutes, 15-minute hold');
+            expect(comparison.querySelector('.model-chart')).toHaveAttribute('aria-label', expect.stringMatching(/^Top 10 wins, /));
+        });
     });
 });
