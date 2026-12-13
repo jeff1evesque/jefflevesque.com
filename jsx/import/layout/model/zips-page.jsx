@@ -46,7 +46,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ErrorBoundary } from 'react-error-boundary';
 import ErrorFallback from '../../formatter/boundary-error.jsx';
 import { signedIn } from '../../general/account-api.js';
-import { HoldPicker, StatusPill } from './parts.jsx';
+import { HoldPicker, StatusPill, TypePill } from './parts.jsx';
 import { PendingLines, PendingZips } from './pending.jsx';
 import { PendingBar } from '../graph/pending.jsx';
 import { PICKS_FAILED, PICKS_SIGNED_OUT, loadListing, loadZipPicks } from './source.js';
@@ -56,6 +56,7 @@ import {
     holdLabel,
     inMonths,
     liveNight,
+    modelTypeName,
     monthName,
     monthsAfter,
     monthsIn,
@@ -773,6 +774,7 @@ function ZipsPage({ name, hold = MONTH_HOLDS[0].days, onHold = () => {} }) {
             <div className='model-heading'>
                 <h4>{TITLE}</h4>
                 {model ? <StatusPill model={model} /> : <PendingBar width='5.5rem' />}
+                <TypePill name={modelTypeName(model, listing)} />
             </div>
             {lede}
         </div>
