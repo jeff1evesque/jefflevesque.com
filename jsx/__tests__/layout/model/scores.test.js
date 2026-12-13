@@ -9,6 +9,11 @@
  * no other model; and a rates model's twin, found by name, and the days it read
  * the rates on.
  *
+ * From #361, tables-gnn-prices, which predicts less than the rest of its task: the
+ * hold, the scores and the part of loss it has, its words and its checks, which
+ * name no hold, the days its rank is taken over, and that every other model still
+ * has all its task has. And the holds of 5-minute moves, which are minutes.
+ *
  * The rule every chart and figure leans on is betterBy's: a difference is
  * positive where it is better, whichever way the score runs. Loss is lower-is-
  * better and the other three higher-is-better, so a sign written the wrong way
@@ -31,10 +36,16 @@ import {
     HOUSING_CREDIT,
     KNOWN_SCORES,
     LOSS_PARTS,
+    MINUTE_HOLDS,
+    MINUTE_LOSS_PARTS,
+    MINUTE_MOVES,
     MONTHS,
     MONTH_HOLDS,
+    NAMED_HOLDS,
     OPTION_LOSS_PARTS,
+    OWN_SCORES,
     PAGE_DASH,
+    PREDICTS_ONLY,
     RATES_CREDIT,
     SCORES,
     SCORING_OPACITY,
@@ -45,6 +56,8 @@ import {
     alignDays,
     attemptSeconds,
     averageDays,
+    averageOver,
+    besideModel,
     betterBy,
     chartColors,
     checkWords,
@@ -56,6 +69,7 @@ import {
     comesInLine,
     compareBlocked,
     countsFrom,
+    daysAveraged,
     fineTuneWords,
     firstMonthLine,
     firstResult,
@@ -66,6 +80,7 @@ import {
     formatSignedTick,
     formatStarted,
     formatTick,
+    hasScore,
     heldOut,
     holdKey,
     holdLabel,
@@ -75,16 +90,22 @@ import {
     holdsAmong,
     holdsFor,
     holdsOf,
+    holdsPredicted,
+    inMinutes,
     inMonths,
     isHold,
+    isMinuteHold,
     isMonthHold,
+    isOwnPart,
     isScore,
+    isWeekly,
     listLine,
     listedHolds,
     liveKind,
     liveNight,
     longDay,
     lossParts,
+    minutesIn,
     monthName,
     monthResultDay,
     monthsAfter,
@@ -96,18 +117,24 @@ import {
     noResultsYet,
     noteOf,
     onThe,
+    oneHold,
+    onlyWords,
     orderTasks,
     partsOf,
     predictsLine,
+    predictsOnly,
     readsRates,
     recentDays,
     resultDays,
     resultLag,
     resultName,
+    roundAxis,
     scoreIn,
+    scoreKeeper,
     scoreOf,
     scoreOnHold,
     scoredSpan,
+    scoresBy,
     scoresFor,
     emptyHolds,
     scoresAt,
@@ -123,6 +150,7 @@ import {
     takenDown,
     trackLine,
     tradesOptions,
+    trainedDays,
     trainedOn,
     twoPasses,
     newYorkToday,
@@ -145,10 +173,15 @@ import {
     heldTrackOf,
     holdsBehindOf,
     listingOf,
+    minutesListingOf,
+    minutesTrackOf,
     modelOf,
     olderTrackOf,
     optionsListingOf,
     optionsTrackOf,
+    pricesListingOf,
+    pricesModelOf,
+    pricesRecordsOf,
     ptGnnHistory,
     ptOptionsHistory,
     trackOf,
@@ -849,6 +882,44 @@ describe('compareBlocked', () => {
                 .toMatch(/Up to three/);
         });
     });
+
+    describe('with tables-gnn-prices ticked, and left out while its list is on a score or a hold it doesn\'t have (#361)', () => {
+        const listing = pricesListingOf();
+        const tasks = listing.tasks.concat([OPTIONS_TASK]);
+        const [gnn, nightly, rates, prices] = listing.models;
+        const options = modelOf({ name: 'pt-options', task: OPTIONS_TASK.id });
+
+        it('asks only of the models compared what another task\'s can be compared on', () => {
+            expect(compareBlocked(options, [prices, gnn], 'top10_gain', tasks, [gnn])).toBeNull();
+            expect(compareBlocked(options, [prices, gnn], 'auc_up', tasks, [gnn])).toMatch(/Predicts something else/);
+            expect(compareBlocked(gnn, [prices, options], 'loss', tasks, [options])).toMatch(/Predicts something else/);
+        });
+
+        it('counts it toward the three while it is left out, and always lets it be unticked', () => {
+            expect(compareBlocked(rates, [prices, gnn], 'auc_up', tasks, [gnn])).toBeNull();
+            expect(compareBlocked(rates, [prices, gnn, nightly], 'auc_up', tasks, [gnn, nightly])).toMatch(/Up to three/);
+            expect(compareBlocked(prices, [prices, gnn, nightly], 'auc_up', tasks, [gnn, nightly])).toBeNull();
+        });
+
+        it('lets any model be ticked beside it while it is the only one ticked, as none is compared yet', () => {
+            expect(compareBlocked(gnn, [prices], null, tasks, [])).toBeNull();
+            expect(compareBlocked(options, [prices], null, tasks, [])).toBeNull();
+            expect(compareBlocked(options, [prices], 'loss', tasks, [prices])).toMatch(/Predicts something else/);
+        });
+
+        it('turns it down beside an options model on a top 10\'s score, which it has none of, where the others of its task are not', () => {
+            ['top10_gain', 'top10_wins'].forEach((score) => {
+                expect(compareBlocked(prices, [options], score, tasks)).toMatch(/Predicts something else/);
+                expect(compareBlocked(gnn, [options], score, tasks)).toBeNull();
+            });
+        });
+
+        it('lets it be ticked beside its own task\'s models, and compares every one ticked where none is said to be left out', () => {
+            expect(compareBlocked(prices, [gnn], 'loss', tasks)).toBeNull();
+            expect(compareBlocked(gnn, [prices], 'loss', tasks)).toBeNull();
+            expect(compareBlocked(options, [prices], 'loss', tasks)).toMatch(/Predicts something else/);
+        });
+    });
 });
 
 describe('each task\'s scores, from format 3 on (#279)', () => {
@@ -870,7 +941,8 @@ describe('each task\'s scores, from format 3 on (#279)', () => {
     });
 
     it('know every score by its key, and fall back to loss for one they do not', () => {
-        expect(KNOWN_SCORES.map((score) => score.key)).toEqual([...SCORES.map((score) => score.key), 'profit_auc', 'top10_gain', 'top10_wins']);
+        expect(KNOWN_SCORES.map((score) => score.key))
+            .toEqual([...SCORES.map((score) => score.key), 'profit_auc', 'top10_gain', 'top10_wins', 'move_pinball']);
         expect(TRADE_SCORES.map((score) => score.label)).toEqual(['Profit AUC', 'Top 10 gain', 'Top 10 wins']);
         expect(isScore('top10_gain')).toBe(true);
         expect(isScore('loss_5d')).toBe(false);
@@ -1765,10 +1837,11 @@ describe('a home-values model\'s holds, of months (#350)', () => {
         expect(['1m', '3m', '12m'].map(holdLabel)).toEqual(['1 month', '3 months', '12 months']);
     });
 
-    it('are holds the pages know, and tables-minutes\' 5m, 15m and 30m, which are minutes, are not', () => {
+    it('are holds the pages know, and tables-minutes\' 5m, 15m and 30m, which are minutes, are never of months (#361)', () => {
         expect(['1m', '3m', '12m'].every(isHold)).toBe(true);
         expect(['1m', '3m', '12m'].every(isMonthHold)).toBe(true);
-        expect(['5m', '15m', '30m', '3', 3, '1M'].some(isHold)).toBe(false);
+        expect(['1m', '3m', '12m'].some(isMinuteHold)).toBe(false);
+        expect(['3', 3, '1M', '60m'].some(isHold)).toBe(false);
         expect([1, 5, 20, COMBINED, '5m', '15m', '30m', null, undefined].some(isMonthHold)).toBe(false);
     });
 
@@ -1822,10 +1895,10 @@ describe('a home-values model\'s holds, of months (#350)', () => {
         expect(holdsOf([{ day: '2026-10-01', month: '2026-10-01' }]).map((hold) => hold.days)).toEqual(['1m']);
     });
 
-    it('are never a daily record\'s, tables-minutes\' columns of minutes among them', () => {
-        const minutes = [{ day: '2026-11-02', score: { loss: 1.6, loss_5m: 1.6, loss_15m: 1.6, loss_30m: 1.6 } }];
+    it('are never a daily record\'s, nor tables-minutes\', whose columns are its 15 and 30-minute holds\' (#361)', () => {
+        const minutes = [{ day: '2026-11-02', score: { loss: 1.6, loss_15m: 1.6, loss_30m: 1.6 } }];
 
-        expect(holdsOf(minutes)).toEqual([]);
+        expect(holdsOf(minutes).map((hold) => hold.days)).toEqual(['5m', '15m', '30m']);
         expect(holdsOf(heldTrackOf(3)).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
     });
 
@@ -2093,5 +2166,597 @@ describe('a rates model, beside the model without the rates (#350)', () => {
         expect(withRatesDays(null, history)).toEqual([]);
         expect(withRatesDays([{ day: '2026-12-02', version: 'a' }], undefined)).toEqual([]);
         expect(withRatesDays([{ day: '2026-12-02', version: 'a' }], history)).toEqual(['2026-12-02']);
+    });
+});
+
+//
+// tables-gnn-prices (#361) by its name alone, and models that predict all their
+// tasks have: the three beside it, and one of each other task
+//
+const PRICES = { name: 'tables-gnn-prices' };
+const WHOLE = ['tables-gnn', 'pt-gnn', 'tables-gnn-rates', 'tables-minutes', 'pt-options', 'tables-housing'].map((name) => ({ name: name }));
+
+//
+// the task of those three and it, as a format 12 listing names it
+//
+const [MOVES] = pricesListingOf().tasks;
+
+describe('a model that predicts less than the rest of its task (#361)', () => {
+    const { models } = pricesListingOf();
+    const prices = models.find((model) => model.name === PRICES.name);
+    const gnn = models.find((model) => model.name === 'tables-gnn');
+
+    it('is tables-gnn-prices alone: one hold, two scores, one part of loss, set beside tables-gnn, and new once a week', () => {
+        expect(PREDICTS_ONLY).toEqual({
+            'tables-gnn-prices': {
+                holds: [1],
+                scores: ['move_pinball', 'loss'],
+                parts: ['move_pinball'],
+                beside: 'tables-gnn',
+                weekly: true,
+            },
+        });
+    });
+
+    it('is told by its name alone, and any other model, or none, has no entry and no words of its own', () => {
+        expect(predictsOnly(PRICES)).toBe(PREDICTS_ONLY['tables-gnn-prices']);
+        expect(predictsOnly(prices)).toBe(PREDICTS_ONLY['tables-gnn-prices']);
+        WHOLE.concat([{ name: 'constructor' }, { name: null }, {}, null, undefined]).forEach((model) => {
+            expect(predictsOnly(model)).toBeNull();
+            expect(onlyWords(model)).toBeNull();
+        });
+    });
+
+    it('predicts the 1-day hold of its task\'s four, where every other model predicts all of them', () => {
+        const holds = HOLDS.concat([COMBINED_HOLD]);
+
+        expect(holdsPredicted(PRICES, holds)).toEqual([{ days: 1, label: '1 day' }]);
+        expect(oneHold(PRICES)).toBe(true);
+        WHOLE.concat([null]).forEach((model) => {
+            expect(holdsPredicted(model, holds)).toBe(holds);
+            expect(oneHold(model)).toBe(false);
+        });
+    });
+
+    it('has a score on Loss and the size of the move, on the 1-day hold or on none, and nowhere else', () => {
+        const holdsWith = (score) => [undefined, null, 1, 5, 20, COMBINED].filter((hold) => hasScore(PRICES, score, hold));
+
+        expect(holdsWith('loss')).toEqual([undefined, null, 1]);
+        expect(holdsWith('move_pinball')).toEqual([undefined, null, 1]);
+        ['auc_up', 'auc_beats', 'acc_up', 'top10_gain', 'top10_wins', 'profit_auc'].forEach((score) => {
+            expect({ score: score, holds: holdsWith(score) }).toEqual({ score: score, holds: [] });
+        });
+    });
+
+    it('leaves every other model on every score and hold, as the table says nothing of them', () => {
+        WHOLE.concat([null]).forEach((model) => {
+            expect(STOCK_SCORES.every((score) => [undefined, 1, 5, 20, COMBINED, '3m', '15m'].every((hold) => hasScore(model, score, hold)))).toBe(true);
+        });
+    });
+
+    it('offers two scores on its page, the size of the move first, and every other model its task\'s', () => {
+        expect(scoresBy(prices, MOVES)).toEqual(['move_pinball', 'loss']);
+        expect(scoresBy(prices, undefined)).toEqual(['move_pinball', 'loss']);
+        expect(scoresBy(gnn, MOVES)).toEqual(STOCK_SCORES);
+        expect(scoresBy(null, MOVES)).toEqual(STOCK_SCORES);
+        expect(scoresBy({ name: 'pt-options' }, OPTIONS_TASK)).toEqual(scoresFor(OPTIONS_TASK));
+    });
+
+    it('has one part of loss of its own, and makes a version a week, where every other model has all three and makes one a night', () => {
+        const ownOf = (model) => LOSS_PARTS.filter((part) => isOwnPart(model, part.key)).map((part) => part.label);
+
+        expect(ownOf(PRICES)).toEqual(['Size of the move']);
+        expect(isWeekly(PRICES)).toBe(true);
+        WHOLE.concat([null]).forEach((model) => {
+            expect(ownOf(model)).toEqual(['Up or down', 'Beats the average stock', 'Size of the move']);
+            expect(isWeekly(model)).toBe(false);
+        });
+    });
+
+    it('is set beside tables-gnn, the model it starts from, where that is listed', () => {
+        expect(besideModel(prices, models)).toBe(gnn);
+        expect(besideModel(prices, models.filter((model) => model !== gnn))).toBeNull();
+        expect(besideModel(prices, undefined)).toBeNull();
+        expect(besideModel(gnn, models)).toBeNull();
+        expect(besideModel(null, models)).toBeNull();
+    });
+
+    it('is told of in words of its own: what it predicts, its row on /model, and what its gap to tables-gnn means', () => {
+        const words = onlyWords(PRICES);
+
+        expect(words.about).toBe(
+            'How big each S&P 500 stock’s move will be from 9:40 AM to 3:40 PM on the next trading day, scored once that day’s prices are in. '
+            + 'It doesn’t say which way a stock goes. It averages tables-gnn’s size of the move with one worked out from each stock’s daily prices.',
+        );
+        expect(words.row).toBe('Only predicts the size of the move. The loss’s other two parts are the baseline’s.');
+        expect(words.against).toEqual({
+            move_pinball: 'tables-gnn-prices starts from tables-gnn’s size of the move, so the gap between the two is what the daily prices add. '
+                + 'Both are scored on the same days. Lower is better.',
+            loss: 'On loss, the gap also counts tables-gnn’s predictions of up or down and of beating the average stock, which tables-gnn-prices '
+                + 'doesn’t make. To see only what the daily prices add, pick “Size of the move”. Both are scored on the same days. Lower is better.',
+        });
+    });
+});
+
+describe('the holds offered of a model that predicts one (#361)', () => {
+    const daysOf = (holds) => holds.map((hold) => hold.days);
+
+    it('are its 1-day hold alone, though the listing gives it 5 days, 20 days and Combined, with no day scored', () => {
+        const prices = pricesModelOf();
+
+        expect(Object.keys(prices.holds).map((key) => [key, prices.holds[key].days])).toEqual([['1d', 23], ['5d', 0], ['20d', 0], ['combined', 0]]);
+        expect(daysOf(listedHolds(prices))).toEqual([1]);
+        expect(daysOf(holdsAmong([prices]))).toEqual([1]);
+        expect(emptyHolds(prices, undefined, listedHolds(prices))).toEqual([]);
+    });
+
+    it('are the same before its first scored day, and none where the listing gives it no holds', () => {
+        const prices = pricesModelOf({}, 0);
+
+        expect(daysOf(listedHolds(prices))).toEqual([1]);
+        expect(emptyHolds(prices, undefined, listedHolds(prices))).toEqual([]);
+        expect(listedHolds({ ...prices, holds: undefined })).toEqual([]);
+        expect(listedHolds({ ...prices, holds: null })).toEqual([]);
+        expect(listedHolds({ ...prices, holds: { '5d': prices.holds['5d'] } })).toEqual([]);
+    });
+
+    it('still give tables-gnn its 20-day hold with no day scored, grayed out, as its first result is on its way', () => {
+        const gnn = heldModelOf();
+
+        expect([gnn.name, gnn.holds['20d'].days]).toEqual(['tables-gnn', 0]);
+        expect(daysOf(listedHolds(gnn))).toEqual([1, 5, 20, COMBINED]);
+        expect(emptyHolds(gnn, undefined, listedHolds(gnn))).toEqual([20, COMBINED]);
+    });
+
+    it('take none from its task\'s list, which offers every hold its other models have', () => {
+        expect(daysOf(holdsAmong(pricesListingOf().models))).toEqual([1, 5, 20, COMBINED]);
+    });
+});
+
+describe('the size of the move as a score of its own (#361)', () => {
+    it('is known by its key, lower is better, and prints to three places, as loss does', () => {
+        expect(OWN_SCORES.map((score) => [score.key, score.label, score.lower])).toEqual([['move_pinball', 'Size of the move', true]]);
+        expect(isScore('move_pinball')).toBe(true);
+        expect(formatScore(0.2609, 'move_pinball')).toBe('0.261');
+        expect(formatGap(-0.0032, 'move_pinball')).toBe('0.003');
+        expect(standing(betterBy(0.2609, 0.2641, 'move_pinball'), 'move_pinball')).toBe('better');
+        expect(standing(betterBy(0.2641, 0.2609, 'move_pinball'), 'move_pinball')).toBe('worse');
+    });
+
+    it('is drawn on an axis of round steps, from one round number to another past every value, at most six of them', () => {
+        const axis = (...values) => roundAxis(values.map((value) => ({ mine: value, theirs: null })), ['mine', 'theirs'], 'move_pinball');
+
+        expect(axis(0.25991, 0.26373)).toEqual({ domain: [0.259, 0.264], ticks: [0.259, 0.26, 0.261, 0.262, 0.263, 0.264] });
+        expect(axis(0.2588, 0.2712)).toEqual({ domain: [0.255, 0.275], ticks: [0.255, 0.26, 0.265, 0.27, 0.275] });
+        expect(axis(0.258, 0.266, 0.262)).toEqual({ domain: [0.258, 0.266], ticks: [0.258, 0.26, 0.262, 0.264, 0.266] });
+        expect(roundAxis([{ mine: 0.2607, theirs: 0.2619 }], ['mine', 'theirs'], 'move_pinball').ticks).toEqual([0.2605, 0.261, 0.2615, 0.262]);
+        expect(axis(0.261).ticks).toEqual([0.26, 0.2605, 0.261, 0.2615, 0.262]);
+
+        //
+        // every tick is printed as it is, so no two in a row read alike
+        //
+        [0.0004, 0.0012, 0.0031, 0.0074, 0.02, 0.0631].forEach((apart) => {
+            const { ticks } = axis(0.2607, 0.2607 + apart);
+
+            expect(ticks.length).toBeLessThanOrEqual(7);
+            expect(ticks[0]).toBeLessThanOrEqual(0.2607);
+            expect(ticks[ticks.length - 1]).toBeGreaterThanOrEqual(0.2607 + apart);
+            expect(ticks.map((tick) => formatTick(tick, 'move_pinball'))).toEqual(ticks.map(String));
+        });
+    });
+
+    it('leaves every other score on its chart\'s own axis, and one with no value too', () => {
+        const points = [{ mine: 1.601, theirs: 1.612 }];
+
+        KNOWN_SCORES.filter((score) => score.key !== 'move_pinball').forEach((score) => {
+            expect(roundAxis(points, ['mine', 'theirs'], score.key)).toEqual({ domain: ['auto', 'auto'] });
+        });
+        expect(roundAxis([{ mine: null, theirs: null }], ['mine', 'theirs'], 'move_pinball')).toEqual({ domain: ['auto', 'auto'] });
+        expect(roundAxis([], ['mine'], 'move_pinball')).toEqual({ domain: ['auto', 'auto'] });
+    });
+
+    it('says in its note what it measures, the three guesses it makes, and which way is better', () => {
+        const note = 'How far off its guesses of each move’s size were. It makes three for each stock: a low, a middle and a high one. '
+            + 'Lower is better. The baseline is what knowing nothing scored on the same days.';
+
+        expect(scoreOf('move_pinball').note).toBe(note);
+        expect(noteOf('move_pinball', MOVES, null, PRICES)).toBe(note);
+        expect(noteOf('move_pinball', MOVES, 1, PRICES)).toBe(note);
+    });
+
+    it('is no task\'s, even one that names it, so no other model is offered it', () => {
+        const naming = { ...MOVES, scores: ['loss', 'move_pinball', 'auc_up'] };
+
+        expect(scoresFor(MOVES)).not.toContain('move_pinball');
+        expect(scoresFor(naming)).toEqual(['loss', 'auc_up']);
+        expect(scoresBy({ name: 'tables-gnn' }, naming)).toEqual(['loss', 'auc_up']);
+        expect(chosenScore({ [MOVES.id]: 'move_pinball' }, naming, { name: 'tables-gnn' })).toBe('loss');
+    });
+
+    it('is what tables-gnn-prices\' page opens on, unless the reader picked Loss, for its task or there', () => {
+        const chosen = (scores) => chosenScore(scores, MOVES, PRICES);
+
+        [{}, null, undefined, { [MOVES.id]: 'auc_up' }, { [MOVES.id]: 'top10_gain' }, { 'tables-gnn-prices': 'auc_up' }].forEach((scores) => {
+            expect(chosen(scores)).toBe('move_pinball');
+        });
+        expect(chosenScore({}, undefined, PRICES)).toBe('move_pinball');
+        expect(chosen({ [MOVES.id]: 'loss' })).toBe('loss');
+        expect(chosen({ 'tables-gnn-prices': 'loss' })).toBe('loss');
+        expect(chosen({ 'tables-gnn-prices': 'loss', [MOVES.id]: 'auc_up' })).toBe('loss');
+        expect(chosen({ 'tables-gnn-prices': 'move_pinball', [MOVES.id]: 'loss' })).toBe('move_pinball');
+    });
+
+    it('is kept, once picked there, under the model\'s name, so the list and every other page stay on the score they were on', () => {
+        const { models } = pricesListingOf();
+
+        expect(models.map(scoreKeeper)).toEqual([MOVES.id, MOVES.id, MOVES.id, 'tables-gnn-prices']);
+        ['move_pinball', 'loss'].forEach((picked) => {
+            expect(chosenScore({ 'tables-gnn-prices': picked, [MOVES.id]: 'auc_up' }, MOVES)).toBe('auc_up');
+            expect(chosenScore({ 'tables-gnn-prices': picked, [MOVES.id]: 'auc_up' }, MOVES, models[0])).toBe('auc_up');
+            expect(chosenScore({ 'tables-gnn-prices': picked }, MOVES, models[0])).toBe('loss');
+        });
+    });
+});
+
+describe('loss where only one of its parts is the model\'s own (#361)', () => {
+    const newestOf = (name) => pricesRecordsOf()[name].slice(-1)[0];
+
+    it('says in its note that the other two are the baseline\'s, and every other model\'s note is as it was', () => {
+        const note = 'Loss adds three scores: up or down, beating the average stock, and the size of the move. This model only predicts the size '
+            + 'of the move. For the other two it uses the baseline’s. Lower is better. The baseline is what knowing nothing scored on the same days.';
+
+        expect(noteOf('loss', MOVES, null, PRICES)).toBe(note);
+        expect(noteOf('loss', MOVES, 1, PRICES)).toBe(note);
+        expect(noteOf('loss', MOVES, 1, { name: 'tables-gnn' })).toBe(scoreOf('loss').note);
+        expect(noteOf('loss', MOVES, 1)).toBe(scoreOf('loss').note);
+        expect(noteOf('loss', MOVES, COMBINED, { name: 'tables-gnn' })).toBe(noteOf('loss', MOVES, COMBINED));
+    });
+
+    it('puts the size of the move first, then the two that are the baseline\'s, level with it, which still add up to the loss', () => {
+        const newest = newestOf('tables-gnn-prices');
+        const parts = lossParts(newest, 1, MOVES, PRICES);
+
+        expect(parts.map((part) => [part.label, part.own, part.stands])).toEqual([
+            ['Size of the move', true, 'better'],
+            ['Up or down', false, 'level'],
+            ['Beats the average stock', false, 'level'],
+        ]);
+        parts.slice(1).forEach((part) => expect(part.value).toBe(part.baseline));
+        expect(parts.reduce((sum, part) => sum + part.value, 0)).toBeCloseTo(newest.average.loss, 10);
+        expect(lossParts(newest, null, MOVES, PRICES)).toEqual(parts);
+    });
+
+    it('has no parts on a hold it never predicts, nor before its first scored day', () => {
+        [5, 20, COMBINED].forEach((hold) => expect(lossParts(newestOf('tables-gnn-prices'), hold, MOVES, PRICES)).toEqual([]));
+        expect(lossParts(pricesRecordsOf(0)['tables-gnn-prices'][0], 1, MOVES, PRICES)).toEqual([]);
+        expect(lossParts(null, null, MOVES, PRICES)).toEqual([]);
+    });
+
+    it('keeps every other model\'s parts in their order, and says nothing of whose they are', () => {
+        const parts = lossParts(newestOf('tables-gnn'), 1, MOVES, { name: 'tables-gnn' });
+
+        expect(parts).toEqual(lossParts(newestOf('tables-gnn'), 1, MOVES));
+        expect(parts.map((part) => part.key)).toEqual(LOSS_PARTS.map((part) => part.key));
+        parts.forEach((part) => expect(part).not.toHaveProperty('own'));
+    });
+});
+
+describe('the Live version card of a model with one hold (#361)', () => {
+    it('says it predicts the next trading day, naming no hold, whatever the listing gives it', () => {
+        [pricesModelOf(), pricesModelOf({}, 0), pricesModelOf({ holds: undefined })].forEach((model) => {
+            expect(predictsLine(model, '2026-10-24')).toBe('the next trading day');
+            expect(predictsLine(model, '2027-01-16')).toBe('the next trading day');
+        });
+        expect(predictsLine(pricesListingOf().models[0], '2027-01-16')).toBe('1, 5 and 20 days');
+    });
+
+    it('says how many days the version trained on, and nothing where the listing doesn\'t', () => {
+        expect(trainedDays(pricesModelOf().live)).toBe('400 days');
+        expect(trainedDays({ days: { training: 1 } })).toBe('1 day');
+        [null, undefined, {}, { days: null }, { days: {} }, { days: { training: null } }].forEach((live) => expect(trainedDays(live)).toBe(''));
+    });
+
+    it('puts its checks in one row that names no hold, each "not yet" until it has the scored days it needs', () => {
+        const rowsAt = (count) => checksTable(pricesModelOf({}, count).behind, PRICES).rows;
+
+        expect(rowsAt(0)).toEqual([{ key: 'checks', hold: null, name: '', counts: ['not yet', 'not yet', 'not yet'] }]);
+        expect(rowsAt(1)).toEqual([{ key: 'checks', hold: null, name: '', counts: ['0 of 5', 'not yet', 'not yet'] }]);
+        expect(rowsAt(23)).toEqual([{ key: 'checks', hold: null, name: '', counts: ['0 of 5', '0 of 10', '0 of 5'] }]);
+        expect(checksTable(pricesModelOf().behind, PRICES).checks.map((check) => check.name)).toEqual(['Each day', '5-day average', '20-day average']);
+    });
+
+    it('leaves the checks it is handed as they were, and has no table where the listing gives none', () => {
+        const { behind } = pricesModelOf();
+
+        checksTable(behind, PRICES);
+        expect(behind.map((check) => check.hold)).toEqual([1, 1, 1]);
+        [null, undefined, []].forEach((checks) => expect(checksTable(checks, PRICES)).toBeNull());
+    });
+
+    it('names the hold of every other model\'s checks, as before', () => {
+        expect(checksTable(holdsBehindOf(), { name: 'tables-gnn' })).toEqual(checksTable(holdsBehindOf()));
+        expect(checksTable(holdsBehindOf(), { name: 'tables-gnn' }).rows.map((row) => row.name)).toEqual(['1 day', '5 days', '20 days']);
+        expect(checksTable(pricesModelOf().behind).rows[0].name).toBe('1 day');
+    });
+
+    it('says what "not yet" means only while a check says it, and nothing of a hold, or of one switching on', () => {
+        const limit = 'One that reaches its limit takes the version down.';
+        const notYet = `A check says “not yet” until it has the scored days it needs. ${limit}`;
+
+        [0, 1, 3].forEach((count) => expect(checksNote(pricesModelOf({}, count), '2026-12-16', true)).toBe(notYet));
+        expect(checksNote(pricesModelOf({}, 0), '2026-10-24', true)).toBe(notYet);
+        expect(checksNote(pricesModelOf(), '2027-01-16', true)).toBe(limit);
+        [null, undefined, []].forEach((behind) => expect(checksNote(pricesModelOf({ behind: behind }), '2026-12-16', true)).toBe(limit));
+    });
+
+    it('says why the version was taken down without naming its hold, whichever check did it', () => {
+        const why = (down) => checkWords({ hold: 1, ...down }, PRICES);
+
+        expect(why({ reason: 'worse', days: 1, in_a_row: 5 })).toBe('worse than the baseline 5 scored days in a row');
+        expect(why({ reason: 'worse', days: 5, in_a_row: 10 })).toBe('its 5-day average was worse than the baseline’s 10 days in a row');
+        expect(why({ reason: 'track_record', days: null, in_a_row: null })).toBe('its track record showed nothing better than the baseline');
+        expect(why({ reason: 'not_ahead', days: null, in_a_row: null })).toBe('it went live without beating the baseline');
+        expect(checkWords({ days: 1, in_a_row: 5, hold: 1 }, { name: 'tables-gnn' })).toBe('its 1-day hold did worse than the baseline 5 scored days in a row');
+    });
+
+    it('calls it New, Live, Behind baseline or Retired as it does any model', () => {
+        expect(statusLabel(pricesModelOf({}, 0))).toBe('New');
+        expect(statusLabel(pricesModelOf({}, 1))).toBe('New · day 1 of 20');
+        expect(statusLabel(pricesModelOf())).toBe('Live');
+        expect(statusLabel(pricesModelOf({ down: { since: '2027-01-15', reason: 'worse', days: 1, in_a_row: 5, hold: 1 } }))).toBe('Behind baseline');
+        expect(statusLabel(pricesModelOf({ retired: '2027-03-01' }))).toBe('Retired');
+    });
+
+    it('waits for its first result in words that name no hold, where every other model\'s name the one it is on', () => {
+        expect(noResultsYet(MOVES)).toBe('No results yet: each one comes in the next trading day.');
+        expect(noResultsYet(MOVES, null)).toBe('No results yet: each one comes in the next trading day.');
+        expect(noResultsYet(MOVES, 1)).toBe('No 1-day results yet: each one comes in the next trading day.');
+    });
+});
+
+describe('models averaged over the same days, for a rank among them (#361)', () => {
+    const recordOf = (count) => pricesRecordsOf(count)['tables-gnn-prices'];
+
+    it('takes the days the model\'s newest average does: its latest 20, or every one while it has fewer', () => {
+        const days = daysAveraged(recordOf(23), 'move_pinball', WINDOW);
+
+        expect([days.length, days[0], days[19]]).toEqual([20, '2026-12-16', '2027-01-14']);
+        expect(daysAveraged(recordOf(3), 'move_pinball', WINDOW)).toEqual(['2026-12-11', '2026-12-14', '2026-12-15']);
+        expect(daysAveraged(recordOf(1), 'loss', WINDOW)).toEqual(['2026-12-11']);
+    });
+
+    it('passes over a day the model has no score on, and takes none from a record not in, or without the score', () => {
+        const rows = trackOf(4).map((row, at) => (at === 2 ? { ...row, score: { ...row.score, loss: null } } : row));
+
+        expect(daysAveraged(rows, 'loss', 3)).toEqual(['2026-09-01', '2026-09-02', '2026-09-04']);
+        [undefined, null, []].forEach((none) => expect(daysAveraged(none, 'loss', WINDOW)).toEqual([]));
+        expect(daysAveraged(recordOf(23), 'top10_gain', WINDOW)).toEqual([]);
+    });
+
+    it('averages a model over those days and no others, in whatever order its rows are', () => {
+        const rows = [['2026-12-11', 9], ['2026-12-14', 1], ['2026-12-15', 2]].map(([day, loss]) => ({ day: day, score: { loss: loss } }));
+
+        expect(averageOver(rows, 'loss', ['2026-12-14', '2026-12-15'])).toBe(1.5);
+        expect(averageOver(rows.slice().reverse(), 'loss', ['2026-12-15', '2026-12-14'])).toBe(1.5);
+        expect(averageOver(rows, 'loss', ['2026-12-15'])).toBe(2);
+    });
+
+    it('gives the model its own newest average, and the three beside it theirs over its days, each worse', () => {
+        [3, 23].forEach((count) => {
+            const records = pricesRecordsOf(count);
+            const mine = records['tables-gnn-prices'];
+
+            ['move_pinball', 'loss'].forEach((score) => {
+                const days = daysAveraged(mine, score, WINDOW);
+                const own = averageOver(mine, score, days);
+
+                expect(own).toBeCloseTo(mine[count - 1].average[score], 10);
+                ['tables-gnn', 'pt-gnn', 'tables-gnn-rates'].forEach((name) => expect(averageOver(records[name], score, days)).toBeGreaterThan(own));
+            });
+        });
+    });
+
+    it('is none for a model that missed one of them, for no days, and for a record not in', () => {
+        const rows = trackOf(4);
+        const days = rows.map((row) => row.day);
+        const unscored = rows.map((row, at) => (at === 2 ? { ...row, score: { ...row.score, loss: null } } : row));
+
+        expect(averageOver(rows, 'loss', days)).not.toBeNull();
+        expect(averageOver(rows.slice(1), 'loss', days)).toBeNull();
+        expect(averageOver(unscored, 'loss', days)).toBeNull();
+        expect(averageOver(rows, 'loss', [])).toBeNull();
+        [undefined, null, []].forEach((none) => expect(averageOver(none, 'loss', days)).toBeNull());
+    });
+});
+
+//
+// 5-minute moves and its one model, tables-minutes, as a format 12 listing gives
+// them, and its three holds (#361)
+//
+const { tasks: [MINUTES], models: [MINUTES_MODEL] } = minutesListingOf();
+const MINUTE_KEYS = ['5m', '15m', '30m'];
+
+describe('the holds of 5-minute moves, of minutes (#361)', () => {
+    it('are told by the task\'s id, a task\'s or its model\'s', () => {
+        expect(MINUTE_MOVES).toBe('next-5-minutes');
+        expect(inMinutes(MINUTES)).toBe(true);
+        expect(inMinutes(MINUTES_MODEL)).toBe(true);
+        [MOVES, OPTIONS_TASK, HOUSING, housingOf(), pricesModelOf(), {}, null, undefined].forEach((source) => expect(inMinutes(source)).toBe(false));
+        expect([MINUTES, MINUTES_MODEL].some(inMonths)).toBe(false);
+    });
+
+    it('are 5, 15 and 30 minutes, named for their pickers, with no Combined', () => {
+        expect(MINUTE_HOLDS.map((hold) => [hold.days, hold.label])).toEqual([['5m', '5 minutes'], ['15m', '15 minutes'], ['30m', '30 minutes']]);
+        expect(MINUTE_KEYS.map(holdLabel)).toEqual(['5 minutes', '15 minutes', '30 minutes']);
+        expect(holdsFor(MINUTES)).toBe(MINUTE_HOLDS);
+        expect(holdsFor(MINUTES_MODEL)).toBe(MINUTE_HOLDS);
+    });
+
+    it('are holds the pages know, which look ahead 5, 15 and 30 minutes, and no hold of days or months does', () => {
+        expect(MINUTE_KEYS.every(isHold)).toBe(true);
+        expect(MINUTE_KEYS.every(isMinuteHold)).toBe(true);
+        expect(MINUTE_KEYS.map(minutesIn)).toEqual([5, 15, 30]);
+        [1, 5, 20, 15, COMBINED, '1m', '3m', '12m', '5', '5M', '60m', null, undefined].forEach((hold) => {
+            expect(isMinuteHold(hold)).toBe(false);
+            expect(minutesIn(hold)).toBeNull();
+        });
+    });
+
+    it('are kept by a name, as Combined and the month holds are, where the holds of days are numbers', () => {
+        expect(NAMED_HOLDS).toEqual([COMBINED, '1m', '3m', '12m', '5m', '15m', '30m']);
+    });
+
+    it('are keyed by themselves, the 5-minute hold\'s scores in the plain columns and the others\' ending _15m and _30m', () => {
+        expect(MINUTE_KEYS.map(holdKey)).toEqual(['5m', '15m', '30m']);
+        expect(MINUTE_KEYS.map((hold) => columnOf('loss', hold))).toEqual(['loss', 'loss_15m', 'loss_30m']);
+    });
+
+    it('are named in a line of text, after a score\'s name, and as a result', () => {
+        expect(MINUTE_KEYS.map(holdName)).toEqual(['5-minute hold', '15-minute hold', '30-minute hold']);
+        expect(MINUTE_KEYS.map(resultName)).toEqual(['5-minute result', '15-minute result', '30-minute result']);
+        expect(MINUTE_KEYS.map(onThe)).toEqual([' on the 5-minute hold', ' on the 15-minute hold', ' on the 30-minute hold']);
+        expect(MINUTE_KEYS.map((hold) => namedHold(hold))).toEqual([', 5-minute hold', ', 15-minute hold', ', 30-minute hold']);
+    });
+
+    it('leave the 5-minute hold unnamed in /model\'s list, as the 1-day hold is: its scores are the listing\'s own', () => {
+        expect(MINUTE_KEYS.map((hold) => namedHold(hold, true))).toEqual(['', ', 15-minute hold', ', 30-minute hold']);
+    });
+
+    it('are the holds the listing gives tables-minutes, its list\'s, and those its track record has columns for', () => {
+        expect(listedHolds(MINUTES_MODEL)).toEqual(MINUTE_HOLDS);
+        expect(holdsAmong([MINUTES_MODEL])).toEqual(MINUTE_HOLDS);
+        expect(holdsAmong([MINUTES_MODEL, heldModelOf(), housingOf()]).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED, '1m', '3m', '12m', '5m', '15m', '30m']);
+        expect(holdsOf(minutesTrackOf())).toEqual(MINUTE_HOLDS);
+        expect(holdsOf([{ day: '2026-11-12', score: { loss: 1.385, loss_15m: 1.387 } }]).map((hold) => hold.days)).toEqual(['5m', '15m']);
+    });
+
+    it('give its scores on each from the listing, and gray out only one with no day scored', () => {
+        const waiting = { ...MINUTES_MODEL, holds: { ...MINUTES_MODEL.holds, '30m': { days: 0, score: null, baseline: null } } };
+        const lossesOn = (hold) => {
+            const on = scoresOn(MINUTES_MODEL, hold);
+
+            return [on.hold, on.days, on.score.loss, on.baseline.loss];
+        };
+
+        expect(MINUTE_KEYS.map(lossesOn)).toEqual([['5m', 17, 1.3854, 1.3861], ['15m', 17, 1.3876, 1.3863], ['30m', 17, 1.3904, 1.3872]]);
+        expect(emptyHolds(MINUTES_MODEL, undefined, MINUTE_HOLDS)).toEqual([]);
+        expect(emptyHolds(waiting, minutesTrackOf(), MINUTE_HOLDS)).toEqual(['30m']);
+    });
+
+    it('read the longer holds from the track record where the listing gives none, and the 5-minute hold as the listing\'s own', () => {
+        const bare = { ...MINUTES_MODEL, holds: undefined };
+        const rows = minutesTrackOf();
+        const on = scoresAt(bare, '30m', rows);
+
+        expect(scoresAt(bare, '5m', undefined)).toEqual(scoresOn(bare));
+        expect([on.hold, on.days, on.score.loss, on.baseline.loss]).toEqual(['30m', 17, rows[16].average.loss_30m, rows[16].baseline_average.loss_30m]);
+        expect(scoresAt(bare, '30m', undefined)).toEqual({ score: null, baseline: null, days: 0, hold: '30m', pending: true });
+        expect(emptyHolds(bare, undefined, MINUTE_HOLDS)).toEqual(['15m', '30m']);
+        expect(emptyHolds(bare, rows, MINUTE_HOLDS)).toEqual([]);
+    });
+
+    it('have every score of the task\'s, the top 10\'s among them', () => {
+        MINUTE_KEYS.forEach((hold) => {
+            expect(heldOut(MINUTES, hold)).toEqual([]);
+            expect(scoreOnHold('top10_gain', hold)).toBe('top10_gain');
+        });
+    });
+});
+
+describe('the results of 5-minute moves, all in once the day\'s minutes are (#361)', () => {
+    it('come in together, the day they were predicted', () => {
+        MINUTE_KEYS.forEach((hold) => {
+            expect(resultDays(MINUTES, hold)).toBe(0);
+            expect(comesIn(MINUTES, hold)).toBe('once the day’s minutes are in');
+            expect(comesIn(MINUTES, hold, 'the')).toBe('once the day’s minutes are in');
+            expect(comesInLine(MINUTES, hold)).toBe('Comes in once the day’s minutes are in');
+            expect(resultLag(MINUTES, hold)).toBe('once the day’s minutes are in');
+        });
+    });
+
+    it('are waited for on the hold picked, by its name', () => {
+        expect(MINUTE_KEYS.map((hold) => noResultsYet(MINUTES, hold))).toEqual([
+            'No 5-minute results yet: each one comes in once the day’s minutes are in.',
+            'No 15-minute results yet: each one comes in once the day’s minutes are in.',
+            'No 30-minute results yet: each one comes in once the day’s minutes are in.',
+        ]);
+    });
+
+    it('were first in on the first day scored, and average over the days its track record has', () => {
+        MINUTE_KEYS.forEach((hold) => {
+            expect(firstResult(minutesTrackOf(), MINUTES, hold)).toEqual({ day: '2026-11-12', predicted: '2026-11-12' });
+            expect(scoredSpan(minutesTrackOf(), hold, WINDOW)).toBe('Nov 12 to Dec 7');
+            expect(firstResult(undefined, MINUTES, hold)).toBeNull();
+        });
+    });
+});
+
+describe('the lines the holds of 5-minute moves are said in (#361)', () => {
+    it('say which minutes of the day each runs over, on its page and in /model\'s list alike', () => {
+        const lines = [
+            '5-minute hold: from each 5-minute mark to 5 minutes later, 9:35 AM to 3:55 PM.',
+            '15-minute hold: from each 5-minute mark to 15 minutes later, 9:35 AM to 3:45 PM.',
+            '30-minute hold: from each 5-minute mark to 30 minutes later, 9:35 AM to 3:30 PM.',
+        ];
+
+        expect(MINUTE_KEYS.map((hold) => holdLine(MINUTES, hold))).toEqual(lines);
+        expect(MINUTE_KEYS.map((hold) => listLine(MINUTES, hold))).toEqual(lines);
+    });
+
+    it('say after the Hold picker\'s name how far ahead each prediction looks, with no Combined, and why a hold is grayed out only while one is', () => {
+        expect(holdNote(MINUTES)).toBe('How far ahead each prediction looks.');
+        expect(holdNote(MINUTES, true)).toBe('How far ahead each prediction looks. A hold is grayed out until its first results come in.');
+    });
+
+    it('say under its track record\'s title that each day is scored once its minutes are in', () => {
+        MINUTE_KEYS.forEach((hold) => {
+            expect(trackLine(MINUTES, hold)).toBe('The actual predictions the site published each day, scored once that day’s minutes are in.');
+        });
+    });
+
+    it('say its live version predicts 5, 15 and 30 minutes, as the listing gives them', () => {
+        const { holds } = MINUTES_MODEL;
+
+        expect(predictsLine(MINUTES_MODEL, '2026-12-08')).toBe('5, 15 and 30 minutes');
+        expect(predictsLine({ ...MINUTES_MODEL, holds: { '5m': holds['5m'], '15m': holds['15m'] } }, '2026-12-08')).toBe('5 and 15 minutes');
+        expect(predictsLine({ ...MINUTES_MODEL, holds: { '5m': holds['5m'] } }, '2026-12-08')).toBe('5 minutes');
+        expect(predictsLine({ ...MINUTES_MODEL, holds: undefined }, '2026-12-08')).toBe('');
+    });
+
+    it('count its scored days through New as every model of days does', () => {
+        expect(statusLabel(MINUTES_MODEL)).toBe('New · day 17 of 20');
+    });
+});
+
+describe('the scores of 5-minute moves (#361)', () => {
+    it('add up two parts of loss, as its model doesn\'t predict the size of a move, on each hold', () => {
+        const newest = minutesTrackOf().slice(-1)[0];
+
+        expect(MINUTE_LOSS_PARTS).toEqual([{ key: 'up_log_loss', label: 'Up or down' }, { key: 'beats_log_loss', label: 'Beats the average stock' }]);
+        expect(partsOf(MINUTES)).toBe(MINUTE_LOSS_PARTS);
+        expect(partsOf(MOVES)).toBe(LOSS_PARTS);
+        MINUTE_KEYS.forEach((hold) => {
+            const parts = lossParts(newest, hold, MINUTES);
+
+            expect(parts.map((part) => part.label)).toEqual(['Up or down', 'Beats the average stock']);
+            expect(parts.reduce((sum, part) => sum + part.value, 0)).toBeCloseTo(newest.average[columnOf('loss', hold)], 10);
+            expect(parts.reduce((sum, part) => sum + part.baseline, 0)).toBeCloseTo(newest.baseline_average[columnOf('loss', hold)], 10);
+        });
+        expect(lossParts(newest, null, MINUTES)).toEqual(lossParts(newest, '5m', MINUTES));
+    });
+
+    it('have a note on Loss that names the two, and notes on the top 10 that say when its picks are bought and sold, on every hold', () => {
+        const picks = 'the 10 stocks the model is surest will go up at each 5-minute mark, bought at the ask then and sold at the bid when the hold ends. '
+            + 'Higher is better, and the baseline is the average of everything it could have picked: what a random pick got.';
+
+        [null, ...MINUTE_KEYS].forEach((hold) => {
+            expect(noteOf('loss', MINUTES, hold)).toBe(
+                'Loss adds two scores: up or down, and beating the average stock. Lower is better. A coin flip scores 0.693 on each. '
+                + 'The baseline is what knowing nothing scored on the same days.',
+            );
+            expect(noteOf('top10_gain', MINUTES, hold)).toBe(`The average gain of its top 10: ${picks}`);
+            expect(noteOf('top10_wins', MINUTES, hold)).toBe(`How many of its top 10 made money: ${picks}`);
+        });
+        ['auc_up', 'auc_beats', 'acc_up'].forEach((score) => expect(noteOf(score, MINUTES, '15m')).toBe(scoreOf(score).note));
     });
 });
