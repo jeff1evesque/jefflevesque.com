@@ -4,10 +4,13 @@
  * It reads the listing of models and a model's two csv reports, and works out
  * each day's averages of a track record, over the listing's `average_days`
  * (#293). From format 12 it reads a home-values model's reports by month, and
- * its picks, whose csv quotes any cell that holds a comma (#350). Most of the
- * cases below drive
- * the imported function in this process, the way the stream workers' tests do:
- * it assigns self.onmessage, and the handler is handed a synthetic event.
+ * its picks, whose csv quotes any cell that holds a comma (#350). The holds of
+ * 5-minute moves are minutes, and tables-gnn-prices' reports have the columns of
+ * scores it will never have, empty (#361).
+ *
+ * Most of the cases below drive the imported function in this process, the way
+ * the stream workers' tests do: it assigns self.onmessage, and the handler is
+ * handed a synthetic event.
  *
  * The last block runs it as the bundle does. A worker is built from the
  * function's TEXT -- see web-worker.js -- so anything it reaches for outside
@@ -22,6 +25,7 @@
 import path from 'path';
 import modelReport from '../../import/worker/model/report.js';
 import { builtText, runBuilt } from '../../test-support/built-worker.js';
+import { pricesHistoryOf } from '../../test-support/model-fixtures.js';
 
 const SOURCE = path.join(__dirname, '../../import/worker/model/report.js');
 
@@ -1987,7 +1991,7 @@ describe('a home-values model, by month, from format 12 on (#350)', () => {
             expect(rows[2]).toMatchObject({ month: '2026-10-01', days: 2, average: { loss: 2.5 } });
         });
 
-        it('never reads the minutes model\'s 5, 15 and 30-minute columns as a hold, and reads its track record as before', () => {
+        it('never reads a column of minutes as months: the minutes model\'s 15 and 30-minute ones are its holds, and its plain ones its 5-minute hold (#361)', () => {
             const minutes = ['day', 'loss', 'loss_5m', 'loss_15m', 'loss_30m', 'baseline_loss', 'baseline_loss_5m', 'baseline_loss_15m', 'baseline_loss_30m', 'auc_up_15m'];
             const days = [...Array(22).keys()].map((at) => `2026-11-${String(at + 1).padStart(2, '0')}`);
             const rows = run({
@@ -1996,9 +2000,9 @@ describe('a home-values model, by month, from format 12 on (#350)', () => {
             }).rows;
             const last = rows[21];
 
-            expect(Object.keys(last.score).sort()).toEqual([...SCORES, ...PARTS].sort());
-            expect(Object.keys(last.baseline).sort()).toEqual([...SCORES, ...PARTS].sort());
-            expect(last).not.toHaveProperty('hold_days');
+            expect(Object.keys(last.score).sort()).toEqual([...SCORES, ...PARTS, 'auc_up_15m', 'loss_15m', 'loss_30m'].sort());
+            expect(Object.keys(last.baseline).sort()).toEqual([...SCORES, ...PARTS, 'loss_15m', 'loss_30m'].sort());
+            expect(last.hold_days).toEqual({ '15m': 20, '30m': 20 });
             expect(last).not.toHaveProperty('month');
             expect(last.days).toBe(20);
             expect(last.average.loss).toBeCloseTo(mean(from(3, 22)));
@@ -2059,16 +2063,17 @@ describe('a home-values model, by month, from format 12 on (#350)', () => {
             expect(kinds).toEqual(['monthly', 'weekly', null]);
         });
 
-        it('reads its holds in months alone, every other model\'s in days alone, and the minutes model\'s 5, 15 and 30-minute holds as none, as before', () => {
+        it('reads its holds in months alone, the minutes model\'s in minutes alone (#361), and every other model\'s in days alone', () => {
+            const MINUTES = { '5m': { days: 20 }, '15m': { days: 20 }, '30m': { days: 18 } };
             const [model, daily, minutes] = read(
-                housing({ holds: { ...HOLDS, '1d': HOLDS['1m'], combined: HOLDS['1m'] } }),
-                entry({ holds: { '1d': { days: 30 }, '1m': { days: 5 }, '3m': { days: 3 }, '12m': { days: 0 } } }),
-                entry({ name: 'tables-minutes', task: 'next-5-minutes', holds: { '5m': { days: 20 }, '15m': { days: 20 }, '30m': { days: 18 } } }),
+                housing({ holds: { ...HOLDS, ...MINUTES, '1d': HOLDS['1m'], combined: HOLDS['1m'] } }),
+                entry({ holds: { '1d': { days: 30 }, '1m': { days: 5 }, '3m': { days: 3 }, '12m': { days: 0 }, ...MINUTES } }),
+                entry({ name: 'tables-minutes', task: 'next-5-minutes', holds: { ...HOLDS, ...MINUTES, '1d': { days: 20 }, combined: { days: 20 } } }),
             ).models;
 
             expect(Object.keys(model.holds)).toEqual(['1m', '3m', '12m']);
             expect(Object.keys(daily.holds)).toEqual(['1d']);
-            expect(minutes).not.toHaveProperty('holds');
+            expect(Object.keys(minutes.holds)).toEqual(['5m', '15m', '30m']);
             expect(minutes.average_days).toBe(20);
         });
 
@@ -2373,7 +2378,7 @@ describe('csv cells in quotes, read as python\'s csv module reads them (#350)', 
 });
 
 describe('a format 11 report, which reads as before (#350)', () => {
-    it('reads a format 11 listing exactly as before: holds in days, the listing\'s average_days, and no rates', () => {
+    it('reads a format 11 listing as before: holds in days, the listing\'s average_days, and no rates -- but the minutes model\'s holds, which are read now (#361)', () => {
         const holds = {
             '1d': { days: 30, score: { loss: 1.6 }, baseline: { loss: 1.66 } },
             '5d': { days: 25, score: { loss: 1.62 }, baseline: { loss: 1.66 } },
@@ -2412,7 +2417,7 @@ describe('a format 11 report, which reads as before (#350)', () => {
                 combined: { days: 0, score: null, baseline: null },
             },
         });
-        expect(answer.models[1]).not.toHaveProperty('holds');
+        expect(answer.models[1].holds).toEqual({ '5m': { days: 30, score: lossAlone(1.6), baseline: lossAlone(1.66) } });
         expect(answer.models[1]).not.toHaveProperty('rates');
         expect(answer.models[1]).toMatchObject({ name: 'tables-minutes', average_days: 20, live: { since: '2026-11-06', kind: 'first', days: null, fine_tune: null } });
     });
@@ -2425,6 +2430,242 @@ describe('a format 11 report, which reads as before (#350)', () => {
         expect(Object.keys(night).filter((key) => ['version', 'reason', 'rates', 'no_rates', 'month', 'zips', 'no_change', 'carried'].includes(key)))
             .toEqual(['version', 'reason']);
         expect(day.average).toEqual({ loss: 1.6, auc_up: 0.55, auc_beats: 0.52, acc_up: 0.53, ...NO_PARTS });
+    });
+});
+
+//
+// a set of columns, and the baseline's of each after them, as a track record
+// writes a hold's (#361)
+//
+const withBaselines = (scores) => [...scores, ...scores.map((score) => `baseline_${score}`)];
+
+describe('the model of 5-minute moves, whose holds are minutes (#361)', () => {
+    describe('in the listing', () => {
+        const ONE = { loss: 1.3854, auc_up: 0.515, auc_beats: 0.501, acc_up: 0.522, top10_gain: -0.0021, top10_wins: 2.2 };
+        const BASE = { loss: 1.3861, auc_up: 0.5, auc_beats: 0.5, acc_up: 0.527, top10_gain: -0.0015, top10_wins: 2.5 };
+        const MINUTE_HOLDS = {
+            '5m': { days: 21, score: ONE, baseline: BASE },
+            '15m': { days: 20, score: { ...ONE, loss: 1.3876 }, baseline: { ...BASE, loss: 1.3863 } },
+            '30m': { days: 0, score: null, baseline: null },
+        };
+
+        const read = (holds, task = 'next-5-minutes') => run({
+            kind: 'list',
+            report: { format_version: 12, average_days: 20, ...listingOf([entry({ name: 'tables-minutes', task: task, holds: holds })]) },
+        }).models[0];
+
+        it('reads its 5, 15 and 30-minute holds, each as a hold of days is read, over the listing\'s average_days', () => {
+            const model = read(MINUTE_HOLDS);
+
+            expect(model.holds).toEqual({
+                '5m': { days: 21, score: { ...ONE, ...NO_PARTS }, baseline: { ...BASE, ...NO_PARTS } },
+                '15m': { days: 20, score: { ...ONE, loss: 1.3876, ...NO_PARTS }, baseline: { ...BASE, loss: 1.3863, ...NO_PARTS } },
+                '30m': { days: 0, score: null, baseline: null },
+            });
+            expect(model.average_days).toBe(20);
+        });
+
+        it.each(['next-day-move', 'option-picks', 'home-values', 'next-5-minutes-again'])('reads none of them for a model of the task %s', (task) => {
+            expect(read(MINUTE_HOLDS, task)).not.toHaveProperty('holds');
+        });
+
+        it('passes over a hold it does not know and one that is not an object, and reads what it cannot as none', () => {
+            expect(read({ '5m': { days: 'some', score: 'high', baseline: [1, 2] }, '15m': 'soon', '60m': MINUTE_HOLDS['5m'] }).holds)
+                .toEqual({ '5m': { days: 0, score: null, baseline: null } });
+        });
+
+        it.each([
+            ['null', null],
+            ['not given', undefined],
+            ['a list', [MINUTE_HOLDS['5m']]],
+            ['of days and months alone', { '5d': MINUTE_HOLDS['5m'], combined: MINUTE_HOLDS['5m'], '3m': MINUTE_HOLDS['5m'] }],
+        ])('gives it no holds for ones that are %s', (name, holds) => {
+            expect(read(holds)).not.toHaveProperty('holds');
+        });
+    });
+
+    describe('in its track record', () => {
+        //
+        // its columns as the trainer writes them: its scores and the baseline's on
+        // the 5-minute hold, then the same again for 15 and 30 minutes. Loss adds
+        // up two parts, and there is no size of the move
+        //
+        const MINUTE_SCORES = [...SCORES, 'top10_gain', 'top10_wins', 'up_log_loss', 'beats_log_loss'];
+        const ENDS = ['', '_15m', '_30m'];
+        const HEADER = ['day', 'version', ...ENDS.flatMap((end) => withBaselines(MINUTE_SCORES).map((name) => `${name}${end}`))];
+
+        //
+        // a hold's cells on a day its loss is `loss` and the baseline's `base`: its
+        // parts add up to it, and the rest are fixed
+        //
+        const cellsAt = (loss, base) => [
+            loss, 0.515, 0.501, 0.522, -0.0021, 2.2, loss - 0.6931, 0.6931,
+            base, 0.5, 0.5, 0.527, -0.0015, 2.5, base - 0.6931, 0.6931,
+        ];
+
+        //
+        // `count` days of November 2026, the 5-minute loss 1 on, the 15-minute 101
+        // on and the 30-minute 201 on, each against a baseline 50 higher. The
+        // 30-minute hold's cells are empty past the first `thirty` days
+        //
+        const linesOf = (count, thirty = count) => [...Array(count).keys()].map((at) => [
+            `2026-11-${String(at + 1).padStart(2, '0')}`, '20261030_tables-minutes',
+            ...cellsAt(1 + at, 51 + at),
+            ...cellsAt(101 + at, 151 + at),
+            ...(at < thirty ? cellsAt(201 + at, 251 + at) : Array(2 * MINUTE_SCORES.length).fill('')),
+        ]);
+        const recordOf = (lines) => run({ kind: 'track-record', name: 'tables-minutes', average_days: 20, report: csv(HEADER, lines) }).rows;
+
+        const mean = (values) => values.reduce((total, value) => total + value, 0) / values.length;
+        const from = (first, last) => [...Array(last - first + 1).keys()].map((at) => first + at);
+
+        it('reads its 5-minute hold off the plain columns, and its 15 and 30-minute holds off their own, the baseline\'s too', () => {
+            const [row] = recordOf(linesOf(1));
+
+            expect(row.score).toMatchObject({ loss: 1, loss_15m: 101, loss_30m: 201, auc_up_15m: 0.515, acc_up_30m: 0.522, top10_gain_15m: -0.0021, top10_wins_30m: 2.2 });
+            expect(row.score.up_log_loss_15m).toBeCloseTo(100.3069, 10);
+            expect(row.score.beats_log_loss_30m).toBe(0.6931);
+            expect(row.baseline).toMatchObject({ loss: 51, loss_15m: 151, loss_30m: 251, top10_wins_15m: 2.5 });
+            expect(row).not.toHaveProperty('month');
+        });
+
+        it('averages each hold over its latest 20 days, and says over how many each longer one is', () => {
+            const last = recordOf(linesOf(25))[24];
+
+            expect(last.days).toBe(20);
+            expect(last.hold_days).toEqual({ '15m': 20, '30m': 20 });
+            expect(last.average.loss).toBeCloseTo(mean(from(6, 25)));
+            expect(last.average.loss_15m).toBeCloseTo(mean(from(106, 125)));
+            expect(last.average.loss_30m).toBeCloseTo(mean(from(206, 225)));
+            expect(last.baseline_average.loss_15m).toBeCloseTo(mean(from(156, 175)));
+        });
+
+        it('averages a hold over the days that have it alone, and over none until one does', () => {
+            const some = recordOf(linesOf(10, 4))[9];
+            const none = recordOf(linesOf(3, 0))[2];
+
+            expect(some.hold_days).toEqual({ '15m': 10, '30m': 4 });
+            expect(some.average.loss_30m).toBeCloseTo(mean(from(201, 204)));
+            expect(none.hold_days).toEqual({ '15m': 3, '30m': 0 });
+            expect([none.score.loss_30m, none.average.loss_30m, none.baseline_average.loss_30m]).toEqual([null, null, null]);
+        });
+
+        it('reads its days oldest first, in whatever order they are written', () => {
+            expect(recordOf(linesOf(25).reverse())).toEqual(recordOf(linesOf(25)));
+        });
+
+        it('gives loss two parts that add up to it on each hold, and no size of the move', () => {
+            const last = recordOf(linesOf(25))[24];
+
+            ENDS.forEach((end) => {
+                [last.average, last.baseline_average].forEach((set) => {
+                    expect(set[`up_log_loss${end}`] + set[`beats_log_loss${end}`]).toBeCloseTo(set[`loss${end}`], 10);
+                });
+            });
+            expect(last.average.move_pinball).toBeNull();
+            expect(last.average).not.toHaveProperty('move_pinball_15m');
+        });
+    });
+});
+
+describe('tables-gnn-prices\' reports, where all it doesn\'t predict is empty (#361)', () => {
+    describe('its track record', () => {
+        //
+        // the columns every Stock moves model's has: the plain ones, the 1, 5 and
+        // 20-day holds', and Combined's, which has no top 10
+        //
+        const STOCK = [...SCORES, ...PARTS, 'top10_gain', 'top10_wins'];
+        const COMBINED = [...SCORES, ...PARTS];
+        const HEADER = ['day', 'version',
+            ...['', '_1d', '_5d', '_20d'].flatMap((end) => withBaselines(STOCK).map((name) => `${name}${end}`)),
+            ...withBaselines(COMBINED).map((name) => `${name}_combined`)];
+
+        //
+        // a day its size of the move scored `move` against the baseline's `base`:
+        // the plain columns and the 1-day hold's, which are the same, loss's other
+        // two parts the baseline's. The top 10's cells and the longer holds' are
+        // empty
+        //
+        const cellsAt = (move) => [1.3862 + move, 0.5, 0.5, 0.518, 0.6931, 0.6931, move, '', ''];
+        const dayOf = (day, move, base) => {
+            const one = [...cellsAt(move), ...cellsAt(base)];
+
+            return [day, '20261211_tables-gnn-prices', ...one, ...one, ...Array(4 * STOCK.length + 2 * COMBINED.length).fill('')];
+        };
+
+        const read = (lines) => run({ kind: 'track-record', name: 'tables-gnn-prices', average_days: 20, report: csv(HEADER, lines) }).rows;
+        const [, , last] = read([dayOf('2026-12-11', 0.26, 0.264), dayOf('2026-12-14', 0.262, 0.266), dayOf('2026-12-15', 0.258, 0.262)]);
+
+        it('averages its size of the move and its loss over the days scored, beside the baseline\'s, alike on the 1-day hold', () => {
+            expect(last.days).toBe(3);
+            expect(last.average.move_pinball).toBeCloseTo(0.26, 10);
+            expect(last.baseline_average.move_pinball).toBeCloseTo(0.264, 10);
+            expect(last.average.loss).toBeCloseTo(1.6462, 10);
+            expect(last.average.move_pinball_1d).toBe(last.average.move_pinball);
+            expect([last.average.up_log_loss, last.average.beats_log_loss]).toEqual([last.baseline_average.up_log_loss, last.baseline_average.beats_log_loss]);
+        });
+
+        it('reads the holds and the top 10 it has no score on as none, over no days', () => {
+            expect(last.hold_days).toEqual({ '1d': 3, '5d': 0, '20d': 0, combined: 0 });
+            ['loss_5d', 'move_pinball_20d', 'loss_combined', 'top10_gain', 'top10_wins_1d'].forEach((key) => {
+                expect([key, last.score[key], last.average[key], last.baseline_average[key]]).toEqual([key, null, null, null]);
+            });
+        });
+
+        it('has no day before its first is scored, when its record is a header alone', () => {
+            expect(read([])).toEqual([]);
+        });
+    });
+
+    it('is listed with every hold the api gives it, the three it will never have among them, as scores.js leaves those out', () => {
+        const none = { days: 0, score: null, baseline: null };
+        const model = run({
+            kind: 'list',
+            report: {
+                format_version: 12,
+                average_days: 20,
+                ...listingOf([entry({
+                    name: 'tables-gnn-prices',
+                    task: 'next-day-move',
+                    scored_days: 0,
+                    live: { since: '2026-12-11', kind: 'first', days: { training: 400, stopping: 100, first: '2024-12-05', last: '2026-12-04' } },
+                    score: null,
+                    baseline: null,
+                    holds: { '1d': none, '5d': none, '20d': none, combined: none },
+                })]),
+            },
+        }).models[0];
+
+        expect(model.holds).toEqual({ '1d': none, '5d': none, '20d': none, combined: none });
+        expect(model).toMatchObject({ scored_days: 0, score: null, baseline: null, live: { kind: 'first', days: { training: 400, stopping: 100 } } });
+    });
+
+    it('reads its first attempt: 400 days trained on, 100 of validation, 3 of test, 1 not in yet and 2 left out', () => {
+        const [first] = pricesHistoryOf(1);
+        const spans = ['studied_days', 'stopping_days', 'held_out_days', 'pending_days']
+            .map((key) => [key, first[key].length, first[key][0], first[key][first[key].length - 1]]);
+
+        expect(spans).toEqual([
+            ['studied_days', 400, '2024-12-05', '2026-07-14'],
+            ['stopping_days', 100, '2026-07-16', '2026-12-04'],
+            ['held_out_days', 3, '2026-12-08', '2026-12-10'],
+            ['pending_days', 1, '2026-12-11', '2026-12-11'],
+        ]);
+        expect(first.unpicked_days).toEqual(['2026-07-15', '2026-12-07']);
+        expect(first).toMatchObject({
+            kind: 'weekly',
+            went_live: true,
+            reason: 'ahead_of_baseline',
+            version: '20261211_tables-gnn-prices',
+            tested: '2026-12-12',
+            charge: null,
+            from: null,
+            training_days: 500,
+            skipped_days: [],
+            trained_again: false,
+            total_seconds: 2.1,
+        });
+        expect([first.attempt.move_pinball, first.baseline.move_pinball, first.live.move_pinball]).toEqual([0.2599, 0.2637, null]);
     });
 });
 
@@ -2595,8 +2836,20 @@ describe('the worker as the bundle builds it', () => {
                         entry({ name: 'tables-gnn-rates', rates: RATES }),
                         entry({ name: 'tables-options-rates', task: 'options', rates: { day: '2026-12-04', rates: [{ series: 'prime', level: '7.5' }, { level: 1 }] } }),
                         entry({ name: 'tables-minutes', task: 'next-5-minutes', holds: { '5m': { days: 20 }, '15m': { days: 20 } }, rates: { day: 'soon', rates: [] } }),
+                        entry({ name: 'b', holds: { '1d': { days: 30 }, '5m': { days: 20 } } }),
                     ],
                 },
+            },
+            {
+                kind: 'track-record',
+                name: 'tables-minutes',
+                average_days: 2,
+                report: [
+                    'day,loss,up_log_loss,loss_15m,up_log_loss_15m,loss_30m,baseline_loss,baseline_loss_15m,baseline_loss_30m',
+                    '2026-11-13,1.385,0.6919,1.387,0.6939,,1.386,1.387,',
+                    '2026-11-12,1.384,0.6909,1.386,0.6929,1.388,1.386,1.387,1.388',
+                    '2026-11-16,1.386,0.6929,1.388,0.6949,1.39,1.386,1.387,1.388',
+                ].join('\n'),
             },
             { kind: 'track-record', average_days: 20, report: HOUSING_MONTHS },
             { kind: 'history', name: 'tables-housing', report: HOUSING_NIGHTS },
