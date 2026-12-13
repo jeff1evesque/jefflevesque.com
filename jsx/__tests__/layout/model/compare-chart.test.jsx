@@ -455,6 +455,54 @@ describe('models of different tasks, on a score of what their picks made (#279)'
         expect(values[1]).toBe('–');
         expect(names).not.toContain('pt-gnn’s baseline');
     });
+
+    //
+    // what the panel says under its rows of the day at `at`, counted from 0, of
+    // the four days `records` have between them, or null for nothing
+    //
+    const footOn = (records, at) => {
+        const { container, unmount } = across({ records: records });
+
+        pointAt(container.querySelector('.recharts-wrapper'), 56 + (at * 532) / 3);
+
+        const foot = container.querySelector('.model-tip-foot');
+        const read = foot ? foot.textContent : null;
+
+        unmount();
+
+        return read;
+    };
+
+    it('says an options model\'s newest day is not in yet, as its result comes in a trading day after a stock\'s (#363)', () => {
+        const behind = { 'pt-gnn': withTop10(trackOf(4)), 'pt-options': optionsTrackOf(3) };
+
+        expect(footOn(behind, 3)).toBe('pt-options: its 1-day result is not in yet');
+        expect(footOn(behind, 2)).toBeNull();
+    });
+
+    it('says a day it has no row for has no score, where its result would be in by now (#363)', () => {
+        const stopped = { 'pt-gnn': withTop10(trackOf(4)), 'pt-options': optionsTrackOf(1) };
+
+        expect(footOn(stopped, 3)).toBe('pt-options: its 1-day result is not in yet');
+        expect(footOn(stopped, 2)).toBe('pt-options: no score this day');
+        expect(footOn(stopped, 1)).toBe('pt-options: no score this day');
+    });
+
+    it('says a stock model that stopped has no score on the days since, while the options model\'s results go on (#363)', () => {
+        const stopped = { 'pt-gnn': withTop10(trackOf(2)), 'pt-options': optionsTrackOf(4) };
+
+        expect(footOn(stopped, 3)).toBe('pt-gnn: no score this day');
+        expect(footOn(stopped, 2)).toBe('pt-gnn: no score this day');
+    });
+
+    it('names the hold of a list on one, as for a day with a row', () => {
+        const { container } = across({
+            picks: [{ model: named('pt-gnn'), slot: 0, hold: 1 }, { model: named('pt-options'), slot: 1, hold: 5 }],
+            records: { 'pt-gnn': withTop10(trackOf(4)), 'pt-options': optionsTrackOf(3) },
+        });
+
+        expect(container.querySelector('.model-tip-foot')).toHaveTextContent(/^pt-options: its 5-day result is not in yet$/);
+    });
 });
 
 describe('tradesLine, how the trades of the lists compared differ (#363)', () => {
