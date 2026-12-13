@@ -5,7 +5,9 @@
  * chosen, a chart's popup and which chart shows it (#300), a chart's values'
  * axis (#300), a chart's table, and a chart's title that folds it, with the
  * folds it keeps. From #350, a home-values model's months in the hold picker,
- * handed up as '3m', its gaps to 4 places, and its pill's months.
+ * handed up as '3m', its gaps to 4 places, and its pill's months. From #361, the
+ * minutes of 5-minute moves there, handed up as '15m', and tables-gnn-prices' two
+ * scores and its weekly attempts' two marks.
  */
 
 import React from 'react';
@@ -38,8 +40,9 @@ import {
     usePopup,
     valueAxis,
 } from '../../../import/layout/model/parts.jsx';
+import { MINUTE_HOLDS, holdNote } from '../../../import/layout/model/scores.js';
 import { readLayout, writeLayout } from '../../../import/general/layout-preference.js';
-import { downModelOf, modelOf, phoneScreen, wideScreen } from '../../../test-support/model-fixtures.js';
+import { downModelOf, minutesListingOf, modelOf, phoneScreen, wideScreen } from '../../../test-support/model-fixtures.js';
 
 describe('ScorePicker', () => {
     it('offers the four scores as buttons, the one shown pressed', () => {
@@ -87,6 +90,33 @@ describe('ScorePicker', () => {
         await userEvent.click(screen.getByRole('button', { name: 'Top 10 wins' }));
 
         expect(onScore).toHaveBeenCalledWith('top10_wins');
+    });
+
+    it('offers tables-gnn-prices\' two, the size of the move first, as buttons and as a menu (#361)', async () => {
+        const onScore = jest.fn();
+
+        render(<ScorePicker score='move_pinball' onScore={onScore} offered={['move_pinball', 'loss']} />);
+
+        const buttons = within(screen.getByRole('group', { name: 'Score' })).getAllByRole('button');
+        const menu = screen.getByRole('combobox', { name: 'Score' });
+
+        expect(buttons.map((button) => button.textContent)).toEqual(['Size of the move', 'Loss']);
+        expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+        expect(within(menu).getAllByRole('option').map((option) => option.textContent)).toEqual(['Size of the move', 'Loss']);
+        expect(menu).toHaveValue('move_pinball');
+
+        await userEvent.click(screen.getByRole('button', { name: 'Loss' }));
+        expect(onScore).toHaveBeenLastCalledWith('loss');
+
+        await userEvent.click(screen.getByRole('button', { name: 'Size of the move' }));
+        expect(onScore).toHaveBeenLastCalledWith('move_pinball');
+    });
+
+    it('keeps the order it is handed, and not one of its own (#361)', () => {
+        render(<ScorePicker score='loss' onScore={() => {}} offered={['loss', 'move_pinball']} />);
+
+        expect(within(screen.getByRole('group', { name: 'Score' })).getAllByRole('button').map((button) => button.textContent))
+            .toEqual(['Loss', 'Size of the move']);
     });
 });
 
@@ -290,6 +320,50 @@ describe('HoldPicker (#279)', () => {
 
             await userEvent.click(screen.getByRole('button', { name: '5 days' }));
             expect(onHold).toHaveBeenLastCalledWith(5);
+        });
+    });
+
+    describe('the minutes of 5-minute moves (#361)', () => {
+        it('offers 5, 15 and 30 minutes as buttons and in a phone\'s menu, the one shown pressed', () => {
+            render(<HoldPicker hold='15m' onHold={() => {}} holds={MINUTE_HOLDS} />);
+
+            const buttons = within(screen.getByRole('group', { name: 'Hold' })).getAllByRole('button');
+            const menu = screen.getByRole('combobox', { name: 'Hold' });
+
+            expect(buttons.map((button) => button.textContent)).toEqual(['5 minutes', '15 minutes', '30 minutes']);
+            expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+            expect(within(menu).getAllByRole('option').map((option) => option.textContent)).toEqual(['5 minutes', '15 minutes', '30 minutes']);
+            expect(menu).toHaveValue('15m');
+        });
+
+        it('hands a minute hold up as its key, a string, from a button or a phone\'s menu', async () => {
+            const onHold = jest.fn();
+
+            render(<HoldPicker hold='5m' onHold={onHold} holds={MINUTE_HOLDS} />);
+
+            await userEvent.click(screen.getByRole('button', { name: '15 minutes' }));
+            expect(onHold).toHaveBeenLastCalledWith('15m');
+
+            await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Hold' }), '30m');
+            expect(onHold).toHaveBeenLastCalledWith('30m');
+
+            await userEvent.click(screen.getByRole('button', { name: '5 minutes' }));
+            expect(onHold).toHaveBeenLastCalledWith('5m');
+        });
+
+        it('says after "Hold" how far ahead each prediction looks, under the pointer and to a screen reader', async () => {
+            const [task] = minutesListingOf().tasks;
+
+            render(<HoldPicker hold='5m' onHold={() => {}} holds={MINUTE_HOLDS} note={holdNote(task)} />);
+
+            const name = document.querySelector('.model-holds > .model-control-label');
+
+            expect(name).toHaveTextContent(/^Hold$/);
+            expect(name).toHaveAccessibleDescription('How far ahead each prediction looks.');
+
+            await userEvent.hover(name);
+
+            expect(await screen.findByRole('tooltip')).toHaveTextContent(/^How far ahead each prediction looks\.$/);
         });
     });
 });
@@ -569,6 +643,25 @@ describe('Legend', () => {
 
         expect(items.map((item) => item.textContent)).toEqual(['Live version', 'Went live']);
         expect(items[0].querySelector('span')).not.toHaveAttribute('style');
+    });
+
+    it('draws a weekly attempt that took over as a filled diamond, and one kept back as a hollow one (#361)', () => {
+        render(
+            <Legend
+                items={[
+                    { key: 'went', kind: 'diamond', color: '#123456', label: 'New version, took over' },
+                    { key: 'kept', kind: 'hollow', color: '#123456', label: 'New version, kept back' },
+                ]}
+            />
+        );
+
+        const [went, kept] = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem');
+
+        expect(went).toHaveTextContent(/^New version, took over$/);
+        expect(went.querySelector('polygon')).toHaveAttribute('fill', '#123456');
+        expect(kept).toHaveTextContent(/^New version, kept back$/);
+        expect(kept.querySelector('polygon')).toHaveAttribute('fill', 'none');
+        expect(kept.querySelector('polygon')).toHaveAttribute('stroke', '#123456');
     });
 
     it('can be named for a screen reader', () => {
