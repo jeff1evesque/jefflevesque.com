@@ -794,10 +794,16 @@ class ModelLayout extends Component {
         if (compared.length >= 2) {
             //
             // each model in the color it was given when it was ticked, on the hold
-            // its list is on (#300)
+            // its list is on (#300) -- or on its task's first, where that hold has
+            // none of the score compared on, as Combined has no top 10 (#363)
             //
             const slotOf = (model) => picked.find((each) => each.name === model.name).slot;
-            const holdOf = (model) => this.holdFor(tasks.find((task) => task.id === model.task)).hold;
+            const holdOf = (model) => {
+                const task = tasks.find((each) => each.id === model.task);
+                const { holds, hold } = this.holdFor(task);
+
+                return heldOut(task, hold).includes(score) ? holds[0].days : hold;
+            };
 
             return (
                 <>
