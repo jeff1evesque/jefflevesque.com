@@ -81,6 +81,12 @@
  * carries each guess's scores too: no change, and last month's change carried
  * forward.
  *
+ * The model of 5-minute moves has holds of minutes (#361) -- see MINUTE_MOVES:
+ * 5, 15 and 30 of them, which the listing gives as `5m`, `15m` and `30m`, and its
+ * track record in its plain columns, for 5 minutes, and those ending `_15m` and
+ * `_30m`. The same `m` is months for a home-values model, whose holds are `1m`,
+ * `3m` and `12m`.
+ *
  * Note: everything this needs is written inside the exported function. A worker
  *       is built from the function's TEXT -- see web-worker.js -- so a helper
  *       outside it, or one the build adds, is not there when it runs. That rules
@@ -126,12 +132,17 @@ export default () => {
     //
     // the endings of a home-values model's longer holds' columns, from format 12
     // (#350): its predicted changes over 3 and 12 months. Its 1-month hold's are
-    // its plain columns, as a stock model's 1-day hold's are. The `m` is months:
-    // neither ends any of the minutes model's `_5m`, `_15m` or `_30m` columns,
-    // minutes, which are read for no score, as before
+    // its plain columns, as a stock model's 1-day hold's are. The `m` is months
     //
     const MONTH_ENDS = ['_3m', '_12m'];
-    const HOLD_ENDS = HOLDS.concat(MONTH_ENDS, [COMBINED]);
+
+    //
+    // and those of 5-minute moves (#361): its predictions over 15 and 30 minutes.
+    // Its 5-minute hold's are its plain columns. The `m` is minutes here, and
+    // none of these ends a column that one of the months' does
+    //
+    const MINUTE_ENDS = ['_15m', '_30m'];
+    const HOLD_ENDS = HOLDS.concat(MONTH_ENDS, MINUTE_ENDS, [COMBINED]);
 
     //
     // the scores a set carries only where the report gives them (#279): an
@@ -148,7 +159,8 @@ export default () => {
     //
     // From format 12 a home-values model gives its loss again for its 3 and
     // 12-month holds, as `loss_3m` and `loss_12m`, and so does each set of
-    // scores beside it (#350)
+    // scores beside it (#350). And the model of 5-minute moves gives every one of
+    // its scores again for 15 and 30 minutes, as `<score>_15m` and `_30m` (#361)
     //
     const TRADES = ['profit_auc', 'top10_gain', 'top10_wins'];
     const MORE = TRADES.slice();
@@ -162,7 +174,7 @@ export default () => {
     //
     const OPTION_PARTS = ['profit_log_loss', 'gain_pinball'];
 
-    HOLDS.concat(MONTH_ENDS).forEach(function (hold) {
+    HOLDS.concat(MONTH_ENDS, MINUTE_ENDS).forEach(function (hold) {
         READ.concat(TRADES, OPTION_PARTS).forEach(function (score) {
             MORE.push(score + hold);
         });
@@ -193,6 +205,15 @@ export default () => {
     //
     const HOME_VALUES = 'home-values';
     const MONTHS = 12;
+
+    //
+    // the task of the model that predicts, every 5 minutes, how each stock moves
+    // over the next 5, 15 and 30 minutes, and the keys the listing gives its
+    // holds under (#361). They are read for that task alone, as MONTH_KEYS are
+    // for home values: a `5m` on any other task's model is none of its holds
+    //
+    const MINUTE_MOVES = 'next-5-minutes';
+    const MINUTE_KEYS = ['5m', '15m', '30m'];
 
     //
     // the two simple guesses a home-values model is scored against, from format
@@ -543,8 +564,8 @@ export default () => {
     // many scored days the hold has, and `score` and `baseline`, its scores
     // averaged over its own latest `average_days` of them, each read as the
     // listing's own are, or null before the first. Only the holds the listing
-    // gives under `keys` -- HOLD_KEYS, or a home-values model's MONTH_KEYS
-    // (#350) -- and none for one before format 5, which gives none
+    // gives under `keys` -- see keysOf -- and none for one before format 5, which
+    // gives none
     //
     function holdScoresOf(value, keys) {
         if (!isRecord(value)) {
@@ -566,6 +587,18 @@ export default () => {
         });
 
         return Object.keys(holds).length ? holds : null;
+    }
+
+    //
+    // the keys a task's models have their holds under: days and Combined, or a
+    // home-values model's months (#350), or the minutes of 5-minute moves (#361)
+    //
+    function keysOf(task) {
+        if (task === HOME_VALUES) {
+            return MONTH_KEYS;
+        }
+
+        return task === MINUTE_MOVES ? MINUTE_KEYS : HOLD_KEYS;
     }
 
     //
@@ -750,9 +783,9 @@ export default () => {
     //
     // From format 12 (#350) a home-values model's scores average its latest
     // MONTHS scored months, so it carries that number instead, and its holds
-    // are read in months alone -- see MONTH_KEYS. A rates model carries the
-    // rates its newest predictions read, where the listing gives them -- see
-    // ratesOf
+    // are read in months alone -- see MONTH_KEYS -- as those of 5-minute moves
+    // are in minutes (#361). A rates model carries the rates its newest
+    // predictions read, where the listing gives them -- see ratesOf
     //
     function listing(report) {
         if (!isRecord(report) || !Array.isArray(report.models)) {
@@ -778,7 +811,7 @@ export default () => {
             const months = task === HOME_VALUES;
             const live = isRecord(entry.live) ? entry.live : {};
             const attempts = isRecord(entry.attempts) ? entry.attempts : {};
-            const holds = holdScoresOf(entry.holds, months ? MONTH_KEYS : HOLD_KEYS);
+            const holds = holdScoresOf(entry.holds, keysOf(task));
             const rates = ratesOf(entry.rates);
 
             seen[name] = true;
