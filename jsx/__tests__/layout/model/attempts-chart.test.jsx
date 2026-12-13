@@ -1497,10 +1497,11 @@ describe('folding the card (#253, #300)', () => {
         expect(container.querySelectorAll('.model-chart')).toHaveLength(3);
     });
 
-    it('gives the two charts under the first a heading each, and no fold of their own: a fold in a fold confused', () => {
+    it('gives the two charts under the first a heading each, and no fold of their own: a fold in a fold confused, and only the days a night used has one (#363)', () => {
         const { container } = draw({ rows: timedHistoryOf() });
 
-        expect(screen.getAllByRole('button').filter((button) => button.classList.contains('model-fold'))).toEqual([title()]);
+        expect(screen.getAllByRole('button').filter((button) => button.classList.contains('model-fold')).map((button) => button.textContent))
+            .toEqual([TITLE, 'Which days it used']);
         expect(screen.getByRole('heading', { name: GAP_TITLE })).toHaveClass('model-card-minor');
         expect(screen.getByRole('heading', { name: TOOK_TITLE })).toHaveClass('model-card-minor');
         expect(container.querySelector('.model-card-minor button')).toBeNull();
