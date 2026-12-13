@@ -8,8 +8,9 @@
  * would have made, which both tasks name (#279): the top 10's gain, or how many
  * of them won. The chart then has a picker of its own, of those scores alone,
  * where with one task it follows that task's, and the line under its title says
- * the trades are not alike. An options model is drawn on its 1-day hold's, as
- * the listing scores it.
+ * where the trades are not alike: how long each list's last on the hold it is on
+ * (#363), and that options swing far more than stocks. An options model is drawn
+ * on its 1-day hold's, as the listing scores it.
  *
  * From #300 each model is drawn on the hold its list is on, where its track
  * record has the hold, and on its plain scores where it has none -- as the
@@ -30,7 +31,8 @@
  *
  * Note: the days are every day any of them was scored on. A day one of them was
  *       not running is a gap in its line, and the tooltip says why: it had not
- *       started, it had retired, or it has no score for the day.
+ *       started, it had retired, or it has no score for the day -- or, for its
+ *       newest days alone, that its result on its hold is not in yet (#363).
  */
 
 import React, { useContext } from 'react';
@@ -54,10 +56,13 @@ import {
     averageDays,
     chartColors,
     columnOf,
+    daysWaiting,
     formatScore,
     formatTick,
-    holdKey,
+    holdLabel,
+    holdsFor,
     holdsOf,
+    isMinuteHold,
     longDay,
     namedHold,
     resultName,
@@ -69,16 +74,54 @@ import {
 } from './scores.js';
 
 //
-// how long the trades compared last, where a task of stocks is compared with
-// one of options (#279): a stock's top 10 is bought and sold the same day
+// how long a list's trades last on the hold it is on (#363), or on its task's
+// first for a list with none: '15 minutes', '5 trading days', or on the 1-day
+// hold, from when to when -- a stock is bought and sold the same day, and an
+// option is sold the trading day after
 //
-const LENGTHS = 'These trades last different lengths: the stocks are held from 9:40 to 3:40 the same day, the options’ 1-day hold until 3:40 the next day. Options also swing far more than stocks.';
+function tradeLength(task, hold) {
+    const on = hold || holdsFor(task)[0].days;
+
+    if (isMinuteHold(on)) {
+        return holdLabel(on);
+    }
+
+    if (on > 1) {
+        return `${on} trading days`;
+    }
+
+    return `9:40 to 3:40 the ${tradesOptions(task) ? 'next trading' : 'same'} day`;
+}
+
+/**
+ * how the trades of the lists compared differ (#279), for the line under the
+ * chart's title, or nothing where they are traded alike: where any lasts longer
+ * than another, how long each one's last (#363), in the order of `lists`, each {
+ * task, hold }; and where options meet stocks, that they swing more.
+ */
+export function tradesLine(lists) {
+    const tasks = lists.map((list) => list.task);
+    const lengths = lists.map((list) => tradeLength(list.task, list.hold));
+    const differ = lengths.some((length) => length !== lengths[0]);
+    const swing = tasks.some(tradesOptions) && !tasks.every(tradesOptions);
+    const each = lengths.map((length, at) => `${length} for ${tasks[at].name}`);
+
+    return [
+        differ ? `These trades last different lengths: ${each.slice(0, -1).join(', ')}, and ${each[each.length - 1]}.` : '',
+        swing ? `Options ${differ ? 'also ' : ''}swing far more than stocks.` : '',
+    ].filter(Boolean).join(' ');
+}
 
 //
 // the chart's height, in px, at every width: a phone's chart is as tall as a
 // wide screen's, and narrower
 //
 const HEIGHT = 300;
+
+//
+// what the pages say of a day a model has no score for, and never will
+//
+const NO_SCORE = 'no score this day';
 
 //
 // why a model has no point on a day: before it started, after it retired, or a
@@ -93,7 +136,7 @@ function absence(model, day) {
         return 'retired';
     }
 
-    return 'no score this day';
+    return NO_SCORE;
 }
 
 //
@@ -126,11 +169,12 @@ function CompareChart({ picks, records, score, task, tasks = [task], onScore = n
 
     //
     // models of more than one task (#279): what each predicts, the scores the
-    // chart can be picked on, and how long each one's trades last, where a task
-    // of stocks meets one of options
+    // chart can be picked on, and how their trades differ, on the hold each
+    // one's list is on (#363)
     //
     const across = tasks.length > 1;
-    const lengths = across && tasks.some(tradesOptions) && !tasks.every(tradesOptions);
+    const listOf = (each) => ({ ...picks.find((pick) => pick.model.task === each.id), task: each });
+    const trades = across ? tradesLine(tasks.map(listOf)) : '';
 
     const held = {};
 
@@ -190,13 +234,25 @@ function CompareChart({ picks, records, score, task, tasks = [task], onScore = n
         }
 
         //
-        // a model on a hold whose result for the day is not in yet is said so
-        // under the rows (#300), as one not running that day is
+        // a model on a hold with no result for the day is left out of the rows,
+        // and why is said under them (#300), as for one not running that day: its
+        // result is not in yet, where it is still on its way (#363), or it has no
+        // score
         //
-        const notInYet = (pick) => {
+        const unscored = (pick) => {
             const { column, hold } = columns[pick.model.name];
 
             return Boolean(hold) && scoreIn(entry[pick.model.name].score, column) === null;
+        };
+
+        const why = ({ model }) => {
+            const { hold } = columns[model.name];
+
+            if (daysWaiting(held[model.name], score, hold).includes(entry.day)) {
+                return `its ${resultName(hold)} is not in yet`;
+            }
+
+            return entry[model.name] ? NO_SCORE : absence(model, entry.day);
         };
 
         //
@@ -204,7 +260,7 @@ function CompareChart({ picks, records, score, task, tasks = [task], onScore = n
         // written before the top 10's had, comes after the rest (#279)
         //
         const scored = picks
-            .filter((pick) => entry[pick.model.name] && !notInYet(pick))
+            .filter((pick) => entry[pick.model.name] && !unscored(pick))
             .sort((a, b) => {
                 const x = averageOf(entry[a.model.name], a.model.name, 'average');
                 const y = averageOf(entry[b.model.name], b.model.name, 'average');
@@ -221,20 +277,18 @@ function CompareChart({ picks, records, score, task, tasks = [task], onScore = n
         //
         const rows = scored.map((pick) => {
             const row = entry[pick.model.name];
-            const { hold } = columns[pick.model.name];
 
             //
-            // how many days its average takes in: the hold's own count, or the
-            // record's where the hold is in its plain columns and has none of its
-            // own, as the 5-minute hold is (#361)
+            // how many days its average takes in (#363), which its name says while
+            // they are fewer than the listing's: none where it has no average
             //
-            const counted = hold && row.hold_days ? row.hold_days[holdKey(hold)] : null;
-            const days = Number.isInteger(counted) ? counted : row.days;
+            const count = scoreIn(row.average_counts, columns[pick.model.name].column);
+            const fewer = count && count < averageDays(pick.model);
 
             return {
                 key: pick.model.name,
                 mark: <Mark kind='line' color={COMPARE_COLORS[pick.slot]} />,
-                name: days < averageDays(pick.model) ? `${pick.model.name} (${days} days)` : pick.model.name,
+                name: fewer ? `${pick.model.name} (${count} ${count === 1 ? 'day' : 'days'})` : pick.model.name,
                 value: formatScore(averageOf(row, pick.model.name, 'average'), score),
             };
         }).concat(scored
@@ -247,10 +301,8 @@ function CompareChart({ picks, records, score, task, tasks = [task], onScore = n
             })));
 
         const absent = picks
-            .filter((pick) => !entry[pick.model.name] || notInYet(pick))
-            .map((pick) => (entry[pick.model.name]
-                ? `${pick.model.name}: its ${resultName(columns[pick.model.name].hold)} is not in yet`
-                : `${pick.model.name}: ${absence(pick.model, entry.day)}`));
+            .filter((pick) => !entry[pick.model.name] || unscored(pick))
+            .map((pick) => `${pick.model.name}: ${why(pick)}`);
 
         return { title: longDay(entry.day), rows: rows, foot: absent.length ? absent.join(' · ') : null };
     };
@@ -275,7 +327,7 @@ function CompareChart({ picks, records, score, task, tasks = [task], onScore = n
                     ) : null}
                 <p className='model-card-sub'>
                     {`${together(tasks.map((each) => each.name))}, scored on the same days. `}
-                    {lengths ? `${LENGTHS} ` : ''}
+                    {trades ? `${trades} ` : ''}
                     {`Lines are averages of the last ${days} days, and each model’s own know-nothing baseline is dashed in its color. ${axisNote(score)}`}
                 </p>
                 <Legend
@@ -387,6 +439,7 @@ CompareChart.propTypes = {
     picks: PropTypes.arrayOf(PropTypes.shape({
         model: PropTypes.shape({
             name: PropTypes.string.isRequired,
+            task: PropTypes.string,
             started: PropTypes.string,
             retired: PropTypes.string,
             average_days: PropTypes.number,
@@ -413,6 +466,7 @@ CompareChart.propTypes = {
     // chart's own picker picks the score they are compared on
     //
     tasks: PropTypes.arrayOf(PropTypes.shape({
+        id: PropTypes.string,
         name: PropTypes.string.isRequired,
         scores: PropTypes.arrayOf(PropTypes.string),
     })),
