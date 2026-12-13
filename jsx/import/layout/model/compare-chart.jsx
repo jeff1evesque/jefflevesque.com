@@ -13,7 +13,8 @@
  *
  * From #300 each model is drawn on the hold its list is on, where its track
  * record has the hold, and on its plain scores where it has none -- as the
- * track chart draws a second model -- each day once the hold's result is in.
+ * track chart draws a second model -- each day once the hold's result is in. The
+ * model of 5-minute moves is drawn on its 5, 15 or 30-minute hold (#361).
  *
  * Each model is drawn in the color it was given when it was ticked, which it
  * keeps for as long as it stays ticked -- see ModelLayout.pick -- so unticking
@@ -47,8 +48,8 @@ import { ThemeModeContext } from '../../general/theme-mode.jsx';
 import { Legend, Mark, NoBox, Numbers, Readout, ScorePicker, axisNote, axisStyle, tickGap, usePanelDay } from './parts.jsx';
 import {
     BASELINE_DASH,
-    COMBINED,
     COMPARE_COLORS,
+    NAMED_HOLDS,
     alignDays,
     averageDays,
     chartColors,
@@ -221,7 +222,14 @@ function CompareChart({ picks, records, score, task, tasks = [task], onScore = n
         const rows = scored.map((pick) => {
             const row = entry[pick.model.name];
             const { hold } = columns[pick.model.name];
-            const days = hold && row.hold_days ? row.hold_days[holdKey(hold)] : row.days;
+
+            //
+            // how many days its average takes in: the hold's own count, or the
+            // record's where the hold is in its plain columns and has none of its
+            // own, as the 5-minute hold is (#361)
+            //
+            const counted = hold && row.hold_days ? row.hold_days[holdKey(hold)] : null;
+            const days = Number.isInteger(counted) ? counted : row.days;
 
             return {
                 key: pick.model.name,
@@ -385,9 +393,10 @@ CompareChart.propTypes = {
         }).isRequired,
         slot: PropTypes.number.isRequired,
         //
-        // the hold its list is on, where its task has holds (#300)
+        // the hold its list is on, where its task has holds (#300): days,
+        // Combined, or the minutes of 5-minute moves, '15m' (#361)
         //
-        hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED])]),
+        hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)]),
     })).isRequired,
     //
     // every model's track record, by name: undefined while one is on its way,
