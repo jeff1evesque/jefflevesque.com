@@ -91,6 +91,12 @@ export const DEAR = 'It costs too much to trade: its gap between the buy and sel
 export const MISSING = 'No pair for this stock tonight.';
 
 //
+// what the 10 best's card says of a night whose file ranks none of its pairs
+// (#365): its days and its stocks are still there to look up
+//
+export const UNRANKED = 'None of tonight’s pairs is ranked.';
+
+//
 // the table's last two headings, which a phone's card names a pair's moves and
 // its chance by, and a stock found its chance
 //
@@ -485,7 +491,12 @@ PairsRecord.propTypes = {
 function PairsView({ model, rows, best }) {
     const [text, setText] = useState('');
     const byTicker = useMemo(() => new Map(rows.map((row) => [tickerOf(row.ticker), row])), [rows]);
-    const [first] = best;
+
+    //
+    // the night's days, off its best pair, or off any of its rows where the file
+    // ranks none of them in the 10 best: the days are the same on every row
+    //
+    const [first] = best.length ? best : rows;
 
     //
     // the stock typed, and its row, or none where the file has no pair for it
@@ -507,8 +518,13 @@ function PairsView({ model, rows, best }) {
                 <div className='model-card-head'>
                     <h5 id='model-pairs-best'>The 10 best pairs</h5>
                 </div>
-                <MovesKey />
-                <PairsTable rows={best} />
+                {best.length
+                    ? (
+                        <>
+                            <MovesKey />
+                            <PairsTable rows={best} />
+                        </>
+                    ) : <p className='model-status model-status-empty'>{UNRANKED}</p>}
             </section>
             <section className='model-card model-pairs-card model-pairs-find' aria-labelledby='model-pairs-find'>
                 <div className='model-card-head'>
@@ -764,9 +780,10 @@ function PairsPage({ name }) {
     }
 
     //
-    // none yet, NO_PICKS, or a file with none of the 10 best in it
+    // none yet, NO_PICKS, or a file with no rows. One whose rows rank none of
+    // them in the 10 best still has its days and its stocks -- see PairsView
     //
-    if (!best.length) {
+    if (!rows.length) {
         return page(
             <>
                 {header}

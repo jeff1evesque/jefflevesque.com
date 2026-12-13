@@ -38,6 +38,7 @@ import PairsPageRoute, {
     MISSING,
     PairsPage,
     TITLE,
+    UNRANKED,
     bestOf,
     chanceWords,
     dollarsOf,
@@ -528,12 +529,39 @@ describe('where there are no pairs to show', () => {
         expect(screen.queryByRole('table')).toBeNull();
     });
 
-    it('says the same of a file with none of the 10 best in it', async () => {
-        answer({ picks: pairPicksOf().filter((row) => row.rank === null || row.rank > 10) });
+    it('says the same of a file with no rows', async () => {
+        answer({ picks: [] });
         await open();
 
         expect(screen.getByRole('region', { name: 'No pairs yet' })).toBeInTheDocument();
         expect(screen.queryByRole('textbox')).toBeNull();
+    });
+
+    //
+    // a file whose rows rank none of the 10 best still has the night's days and
+    // its stocks, so only the 10 best's card says so (#365)
+    //
+    it('keeps the days and the lookup of a file with none of the 10 best in it, and says none is ranked', async () => {
+        answer({ picks: pairPicksOf().filter((row) => row.rank === null || row.rank > 10) });
+        await open();
+
+        const best = screen.getByRole('region', { name: 'The 10 best pairs' });
+
+        expect(UNRANKED).toBe('None of tonight’s pairs is ranked.');
+        expect(best).toHaveTextContent(UNRANKED);
+        expect(within(best).queryByRole('table')).toBeNull();
+        expect(screen.queryByRole('region', { name: 'No pairs yet' })).toBeNull();
+        expect(document.querySelector('.model-pairs-page')).toHaveTextContent('Buy both');
+        expect(screen.getByRole('textbox')).toBeInTheDocument();
+    });
+
+    it('finds a stock in a file with none of the 10 best in it', async () => {
+        answer({ picks: pairPicksOf().filter((row) => row.rank === null) });
+        await open();
+
+        await userEvent.type(screen.getByRole('textbox'), 'XOM');
+
+        expect(screen.getByRole('region', { name: 'Find a stock' })).toHaveTextContent(DEAR);
     });
 
     it('says the pairs could not be read where the file could not be', async () => {

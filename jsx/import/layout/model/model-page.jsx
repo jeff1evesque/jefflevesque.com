@@ -224,9 +224,11 @@ import {
 //
 // what a model whose live version was taken down does until it goes live again
 // (#263): a version goes live again only if it beats the baseline on the days it
-// was tested on
+// was tested on -- or for a formula, tables-pairs (#365), which never gets a new
+// version, once it passes a go-live check again, as its pairs page says
 //
 const DOWN_LINE = 'Nothing predicts until a new version beats the baseline on the days it was tested on.';
+export const FORMULA_DOWN_LINE = 'Nothing predicts until it passes a go-live check again.';
 
 //
 // the name of the Live version card's row, and of a phone's line under the
@@ -1742,7 +1744,12 @@ class ModelPage extends Component {
         // phone's note says it, and the take-down checks of any model still
         // trained, as a table (#300)
         //
-        const down = status === 'down' ? DOWN_LINE : '';
+        let down = '';
+
+        if (status === 'down') {
+            down = isFormula(model) ? FORMULA_DOWN_LINE : DOWN_LINE;
+        }
+
         const checks = checksOf(model);
 
         //
