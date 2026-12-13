@@ -1,7 +1,8 @@
 /**
  * attempts-chart.test.jsx: did each night's new version beat the one in charge,
  * on a model's page (#243, #318), and for a model that reads the rates, each
- * night's scores with and without them, under it (#350).
+ * night's scores with and without them, under it (#350). Or, for a model that
+ * makes one attempt a week, did each week's beat the simple guess (#361).
  *
  * Note: recharts is drawn for real, in a container given a size -- see
  *       sizedRecharts in test-support/model-fixtures.js -- so the marks, the
@@ -19,6 +20,7 @@ import AttemptsChart, {
     NightTick,
     RatesTestCard,
     TITLE,
+    WEEKLY_TITLE,
     attemptKind,
     attemptPoints,
     attemptsAbout,
@@ -28,13 +30,16 @@ import AttemptsChart, {
     ratesVerdict,
     tookAbout,
 } from '../../../import/layout/model/attempts-chart.jsx';
+import * as nightPanel from '../../../import/layout/model/night-panel.jsx';
 import { ThemeModeContext } from '../../../import/general/theme-mode.jsx';
 import { readLayout, writeLayout } from '../../../import/general/layout-preference.js';
 import { chartColors } from '../../../import/layout/model/scores.js';
 import {
     historyOf,
+    minutesHistoryOf,
     phoneScreen,
     pointAt as pointAtChart,
+    pricesHistoryOf,
     ptGnnHistory,
     ptOptionsHistory,
     tapAt,
@@ -56,6 +61,13 @@ const TOOK = '.model-chart-took';
 //
 const ABOUT = 'Every night a new version takes a test: the 3 newest days whose results are known, which it never trained on. The version in charge takes the same test, so you can compare. Lower is better. The new version takes over if it beats the simple guess.';
 const HELD = 'These are the 1-day hold’s scores, since the test days have no 5 or 20-day results yet, so the hold picker doesn’t move this card.';
+
+//
+// what it adds for 5-minute moves in place of that, and what it says instead of
+// all of it for a model that makes one attempt a week (#361)
+//
+const MINUTES_HELD = 'These are the 5-minute hold’s scores, so the hold picker doesn’t move this card.';
+const WEEKLY_ABOUT = 'Once a week, after its last trading day, a new version takes a test: the 3 newest days whose results are in, which it never trained on. It takes over if it beats the simple guess. The version in charge takes the same test, so you can compare. Lower is better.';
 
 //
 // a model's first version, which had no version in charge
@@ -307,6 +319,16 @@ describe('attemptPoints', () => {
         expect(attemptPoints([older], 'loss')[0]).toMatchObject({ started: null, training: null, scoring: null, took: null });
     });
 
+    it('signs each week on the size of the move, lower being better, by as much against the simple guess as on loss (#361)', () => {
+        const points = attemptPoints(pricesHistoryOf(), 'move_pinball');
+
+        expect(points[0]).toMatchObject({ first: true, attempt: 0.2599, live: null, baseline: 0.2637, gap: null });
+        expect(points[0].baselineGap).toBeCloseTo(0.0038, 6);
+        expect(points[2]).toMatchObject({ first: false, went_live: false, attempt: 0.2712, live: 0.2712, baseline: 0.2702, gap: 0 });
+        expect(points[2].baselineGap).toBeCloseTo(-0.001, 6);
+        points.forEach((point) => expect(point.baselineGap).toBeCloseTo(point.lossGaps.guess, 6));
+    });
+
     it('counts no second pass whose time is below zero or not a number (#318)', () => {
         const points = attemptPoints(timedHistoryOf({ 3: { trained_again_seconds: -5 }, 4: { trained_again_seconds: 'soon' } }), 'loss');
 
@@ -354,12 +376,24 @@ describe('attemptsAbout (#300, #318)', () => {
     it('adds, for a stock model with holds, that these are the 1-day hold\'s scores, which the hold picker does not move', () => {
         expect(attemptsAbout('loss', true)).toBe(`${ABOUT} ${HELD}`);
     });
+
+    it('names the hold it is handed, the 5-minute one, in place of the 1-day hold (#361)', () => {
+        expect(attemptsAbout('loss', '5m')).toBe(`${ABOUT} ${MINUTES_HELD}`);
+        expect(attemptsAbout('auc_up', '5m')).toBe(`${ABOUT.replace('Lower is better.', 'Higher is better.')} ${MINUTES_HELD}`);
+    });
+
+    it('says what a week\'s test is for a model that makes one attempt a week, and names no hold (#361)', () => {
+        expect(attemptsAbout('move_pinball', false, true)).toBe(WEEKLY_ABOUT);
+        expect(attemptsAbout('loss', false, true)).toBe(WEEKLY_ABOUT);
+        expect(attemptsAbout('loss', true, true)).toBe(WEEKLY_ABOUT);
+    });
 });
 
 describe('axisLabel (#318)', () => {
     it('says over the chart what its axis is, which way is better, and where the best numbers sit', () => {
         expect(axisLabel('loss')).toBe('Loss on the 3 test days · lower is better, so the smallest numbers are at the top');
         expect(axisLabel('auc_up')).toBe('Up/down AUC on the 3 test days · higher is better');
+        expect(axisLabel('move_pinball')).toBe('Size of the move on the 3 test days · lower is better, so the smallest numbers are at the top');
     });
 });
 
@@ -2242,5 +2276,301 @@ describe('a history that says nothing of the rates (#350)', () => {
 
         expect(container.children).toHaveLength(1);
         expect(container.querySelector('.model-rates-test')).toBeNull();
+    });
+});
+
+describe('a model that makes one attempt a week (#361)', () => {
+    // a fold is kept, as a reader's is: none is left for the cases after these
+    beforeEach(() => window.localStorage.clear());
+    afterEach(() => {
+        window.localStorage.clear();
+        wideScreen();
+    });
+
+    //
+    // the two scores tables-gnn-prices has, each with its name
+    //
+    const BOTH = [['move_pinball', 'Size of the move'], ['loss', 'Loss']];
+
+    //
+    // of its six weeks on the 600px a chart is drawn at here, each one's band, and
+    // the middle of the third's, Fri Dec 25, the one kept back
+    //
+    const WEEK = (600 - 56 - 12) / 6;
+    const THIRD = 56 + 2.5 * WEEK;
+
+    function drawWeeks(props, theme) {
+        return draw({ rows: pricesHistoryOf(), score: 'move_pinball', weekly: true, ...props }, theme);
+    }
+
+    function weekButtons() {
+        return within(screen.getByRole('group', { name: 'Weeks' })).getAllByRole('button');
+    }
+
+    //
+    // every word of the card but its panel's, which night-panel.jsx writes: what
+    // is on the page, and what only a screen reader is told
+    //
+    function wordsOf(container) {
+        const card = container.querySelector('.model-attempts').cloneNode(true);
+
+        card.querySelector('.model-night-panel').remove();
+
+        const told = [...card.querySelectorAll('[aria-label], [title]')]
+            .map((each) => `${each.getAttribute('aria-label') || ''} ${each.getAttribute('title') || ''}`);
+
+        return [card.textContent].concat(told).join(' ');
+    }
+
+    it.each(BOTH)('asks on %s whether each week\'s new version beat the simple guess, says what the test is, and names the newest by its morning alone', (score) => {
+        const { container } = drawWeeks({ score: score });
+
+        expect(WEEKLY_TITLE).toBe('Did each week’s new version beat the simple guess?');
+        expect(screen.getByRole('heading', { name: WEEKLY_TITLE })).toBeInTheDocument();
+        expect(screen.queryByText(TITLE)).toBeNull();
+        expect(container.querySelector('.model-card-head .model-card-sub').textContent).toBe(WEEKLY_ABOUT);
+        expect(container.querySelector('.model-attempts-top .model-attempts-newest').textContent).toBe('Newest test: Sat Jan 16');
+    });
+
+    it('folds down to the same title, and opens again', async () => {
+        const { container } = drawWeeks();
+        const title = () => screen.getByRole('button', { name: WEEKLY_TITLE });
+
+        await userEvent.click(title());
+
+        expect(container.querySelector('.model-attempts').textContent).toBe(WEEKLY_TITLE);
+
+        await userEvent.click(title());
+
+        expect(container.querySelectorAll('.model-chart')).toHaveLength(2);
+    });
+
+    it('draws a diamond a week, filled where it took over and hollow where it was kept back', () => {
+        const { container } = drawWeeks();
+        const colors = chartColors('light');
+        const fills = [...container.querySelectorAll(`${ATTEMPTS} .model-attempt-weekly`)].map((mark) => mark.querySelectorAll('polygon')[1].getAttribute('fill'));
+
+        expect(container.querySelectorAll('.model-attempt')).toHaveLength(6);
+        expect(fills).toEqual([colors.better, colors.better, colors.page, colors.better, colors.better, colors.better]);
+    });
+
+    it('runs the size of the move\'s axis by round numbers, past every week\'s values: by thousandths on its first attempt, whose two are 0.004 apart', () => {
+        const values = (weeks) => {
+            const { container, unmount } = drawWeeks({ rows: pricesHistoryOf(weeks) });
+            const said = yTicks(container).sort((a, b) => a.y - b.y).map((tick) => tick.value);
+
+            unmount();
+
+            return said;
+        };
+
+        // the lowest at the top, as lower is better
+        expect(values(1)).toEqual([0.259, 0.26, 0.261, 0.262, 0.263, 0.264]);
+        expect(values(6)).toEqual([0.255, 0.26, 0.265, 0.27, 0.275]);
+    });
+
+    it.each(BOTH)('names in its legend on %s the two diamonds the chart draws, by what came of them, and never as weekly retrains, as every one is', (score) => {
+        drawWeeks({ score: score });
+
+        const items = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem');
+        const colors = chartColors('light');
+
+        expect(items.map((item) => item.textContent)).toEqual([
+            'New version, took over',
+            'New version, kept back',
+            'Version in charge',
+            'Simple guess from averages (the baseline)',
+        ]);
+        expect(items[0].querySelector('polygon')).toHaveAttribute('fill', colors.better);
+        expect(items[1].querySelector('polygon')).toHaveAttribute('fill', 'none');
+        expect(items[1].querySelector('polygon')).toHaveAttribute('stroke', colors.better);
+        items.forEach((item) => expect(item.querySelector('circle')).toBeNull());
+    });
+
+    it('leaves out of its legend what its first week has none of: a version kept back, and a version in charge', () => {
+        drawWeeks({ rows: pricesHistoryOf(1) });
+
+        const items = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem');
+
+        expect(items.map((item) => item.textContent)).toEqual(['New version, took over', 'Simple guess from averages (the baseline)']);
+        expect(items[0].querySelector('polygon')).not.toBeNull();
+    });
+
+    it('names its weeks under the attempts as nights are named, and lays buttons over them in a group of weeks', () => {
+        const { container } = drawWeeks();
+
+        expect(namesUnder(container, ATTEMPTS)).toEqual([
+            ['Sat Dec 12', 'after Fri Dec 11'],
+            ['Sat Dec 19', 'after Fri Dec 18'],
+            ['Fri Dec 25', 'after Thu Dec 24'],
+            ['Fri Jan 1', 'after Thu Dec 31'],
+            ['Sat Jan 9', 'after Fri Jan 8'],
+            ['Sat Jan 16', 'after Fri Jan 15'],
+        ]);
+        expect(screen.queryByRole('group', { name: 'Nights' })).toBeNull();
+        expect(weekButtons().map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false', 'false', 'false', 'true']);
+        expect(weekButtons()[2]).toHaveAccessibleName('Fri Dec 25, after Thu Dec 24: kept back');
+    });
+
+    it('picks the week pointed at on either chart, or pressed, tinting it in both', () => {
+        const { container } = drawWeeks();
+
+        pointAt(container, THIRD, GAP);
+
+        expect(weekButtons()[2]).toHaveAttribute('aria-pressed', 'true');
+        [ATTEMPTS, GAP].forEach((which) => expect(bandOf(container, which).x).toBeCloseTo(56 + 2 * WEEK));
+
+        fireEvent.click(weekButtons()[0]);
+
+        expect(weekButtons()[0]).toHaveAttribute('aria-pressed', 'true');
+        [ATTEMPTS, GAP].forEach((which) => expect(bandOf(container, which).x).toBeCloseTo(56));
+    });
+
+    it.each([
+        ['the attempts', ATTEMPTS, [['New version', '0.271'], ['Version in charge', '0.271'], ['Simple guess', '0.270']], null],
+        ['the bars', GAP, [['0.001 worse than the simple guess', ''], ['Level with the version in charge', '']], 'Kept back'],
+    ])('gives the week pointed at over %s its numbers in a popup, as a night\'s', (name, which, rows, foot) => {
+        const { container } = drawWeeks();
+
+        pointAt(container, THIRD, which);
+
+        expect(readPopup(popupOf(container))).toEqual({ title: 'Fri Dec 25 · weekly full retrain', rows: rows, foot: foot });
+    });
+
+    it('says how to pick a week: by pointing or tabbing on a computer, and by tapping on a phone', () => {
+        const wide = drawWeeks();
+
+        expect(wide.container.querySelector('.model-attempts-hint').textContent)
+            .toBe('Point at a week in any of the charts, or tab to it, to see which days it used and how long it took.');
+        wide.unmount();
+
+        phoneScreen();
+
+        expect(drawWeeks().container.querySelector('.model-attempts-hint').textContent)
+            .toBe('Tap a week in any of the charts to see which days it used and how long it took.');
+    });
+
+    it.each(BOTH)('lists its weeks in its table of numbers on %s, newest first, with every other column', async (score, label) => {
+        drawWeeks({ score: score });
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        const table = screen.getByRole('table', { name: `${label}, each week’s test` });
+        const rows = within(table).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent));
+        const scored = { move_pinball: ['0.271', '0.271', '0.270'], loss: ['1.678', '1.678', '1.677'] }[score];
+
+        expect(within(table).getAllByRole('columnheader').map((head) => head.textContent)).toEqual([
+            'Week', 'Kind', 'New version', 'Version in charge', 'Simple guess', 'Against the simple guess', 'Result', 'Took',
+        ]);
+        expect(rows.map(([week]) => week)).toEqual([
+            'Sat Jan 16 after Fri Jan 15',
+            'Sat Jan 9 after Fri Jan 8',
+            'Fri Jan 1 after Thu Dec 31',
+            'Fri Dec 25 after Thu Dec 24',
+            'Sat Dec 19 after Fri Dec 18',
+            'Sat Dec 12 after Fri Dec 11',
+        ]);
+        expect(rows[3].slice(1)).toEqual(['Weekly full retrain', ...scored, 'worse by 0.001', 'Kept back', '2.2 s']);
+        expect(rows[5][1]).toBe('First version');
+    });
+
+    it.each([
+        ['move_pinball', 6, 'Size of the move of each week’s new version, the version in charge and the simple guess, on 6 weeks. 5 took over.'],
+        ['move_pinball', 1, 'Size of the move of each week’s new version, the version in charge and the simple guess, on 1 week. 1 took over.'],
+        ['loss', 6, 'Loss of each week’s new version, the version in charge and the simple guess, on 6 weeks. 5 took over.'],
+    ])('describes its chart on %s to a screen reader by its weeks, with %i of them', (score, weeks, said) => {
+        drawWeeks({ rows: pricesHistoryOf(weeks), score: score });
+
+        expect(screen.getByRole('img', { name: `${said} The numbers are in the table below.` })).toBeInTheDocument();
+    });
+
+    it.each(BOTH)('leaves out on %s how long each attempt took, and that loss alone decides', (score) => {
+        const { container } = drawWeeks({ score: score });
+
+        expect(container.querySelectorAll('.model-chart')).toHaveLength(2);
+        expect(container.querySelector(TOOK)).toBeNull();
+        expect([...container.querySelectorAll('.model-card-minor')].map((title) => title.textContent))
+            .toEqual(['How far each new version beat or missed the simple guess']);
+        expect(screen.getAllByRole('list', { name: /^Legend/ })).toHaveLength(1);
+        expect(screen.queryByText(/lighter teal|darker teal/)).toBeNull();
+        expect(screen.queryByText(/Taking over is decided by loss/)).toBeNull();
+    });
+
+    it.each([
+        ['move_pinball', 'a computer', 6],
+        ['move_pinball', 'a phone', 6],
+        ['loss', 'a computer', 6],
+        ['loss', 'a phone', 6],
+        ['move_pinball', 'a computer', 1],
+        ['loss', 'a phone', 1],
+    ])('never says night on %s, on %s, with %i of its weeks, over either chart', async (score, where, weeks) => {
+        if (where === 'a phone') {
+            phoneScreen();
+        }
+
+        const { container } = drawWeeks({ rows: pricesHistoryOf(weeks), score: score });
+        const opens = where === 'a phone' ? tapAt : pointAtChart;
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        [ATTEMPTS, GAP].forEach((which) => {
+            opens(container.querySelector(`${which} .recharts-wrapper`), 300);
+
+            expect(container.querySelector(which).contains(popupOf(container))).toBe(true);
+            expect(wordsOf(container)).toMatch(/each week’s test/);
+            expect(wordsOf(container)).not.toMatch(/night/i);
+        });
+    });
+
+    it('tells its panel that it is a week\'s, and any other model\'s that it is not', () => {
+        const panel = jest.spyOn(nightPanel, 'default').mockImplementation(() => null);
+        const told = () => panel.mock.calls[panel.mock.calls.length - 1][0];
+
+        try {
+            drawWeeks().unmount();
+
+            expect(told()).toMatchObject({ score: 'move_pinball', weekly: true, point: { day: '2027-01-15', attempt: 0.2613 } });
+
+            draw({ rows: ptOptionsHistory() });
+
+            expect(told()).toMatchObject({ score: 'loss', weekly: false, point: { day: '2026-10-27' } });
+        } finally {
+            panel.mockRestore();
+        }
+    });
+});
+
+describe('a model that makes one attempt a night (#361)', () => {
+    it('is drawn as it was, judged on its 5-minute hold, which the line under its title names', () => {
+        const { container } = draw({ rows: minutesHistoryOf(), held: '5m' });
+
+        expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument();
+        expect(container.querySelector('.model-card-head .model-card-sub').textContent).toBe(`${ABOUT} ${MINUTES_HELD}`);
+        expect(container.querySelector('.model-attempts-newest').textContent).toBe('Newest test: Tue Dec 8, 4:12 AM ET');
+        expect(nightButtons()).toHaveLength(5);
+        expect(container.querySelector(TOOK)).not.toBeNull();
+    });
+
+    it('is drawn as it was with weekly retrains among its nights, in every word the weekly card changes', async () => {
+        const { container } = draw({ rows: ptOptionsHistory(), score: 'profit_auc' });
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        const items = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem');
+        const table = screen.getByRole('table', { name: 'Profit AUC, each night’s test' });
+
+        expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument();
+        expect(screen.queryByText(WEEKLY_TITLE)).toBeNull();
+        expect(container.querySelector('.model-attempts-newest').textContent).toBe('Newest test: Wed Oct 28, 5:39 AM ET');
+        expect(items.slice(0, 3).map((item) => item.textContent)).toEqual(['New version, took over', 'New version, kept back', 'Weekly full retrain']);
+        expect(items.slice(0, 3).map((item) => item.querySelector('svg').firstElementChild.tagName)).toEqual(['circle', 'circle', 'polygon']);
+        expect(screen.getByRole('img', { name: /^Profit AUC of each night’s new version, .* on 5 nights\. 4 took over\./ })).toBeInTheDocument();
+        expect(nightButtons()).toHaveLength(5);
+        expect(screen.queryByRole('group', { name: 'Weeks' })).toBeNull();
+        expect(screen.getByText(/Taking over is decided by loss/)).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'How long each attempt took' })).toBeInTheDocument();
+        expect(container.querySelector('.model-attempts-hint').textContent)
+            .toBe('Point at a night in any of the charts, or tab to it, to see which days it used and how long it took.');
+        expect(within(table).getAllByRole('columnheader')[0].textContent).toBe('Night');
     });
 });
