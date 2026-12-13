@@ -289,6 +289,15 @@ describe('resultWords', () => {
     it('says nothing on a score picked that the night has no gap on (#361)', () => {
         expect(resultWords({ ...pricesWeek(1), gap: null, baselineGap: null }, 'move_pinball')).toBe('');
     });
+
+    it('names an option pairs model\'s scores by their names, where it is handed one (#365)', () => {
+        const week = { first: false, baselineGap: 2.3, gap: 0.4, lossGaps: { guess: 0.01, charge: 0.002 } };
+
+        expect(resultWords(week, 'top10_right')).toBe('On top 10 right it beat the simple guess by 2.3 and the version in charge by 0.4.');
+        expect(resultWords(week, 'top10_wins')).toMatch(/^On top 10 wins it beat the simple guess by /);
+        expect(resultWords(week, 'top10_gain')).toMatch(/^On top 10 gain it beat the simple guess by /);
+        expect(resultWords(week, 'top10_right')).not.toMatch(/undefined/);
+    });
 });
 
 describe('startedFrom', () => {

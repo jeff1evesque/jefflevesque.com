@@ -1,7 +1,8 @@
 /**
  * pending.jsx: what /model and a model's own page hold while the listing is
  * still on its way (#274), an options model's picks page while its picks are
- * (#290), and a home-values model's ZIP page while its predictions are (#350).
+ * (#290), a home-values model's ZIP page while its predictions are (#350), and
+ * an option pairs model's pairs page while its pairs are (#365).
  *
  * Both pages used to wait as a title over one line, 'Loading the models…' or
  * 'Loading the model…', and the whole page arrived with the listing. On a cold
@@ -28,7 +29,7 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 import { PendingBar } from '../graph/pending.jsx';
-import { DEFAULT_SCORE, LOSS_PARTS, scoreOf } from './scores.js';
+import { DEFAULT_SCORE, LOSS_PARTS, PAIR_HOLDS, holdName, scoreOf } from './scores.js';
 
 //
 // how far apart, in milliseconds, two neighboring bars breathe -- /graph's own
@@ -501,6 +502,79 @@ export function PendingZips() {
                     </p>
                 </div>
                 <PendingRows delay={9 * STAGGER} />
+            </section>
+        </div>
+    );
+}
+
+/**
+ * an option pairs model's pairs page before its pairs are in (#365): the four
+ * When boxes, each its name over a bar for its day; the 10 best pairs' title
+ * and the key to their two bars, over ten rows of bars; the box a stock is
+ * found by, its name beside a bar where the box will be, as tall; and its
+ * record, a box for each hold, its name over bars for its figures. Hidden from
+ * a screen reader, and holding no control, as none of it is the page yet.
+ *
+ * Note: the record's boxes are named by their hold alone, as how many nights
+ *       each has been scored on is the listing's to say.
+ */
+export function PendingPairs() {
+    const when = ['Made from', 'Buy both'].concat(PAIR_HOLDS.map((hold) => `Sell both, ${holdName(hold.days)}`));
+
+    return (
+        <div className='model-pairs-pending' aria-hidden='true'>
+            <div className='model-pairs-when'>
+                {when.map((name, at) => (
+                    <div key={name} className='model-pairs-box'>
+                        <span className='model-pairs-box-name'>{name}</span>
+                        <span className='model-pairs-box-value'>
+                            <PendingBar width='6.5rem' delay={at * STAGGER} />
+                        </span>
+                    </div>
+                ))}
+            </div>
+            <section className='model-card model-pairs-card model-pairs-best'>
+                <div className='model-card-head'>
+                    <h5>The 10 best pairs</h5>
+                </div>
+                <ul className='model-pairs-key'>
+                    <li>
+                        <span className='model-pairs-swatch model-pairs-priced' />
+                        priced for
+                    </li>
+                    <li>
+                        <span className='model-pairs-swatch model-pairs-usual' />
+                        usually moves
+                    </li>
+                </ul>
+                <PendingRows delay={4 * STAGGER} />
+            </section>
+            <section className='model-card model-pairs-card model-pairs-find'>
+                <div className='model-card-head'>
+                    <h5>Find a stock</h5>
+                </div>
+                <div className='model-pairs-lookup'>
+                    <span className='model-pairs-label'>Ticker</span>
+                    <PendingBar width='160px' delay={5 * STAGGER} />
+                </div>
+            </section>
+            <section className='model-card model-pairs-card model-pairs-record'>
+                <div className='model-card-head'>
+                    <h5>How its 10 best have done</h5>
+                </div>
+                <div className='model-pairs-boxes'>
+                    {PAIR_HOLDS.map((hold, at) => (
+                        <div key={hold.days} className='model-pairs-box'>
+                            <span className='model-pairs-box-name'>{holdName(hold.days)}</span>
+                            <span className='model-pairs-box-value'>
+                                <PendingBar width='8rem' delay={(at + 6) * STAGGER} />
+                            </span>
+                            <span className='model-pairs-box-sub'>
+                                <PendingBar width='12rem' delay={(at + 7) * STAGGER} />
+                            </span>
+                        </div>
+                    ))}
+                </div>
             </section>
         </div>
     );

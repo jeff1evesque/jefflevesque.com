@@ -7,7 +7,8 @@
  * folds it keeps. From #350, a home-values model's months in the hold picker,
  * handed up as '3m', its gaps to 4 places, and its pill's months. From #361, the
  * minutes of 5-minute moves there, handed up as '15m', and tables-gnn-prices' two
- * scores and its weekly attempts' two marks.
+ * scores and its weekly attempts' two marks. From #365, the option-pairs models'
+ * four scores and their 20 and 30 days, and no bell for a formula.
  */
 
 import React from 'react';
@@ -40,9 +41,10 @@ import {
     usePopup,
     valueAxis,
 } from '../../../import/layout/model/parts.jsx';
-import { MINUTE_HOLDS, holdNote } from '../../../import/layout/model/scores.js';
+import { MINUTE_HOLDS, PAIR_HOLDS, PAIR_SCORES, holdNote, inPairs } from '../../../import/layout/model/scores.js';
 import { readLayout, writeLayout } from '../../../import/general/layout-preference.js';
 import { downModelOf, minutesListingOf, modelOf, phoneScreen, wideScreen } from '../../../test-support/model-fixtures.js';
+import { PAIRS_TASK, format12Of, format13ListingOf, pairsModelOf } from '../../../test-support/model-fixtures.js';
 
 describe('ScorePicker', () => {
     it('offers the four scores as buttons, the one shown pressed', () => {
@@ -117,6 +119,26 @@ describe('ScorePicker', () => {
 
         expect(within(screen.getByRole('group', { name: 'Score' })).getAllByRole('button').map((button) => button.textContent))
             .toEqual(['Loss', 'Size of the move']);
+    });
+
+    it('offers an option-pairs task\'s four, Top 10 right first, as buttons and as a menu (#365)', async () => {
+        const onScore = jest.fn();
+
+        render(<ScorePicker score='top10_right' onScore={onScore} offered={PAIR_SCORES} />);
+
+        const buttons = within(screen.getByRole('group', { name: 'Score' })).getAllByRole('button');
+        const menu = screen.getByRole('combobox', { name: 'Score' });
+
+        expect(buttons.map((button) => button.textContent)).toEqual(['Top 10 right', 'Top 10 gain', 'Top 10 wins', 'Loss']);
+        expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false']);
+        expect(within(menu).getAllByRole('option').map((option) => option.textContent)).toEqual(['Top 10 right', 'Top 10 gain', 'Top 10 wins', 'Loss']);
+        expect(menu).toHaveValue('top10_right');
+
+        await userEvent.click(screen.getByRole('button', { name: 'Loss' }));
+        expect(onScore).toHaveBeenLastCalledWith('loss');
+
+        await userEvent.selectOptions(menu, 'top10_right');
+        expect(onScore).toHaveBeenLastCalledWith('top10_right');
     });
 });
 
@@ -366,6 +388,44 @@ describe('HoldPicker (#279)', () => {
             expect(await screen.findByRole('tooltip')).toHaveTextContent(/^How far ahead each prediction looks\.$/);
         });
     });
+
+    describe('the 20 and 30 days of the option-pairs models (#365)', () => {
+        it('offers the two as buttons and in a phone\'s menu, with no Combined, the one shown pressed', () => {
+            render(<HoldPicker hold={30} onHold={() => {}} holds={PAIR_HOLDS} />);
+
+            const buttons = within(screen.getByRole('group', { name: 'Hold' })).getAllByRole('button');
+            const menu = screen.getByRole('combobox', { name: 'Hold' });
+
+            expect(buttons.map((button) => button.textContent)).toEqual(['20 days', '30 days']);
+            expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+            expect(within(menu).getAllByRole('option').map((option) => option.textContent)).toEqual(['20 days', '30 days']);
+            expect(menu).toHaveValue('30');
+        });
+
+        it('hands either up as its days, from a button or a phone\'s menu', async () => {
+            const onHold = jest.fn();
+
+            render(<HoldPicker hold={20} onHold={onHold} holds={PAIR_HOLDS} />);
+
+            await userEvent.click(screen.getByRole('button', { name: '30 days' }));
+            expect(onHold).toHaveBeenLastCalledWith(30);
+
+            await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Hold' }), '20');
+            expect(onHold).toHaveBeenLastCalledWith(20);
+        });
+
+        it('grays out the 30 days it is handed as having no result yet, its note saying why', () => {
+            render(<HoldPicker hold={20} onHold={() => {}} holds={PAIR_HOLDS} disabled={[30]} note={holdNote(PAIRS_TASK, true)} />);
+
+            const buttons = within(screen.getByRole('group', { name: 'Hold' })).getAllByRole('button');
+            const name = document.querySelector('.model-holds > .model-control-label');
+
+            expect(buttons.map((button) => button.disabled)).toEqual([false, true]);
+            expect([...document.querySelectorAll('.model-score-menu option')].map((option) => option.disabled)).toEqual([false, true]);
+            expect(name).toHaveTextContent(/^Hold$/);
+            expect(name).toHaveAccessibleDescription(holdNote(PAIRS_TASK, true));
+        });
+    });
 });
 
 describe('gapWords (#274, #300)', () => {
@@ -559,6 +619,54 @@ describe('AlarmBell (#255)', () => {
         bell({ model: modelOf({ name: 'a b/c' }) });
 
         expect(screen.getByRole('link', { name: 'Alarm for a b/c' })).toHaveAttribute('href', '/model/a%20b%2Fc/alarm');
+    });
+
+    describe('beside the option-pairs models, from format 13 (#365)', () => {
+        it.each([
+            ['before its first result', 'none'],
+            ['once both its holds are scored', 'both'],
+        ])('is not drawn for the formula, tables-pairs, %s, which never gets a new version, held or not', (_, results) => {
+            [false, true].forEach((held) => {
+                const { container, unmount } = bell({ model: pairsModelOf('tables-pairs', results), held: held });
+
+                expect(container).toBeEmptyDOMElement();
+                unmount();
+            });
+
+            expect(screen.queryByRole('link')).toBeNull();
+        });
+
+        it.each(['tables-pairs-trained', 'tables-pairs-lstm'])('is drawn for %s, which gets a new version each week it goes live', (name) => {
+            const { container } = bell({ model: pairsModelOf(name, 'none'), held: true });
+
+            expect(screen.getByRole('link', { name: `Alarm for ${name}: subscribed` })).toHaveAttribute('href', `/model/${name}/alarm`);
+            expect(container.querySelector('svg')).toHaveAttribute('data-testid', 'NotificationsActiveIcon');
+        });
+
+        //
+        // format 13's models that are no option-pairs model's, and format 12's
+        // reading of the same listing
+        //
+        const listing = format13ListingOf();
+        const older = format12Of(listing);
+        const others = listing.models.filter((model) => !inPairs(model));
+
+        it.each(others.map((model) => [model.name, model]))('draws %s\'s bell as a format 12 listing does, held or not', (name, model) => {
+            const before = older.models.find((each) => each.name === name);
+
+            [false, true].forEach((held) => {
+                const was = bell({ model: before, held: held });
+                const drawn = was.container.innerHTML;
+
+                was.unmount();
+
+                const now = bell({ model: model, held: held });
+
+                expect(now.container.innerHTML).toBe(drawn);
+                expect(now.container.querySelector('a')).toHaveAttribute('href', `/model/${name}/alarm`);
+                now.unmount();
+            });
+        });
     });
 });
 

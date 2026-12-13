@@ -10,6 +10,10 @@
  * For a home-values model, the page says what sets it off in months and against
  * both simple guesses, and for every other model, as it did (#350).
  *
+ * A formula, tables-pairs, says it is one, with nothing to subscribe to, as a
+ * retired model's page says it is retired, and every other model's page reads with
+ * a format 13 listing as with a format 12 one (#365).
+ *
  * Note: 'general/account-api.js' is mocked, as alarm.test.jsx mocks it, and each call
  *       is pending by default -- so a case that does not care sees the page as it
  *       first draws, and a case that does answers the calls it is about. The model
@@ -44,7 +48,9 @@ import {
 import { loadListing } from '../../../import/layout/model/source.js';
 import { TERMS, TERMS_VERSION } from '../../../import/general/notice-terms.jsx';
 import ModelAlarmRoute, { ModelAlarm } from '../../../import/layout/model/model-alarm.jsx';
+import { inPairs } from '../../../import/layout/model/scores.js';
 import { HOUSING_TASK, format12ListingOf, listingOf, modelOf, pricesListingOf } from '../../../test-support/model-fixtures.js';
+import { format12Of, format13ListingOf } from '../../../test-support/model-fixtures.js';
 
 //
 // a call that never answers: the default, so the page stays as it first draws
@@ -561,6 +567,134 @@ describe('a retired model', () => {
         await openSignedIn({ name: 'beater', held: [HELD] });
 
         expect(screen.queryByRole('button', { name: 'Unsubscribe' })).toBeNull();
+    });
+});
+
+describe('a formula, tables-pairs (#365)', () => {
+    const FORMULA = 'tables-pairs is a formula, so it never gets a new version, and its alarm can’t be subscribed to.';
+    const HELD_PAIRS = { ...HELD, model: 'tables-pairs' };
+
+    //
+    // format 13's listing with tables-pairs changed
+    //
+    function withFormula(overrides) {
+        const listing = format13ListingOf();
+
+        return { ...listing, models: listing.models.map((model) => (model.name === 'tables-pairs' ? { ...model, ...overrides } : model)) };
+    }
+
+    beforeEach(() => {
+        loadListing.mockResolvedValue(format13ListingOf());
+    });
+
+    it('says it is a formula, under the heading and its name, with no terms, no switch, and nothing on what sets it off', async () => {
+        signedIn.mockResolvedValue(false);
+
+        await openAlarm('tables-pairs');
+
+        expect(screen.getByRole('heading', { level: 4, name: 'Model Alarms' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: '‹ tables-pairs' })).toHaveAttribute('href', '/model/tables-pairs');
+        expect(document.querySelector('.model-alarm .model-status')).toHaveTextContent(new RegExp(`^${FORMULA}$`));
+        expect(document.querySelector('.agreement')).toBeNull();
+        expect(screen.queryByRole('checkbox')).toBeNull();
+        expect(screen.queryByRole('region', { name: 'What sets it off' })).toBeNull();
+    });
+
+    it('says it is a formula once retired too, as "no longer trained" is no formula\'s', async () => {
+        loadListing.mockResolvedValue(withFormula({ retired: '2027-02-01' }));
+
+        await openAlarm('tables-pairs');
+
+        expect(screen.getByText(FORMULA)).toBeInTheDocument();
+        expect(document.body).not.toHaveTextContent('no longer trained');
+    });
+
+    it('asks for no alarms signed in, since it has none to switch, and offers nothing to a reader who holds none of its', async () => {
+        await openSignedIn({ name: 'tables-pairs', held: [HELD] });
+
+        expect(listSubscriptions).toHaveBeenCalled();
+        expect(modelAlarms).not.toHaveBeenCalled();
+        expect(screen.queryByRole('button', { name: 'Unsubscribe' })).toBeNull();
+    });
+
+    it('asks the account api nothing signed out', async () => {
+        signedIn.mockResolvedValue(false);
+
+        await openAlarm('tables-pairs');
+
+        expect(signedIn).toHaveBeenCalled();
+        expect(listSubscriptions).not.toHaveBeenCalled();
+        expect(modelAlarms).not.toHaveBeenCalled();
+    });
+
+    it('offers an Unsubscribe to a reader who holds its alarm, as a retired model\'s page does', async () => {
+        unsubscribeModel.mockResolvedValue(true);
+
+        await openSignedIn({ name: 'tables-pairs', held: [HELD_PAIRS] });
+
+        expect(await screen.findByText('You still hold its live alarm.')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Unsubscribe' }));
+
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Unsubscribe' })).toBeNull());
+        expect(unsubscribeModel).toHaveBeenCalledWith('tables-pairs', 'live');
+        expect(subscribeModel).not.toHaveBeenCalled();
+    });
+
+    it.each(['tables-pairs-trained', 'tables-pairs-lstm'])('leaves %s, which gets new versions, its terms, its switch and what sets it off', async (name) => {
+        const alarm = { id: 'live', name: `${name} goes live ahead of its previous version` };
+
+        await openSignedIn({ name: name, alarms: [alarm] });
+
+        expect(modelAlarms).toHaveBeenCalledWith(name);
+        expect(await screen.findByLabelText(alarm.name)).not.toBeChecked();
+        expect(acceptBox()).not.toBeChecked();
+        expect(screen.getByRole('region', { name: 'What sets it off' }).querySelector('p').textContent)
+            .toBe(`It emails you when a new version of ${name} goes live ahead of its previous version: on the days it was tested on, which it was not trained on, its loss is lower than both the version it replaced and the know-nothing baseline’s. Lower is better.`);
+        expect(document.body).not.toHaveTextContent('is a formula');
+    });
+});
+
+describe('every other model with a format 13 listing (#365)', () => {
+    //
+    // format 13's models that are no option-pairs model's, each of whose alarm
+    // pages reads as with format 12's listing
+    //
+    const OTHERS = format13ListingOf().models.filter((model) => !inPairs(model)).map((model) => model.name);
+
+    //
+    // the page of `name` as `listing` draws it, for a reader signed out
+    //
+    async function pageOf(listing, name) {
+        loadListing.mockResolvedValue(listing);
+        signedIn.mockResolvedValue(false);
+
+        const { unmount } = await openAlarm(name);
+        const page = document.querySelector('.model-alarm').innerHTML;
+
+        unmount();
+
+        return page;
+    }
+
+    it('are nine, as today', () => {
+        expect(OTHERS).toHaveLength(9);
+    });
+
+    it.each(OTHERS)('reads as it does with a format 12 listing: %s', async (name) => {
+        const before = await pageOf(format12Of(format13ListingOf()), name);
+        const after = await pageOf(format13ListingOf(), name);
+
+        expect(after).toBe(before);
+        expect(after).not.toContain('is a formula');
+    });
+
+    it.each(OTHERS)('asks for its alarms signed in, as before: %s', async (name) => {
+        loadListing.mockResolvedValue(format13ListingOf());
+
+        await openSignedIn({ name: name });
+
+        expect(modelAlarms).toHaveBeenCalledWith(name);
     });
 });
 

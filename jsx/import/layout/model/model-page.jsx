@@ -99,6 +99,21 @@
  * tables-minutes' page counts minutes: its holds are 5, 15 and 30 of them, and
  * its attempts are judged on the first.
  *
+ * The three option-pairs models' pages are laid out as a daily model's are
+ * (#365) -- see pairsPage: under the description, a link to the night's 10 best
+ * pairs for signed-in readers, a score picker of the task's four scores, and the
+ * 20 and 30-day holds, neither grayed out, then the cards of a page with holds.
+ * Until both holds have a result, a card says how its picks did on the nights it
+ * was checked on before it went live, from its history -- see BeforeLive -- and
+ * where a hold has none yet, the score card and the track record say the day its
+ * first comes in. tables-pairs is a formula: it learns from nothing and never
+ * gets a new version, so its attempts are the go-live checks it passed, and it
+ * has no attempts chart and no bell. The two trained models make one attempt a
+ * week, as tables-gnn-prices does, and under their track record is how each did
+ * against tables-pairs, the formula they adjust. How it works closes the page,
+ * as tables-housing's does. A pairs model is set beside pairs models alone, and
+ * no other model beside one.
+ *
  * Note: the model api is built after this page (#243). Until it answers, the
  *       page says it has no models to show, as /model does.
  */
@@ -115,6 +130,7 @@ import TrackChart, { AgainstCard, HEIGHT as TRACK_HEIGHT, MonthTrackChart, TITLE
 import { AttemptsByMonth, MONTH_TITLE } from './night-panel.jsx';
 import { AlarmBell, FoldTitle, HoldPicker, ScorePicker, StatusPill, gapWords, modelsHeld, partGap, useFolds } from './parts.jsx';
 import { loadListing, loadReport } from './source.js';
+import { gainWords } from './picks-page.jsx';
 import { PendingChart, PendingLines, PendingPicker, PendingSummary, STAGGER } from './pending.jsx';
 import { PendingBar } from '../graph/pending.jsx';
 import { listSubscriptions } from '../../general/account-api.js';
@@ -127,6 +143,8 @@ import {
     MINUTE_HOLDS,
     MONTH_HOLDS,
     NAMED_HOLDS,
+    PAIR_HOLDS,
+    PAIR_SCORES,
     RATES_CREDIT,
     attemptSeconds,
     averageDays,
@@ -143,10 +161,14 @@ import {
     emptyHolds,
     fineTuneWords,
     firstMonthLine,
+    firstResultComes,
+    firstResultDay,
     formatScore,
     formatStarted,
+    formulaOf,
     hasScore,
     heldOut,
+    holdKey,
     holdLabel,
     holdLine,
     holdName,
@@ -156,6 +178,8 @@ import {
     holdsPredicted,
     inMinutes,
     inMonths,
+    inPairs,
+    isFormula,
     isMonthHold,
     isWeekly,
     listedHolds,
@@ -323,6 +347,9 @@ export function placeAmong(model, models, task, score, hold = null) {
  * When is the morning the version ran, 'Wed Oct 28', as the Attempts card's Last
  * attempt and the attempts' chart name it from the model's `history` (#320). By
  * the trainer's own day, the same version read 'Oct 27' beside them.
+ *
+ * A formula's first version, tables-pairs' (#365), says no more than when: it
+ * never gets another, so it is never beaten.
  */
 export function liveFigure(model, history = null) {
     const status = statusOf(model);
@@ -345,7 +372,7 @@ export function liveFigure(model, history = null) {
     if (model.live.kind === 'first' || !model.live.kind) {
         return {
             value: since || '–',
-            detail: 'its first version, not yet beaten',
+            detail: isFormula(model) ? '' : 'its first version, not yet beaten',
         };
     }
 
@@ -495,6 +522,25 @@ export const WEEKLY_ATTEMPTS_NOTE = `Each one is trained from scratch, then test
 export const WEEKLY_WENT_NOTE = `Of every weekly attempt, how many went live and replaced the version in charge. ${WEEKLY_ATTEMPTS_NOTE}`;
 
 //
+// the same of an option pairs model that learns (#365), which also makes one a
+// week, tested on its newest nights with results on both its holds
+//
+export const PAIRS_ATTEMPTS_NOTE = 'Each one is tested on the newest nights whose results are in, on both holds.';
+export const PAIRS_WENT_NOTE = `Of every weekly attempt, how many went live and replaced the version in charge. ${PAIRS_ATTEMPTS_NOTE}`;
+
+//
+// and for a formula, tables-pairs (#365), which never changes, so makes no
+// attempts and is only checked before it goes live: the card's name, its line
+// and the note at its foot, and a phone's box's name, its shorter one, and its
+// note, which has both
+//
+export const CHECKS_TITLE = 'Go-live checks passed';
+export const CHECKS_SHORT = 'Checks passed';
+export const CHECKS_LINE = 'of every go-live check';
+export const FORMULA_NOTE = 'A formula doesn’t change, so it’s checked again only after a take-down.';
+export const CHECKS_NOTE = `Of every go-live check, how many it passed. ${FORMULA_NOTE}`;
+
+//
 // the line under the score card's figure, and under a phone's score line
 // (#318): its score is how the model's published predictions did, scored once
 // their results came in -- not a new version's test before it took over, which
@@ -531,7 +577,8 @@ export const MINUTE_ATTEMPTS_NOTE = 'Attempts are judged on the 5-minute hold, s
  * home-values model's 1-month hold (#350) or 5-minute moves' 5-minute hold
  * (#361). None where there is no history. `weekly`, for a model whose every
  * attempt is a weekly retrain, has no row counting them, which the card's figure
- * does (#361).
+ * does (#361), and nor has a `formula`, whose attempts are its go-live checks
+ * (#365): its newest is its Last check, 'Mon Dec 14, passed' or 'not passed'.
  *
  * Its time is the whole attempt (#318): from format 6 the new version's
  * fine-tuning counts too, and the info icon after it says what the time is made
@@ -543,13 +590,13 @@ export const MINUTE_ATTEMPTS_NOTE = 'Attempts are judged on the 5-minute hold, s
  *       answer to the same question. The attempts' card has the test's scores,
  *       under a title and a line that say what the test is.
  */
-export function attemptRows(history, held = false, weekly = false) {
+export function attemptRows(history, held = false, weekly = false, formula = false) {
     if (!Array.isArray(history) || !history.length) {
         return [];
     }
 
     const rows = [];
-    const kinds = weekly ? [] : [['nightly', 'Nightly updates'], ['weekly', 'Weekly retrains'], ['monthly', 'Monthly retrains']];
+    const kinds = weekly || formula ? [] : [['nightly', 'Nightly updates'], ['weekly', 'Weekly retrains'], ['monthly', 'Monthly retrains']];
 
     kinds.forEach(([kind, name]) => {
         const nights = history.filter((row) => row.kind === kind);
@@ -565,9 +612,12 @@ export function attemptRows(history, held = false, weekly = false) {
         { key: 'started', name: 'Started', value: formatStarted(last.started) },
         { key: 'took', name: 'Took', value: seconds === null ? '' : <TookValue seconds={seconds} note={twoPasses(last)} /> },
     ];
+    const named = formula
+        ? { name: 'Last check', came: last.went_live ? 'passed' : 'not passed' }
+        : { name: 'Last attempt', came: last.went_live ? 'took over' : 'kept back' };
 
     return rows.concat(
-        [{ key: 'last', name: 'Last attempt', value: `${nightName(last.tested)}, ${last.went_live ? 'took over' : 'kept back'}` }],
+        [{ key: 'last', name: named.name, value: `${nightName(last.tested)}, ${named.came}` }],
         more.filter((row) => row.value),
         held ? [{ key: 'judged', name: 'Judged on', value: `the ${holdName(held === true ? DEFAULT_HOLD : held)}` }] : [],
     );
@@ -1008,6 +1058,130 @@ WhenCard.propTypes = {
 };
 
 //
+// the line under the Before it went live card's title (#365), and its columns
+// after each hold's name: the nights it was checked on, how many of each
+// night's 10 best did better than the middle pair, and what they and all 100 of
+// the night's pairs gained, on average. The first in words, read from the left
+//
+export const BEFORE_LINE = 'How its picks would have done on the nights before it went live. A coin flip gets 5 of 10 right.';
+
+const BEFORE_COLUMNS = [
+    { key: 'nights', label: 'Nights checked', words: true },
+    { key: 'right', label: 'Right, of 10' },
+    { key: 'gain', label: 'Gain of its 10' },
+    { key: 'all', label: 'Gain of all 100' },
+];
+
+//
+// the nights a hold was checked on before the model went live (#365), as the
+// Before it went live card says them: how many, and the first and last, '20,
+// Oct 14 to Nov 11', or a dash where the night names none
+//
+function nightsChecked(days) {
+    const nights = Array.isArray(days) ? days.slice().sort() : [];
+
+    if (!nights.length) {
+        return '–';
+    }
+
+    const first = shortDay(nights[0]);
+    const last = shortDay(nights[nights.length - 1]);
+
+    return `${nights.length}, ${first === last ? first : `${first} to ${last}`}`;
+}
+
+/**
+ * how a pairs model's picks did on the nights it was checked on before it went
+ * live (#365), from a night of its history, `row`: a row for each of its holds,
+ * { key, name: '20 days', nights: '20, Oct 14 to Nov 11', right: '7.3', gain:
+ * '+12.7%', all: '−5.4%' } -- see BEFORE_COLUMNS. The 20-day hold's are under
+ * the history's plain names, as the listing's own scores are, and the 30-day
+ * hold's end `_30d`. A dash for a figure the night doesn't have.
+ */
+export function beforeRows(row) {
+    return PAIR_HOLDS.map((hold, at) => {
+        const end = at ? `_${holdKey(hold.days)}` : '';
+
+        return {
+            key: holdKey(hold.days),
+            name: hold.label,
+            nights: nightsChecked(row[`held_out_days${end}`]),
+            right: formatScore(scoreIn(row.attempt, `top10_right${end}`), 'top10_right'),
+            gain: gainWords(scoreIn(row.attempt, `top10_gain${end}`)),
+            all: gainWords(scoreIn(row.baseline, `top10_gain${end}`)),
+        };
+    });
+}
+
+/**
+ * how a pairs model's picks would have done on the nights before it went live
+ * (#365), under its three cards until both of its holds have a result, which
+ * takes a month: a row for each hold -- see beforeRows -- under a line saying
+ * what a coin flip gets. A card each hold on a phone, each figure named by its
+ * column's heading -- see '_model.scss'. Its title folds it, as every section of
+ * the page does.
+ */
+export function BeforeLive({ row }) {
+    const [folds, toggle] = useFolds('model-page');
+
+    return (
+        <section className='model-card model-before' aria-labelledby='model-before-title'>
+            <div className='model-card-head'>
+                <FoldTitle
+                    as='h5'
+                    id='model-before-title'
+                    title='Before it went live'
+                    folded={Boolean(folds.before)}
+                    onFold={() => toggle('before')}
+                />
+                {folds.before ? null : <p className='model-card-sub'>{BEFORE_LINE}</p>}
+            </div>
+            {folds.before
+                ? null
+                : (
+                    <div className='model-before-scroll'>
+                        <table className='model-before-table'>
+                            <thead>
+                                <tr>
+                                    <th scope='col' className='model-before-words'>Hold</th>
+                                    {BEFORE_COLUMNS.map((column) => (
+                                        <th key={column.key} scope='col' className={column.words ? 'model-before-words' : null}>{column.label}</th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {beforeRows(row).map((each) => (
+                                    <tr key={each.key}>
+                                        <th scope='row' className='model-before-words'>{each.name}</th>
+                                        {BEFORE_COLUMNS.map((column) => (
+                                            <td key={column.key} className={column.words ? 'model-before-words' : null} data-label={column.label}>
+                                                {each[column.key]}
+                                            </td>
+                                        ))}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+        </section>
+    );
+}
+
+BeforeLive.propTypes = {
+    //
+    // the newest night of the model's history that went live -- see
+    // worker/model/report.js
+    //
+    row: PropTypes.shape({
+        held_out_days: PropTypes.arrayOf(PropTypes.string),
+        held_out_days_30d: PropTypes.arrayOf(PropTypes.string),
+        attempt: PropTypes.object,
+        baseline: PropTypes.object,
+    }).isRequired,
+};
+
+//
 // the rates a rates model reads (#350), a row each, in this order whatever the
 // listing's: the 30 and 15-year mortgage rates, the CFPB's weekly average rates
 // lenders offer (APOR), and the prime rate, which the Federal Reserve posts each
@@ -1170,11 +1344,61 @@ export const HOW_IT_WORKS = [
     'Loss is how far the predicted change was from the real one, averaged over the ZIP codes, as a log change: 0.0042 means off by about 0.42% of the home value. The simple guesses are no change (every ZIP code’s value stays the same) and last month’s change carried forward (each ZIP code keeps changing as it did last month, and over 3 months, 3 times that).',
 ];
 
+//
+// how an option-pairs model works, closing its page as tables-housing's does
+// (#365): what a pair is, how the model picks, how its picks are graded and when
+// it goes live, each paragraph after its words in bold
+//
+export const PAIRS_HOW = [
+    {
+        key: 'pair',
+        lead: 'What a pair is.',
+        text: 'A call and a put on the same stock, with the same strike, close to the stock’s price, and the same expiration, about 65 days away. Together they make money when the stock moves far enough, up or down.',
+    },
+    {
+        key: 'picks',
+        lead: 'How it picks.',
+        text: 'Options are priced for a certain size of daily move. The model compares that with how far the stock moved on an average day over the last year. The further the usual move is above the priced one, the better the pair. It ranks the 100 pairs with the smallest gap between the buy and sell prices, and picks the 10 best.',
+    },
+    {
+        key: 'graded',
+        lead: 'How it’s graded.',
+        text: 'Each pair is bought at 9:40 AM on the next trading day and sold at 3:40 PM 20 or 30 trading days later. A pick is right when it did better than the middle one of that night’s 100 pairs. Picking at random gets 5 of 10 right.',
+    },
+    {
+        key: 'live',
+        lead: 'When it goes live.',
+        text: 'It has to beat a coin flip on both holds, over the newest 20 nights with results. It’s taken down when it stays behind on either hold.',
+    },
+];
+
+//
+// what How it picks goes on to say of a trained pairs model (#365), by its type:
+// what adjusts each stock's usual move, and how often it learns
+//
+export const PICKS_MORE = {
+    linear: 'It also adjusts each stock’s usual move by what a linear regression learned from about two years of daily prices. It learns again each week.',
+    rnn: 'It also adjusts each stock’s usual move by what a recurrent neural network learned from about two years of daily prices, reading each stock’s last 250 days of moves in order. It learns again each week.',
+};
+
+/**
+ * how an option-pairs model works (#365), as its page's last card says it:
+ * PAIRS_HOW, its How it picks going on in the words PICKS_MORE has for the
+ * model's `type`, and as it is for tables-pairs, the formula.
+ */
+export function pairsHow(model) {
+    const more = model && Object.prototype.hasOwnProperty.call(PICKS_MORE, model.type) ? PICKS_MORE[model.type] : '';
+
+    return PAIRS_HOW.map((each) => (each.key === 'picks' && more ? { ...each, text: `${each.text} ${more}` } : each));
+}
+
 /**
  * how a home-values model works (#350), closing its page: a paragraph each of
- * HOW_IT_WORKS. Its title folds it, as every section of the page does.
+ * HOW_IT_WORKS -- or of `paragraphs`, an option-pairs model's, each after its
+ * words in bold, `lead` (#365) -- see pairsHow. Its title folds it, as every
+ * section of the page does.
  */
-export function HowItWorks() {
+export function HowItWorks({ paragraphs = HOW_IT_WORKS }) {
     const [folds, toggle] = useFolds('model-page');
 
     return (
@@ -1188,10 +1412,28 @@ export function HowItWorks() {
                     onFold={() => toggle('how')}
                 />
             </div>
-            {folds.how ? null : HOW_IT_WORKS.map((text) => <p key={text} className='model-how-text'>{text}</p>)}
+            {folds.how ? null : paragraphs.map((each) => (typeof each === 'string'
+                ? <p key={each} className='model-how-text'>{each}</p>
+                : (
+                    <p key={each.key} className='model-how-text'>
+                        <strong>{each.lead}</strong>
+                        {` ${each.text}`}
+                    </p>
+                )))}
         </section>
     );
 }
+
+HowItWorks.propTypes = {
+    paragraphs: PropTypes.arrayOf(PropTypes.oneOfType([
+        PropTypes.string,
+        PropTypes.shape({
+            key: PropTypes.string.isRequired,
+            lead: PropTypes.string.isRequired,
+            text: PropTypes.string.isRequired,
+        }),
+    ])),
+};
 
 //
 // the two simple guesses a home-values model's loss is set beside (#350), by
@@ -1235,6 +1477,21 @@ function ledeOf(task, model) {
         task ? task.description || `Predicts ${task.name.charAt(0).toLowerCase()}${task.name.slice(1)}.` : '',
         model.description,
     ].filter(Boolean).join(' ');
+}
+
+/**
+ * what the Against card of a trained pairs model, `name`, says under its title
+ * (#365), as tables-gnn-prices' says of the model it starts from -- see
+ * scores.js's ONLY_WORDS: it is the formula, `twin`, with each stock's usual
+ * move adjusted, so the gap between the two is what the training adds, on the
+ * same days, and which way `score` is better.
+ */
+export function trainingAdds(name, twin, score) {
+    return [
+        `${name} is ${twin} with each stock’s usual move adjusted by what it learned, so the gap between the two is what the training adds.`,
+        'Both are scored on the same days.',
+        `${scoreOf(score).lower ? 'Lower' : 'Higher'} is better.`,
+    ].join(' ');
 }
 
 class ModelPage extends Component {
@@ -1360,7 +1617,8 @@ class ModelPage extends Component {
     // model's twin, for the Against card (#350), and for a model that predicts
     // less than its task does (#361), every other of its task, as its place among
     // them is worked out from their records -- the model it starts from, which its
-    // Against card needs, is one
+    // Against card needs, is one -- and a trained pairs model's formula,
+    // tables-pairs, for its Against card (#365)
     //
     setBeside(listing) {
         const model = this.model(listing);
@@ -1369,7 +1627,7 @@ class ModelPage extends Component {
             return listing.models.filter((each) => each.task === model.task && each.name !== model.name);
         }
 
-        return [withoutRates(model, listing.models)].filter(Boolean);
+        return [withoutRates(model, listing.models), formulaOf(model, listing.models)].filter(Boolean);
     }
 
     //
@@ -1432,6 +1690,8 @@ class ModelPage extends Component {
         const status = statusOf(model);
         const only = oneHold(model);
         const weekly = isWeekly(model);
+        const formula = isFormula(model);
+        const today = newYorkToday();
         const live = liveFigure(model, history);
         const line = liveLine(model, history);
 
@@ -1489,19 +1749,22 @@ class ModelPage extends Component {
         // what the live version trained on, from format 4 (#295), and whether its
         // fine-tune passed the trainer's check, from format 6 (#315), as a phone's
         // lines under the boxes say them. A wide screen's card says them in its
-        // rows
+        // rows. A trained pairs model's, one a week, is how many days, as its
+        // card's row says it (#365)
         //
-        const trained = trainedOn(model.live);
+        const trained = weekly ? trainedDays(model.live) : trainedOn(model.live);
         const checked = fineTuneWords(model.live.fine_tune);
 
         //
         // how the score stands against the baseline's, after the list's arrow
-        // (#300): '▲ 0.012 better than baseline, 1.650'
+        // (#300): '▲ 0.012 better than baseline, 1.650' -- or on a hold with no
+        // result yet, when each comes in, or for a pairs model the day its first
+        // does (#365): 'No 20-day results yet: the first comes in on Thu, Jan 14.'
         //
         let against = '';
 
         if (waiting) {
-            against = noResultsYet(task, only ? null : on.hold);
+            against = noResultsYet(task, only ? null : on.hold, firstResultDay(model, on.hold, today));
         } else if (loading) {
             against = <PendingBar width='10rem' />;
         } else if (gap !== null) {
@@ -1541,22 +1804,37 @@ class ModelPage extends Component {
         // see held -- and for a stock model the listing gives holds, which it
         // predicts, and when one yet to switch on does (#300). The Attempts
         // card's note is there once the history is, saying that, or how each
-        // weekly attempt is made (#361)
+        // weekly attempt is made (#361), or for a formula, when it is checked
+        // again (#365). A pairs model holds options, not stocks, so it has
+        // neither the stocks' holds' Predicts row nor their checks' note
         //
         const held = this.held(model, task);
         const asked = Array.isArray(history) && history.length > 0;
         let attemptsNote = held ? ATTEMPTS_NOTE : '';
 
-        if (weekly) {
-            attemptsNote = WEEKLY_ATTEMPTS_NOTE;
+        if (formula) {
+            attemptsNote = FORMULA_NOTE;
+        } else if (weekly) {
+            attemptsNote = inPairs(model) ? PAIRS_ATTEMPTS_NOTE : WEEKLY_ATTEMPTS_NOTE;
         } else if (inMinutes(model)) {
             attemptsNote = MINUTE_ATTEMPTS_NOTE;
         }
-        const stock = !tradesOptions(task) && listedHolds(model).length > 0;
-        const today = newYorkToday();
+        const stock = !tradesOptions(task) && !inPairs(model) && listedHolds(model).length > 0;
         const note = checksNote(model, today, stock);
         const liveList = liveRows(model, stock ? predictsLine(model, today) : '');
-        const attemptList = attemptRows(history, held, weekly);
+        const attemptList = attemptRows(history, held, weekly, formula);
+
+        //
+        // a formula's attempts are the go-live checks it passed (#365), on its
+        // card and in a phone's box: what each is called, and what its count is
+        //
+        let attemptsLine = weekly ? WEEKLY_ATTEMPTS_LINE : ATTEMPTS_LINE;
+        let checksBox = {};
+
+        if (formula) {
+            attemptsLine = CHECKS_LINE;
+            checksBox = { label: CHECKS_TITLE, short: CHECKS_SHORT, note: CHECKS_NOTE };
+        }
 
         //
         // a taken-down model's live box on a phone: 'Taken down' its name and the
@@ -1617,9 +1895,9 @@ class ModelPage extends Component {
                     </div>
                     <div className='model-stat'>
                         <div className='model-stat-head'>
-                            <span className='model-stat-label'>Attempts that went live</span>
+                            <span className='model-stat-label'>{formula ? CHECKS_TITLE : 'Attempts that went live'}</span>
                             <span className='model-stat-value'>{went}</span>
-                            <span className='model-stat-detail'>{weekly ? WEEKLY_ATTEMPTS_LINE : ATTEMPTS_LINE}</span>
+                            <span className='model-stat-detail'>{attemptsLine}</span>
                         </div>
                         <CardRows rows={attemptList}>
                             {attemptsNote && asked ? <p className='model-stat-note'>{attemptsNote}</p> : null}
@@ -1659,13 +1937,14 @@ class ModelPage extends Component {
                                 label: 'Attempts that went live',
                                 short: 'Went live',
                                 note: weekly
-                                    ? WEEKLY_WENT_NOTE
+                                    ? (inPairs(model) ? PAIRS_WENT_NOTE : WEEKLY_WENT_NOTE)
                                     : [
                                         'Of every nightly attempt, how many went live and replaced the version in charge.',
                                         sentence(retrains),
                                     ].filter(Boolean).join(' '),
                                 value: went,
                                 tone: 'total',
+                                ...checksBox,
                             },
                             {
                                 key: 'score',
@@ -1731,10 +2010,11 @@ class ModelPage extends Component {
     // stock model with holds (#300), whose held-out days have no longer results
     // yet. An options model's are judged on its loss, which adds up every hold
     // that is on. 5-minute moves' are judged on its 5-minute hold, '5m', and a
-    // model that predicts one hold names none (#361)
+    // model that predicts one hold names none (#361), nor does a pairs model,
+    // whose are judged on both of its holds (#365)
     //
     held(model, task) {
-        if (oneHold(model)) {
+        if (oneHold(model) || inPairs(model)) {
             return false;
         }
 
@@ -1761,7 +2041,9 @@ class ModelPage extends Component {
     // A hold with no result yet, `empty`, is offered grayed out until one comes
     // in, and the page stays on the first (#300) -- see scores.js's emptyHolds. A
     // hold the model doesn't predict is none of them, as no result of it ever
-    // will (#361)
+    // will (#361). A pairs model's page grays out neither of its holds (#365):
+    // each says when its first result comes in, and how the model did on it
+    // before it went live
     //
     holds(model, task) {
         const { track } = this.state;
@@ -1774,7 +2056,7 @@ class ModelPage extends Component {
             holds = holdsPredicted(model, columns.length ? columns : holdsFor(task));
         }
 
-        const empty = emptyHolds(model, track, holds);
+        const empty = inPairs(model) ? [] : emptyHolds(model, track, holds);
         const hold = holds.some((each) => each.days === this.props.hold) && !empty.includes(this.props.hold) ? this.props.hold : null;
 
         return { holds: holds, hold: hold || holds[0].days, empty: empty };
@@ -1784,16 +2066,19 @@ class ModelPage extends Component {
     // the models the track record's menu offers, by name: the others of its
     // task, and on a score of what each one's picks would have made, the models
     // of other tasks that name it, after them (#279). Never one that doesn't have
-    // the score on the hold (#361)
+    // the score on the hold (#361). A pairs model is set beside pairs models
+    // alone, and no other model beside one (#365): a pair's gain is of two
+    // options held a month, which no other task's picks are
     //
     others(model, score, hold) {
         const { listing } = this.state;
         const named = (models) => models.filter((each) => hasScore(each, score, hold)).map((each) => each.name).sort();
+        const across = Boolean(scoreOf(score).across) && !inPairs(model);
 
         return named(listing.models.filter((each) => each.task === model.task && each.name !== model.name))
-            .concat(scoreOf(score).across
+            .concat(across
                 ? named(listing.models.filter((each) => (
-                    each.task !== model.task && scoresFor(listing.tasks.find((task) => task.id === each.task)).includes(score)
+                    each.task !== model.task && !inPairs(each) && scoresFor(listing.tasks.find((task) => task.id === each.task)).includes(score)
                 )))
                 : []);
     }
@@ -1813,12 +2098,28 @@ class ModelPage extends Component {
     // results are in a trading day after its sell day, and a stock model's on
     // it (#300), said in the card in place of its chart. The chart is on the
     // hold where the record has its columns, but for a model that predicts one
-    // hold, whose record is drawn on its plain columns and names none (#361)
+    // hold, whose record is drawn on its plain columns and names none (#361).
+    //
+    // An option pairs model's is on the page's hold (#365), and until the hold's
+    // first result is in, with no day in the record or none on the hold, the
+    // card says the day it comes in -- see scores.js's firstResultDay -- or once
+    // that day has gone by, when each result does
     //
     trackRecord(model, task, score, holds) {
         const { history, track, other, other_rows } = this.state;
         const only = oneHold(model);
-        const hold = only ? null : this.trackHold(holds);
+        const pairs = inPairs(model);
+        let hold = only ? null : this.trackHold(holds);
+
+        if (pairs) {
+            hold = holds.hold;
+
+            if (!track.some((row) => scoreIn(row.score, columnOf(score, hold)) !== null)) {
+                const day = firstResultDay(model, hold, newYorkToday());
+
+                return <TrackNone title={trackTitle(score, hold)} message={day ? firstResultComes(hold, day) : noResultsYet(task, hold)} />;
+            }
+        }
 
         if (!track.length) {
             return <p className='model-status model-status-empty'>No days scored yet.</p>;
@@ -1915,6 +2216,50 @@ class ModelPage extends Component {
                 rates={false}
             />
         );
+    }
+
+    //
+    // under a trained pairs model's track record (#365), how it did against
+    // tables-pairs, the formula it adjusts, on every day both were scored on the
+    // page's hold -- see scores.js's formulaOf. None for the formula itself,
+    // where the listing doesn't hold one, and until the track record is in
+    //
+    againstFormula(model, task, score, holds) {
+        const { beside, listing, track } = this.state;
+        const formula = formulaOf(model, listing.models);
+
+        if (!formula || !Array.isArray(track)) {
+            return null;
+        }
+
+        return (
+            <AgainstCard
+                name={model.name}
+                twin={formula.name}
+                rows={track}
+                twinRows={beside[formula.name]}
+                score={score}
+                hold={holds.hold}
+                days={averageDays(model)}
+                task={task}
+                about={trainingAdds(model.name, formula.name, score)}
+                rates={false}
+            />
+        );
+    }
+
+    //
+    // the night of a pairs model's history the Before it went live card is of
+    // (#365): the newest that went live, while either of its holds has no scored
+    // day, as the listing gives them. None once both have, while the history is
+    // on its way or could not be had, and where no night of it went live
+    //
+    beforeNight(model) {
+        const { history } = this.state;
+        const scored = (hold) => Boolean(model.holds && model.holds[holdKey(hold.days)] && model.holds[holdKey(hold.days)].days);
+        const went = Array.isArray(history) ? history.filter((row) => row.went_live) : [];
+
+        return went.length && !PAIR_HOLDS.every(scored) ? went[went.length - 1] : null;
     }
 
     //
@@ -2140,6 +2485,56 @@ class ModelPage extends Component {
         );
     }
 
+    //
+    // an option pairs model's page (#365) -- see the top of this file -- in a
+    // daily model's order: under its description, a link to its 10 best pairs,
+    // then its pickers, neither hold grayed out, its hold's line, its cards, and
+    // until both holds have a result, how it did before it went live, then its
+    // scores by hold, its weekly attempts but for a formula's, its track record,
+    // a trained model's against the formula, and how it works. `task` stands in
+    // for a task the listing doesn't name, so its scores and notes are its own
+    //
+    pairsPage(model, listed) {
+        const { scores, onScore, onHold } = this.props;
+        const { history, track } = this.state;
+        const task = listed || { id: model.task, scores: PAIR_SCORES };
+        const holds = this.holds(model, task);
+        const score = chosenScore(scores, task, model);
+        const before = this.beforeNight(model);
+
+        return (
+            <>
+                <div className='model-intro'>
+                    <div className='model-heading'>
+                        <h4>{model.name}</h4>
+                        <StatusPill model={model} />
+                        <AlarmBell model={model} held={this.state.held} />
+                    </div>
+                    <span className='model-lede'>{ledeOf(listed, model)}</span>
+                    <p className='model-intro-links'>
+                        <Link to={`/model/${encodeURIComponent(model.name)}/pairs`}>See its 10 best pairs, for signed-in readers &rsaquo;</Link>
+                    </p>
+                </div>
+                <div className='model-controls'>
+                    <ScorePicker score={score} onScore={(key) => onScore(scoreKeeper(model), key)} offered={scoresBy(model, task)} />
+                    <HoldPicker hold={holds.hold} onHold={onHold} holds={holds.holds} note={holdNote(task)} />
+                </div>
+                <p className='model-hold-line'>{holdLine(task, holds.hold)}</p>
+                {this.summary(model, task, score, holds.hold)}
+                {before ? <BeforeLive row={before} /> : null}
+                {listedHolds(model).length ? <HoldsTable model={model} task={task} score={score} hold={holds.hold} rows={track} /> : null}
+                {isFormula(model)
+                    ? null
+                    : this.report(history, 'weekly attempts', WEEKLY_ATTEMPTS_CARD, () => (history.length
+                        ? <AttemptsChart rows={history} score={score} held={false} weekly pairs />
+                        : <p className='model-status model-status-empty'>No weekly attempts yet.</p>))}
+                {this.report(track, 'track record', TRACK_CARD, () => this.trackRecord(model, task, score, holds))}
+                {this.againstFormula(model, task, score, holds)}
+                <HowItWorks paragraphs={pairsHow(model)} />
+            </>
+        );
+    }
+
     body() {
         const { name, scores, onScore, onHold } = this.props;
         const { listing, history, track } = this.state;
@@ -2196,6 +2591,10 @@ class ModelPage extends Component {
             return this.monthPage(model, task);
         }
 
+        if (inPairs(model)) {
+            return this.pairsPage(model, task);
+        }
+
         const holds = this.holds(model, task);
 
         //
@@ -2204,11 +2603,13 @@ class ModelPage extends Component {
         // hold (#300). A stock model says what its hold is under the pickers,
         // and shows its scores on each under the cards. A model that predicts
         // one hold offers none and says nothing of it, and has a score of its own
-        // (#361) -- see scores.js's chosenScore
+        // (#361) -- see scores.js's chosenScore. A pairs model trades no options
+        // and is no stock either (#365): its page is pairsPage, so it is never
+        // here, and if it were it would have no card of when results come in
         //
         const score = scoreOnHold(chosenScore(scores, task || { id: model.task }, model), holds.hold);
         const only = oneHold(model);
-        const stock = !tradesOptions(task) && !only;
+        const stock = !tradesOptions(task) && !inPairs(model) && !only;
 
         //
         // a model the listing gives holds: its scores on each (#300), an options

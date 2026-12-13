@@ -1,9 +1,10 @@
 /**
  * pending.test.jsx: what /model and a model's own page hold while the listing is
- * on its way (#274), and the picks page and the ZIP page while their picks and
- * predictions are (#290, #350). See model.test.jsx, model-page.test.jsx,
- * picks-page.test.jsx and zips-page.test.jsx for the pages that draw these, and
- * stylesheet.test.js for how they are laid out.
+ * on its way (#274), and the picks page, the ZIP page and the pairs page while
+ * their picks, predictions and pairs are (#290, #350, #365). See model.test.jsx,
+ * model-page.test.jsx, picks-page.test.jsx, zips-page.test.jsx and
+ * pairs-page.test.jsx for the pages that draw these, and stylesheet.test.js for
+ * how they are laid out.
  */
 
 import React from 'react';
@@ -13,6 +14,7 @@ import {
     PendingChart,
     PendingGroup,
     PendingLines,
+    PendingPairs,
     PendingPicker,
     PendingPicks,
     PendingRecord,
@@ -284,6 +286,65 @@ describe('PendingZips (#350)', () => {
 
         expect(rising[1] - rising[0]).toBe(STAGGER);
         expect(falling[0] - rising[0]).toBe(STAGGER);
+    });
+});
+
+describe('PendingPairs (#365)', () => {
+    it('draws the pairs page under its heading, hidden from a screen reader, with no control in it', () => {
+        const { container } = render(<PendingPairs />);
+        const page = container.querySelector('.model-pairs-pending');
+
+        expect(page).toHaveAttribute('aria-hidden', 'true');
+        expect(page.querySelectorAll('a, button, input, select, label, [tabindex]')).toHaveLength(0);
+    });
+
+    it('lays its parts out as the page does: the When boxes, the 10 best, the box a stock is found by, and the record', () => {
+        const { container } = render(<PendingPairs />);
+
+        expect([...container.querySelector('.model-pairs-pending').children].map((part) => part.className)).toEqual([
+            'model-pairs-when',
+            'model-card model-pairs-card model-pairs-best',
+            'model-card model-pairs-card model-pairs-find',
+            'model-card model-pairs-card model-pairs-record',
+        ]);
+    });
+
+    it('names the four When boxes over a bar each for their days, a beat apart', () => {
+        const { container } = render(<PendingPairs />);
+        const when = container.querySelector('.model-pairs-when');
+        const delays = [...when.querySelectorAll('.model-pairs-box-value > .graph-pending-bar')].map((bar) => parseInt(bar.style.animationDelay, 10));
+
+        expect(textsOf(when, '.model-pairs-box-name')).toEqual(['Made from', 'Buy both', 'Sell both, 20-day hold', 'Sell both, 30-day hold']);
+        expect(delays).toEqual([0, STAGGER, 2 * STAGGER, 3 * STAGGER]);
+    });
+
+    it('titles the 10 best over the key to their two bars and ten rows of bars', () => {
+        const { container } = render(<PendingPairs />);
+        const best = container.querySelector('.model-pairs-best');
+
+        expect(best.querySelector('h5')).toHaveTextContent(/^The 10 best pairs$/);
+        expect(textsOf(best, '.model-pairs-key li')).toEqual(['priced for', 'usually moves']);
+        expect(best.querySelectorAll('.model-pairs-key .model-pairs-priced, .model-pairs-key .model-pairs-usual')).toHaveLength(2);
+        expect(best.querySelectorAll('.model-picks-pending-rows > .model-pending-line > .graph-pending-bar')).toHaveLength(10);
+    });
+
+    it('titles the box a stock is found by, its name beside a bar where the box will be', () => {
+        const { container } = render(<PendingPairs />);
+        const find = container.querySelector('.model-pairs-find');
+
+        expect(find.querySelector('h5')).toHaveTextContent(/^Find a stock$/);
+        expect(find.querySelector('.model-pairs-lookup .model-pairs-label')).toHaveTextContent(/^Ticker$/);
+        expect(find.querySelector('.model-pairs-lookup > .graph-pending-bar')).toHaveStyle({ width: '160px' });
+    });
+
+    it('titles the record, a box for each hold, its name over bars for its figures', () => {
+        const { container } = render(<PendingPairs />);
+        const record = container.querySelector('.model-pairs-record');
+
+        expect(record.querySelector('h5')).toHaveTextContent(/^How its 10 best have done$/);
+        expect(textsOf(record, '.model-pairs-box-name')).toEqual(['20-day hold', '30-day hold']);
+        expect(record.querySelectorAll('.model-pairs-box > .model-pairs-box-value > .graph-pending-bar')).toHaveLength(2);
+        expect(record.querySelectorAll('.model-pairs-box > .model-pairs-box-sub > .graph-pending-bar')).toHaveLength(2);
     });
 });
 

@@ -5,6 +5,10 @@ them, tables-minutes, predicts every 5 minutes of the trading day instead. Once 
 tables-housing predicts how each ZIP code's home value will change.
 [/model](https://www.jefflevesque.com/model) shows how well they do it.
 
+Each model is one of four types: a graph neural network, a recurrent neural network, a
+linear regression or a formula. Most are graph neural networks. On /model, the Model type
+filter shows or hides each type's models.
+
 ## The stock models
 
 Each night, every stock model but [tables-gnn-prices](#the-prices-model) makes three
@@ -74,6 +78,71 @@ own, for signed-in readers.
 hold, call or put, about as far in or out of the money, and a similar time to expiry.
 For the top 10, what 10 random options made.
 
+## The pairs models
+
+tables-pairs, tables-pairs-trained and tables-pairs-lstm each pick 10 pairs a night. A
+pair is a call and a put on the same stock, with the same strike, close to the stock's
+price, and the same expiration, about 65 days away. Bought together, they make money
+when the stock moves far enough, up or down.
+
+The three differ only in how they judge a stock's usual move. They run side by side, so
+that their records show which is worth keeping:
+
+- **tables-pairs** uses a formula. It learns nothing, so it never gets a new version.
+- **tables-pairs-trained** adds a linear regression, learned from about two years of
+  daily prices. It learns again each week.
+- **tables-pairs-lstm** adds a recurrent neural network instead, which reads each stock's
+  last 250 days of moves in order. It learns from the same two years of daily prices,
+  again each week.
+
+**How it picks:** options are priced for a certain size of daily move. The model compares
+that with how far the stock moved on an average day over the last year. The further the
+usual move is above the priced one, the better the pair. It ranks the 100 pairs with the
+smallest gap between the buy and sell prices, and picks the 10 best. The two trained
+models also adjust each stock's usual move by what they learned.
+
+**Its holds:** each pair is bought at the 9:40 AM ask on the next trading day and sold at
+the 3:40 PM bid. Each hold is graded on its own, against its own baseline.
+
+<div class="full-width" markdown>
+
+| Hold | Ends | Graded |
+|---|---|---|
+| 20 days | 3:40 PM 20 trading days later | 21 trading days after the prediction |
+| 30 days | 3:40 PM 30 trading days later | 31 trading days after the prediction |
+
+</div>
+
+The pairs are the same for both holds. There's no 1 or 5-day hold, and no Combined.
+
+**Its scores,** each beside its baseline, the numbers the model is compared against:
+
+- **Top 10 right:** how many of the night's 10 best pairs did better than the middle one
+  of its 100. Picking at random gets 5 of 10 right, so that's its baseline.
+- **Top 10 gain:** what those 10 gained on average, after the gap between the buy and
+  sell prices. Its baseline is what all 100 made.
+- **Top 10 wins:** how many of the 10 made money. Its baseline is how many of any 10 did.
+- **Loss:** how far off its chances were. Lower is better, and a coin flip scores 0.693.
+
+/model opens its list on Top 10 right, the easiest of the four to read. A pairs model is
+compared only with the other pairs models.
+
+**When it goes live:** it has to beat a coin flip on both holds, over the newest 20
+nights with results. It's taken down when it stays behind on either hold. The two
+trained models' weekly versions are checked the same way. A formula doesn't change, so
+tables-pairs is checked again only after a take-down, and it has no alarm.
+
+**Their pages:** a model's first 20-day result comes in 21 trading days after the night it
+went live, and its first 30-day result 31. Until both holds have one, its page shows how
+its picks would have done on the nights before it went live. It closes with how the model
+works. The two trained models' pages also show their weekly
+attempts, and set them beside tables-pairs, to show what the training adds.
+
+Each night's 10 best pairs are on a page of their own, for signed-in readers: what to
+buy, what it costs, the move its options are priced for beside the move the stock
+usually makes, and the chance it does better than the middle pair. You can look up any
+other stock's pair there too. They're the model's guesses, not trading advice.
+
 ## The rates models
 
 tables-gnn-rates is the stock model tables-gnn plus three rates: the 30-year and 15-year
@@ -91,8 +160,8 @@ night's new version scored with and without them, and the rates it reads.
 
 tables-gnn-prices predicts one thing about each S&P 500 stock: how big its move will be
 from 9:40 AM to 3:40 PM on the next trading day. It doesn't say which way the stock goes,
-so it has no top 10. Its prediction is the average of two: tables-gnn's size of the move,
-and one worked out from each stock's daily prices.
+so it has no top 10. It guesses the size from each stock's daily prices with a linear
+regression, then averages its guess with tables-gnn's.
 
 **Its hold:** 1 day. It has no 5 or 20-day hold, and no Combined.
 
@@ -186,12 +255,13 @@ carried forward.
 
 ## How a new version is trained
 
-Each night the trainer makes a new version of every model but two:
-[tables-gnn-prices](#the-prices-model) gets one a week, and tables-housing one a month.
-Each version is tested on the newest 3 days with results, or the newest 3 months for
-tables-housing, and never trains on them. A version that beats the baseline on them goes
-live and makes the next predictions. On a model's page, the panel under its attempts says
-how each version started.
+Each night the trainer makes a new version of every model but five:
+[tables-gnn-prices](#the-prices-model) and two of the [pairs models](#the-pairs-models)
+get one a week, tables-housing one a month, and tables-pairs, a formula, none. Each
+version but a pairs model's is tested on the newest 3 days with results, or the newest 3
+months for tables-housing, and never trains on them. A version that beats the baseline on
+them goes live and makes the next predictions. On a model's page, the panel under its
+attempts says how each version started.
 
 **Nightly update** ("Started from the version that took over Thu Oct 29."): most nights.
 It starts with the live version's weights, the numbers that version learned, and keeps
@@ -227,6 +297,10 @@ doesn't give every ZIP code the same prediction. For its first version, made fro
 2026's values, the 1-month hold trains on Apr 2016 – Mar 2026, validates on Apr–Jun 2026,
 and is tested on Jul–Sep 2026.
 
+**The pairs models' weekly versions:** tables-pairs-trained and tables-pairs-lstm each make
+one a week. It's tested on both holds, each on its newest 20 nights whose results are in,
+and goes live if it beats a coin flip on both. tables-pairs never gets a new version.
+
 ## When a model is taken down
 
 Every night the trainer checks each model against its baseline, looking back three ways:
@@ -239,9 +313,9 @@ Behind baseline.
 - The 5-day average: worse 10 days in a row.
 - The 20-day average: worse 5 days in a row.
 
-These checks run for every model, stock or options, on each of its holds. If any hold
-keeps doing worse than its baseline, the live version is taken down. tables-minutes is
-checked on its 5-minute hold alone.
+These checks run for every model, stock, options or pairs, on each of its holds. If any
+hold keeps doing worse than its baseline, the live version is taken down. tables-minutes
+is checked on its 5-minute hold alone.
 
 A live version is also taken down if it went live without beating its baseline, or if its
 track record shows nothing better than the baseline. A model's page says which of these

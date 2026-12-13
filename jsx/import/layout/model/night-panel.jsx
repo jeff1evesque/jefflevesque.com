@@ -110,9 +110,17 @@ function against(gap, name, score) {
 
 //
 // the scores a model with one attempt a week has (#361), as its result names
-// them: 'On the size of the move it beat the simple guess by 0.003'
+// them: 'On the size of the move it beat the simple guess by 0.003', and an
+// option pairs model's that learns (#365): 'On top 10 right it beat the simple
+// guess by 2.3'
 //
-const SCORE_SAID = { loss: 'loss', move_pinball: 'the size of the move' };
+const SCORE_SAID = {
+    loss: 'loss',
+    move_pinball: 'the size of the move',
+    top10_right: 'top 10 right',
+    top10_gain: 'top 10 gain',
+    top10_wins: 'top 10 wins',
+};
 
 /**
  * how far a night's new version beat or missed the simple guess and the version

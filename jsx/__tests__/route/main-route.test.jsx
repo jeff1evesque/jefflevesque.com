@@ -1,6 +1,6 @@
 /**
  * main-route.test.jsx: which graph page an address opens, and which model page
- * (#243).
+ * (#243), an option pairs model's pairs page among them (#365).
  *
  * Two pages share the '/graph' prefix: the Training graph, which takes a build id
  * as '/graph/:graph', and the Retrieval graph at '/graph/retrieval'. The one thing
@@ -76,14 +76,15 @@ jest.mock('../../import/layout/model/source.js', () => ({
     loadListing: jest.fn(),
     loadReport: jest.fn(),
     loadZipPicks: jest.fn(),
+    loadPairPicks: jest.fn(),
     PICKS_SIGNED_OUT: 'signed-out',
     NO_PICKS: 'none',
     PICKS_FAILED: 'failed',
 }));
 
 import { act } from '@testing-library/react';
-import { loadListing, loadReport, loadZipPicks } from '../../import/layout/model/source.js';
-import { TASKS, historyOf, listingOf, modelOf, trackOf } from '../../test-support/model-fixtures.js';
+import { loadListing, loadPairPicks, loadReport, loadZipPicks } from '../../import/layout/model/source.js';
+import { PAIRS_TASK, TASKS, historyOf, listingOf, modelOf, pairsModelOf, trackOf } from '../../test-support/model-fixtures.js';
 import model from '../../import/redux/reducer/model.jsx';
 import user from '../../import/redux/reducer/login.jsx';
 import layout from '../../import/redux/reducer/layout.jsx';
@@ -271,6 +272,36 @@ describe('the model pages (#243)', () => {
 
         expect(screen.getByText('tables doesn’t predict home values.')).toBeInTheDocument();
         expect(screen.getByRole('link', { name: '‹ tables' })).toHaveAttribute('href', '/model/tables');
+    });
+
+    it('draws an option pairs model\'s pairs page at /model/<name>/pairs, rather than reading it as a user (#365)', async () => {
+        //
+        // the listing with tables-pairs in it, and the sign-in replaced to answer
+        // no one, so the page is a signed-out reader's: the way to sign in, and no
+        // file asked for
+        //
+        const listing = listingOf();
+
+        loadListing.mockResolvedValue({
+            ...listing,
+            tasks: TASKS.concat([PAIRS_TASK]),
+            models: listing.models.concat([pairsModelOf('tables-pairs', 'both')]),
+        });
+
+        await openAt('/model/tables-pairs/pairs');
+
+        expect(screen.getByRole('heading', { name: 'Option Pairs' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: '‹ tables-pairs' })).toHaveAttribute('href', '/model/tables-pairs');
+        expect(screen.getByRole('region', { name: 'Sign in to see the pairs' })).toBeInTheDocument();
+        expect(loadPairPicks).not.toHaveBeenCalled();
+    });
+
+    it('says a model that picks no pairs has none, on its pairs page (#365)', async () => {
+        await openAt('/model/tables/pairs');
+
+        expect(screen.getByText('tables doesn’t pick option pairs. Only an option pairs model has pairs.')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: '‹ tables' })).toHaveAttribute('href', '/model/tables');
+        expect(loadPairPicks).not.toHaveBeenCalled();
     });
 
     it('shares the score picked between the two, as its task\'s (#279)', async () => {

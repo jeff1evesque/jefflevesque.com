@@ -6,7 +6,8 @@
  * chart that holds a day's numbers (#251), and the table every chart can be read
  * as instead. From #350 the hold picker offers a home-values model's 1, 3 and 12
  * months too, and its gaps print to 4 places. From #361 the hold picker offers
- * the 5, 15 and 30 minutes of 5-minute moves.
+ * the 5, 15 and 30 minutes of 5-minute moves. From #365 it offers the 20 and 30
+ * days of the option-pairs models, and a formula has no bell.
  *
  * Note: a series' color is only ever a mark's -- a line, a dot, a bar or a swatch
  *       -- and the words beside it are the page's own text. A name written in its
@@ -29,6 +30,7 @@ import {
     betterBy,
     formatGap,
     formatScore,
+    isFormula,
     scoreOf,
     standing,
     statusOf,
@@ -96,10 +98,11 @@ Choices.propTypes = {
 /**
  * a task's scores, `offered` -- see scores.js's scoresFor (#279) -- the four
  * stock scores unless it says otherwise, or the two that tables-gnn-prices' page
- * offers (#361) -- see scoresBy -- in the order it is handed them. Every chart on
- * the page, and the list's figures, follow the one picked. Those `disabled` are
- * offered and cannot be picked: the top 10's on Combined, which has none (#300)
- * -- see scores.js's heldOut.
+ * offers (#361) -- see scoresBy -- or an option-pairs task's four, Top 10 right
+ * first (#365), in the order it is handed them. Every chart on the page, and the
+ * list's figures, follow the one picked. Those `disabled` are offered and cannot
+ * be picked: the top 10's on Combined, which has none (#300) -- see scores.js's
+ * heldOut.
  */
 export function ScorePicker({ score, onScore, offered = SCORES.map((each) => each.key), disabled = [] }) {
     return (
@@ -132,8 +135,9 @@ const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)
  * how long a model's picks are held, beside the score picker (#279): the holds
  * it has, `holds` -- see scores.js's holdsOf and listedHolds -- an options
  * model's three, and from format 5 a stock model's and Combined (#300), a
- * home-values model's 1, 3 and 12 months (#350), or the 5, 15 and 30 minutes of
- * 5-minute moves (#361). It hands a hold up as its number of days, or as it is
+ * home-values model's 1, 3 and 12 months (#350), the 5, 15 and 30 minutes of
+ * 5-minute moves (#361), or an option-pairs model's 20 and 30 days, with no
+ * Combined (#365). It hands a hold up as its number of days, or as it is
  * where it is kept by a name: 'combined', '3m' or '15m'. Those `disabled` have no
  * result yet, and are offered grayed out until one comes in (#300) -- see
  * scores.js's emptyHolds. With a `note`, its name has the info icon after it
@@ -247,14 +251,16 @@ export function modelsHeld(subscriptions) {
  * a model's bell (#255), as /stream draws a stream's: a link to its alarm page,
  * ringing and green for a reader who holds its alarm, with "Subscribed" under the
  * pointer, and plain for anyone else. A retired model has none: it is no longer
- * trained, and can't go live again.
+ * trained, and can't go live again. Nor has a formula, tables-pairs (#365), in
+ * /model's list or on its page: it never gets a new version, so its alarm would
+ * never ring -- see scores.js's isFormula.
  *
  * Note: drawn with the stream bell's classes, so its grays and greens are that
  *       bell's -- see '.control-tray' in '_article.scss' -- and '_model.scss'
  *       draws only the round button about it.
  */
 export function AlarmBell({ model, held }) {
-    if (statusOf(model) === 'retired') {
+    if (statusOf(model) === 'retired' || isFormula(model)) {
         return null;
     }
 
@@ -281,6 +287,11 @@ AlarmBell.propTypes = {
         name: PropTypes.string.isRequired,
         retired: PropTypes.string,
         scored_days: PropTypes.number.isRequired,
+        //
+        // what type of model it is, from format 13 (#365): a 'formula' has no
+        // bell
+        //
+        type: PropTypes.string,
     }).isRequired,
     held: PropTypes.bool,
 };

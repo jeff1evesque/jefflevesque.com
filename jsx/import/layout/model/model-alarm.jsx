@@ -1,13 +1,13 @@
 /**
  * model-alarm.jsx: /model/:model/alarm, a model's alarms (#255).
  *
- * A model has one alarm, 'live', until it retires. It emails a subscriber when a
- * new version goes live ahead of its previous version (#326): on the days it was
- * tested on, its loss is lower than both the version it replaced and the
- * know-nothing baseline's. From format 6 every version that goes live is ahead of
- * the baseline, but far fewer are ahead of the version they replaced, and a first
- * version never sets it off, since it has no live version to beat. The account api
- * judges the emails; nothing here does.
+ * A model has one alarm, 'live', until it retires, and a formula has none (#365).
+ * It emails a subscriber when a new version goes live ahead of its previous
+ * version (#326): on the days it was tested on, its loss is lower than both the
+ * version it replaced and the know-nothing baseline's. From format 6 every version
+ * that goes live is ahead of the baseline, but far fewer are ahead of the version
+ * they replaced, and a first version never sets it off, since it has no live
+ * version to beat. The account api judges the emails; nothing here does.
  *
  * A home-values model counts months where the others count days (#350), and is
  * set beside two simple guesses in place of the baseline: its alarm goes off
@@ -28,6 +28,12 @@
  *       name the listing does not hold says so. A retired model says it is retired,
  *       with no terms and no switch, and a reader who still holds its alarm is
  *       offered an Unsubscribe in its place.
+ *
+ * Note: and from format 13, so does a formula, tables-pairs (#365), which says it
+ *       is a formula in place of retired: it is checked, not trained, so it never
+ *       gets a new version, and its alarm would never go off. Its bells are not
+ *       drawn either -- see parts.jsx's AlarmBell -- and its alarms are never
+ *       asked for.
  */
 
 import React, { Component } from 'react';
@@ -49,7 +55,16 @@ import {
 } from '../../general/account-api.js';
 import { emailSettingsPath } from '../../general/settings-path.js';
 import { loadListing } from './source.js';
-import { inMonths, shortDay, statusOf } from './scores.js';
+import { inMonths, isFormula, shortDay, statusOf } from './scores.js';
+
+//
+// whether a model's alarm can be subscribed to: not once it has retired, as it
+// can't go live again, nor ever for a formula (#365), which never gets a new
+// version
+//
+function subscribable(model) {
+    return statusOf(model) !== 'retired' && !isFormula(model);
+}
 
 class ModelAlarm extends Component {
     static propTypes = {
@@ -108,8 +123,9 @@ class ModelAlarm extends Component {
 
     //
     // the listing, or the session, has arrived. Once both have, a signed-in reader's
-    // subscriptions are asked for, and a model's alarms with them while it can still
-    // go live -- and nothing at all for a reader signed out, or a model there is not
+    // subscriptions are asked for, and a model's alarms with them while they can be
+    // subscribed to -- and nothing at all for a reader signed out, or a model there
+    // is not
     //
     settle(change) {
         if (!this.alive) {
@@ -133,7 +149,7 @@ class ModelAlarm extends Component {
 
             this.loadSubscriptions();
 
-            if (statusOf(model) !== 'retired') {
+            if (subscribable(model)) {
                 this.loadAlarms();
             }
         });
@@ -326,17 +342,22 @@ class ModelAlarm extends Component {
     }
 
     //
-    // a retired model: no terms and no switch, since it can't go live again, and
-    // an Unsubscribe for each of its alarms the reader still holds
+    // a model whose alarm can't be subscribed to: a retired model, since it can't
+    // go live again, or a formula, which never gets a new version (#365) -- a
+    // formula says it is one, retired or not, as "no longer trained" is no
+    // formula's. No terms and no switch, and an Unsubscribe for each of its alarms
+    // the reader still holds
     //
-    retired(model) {
+    closed(model) {
         const { subscribed, busy } = this.state;
         const held = subscribed ? Object.keys(subscribed).filter((alarm) => subscribed[alarm]) : [];
 
         return (
             <>
                 <p className='model-status'>
-                    {`${model.name} retired ${shortDay(model.retired)}. It is no longer trained, so it can’t go live again, and its alarm can’t be subscribed to.`}
+                    {isFormula(model)
+                        ? `${model.name} is a formula, so it never gets a new version, and its alarm can’t be subscribed to.`
+                        : `${model.name} retired ${shortDay(model.retired)}. It is no longer trained, so it can’t go live again, and its alarm can’t be subscribed to.`}
                 </p>
                 {held.map((alarm) => (
                     <div key={alarm} className='model-alarm-held'>
@@ -386,11 +407,11 @@ class ModelAlarm extends Component {
             </div>
         );
 
-        if (statusOf(model) === 'retired') {
+        if (!subscribable(model)) {
             return (
                 <>
                     {heading}
-                    {this.retired(model)}
+                    {this.closed(model)}
                 </>
             );
         }

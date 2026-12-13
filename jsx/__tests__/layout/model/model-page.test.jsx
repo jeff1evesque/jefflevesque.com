@@ -8,7 +8,8 @@
  * what it says when there is nothing to draw -- and from format 5, a stock
  * model's holds and Combined (#300). The page of a model that predicts less than
  * its task does, tables-gnn-prices, and that of 5-minute moves, tables-minutes,
- * show only what each predicts (#361).
+ * show only what each predicts (#361). The option pairs models' pages, and every
+ * other model's beside them, from format 13 (#365).
  */
 
 jest.mock('recharts', () => require('../../../test-support/model-fixtures.js').sizedRecharts());
@@ -49,42 +50,57 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import ModelPageRoute, {
     ATTEMPTS_LINE,
     ATTEMPTS_NOTE,
+    BEFORE_LINE,
+    BeforeLive,
+    CHECKS_NOTE,
     CardRows,
     Checks,
     ChecksTable,
+    FORMULA_NOTE,
+    HowItWorks,
     IN_CHARGE,
     IN_CHARGE_SHORT,
     LossParts,
     MINUTE_ATTEMPTS_NOTE,
     ModelPage,
+    PAIRS_ATTEMPTS_NOTE,
+    PAIRS_HOW,
+    PAIRS_WENT_NOTE,
+    PICKS_MORE,
     RatesCard,
     SCORED_LINE,
     attemptRows,
+    beforeRows,
     checksOf,
     liveFigure,
     liveLine,
     liveRows,
     monthLiveRows,
     ordinal,
+    pairsHow,
     placeAmong,
     rankAmong,
     rankOverDays,
     sentence,
+    trainingAdds,
 } from '../../../import/layout/model/model-page.jsx';
 import { TITLE as ATTEMPTS_TITLE, WEEKLY_TITLE } from '../../../import/layout/model/attempts-chart.jsx';
 import { MONTH_TITLE } from '../../../import/layout/model/night-panel.jsx';
 import { loadListing, loadOptionPicks, loadReport } from '../../../import/layout/model/source.js';
 import { listSubscriptions } from '../../../import/general/account-api.js';
-import { HOME_LOSS_NOTE, SCORES, formatGap, formatScore, noteOf, scoreOf } from '../../../import/layout/model/scores.js';
+import { HOME_LOSS_NOTE, SCORES, formatGap, formatScore, noResultsYet, noteOf, scoreOf } from '../../../import/layout/model/scores.js';
 import {
     HOUSING_TASK,
     OPTIONS_TASK,
+    PAIRS_TASK,
     RATES,
     STOCK_TASK,
     TASKS,
     behindOf,
     downModelOf,
     format12ListingOf,
+    format12Of,
+    format13ListingOf,
     historyOf,
     housingHistoryOf,
     housingModelOf,
@@ -100,6 +116,9 @@ import {
     optionsModelOf,
     optionsRatesModelOf,
     optionsTrackOf,
+    pairsHistoryOf,
+    pairsModelOf,
+    pairsTrackOf,
     ratesHistoryOf,
     ratesModelOf,
     ratesTrackOf,
@@ -3985,7 +4004,7 @@ describe('tables-gnn-prices\' page, of the one thing it predicts (#361)', () => 
 
             expect(document.querySelector('.model-lede').textContent).toBe(
                 'How big each S&P 500 stock’s move will be from 9:40 AM to 3:40 PM on the next trading day, scored once that day’s prices are in. '
-                + 'It doesn’t say which way a stock goes. It averages tables-gnn’s size of the move with one worked out from each stock’s daily prices.',
+                + 'It doesn’t say which way a stock goes. It guesses the size from each stock’s daily prices with a linear regression, then averages its guess with tables-gnn’s.',
             );
         });
 
@@ -5067,5 +5086,627 @@ describe('LossParts (#361)', () => {
 
         expect(gaps(container)).toEqual([['level'], ['level']]);
         expect(container.querySelector('.model-part-theirs')).toBeNull();
+    });
+});
+
+describe('the option pairs models\' pages (#365)', () => {
+    const FORMULA = 'tables-pairs';
+    const LINEAR = 'tables-pairs-trained';
+    const LSTM = 'tables-pairs-lstm';
+    const FOREVER = new Promise(() => {});
+
+    //
+    // how many nights of results each model has by format13ListingOf's `results`,
+    // and New York's today for each: none yet, the week before the first 20-day
+    // result; the 20-day hold's alone, the day before the first 30-day result;
+    // and both, once every night's are in
+    //
+    const NIGHTS = { none: 0, twenty: 10, both: 24 };
+    const TODAY = { none: '2027-01-07', twenty: '2027-01-28', both: '2027-02-22' };
+
+    //
+    // what a pairs model's page is given: format 13's listing with `results`, the
+    // history of the model it is opened on, and each pairs model's track record,
+    // as many nights as `results` has -- or what a case gives in their place, any
+    // of them a promise it holds back
+    //
+    function pairs({ results = 'both', listing = format13ListingOf(results), history = undefined, records = {} } = {}) {
+        const tracks = { ...Object.fromEntries([FORMULA, LINEAR, LSTM].map((name) => [name, pairsTrackOf(name, NIGHTS[results])])), ...records };
+
+        mockToday = TODAY[results];
+        loadListing.mockResolvedValue(listing);
+        loadReport.mockImplementation((name, kind) => {
+            if (kind === 'history') {
+                return Promise.resolve(history === undefined ? pairsHistoryOf(name) : history);
+            }
+
+            return Promise.resolve(tracks[name]);
+        });
+    }
+
+    const title = (selector) => document.querySelector(`${selector} .model-fold`).textContent;
+    const bell = () => document.querySelector('.model-heading a[href$="/alarm"]');
+    const before = () => document.querySelector('.model-before');
+    const cells = (part) => [...before().querySelectorAll(`${part} tr`)].map((row) => [...row.children].map((cell) => cell.textContent));
+    const detailOf = (label) => cardOf(label).querySelector('.model-stat-detail').textContent;
+    const noneLine = () => document.querySelector('.model-track .model-track-none').textContent;
+    const boxNotes = () => [...document.querySelectorAll('.model-summary-boxes .stream-focus-figure-label')];
+
+    describe('its header and pickers', () => {
+        it.each([FORMULA, LINEAR, LSTM])('%s says its task\'s sentence under its name, then its own, and links to its 10 best pairs', async (name) => {
+            pairs();
+            await open(name);
+
+            const links = document.querySelector('.model-intro .model-intro-links');
+
+            expect(document.querySelector('.model-lede').textContent).toBe(`${PAIRS_TASK.description} ${pairsModelOf(name).description}`);
+            expect(within(links).getByRole('link', { name: 'See its 10 best pairs, for signed-in readers ›' })).toHaveAttribute('href', `/model/${name}/pairs`);
+            expect(links.previousElementSibling).toHaveClass('model-lede');
+            expect(document.querySelector('.model-pill-task')).toBeNull();
+        });
+
+        it('offers its task\'s four scores, on Top 10 right, and the 20 and 30-day holds, on 20 days, neither grayed out before any result', async () => {
+            pairs({ results: 'none' });
+            await open(FORMULA);
+
+            expect(choices('Score')).toEqual(['Top 10 right', 'Top 10 gain', 'Top 10 wins', 'Loss']);
+            expect(picked('Score')).toEqual(['Top 10 right']);
+            expect(grayed('Score')).toEqual([]);
+            expect(choices('Hold')).toEqual(['20 days', '30 days']);
+            expect(picked('Hold')).toEqual(['20 days']);
+            expect(grayed('Hold')).toEqual([]);
+            expect(document.querySelector('.model-holds > .model-control-label')).toHaveAccessibleDescription('How long each pair is held before it’s sold.');
+            expect(document.querySelector('.model-hold-line').textContent).toBe(
+                '20-day hold: the call and the put are bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later.',
+            );
+        });
+
+        it('opens on 30 days where it is picked, and on 20 days for a hold kept from another task\'s page', async () => {
+            pairs();
+
+            const view = await open(LINEAR, { hold: 30 });
+
+            expect(picked('Hold')).toEqual(['30 days']);
+            expect(document.querySelector('.model-hold-line').textContent).toBe(
+                '30-day hold: the call and the put are bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 30 trading days later.',
+            );
+            expect(title('.model-track')).toBe('Track record, 30-day hold: Top 10 right');
+            view.unmount();
+
+            for (const hold of [1, 5, 'combined', '3m', '15m']) {
+                const each = await open(LINEAR, { hold: hold });
+
+                expect(picked('Hold')).toEqual(['20 days']);
+                each.unmount();
+            }
+        });
+
+        it('opens on a score picked on its task\'s list or another of their pages, and hands up a score and a hold picked', async () => {
+            const onScore = jest.fn();
+            const onHold = jest.fn();
+
+            pairs();
+            await open(LSTM, { scores: { 'option-pairs': 'top10_gain' }, onScore: onScore, onHold: onHold });
+
+            expect(picked('Score')).toEqual(['Top 10 gain']);
+            expect(title('.model-track')).toBe('Track record, 20-day hold: Top 10 gain');
+
+            await userEvent.click(within(screen.getByRole('group', { name: 'Score' })).getByRole('button', { name: 'Loss' }));
+            await userEvent.click(within(screen.getByRole('group', { name: 'Hold' })).getByRole('button', { name: '30 days' }));
+
+            expect(onScore.mock.calls).toEqual([['option-pairs', 'loss']]);
+            expect(onHold.mock.calls).toEqual([[30]]);
+        });
+
+        it('keeps its scores, holds and words where the listing doesn\'t name its task', async () => {
+            const listing = format13ListingOf();
+
+            pairs({ listing: { ...listing, tasks: listing.tasks.filter((task) => task.id !== PAIRS_TASK.id) } });
+            await open(FORMULA);
+
+            expect(document.querySelector('.model-lede').textContent).toBe(pairsModelOf(FORMULA).description);
+            expect(choices('Score')).toEqual(['Top 10 right', 'Top 10 gain', 'Top 10 wins', 'Loss']);
+            expect(choices('Hold')).toEqual(['20 days', '30 days']);
+            expect(document.querySelector('.model-holds > .model-control-label')).toHaveAccessibleDescription('How long each pair is held before it’s sold.');
+            expect(document.querySelector('.model-hold-line')).toHaveTextContent(/^20-day hold: the call and the put/);
+        });
+    });
+
+    describe('before any result', () => {
+        it.each([FORMULA, LINEAR, LSTM])('%s shows how its picks would have done on the nights before it went live, on each hold', async (name) => {
+            pairs({ results: 'none' });
+            await open(name);
+
+            expect(title('.model-before')).toBe('Before it went live');
+            expect(before()).toHaveAccessibleName('Before it went live');
+            expect(before().querySelector('.model-card-sub').textContent).toBe('How its picks would have done on the nights before it went live. A coin flip gets 5 of 10 right.');
+            expect(BEFORE_LINE).toBe(before().querySelector('.model-card-sub').textContent);
+            expect(cells('thead')).toEqual([['Hold', 'Nights checked', 'Right, of 10', 'Gain of its 10', 'Gain of all 100']]);
+            expect(cells('tbody')).toEqual([
+                ['20 days', '20, Oct 14 to Nov 11', '7.3', '+12.7%', '−5.4%'],
+                ['30 days', '17, Oct 5 to Oct 28', '7.5', '+38.6%', '+3.0%'],
+            ]);
+            expect(before().querySelectorAll('tbody th[scope="row"]')).toHaveLength(2);
+        });
+
+        it('names each figure by its column, for a phone\'s card of each hold', async () => {
+            pairs({ results: 'none' });
+            await open(FORMULA);
+
+            const labels = [...before().querySelectorAll('tbody tr')].map((row) => [...row.querySelectorAll('td')].map((cell) => cell.getAttribute('data-label')));
+
+            expect(labels).toEqual([
+                ['Nights checked', 'Right, of 10', 'Gain of its 10', 'Gain of all 100'],
+                ['Nights checked', 'Right, of 10', 'Gain of its 10', 'Gain of all 100'],
+            ]);
+            expect(before().querySelector('table').parentElement).toHaveClass('model-before-scroll');
+        });
+
+        it('says on the score card and in the track record the day each hold\'s first result comes in', async () => {
+            pairs({ results: 'none' });
+
+            const view = await open(FORMULA);
+
+            expect(detailOf('Top 10 right, 20-day hold')).toBe('No 20-day results yet: the first comes in on Thu, Jan 14.');
+            expect(title('.model-track')).toBe('Track record, 20-day hold: Top 10 right');
+            expect(noneLine()).toBe('Its first 20-day result comes in on Thu, Jan 14.');
+            expect(phoneLines()[0]).toBe('No 20-day results yet: the first comes in on Thu, Jan 14.');
+            view.unmount();
+
+            await open(FORMULA, { hold: 30 });
+
+            expect(detailOf('Top 10 right, 30-day hold')).toBe('No 30-day results yet: the first comes in on Fri, Jan 29.');
+            expect(title('.model-track')).toBe('Track record, 30-day hold: Top 10 right');
+            expect(noneLine()).toBe('Its first 30-day result comes in on Fri, Jan 29.');
+        });
+
+        it('says when each result comes in, once the day the first was due has gone by without one', async () => {
+            pairs({ results: 'none' });
+            mockToday = '2027-02-01';
+            await open(LINEAR, { hold: 30 });
+
+            expect(detailOf('Top 10 right, 30-day hold')).toBe(noResultsYet(PAIRS_TASK, 30));
+            expect(noneLine()).toBe(noResultsYet(PAIRS_TASK, 30));
+            expect(noneLine()).not.toMatch(/Jan 29/);
+        });
+
+        it('has how it did before it went live under its three cards, then its scores on each hold, a trained model\'s weekly attempts, its track record and how it works', async () => {
+            pairs({ results: 'none' });
+
+            const view = await open(FORMULA);
+
+            expect(cardsInOrder()).toEqual(['model-before', 'model-by-hold', 'model-track', 'model-how']);
+            expect(document.querySelector('.model-summary').nextElementSibling).toHaveClass('model-before');
+            view.unmount();
+
+            await open(LINEAR);
+
+            expect(cardsInOrder()).toEqual(['model-before', 'model-by-hold', 'model-attempts', 'model-track', 'model-how']);
+        });
+
+        it('has no scores by hold where the listing gives none, still offering both holds, and says where a trained model has made no weekly attempt yet', async () => {
+            const listing = format13ListingOf('none');
+
+            pairs({
+                results: 'none',
+                listing: { ...listing, models: listing.models.map((model) => (model.name === LINEAR ? { ...model, holds: null } : model)) },
+                history: [],
+            });
+            await open(LINEAR);
+
+            expect(document.querySelector('.model-by-hold, .model-before')).toBeNull();
+            expect(choices('Hold')).toEqual(['20 days', '30 days']);
+            expect(grayed('Hold')).toEqual([]);
+            expect(screen.getByText('No weekly attempts yet.')).toBeInTheDocument();
+            expect(noneLine()).toBe('Its first 20-day result comes in on Thu, Jan 14.');
+        });
+
+        it('is of the newest night that went live, where a later one did', async () => {
+            const history = pairsHistoryOf(LINEAR).map((night) => (night.day === '2026-12-21' ? { ...night, went_live: true } : night));
+
+            pairs({ results: 'none', history: history });
+            await open(LINEAR);
+
+            expect(cells('tbody').map((row) => row.slice(2))).toEqual([['7.1', '+10.4%', '−4.7%'], ['7.3', '+34.2%', '+3.6%']]);
+        });
+
+        it('has no card of how it did before it went live where no night went live, while the history is on its way, or where it couldn\'t be had', async () => {
+            pairs({ results: 'none', history: pairsHistoryOf(LINEAR).map((night) => ({ ...night, went_live: false })) });
+
+            const kept = await open(LINEAR);
+
+            expect(before()).toBeNull();
+            kept.unmount();
+
+            pairs({ results: 'none', history: FOREVER });
+
+            const waiting = await open(LINEAR);
+
+            expect(before()).toBeNull();
+            expect(screen.getByText('Loading the weekly attempts…')).toHaveAttribute('role', 'status');
+            waiting.unmount();
+
+            pairs({ results: 'none', history: null });
+            await open(LINEAR);
+
+            expect(before()).toBeNull();
+            expect(screen.getByText('The weekly attempts could not be loaded.')).toBeInTheDocument();
+        });
+    });
+
+    describe('with only 20-day results', () => {
+        it('draws the 20-day hold\'s track record, and on 30 days says the day its first result comes in, still showing how it did before it went live', async () => {
+            pairs({ results: 'twenty' });
+
+            const view = await open(FORMULA);
+
+            expect(before()).not.toBeNull();
+            expect(document.querySelector('.model-track .model-chart')).toHaveAttribute('aria-label', expect.stringMatching(/^Top 10 right on the 20-day hold of tables-pairs/));
+            expect(cardOf('Top 10 right, 20-day hold, 10 days so far').querySelector('.model-stat-value').textContent).toBe('7.1');
+            view.unmount();
+
+            await open(FORMULA, { hold: 30 });
+
+            expect(before()).not.toBeNull();
+            expect(detailOf('Top 10 right, 30-day hold')).toBe('No 30-day results yet: the first comes in on Fri, Jan 29.');
+            expect(noneLine()).toBe('Its first 30-day result comes in on Fri, Jan 29.');
+        });
+
+        it('sets a trained model against tables-pairs on 20 days, and not yet on 30', async () => {
+            pairs({ results: 'twenty' });
+
+            const view = await open(LINEAR);
+
+            expect(title('.model-against')).toBe('Against tables-pairs');
+            view.unmount();
+
+            await open(LINEAR, { hold: 30 });
+
+            expect(document.querySelector('.model-against')).toBeNull();
+        });
+    });
+
+    describe('with both holds\' results', () => {
+        it('has no card of how it did before it went live, and the rest as before', async () => {
+            pairs();
+
+            const view = await open(FORMULA);
+
+            expect(before()).toBeNull();
+            expect(cardsInOrder()).toEqual(['model-by-hold', 'model-track', 'model-how']);
+            view.unmount();
+
+            await open(LSTM);
+
+            expect(cardsInOrder()).toEqual(['model-by-hold', 'model-attempts', 'model-track', 'model-against', 'model-how']);
+        });
+
+        it('has its scores on the 20 and 30-day holds, the one picked shaded, and nothing combined', async () => {
+            pairs();
+            await open(FORMULA, { hold: 30 });
+
+            const rows = [...document.querySelectorAll('.model-holds-table tbody tr')];
+
+            expect(rows.map((row) => row.querySelector('.model-holds-name').textContent)).toEqual(['20 days', '30 days']);
+            expect(rows.map((row) => row.className)).toEqual(['', 'model-holds-picked']);
+            expect(document.querySelector('.model-by-hold')).not.toHaveTextContent(/combined/i);
+        });
+
+        it('draws its track record on the hold picked, beside the other pairs models alone, on any score', async () => {
+            pairs();
+
+            for (const score of ['top10_right', 'top10_gain', 'top10_wins', 'loss']) {
+                const view = await open(FORMULA, { hold: 30, scores: { 'option-pairs': score } });
+
+                expect(document.querySelector('.model-track .model-chart')).toHaveAttribute('aria-label', expect.stringMatching(/ on the 30-day hold of tables-pairs/));
+                expect(textsOf('.model-track .model-other option')).toEqual(['No other model', LSTM, LINEAR]);
+                view.unmount();
+            }
+        });
+    });
+
+    describe('tables-pairs, the formula', () => {
+        it('has no bell, no attempts chart and no card against anything, and asks for its own two reports alone', async () => {
+            pairs();
+            await open(FORMULA);
+
+            expect(bell()).toBeNull();
+            expect(document.querySelector('.model-attempts, .model-against, .model-when, .model-rates')).toBeNull();
+            expect(loadReport.mock.calls).toEqual([[FORMULA, 'history', 20], [FORMULA, 'track-record', 20]]);
+        });
+
+        it('says when its live version went live, with no Trained on row and nothing of a first version not yet beaten, as it never gets another', async () => {
+            pairs();
+            await open(FORMULA);
+
+            expect(textsOf('.model-stat-head > *', cardOf('Live version'))).toEqual(['Live version', 'Mon Dec 14', IN_CHARGE]);
+            expect(rowsOf(cardOf('Live version'))).toEqual([]);
+            expect(document.querySelector('.model-summary')).not.toHaveTextContent(/Trained on|not yet beaten|New version|Predicts/);
+        });
+
+        it('counts the go-live checks it passed, says its last one\'s night and that it passed, and when it\'s checked again', async () => {
+            pairs();
+            await open(FORMULA);
+
+            const card = cardOf('Go-live checks passed');
+
+            expect(textsOf('.model-stat-head > *', card)).toEqual(['Go-live checks passed', '1 of 1', 'of every go-live check']);
+            expect(rowsOf(card)).toEqual([['Last check', 'Mon Dec 14, passed'], ['Started', 'Mon Dec 14, 9:41 PM ET'], ['Took', '42 s']]);
+            expect(card.querySelector('.model-stat-note').textContent).toBe(FORMULA_NOTE);
+            expect(FORMULA_NOTE).toBe('A formula doesn’t change, so it’s checked again only after a take-down.');
+            expect(document.querySelector('.model-summary-cards')).not.toHaveTextContent(/Attempts that went live|Last attempt|Judged on/);
+        });
+
+        it('says its last check didn\'t pass, where it didn\'t', async () => {
+            pairs({ history: pairsHistoryOf(FORMULA).map((night) => ({ ...night, went_live: false })) });
+            await open(FORMULA);
+
+            expect(rowsOf(cardOf('Go-live checks passed'))[0]).toEqual(['Last check', 'Mon Dec 14, not passed']);
+        });
+
+        it('names its box on a phone for its checks, its note saying what it counts and when it\'s checked again', async () => {
+            pairs();
+            await open(FORMULA);
+
+            expect(phoneBoxes()).toEqual([['Live version', 'Dec 14', 'in charge'], ['Checks passed', '1 of 1'], ['Top 10 right, 20 days', '7.1']]);
+            expect(boxNotes()[1].querySelector('.stream-focus-long').textContent).toBe('Go-live checks passed');
+            expect(boxNotes()[1]).toHaveAccessibleDescription(CHECKS_NOTE);
+            expect(CHECKS_NOTE).toBe('Of every go-live check, how many it passed. A formula doesn’t change, so it’s checked again only after a take-down.');
+            expect(boxNotes()[0]).not.toHaveClass('stream-focus-noted');
+        });
+
+        it('says nothing of a stock\'s holds switching on under its checks', async () => {
+            pairs({ results: 'none' });
+            mockToday = '2026-12-15';
+            await open(FORMULA);
+
+            expect(document.querySelector('.model-summary-cards .model-checks-note')).not.toHaveTextContent(/switches on/);
+            expect(document.querySelector('.model-summary-cards .model-checks-note').textContent).toBe(
+                'A check says “not yet” until its hold has the scored days it needs. A hold that reaches its limit takes the version down.',
+            );
+        });
+    });
+
+    //
+    // each trained model, and on how many of the last 20 nights it beat
+    // tables-pairs on Top 10 right, by how many more right on average: one more
+    // on the nights of each 10 its `lift` names -- see model-fixtures.js's
+    // pairsNight
+    //
+    describe.each([[LINEAR, 6, '0.3'], [LSTM, 4, '0.2']])('%s, trained each week', (name, beat, by) => {
+        it('draws its weekly attempts, and says how many days its live version trained on and how often it gets a new one', async () => {
+            pairs();
+            await open(name);
+
+            const card = cardOf('Attempts that went live');
+
+            expect(title('.model-attempts')).toBe(WEEKLY_TITLE);
+            expect(bell()).toHaveAttribute('href', `/model/${name}/alarm`);
+            expect(rowsOf(cardOf('Live version'))).toEqual([['Trained on', '500 days'], ['New version', 'once a week']]);
+            expect(textsOf('.model-stat-head > *', card)).toEqual(['Attempts that went live', '1 of 3', 'one attempt a week']);
+            expect(rowsOf(card)[0]).toEqual(['Last attempt', 'Mon Dec 28, kept back']);
+            expect(rowsOf(card).map(([each]) => each)).not.toContain('Judged on');
+            expect(card.querySelector('.model-stat-note').textContent).toBe(PAIRS_ATTEMPTS_NOTE);
+            expect(PAIRS_ATTEMPTS_NOTE).toBe('Each one is tested on the newest nights whose results are in, on both holds.');
+            expect(boxNotes()[1]).toHaveAccessibleDescription(PAIRS_WENT_NOTE);
+            expect(phoneLines()).toContainEqual(['Trained on', '500 days']);
+        });
+
+        //
+        // its test is its newest nights with results, on both holds, and never a
+        // stock model's 3 newest days (#365)
+        //
+        it('says what each week\'s test is, on its 20-day hold, which the hold picker doesn\'t move', async () => {
+            pairs();
+            await open(name);
+
+            const chart = document.querySelector('.model-attempts');
+
+            expect(chart.querySelector('.model-card-sub').textContent).toBe(
+                'Once a week, a new version takes a test: the newest nights whose results are in, which it never trained on. '
+                + 'It takes over if it beats a coin flip on both holds. The version in charge takes the same test, so you can compare. Higher is better. '
+                + 'These are the 20-day hold’s scores, so the hold picker doesn’t move this card.',
+            );
+            expect(chart.querySelector('.model-axis-label').textContent).toMatch(/^Top 10 right on the test nights · higher is better/);
+            expect(textsOf('.model-legend > li', chart)).toContain('Simple guess (the baseline)');
+            expect(document.body).not.toHaveTextContent(/3 newest days|3 test days|from averages/);
+        });
+
+        it('sets its track record against tables-pairs\', saying the gap between the two is what the training adds, and asks for that record once', async () => {
+            pairs();
+            await open(name);
+
+            const against = document.querySelector('.model-against');
+
+            expect(title('.model-against')).toBe('Against tables-pairs');
+            expect(against.querySelector('.model-card-sub').textContent).toBe(
+                `${name} is tables-pairs with each stock’s usual move adjusted by what it learned, so the gap between the two is what the training adds. `
+                + 'Both are scored on the same days. Higher is better.',
+            );
+            expect(against.querySelector('.model-verdict').textContent).toBe(`${name} beat tables-pairs on ${beat} of the last 20 scored days, and by ${by} on average.`);
+            expect(against.querySelector('.model-chart')).toHaveAttribute('aria-label', expect.stringMatching(new RegExp(`^Top 10 right on the 20-day hold of ${name} and tables-pairs`)));
+            expect(loadReport.mock.calls).toEqual([[name, 'history', 20], [name, 'track-record', 20], [FORMULA, 'track-record', 20]]);
+        });
+
+        it('says lower is better against tables-pairs on Loss', async () => {
+            pairs();
+            await open(name, { scores: { 'option-pairs': 'loss' } });
+
+            expect(document.querySelector('.model-against .model-card-sub')).toHaveTextContent(/Both are scored on the same days\. Lower is better\.$/);
+        });
+
+        it('says tables-pairs\' record is on its way, or that it couldn\'t be loaded', async () => {
+            pairs({ records: { [FORMULA]: FOREVER } });
+
+            const view = await open(name);
+
+            expect(document.querySelector('.model-against')).toHaveTextContent('Loading tables-pairs’s track record…');
+            view.unmount();
+
+            pairs({ records: { [FORMULA]: null } });
+            await open(name);
+
+            expect(document.querySelector('.model-against')).toHaveTextContent('The track record of tables-pairs could not be loaded.');
+        });
+
+        it('has no card against tables-pairs where the listing doesn\'t hold it', async () => {
+            const listing = format13ListingOf();
+
+            pairs({ listing: { ...listing, models: listing.models.filter((model) => model.name !== FORMULA) } });
+            await open(name);
+
+            expect(document.querySelector('.model-against')).toBeNull();
+            expect(loadReport.mock.calls).toEqual([[name, 'history', 20], [name, 'track-record', 20]]);
+        });
+    });
+
+    describe('how it works', () => {
+        const PAIR = 'What a pair is. A call and a put on the same stock, with the same strike, close to the stock’s price, and the same expiration, about 65 days away. '
+            + 'Together they make money when the stock moves far enough, up or down.';
+        const PICKS = 'How it picks. Options are priced for a certain size of daily move. The model compares that with how far the stock moved on an average day over the last year. '
+            + 'The further the usual move is above the priced one, the better the pair. It ranks the 100 pairs with the smallest gap between the buy and sell prices, and picks the 10 best.';
+        const GRADED = 'How it’s graded. Each pair is bought at 9:40 AM on the next trading day and sold at 3:40 PM 20 or 30 trading days later. '
+            + 'A pick is right when it did better than the middle one of that night’s 100 pairs. Picking at random gets 5 of 10 right.';
+        const LIVE = 'When it goes live. It has to beat a coin flip on both holds, over the newest 20 nights with results. It’s taken down when it stays behind on either hold.';
+
+        it.each([
+            [FORMULA, ''],
+            [LINEAR, ' It also adjusts each stock’s usual move by what a linear regression learned from about two years of daily prices. It learns again each week.'],
+            [
+                LSTM,
+                ' It also adjusts each stock’s usual move by what a recurrent neural network learned from about two years of daily prices, '
+                + 'reading each stock’s last 250 days of moves in order. It learns again each week.',
+            ],
+        ])('closes %s\'s page, each paragraph after its words in bold, How it picks going on for a trained model', async (name, more) => {
+            pairs();
+            await open(name);
+
+            expect(title('.model-how')).toBe('How it works');
+            expect(textsOf('.model-how .model-how-text strong')).toEqual(['What a pair is.', 'How it picks.', 'How it’s graded.', 'When it goes live.']);
+            expect(textsOf('.model-how .model-how-text')).toEqual([PAIR, `${PICKS}${more}`, GRADED, LIVE]);
+        });
+
+        it('keeps How it picks as it is for a type it has no words for', () => {
+            expect(pairsHow({ type: 'gnn' })).toEqual(PAIRS_HOW);
+            expect(pairsHow(null)).toEqual(PAIRS_HOW);
+            expect(pairsHow({ type: 'rnn' })[1].text).toMatch(new RegExp(`${PICKS_MORE.rnn}$`));
+        });
+
+        it('folds away to its title, and opens again', async () => {
+            render(<HowItWorks paragraphs={PAIRS_HOW} />);
+
+            const fold = () => within(document.querySelector('.model-how')).getByRole('button', { name: 'How it works' });
+
+            await userEvent.click(fold());
+
+            expect(document.querySelector('.model-how-text')).toBeNull();
+
+            await userEvent.click(fold());
+
+            expect(document.querySelectorAll('.model-how-text')).toHaveLength(4);
+        });
+    });
+
+    describe('what every other page has none of', () => {
+        it('has no pairs model in the menu of another model\'s track record, on a score other tasks\' models share', async () => {
+            loadListing.mockResolvedValue(format13ListingOf());
+            loadReport.mockImplementation((name, kind) => Promise.resolve(kind === 'history' ? historyOf() : twinTrackOf()));
+            await open('tables-gnn', { scores: { 'next-day-move': 'top10_gain' } });
+
+            const menu = textsOf('.model-track .model-other option');
+
+            expect(menu).toContain('tables-options');
+            expect(menu.filter((option) => option.startsWith('tables-pairs'))).toEqual([]);
+        });
+
+        it.each([
+            ['tables-gnn', { 'next-day-move': 'loss' }, historyOf, twinTrackOf],
+            ['tables-gnn', { 'next-day-move': 'top10_gain' }, historyOf, twinTrackOf],
+            ['tables-options', { 'option-picks': 'top10_gain' }, optionsHistoryOf, optionsTrackOf],
+            ['tables-options', { 'option-picks': 'top10_wins' }, optionsHistoryOf, optionsTrackOf],
+        ])('reads the same for %s on %p with a format 13 listing as with a format 12 one', async (name, scores, historyFor, trackFor) => {
+            const listing = format13ListingOf();
+            const pageOf = async (given) => {
+                loadListing.mockResolvedValue(given);
+                loadReport.mockImplementation((asked, kind) => Promise.resolve(kind === 'history' ? historyFor() : trackFor()));
+
+                const view = await open(name, { scores: scores });
+                const read = { text: view.container.textContent, menu: textsOf('.model-track .model-other option') };
+
+                view.unmount();
+
+                return read;
+            };
+
+            const newer = await pageOf(listing);
+            const older = await pageOf(format12Of(listing));
+
+            expect(newer.text).not.toBe('');
+            expect(newer).toEqual(older);
+        });
+    });
+});
+
+describe('beforeRows and BeforeLive (#365)', () => {
+    it('gives a night\'s figures on each hold, the 30-day hold\'s from the columns ending _30d, a dash for each it doesn\'t have', () => {
+        expect(beforeRows({ held_out_days: ['2026-10-14'], attempt: { top10_right: 7, top10_gain_30d: 0.2 }, baseline: {} })).toEqual([
+            { key: '20d', name: '20 days', nights: '1, Oct 14', right: '7.0', gain: '–', all: '–' },
+            { key: '30d', name: '30 days', nights: '–', right: '–', gain: '+20.0%', all: '–' },
+        ]);
+    });
+
+    it('counts the nights and spans them oldest to newest, whatever their order', () => {
+        const [twenty, thirty] = beforeRows({
+            held_out_days: ['2026-10-16', '2026-10-14', '2026-10-15'],
+            held_out_days_30d: [],
+            attempt: null,
+            baseline: null,
+        });
+
+        expect(twenty.nights).toBe('3, Oct 14 to Oct 16');
+        expect(thirty.nights).toBe('–');
+        expect([twenty.right, twenty.gain, twenty.all]).toEqual(['–', '–', '–']);
+    });
+
+    it('folds away to its title, and opens again', async () => {
+        render(<BeforeLive row={pairsHistoryOf()[0]} />);
+
+        const fold = () => within(document.querySelector('.model-before')).getByRole('button', { name: 'Before it went live' });
+
+        await userEvent.click(fold());
+
+        expect(document.querySelector('.model-before-table, .model-before .model-card-sub')).toBeNull();
+
+        await userEvent.click(fold());
+
+        expect(document.querySelectorAll('.model-before-table tbody tr')).toHaveLength(2);
+    });
+});
+
+describe('trainingAdds (#365)', () => {
+    it('says the gap between a trained pairs model and the formula is what the training adds, and which way is better', () => {
+        expect(trainingAdds('tables-pairs-lstm', 'tables-pairs', 'top10_gain')).toBe(
+            'tables-pairs-lstm is tables-pairs with each stock’s usual move adjusted by what it learned, so the gap between the two is what the training adds. '
+            + 'Both are scored on the same days. Higher is better.',
+        );
+        expect(trainingAdds('tables-pairs-trained', 'tables-pairs', 'loss')).toMatch(/Lower is better\.$/);
+    });
+});
+
+describe('the cards\' rows of a formula (#365)', () => {
+    const named = (rows) => rows.map((row) => [row.name, row.value]);
+
+    it('call its newest attempt its last check, passed or not, and count no kinds of attempt', () => {
+        const checks = pairsHistoryOf();
+
+        expect(named(attemptRows(checks, false, false, true))[0]).toEqual(['Last check', 'Mon Dec 14, passed']);
+        expect(named(attemptRows(checks.map((night) => ({ ...night, went_live: false })), false, false, true))[0]).toEqual(['Last check', 'Mon Dec 14, not passed']);
+        expect(named(attemptRows(checks, false, false, true)).map(([name]) => name)).not.toContain('Nightly updates');
+    });
+
+    it('say its live version is its first with nothing more, as a formula is never beaten', () => {
+        expect(liveFigure(pairsModelOf(), pairsHistoryOf())).toEqual({ value: 'Mon Dec 14', detail: '' });
+        expect(liveFigure(pairsModelOf('tables-pairs-trained', 'none', { live: { ...pairsModelOf('tables-pairs-trained').live, kind: 'first' } }), pairsHistoryOf('tables-pairs-trained')).detail)
+            .toBe('its first version, not yet beaten');
     });
 });

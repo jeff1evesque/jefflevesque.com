@@ -74,6 +74,13 @@ import {
     pricesListingOf,
     pricesRecordsOf,
 } from '../../test-support/model-fixtures.js';
+import {
+    PAIRS_TASK,
+    format12Of,
+    format13ListingOf,
+    pairsTrackOf,
+} from '../../test-support/model-fixtures.js';
+import { holdClockOn } from '../../test-support/pinned-clock.js';
 
 function deferred() {
     let resolve;
@@ -126,6 +133,39 @@ function namesIn(name) {
 
 function box(name) {
     return screen.getByRole('checkbox', { name: `Compare ${name}` });
+}
+
+//
+// the page over the store it has in the app: what a picker hands up comes back
+// as its list's score or hold, as redux/container/model.jsx has it
+//
+function Stored({ scores = {}, holds = {} }) {
+    const [kept, dispatch] = useReducer(modelReducer, { scores: scores, holds: holds });
+
+    return (
+        <ModelLayout
+            scores={kept.scores}
+            holds={kept.holds}
+            onScore={(task, score) => dispatch(setModelScore(task, score))}
+            onHold={(task, hold) => dispatch(setModelListHold(task, hold))}
+        />
+    );
+}
+
+async function stored(listing, records, props = {}) {
+    answer(listing, (name) => records[name]);
+
+    let view;
+
+    await act(async () => {
+        view = render(
+            <MemoryRouter>
+                <Stored {...props} />
+            </MemoryRouter>
+        );
+    });
+
+    return view;
 }
 
 beforeEach(() => {
@@ -2094,39 +2134,6 @@ describe('a format 12 listing: the rates models and Home values (#350)', () => {
 
 describe('only what each model predicts (#361)', () => {
     //
-    // the page over the store it has in the app: what a picker hands up comes back
-    // as its list's score or hold, as redux/container/model.jsx has it
-    //
-    function Stored({ scores = {}, holds = {} }) {
-        const [kept, dispatch] = useReducer(modelReducer, { scores: scores, holds: holds });
-
-        return (
-            <ModelLayout
-                scores={kept.scores}
-                holds={kept.holds}
-                onScore={(task, score) => dispatch(setModelScore(task, score))}
-                onHold={(task, hold) => dispatch(setModelListHold(task, hold))}
-            />
-        );
-    }
-
-    async function stored(listing, records, props = {}) {
-        answer(listing, (name) => records[name]);
-
-        let view;
-
-        await act(async () => {
-            view = render(
-                <MemoryRouter>
-                    <Stored {...props} />
-                </MemoryRouter>
-            );
-        });
-
-        return view;
-    }
-
-    //
     // the Stock moves list, with tables-gnn-prices once it has `count` scored days
     //
     const moves = (count = 23, props = {}, change = (listing) => listing) => stored(change(pricesListingOf(count)), pricesRecordsOf(count), props);
@@ -2749,6 +2756,480 @@ describe('only what each model predicts (#361)', () => {
             expect(within(comparison).getByRole('heading', { name: 'Comparing tables-minutes and tables-gnn' })).toBeInTheDocument();
             expect(within(comparison).getByRole('list', { name: 'Legend' })).toHaveTextContent('tables-minutes, 15-minute hold');
             expect(comparison.querySelector('.model-chart')).toHaveAttribute('aria-label', expect.stringMatching(/^Top 10 wins, /));
+        });
+    });
+});
+
+describe('a format 13 listing: Model type under Filters, and the Option pairs list (#365)', () => {
+    //
+    // the night the pairs models went live, Mon Dec 14, 2026, at noon: until a
+    // pairs row's hold has its first result, the row says when that comes,
+    // counted from today
+    //
+    holdClockOn(new Date(2026, 11, 14, 12));
+
+    const PAIRS = 'Option pairs';
+    const MOVES = 'Stock moves';
+    const PAIR_MODELS = ['tables-pairs', 'tables-pairs-trained', 'tables-pairs-lstm'];
+    const TYPES = ['Graph neural network', 'Recurrent neural network', 'Linear regression', 'Formula'];
+    const COUNTED = ['Graph neural network8', 'Recurrent neural network1', 'Linear regression2', 'Formula1'];
+
+    //
+    // how many nights a pairs model's record has with each of its listing's
+    // `results`, as pairsModelOf counts them: with its 20-day results alone, Dec
+    // 14 to Mon Dec 28, and with both, Dec 14 to Tue Jan 19, 2027, the oldest 14
+    // with their 30-day results too
+    //
+    const NIGHTS = { twenty: 10, both: 24 };
+
+    //
+    // each model's track record, by its name: today's nine as the cases of
+    // format 12 have them, and the pairs models' over `nights` from the night
+    // they went live -- or none at all before their first result, as a pairs
+    // record has a night only once its 20-day hold has a result
+    //
+    function recordsOf(results = 'both', nights = NIGHTS[results]) {
+        const pairs = (name) => (results === 'none' ? [] : pairsTrackOf(name, nights));
+
+        return {
+            'tables-gnn': twinTrackOf(),
+            'pt-gnn': heldTrackOf(30, { loss: (at) => 1.62 + (at % 3) * 0.01 }),
+            'tables-gnn-rates': ratesTrackOf(),
+            'tables-gnn-prices': pricesRecordsOf()['tables-gnn-prices'],
+            'pt-options': optionsTrackOf(30),
+            'tables-options': twinTrackOf({ name: 'tables-options-rates' }),
+            'tables-options-rates': ratesTrackOf({ name: 'tables-options-rates' }),
+            'tables-minutes': minutesTrackOf(),
+            'tables-housing': housingTrackOf(),
+            ...Object.fromEntries(PAIR_MODELS.map((name) => [name, pairs(name)])),
+        };
+    }
+
+    //
+    // the page over a format 13 listing, its pairs models with `results` --
+    // 'none', 'twenty' or 'both' -- and `change`d where a case says so
+    //
+    const thirteen = (results = 'both', props = {}, change = (listing) => listing) => (
+        stored(change(format13ListingOf(results)), recordsOf(results), props)
+    );
+
+    //
+    // an object without one of its keys
+    //
+    const without = (object, key) => Object.fromEntries(Object.entries(object).filter(([each]) => each !== key));
+
+    //
+    // the models of a listing, `change`d where `name` says
+    //
+    const changing = (name, change) => (listing) => ({
+        ...listing,
+        models: listing.models.map((model) => (model.name === name ? change(model) : model)),
+    });
+
+    const filters = () => screen.getByRole('complementary', { name: 'Filters' });
+    const setNames = () => [...filters().querySelectorAll('.model-filter-set > h6')].map((heading) => heading.textContent);
+    const typeSet = () => within(filters()).getByRole('region', { name: 'Model type' });
+    const typeRows = () => within(typeSet()).getAllByRole('button').map((row) => row.textContent);
+    const filter = (name) => fireEvent.click(within(filters()).getByRole('button', { name: new RegExp(`^${name} \\d+$`) }));
+    const picker = (name, which) => within(within(group(name)).getByRole('group', { name: which }));
+    const buttons = (name, which) => picker(name, which).getAllByRole('button');
+    const offered = (name, which) => buttons(name, which).map((button) => button.textContent);
+    const offIn = (name, which) => buttons(name, which).filter((button) => button.disabled).map((button) => button.textContent);
+    const pressedIn = (name, which) => buttons(name, which).filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent);
+    const press = (name, which, label) => fireEvent.click(picker(name, which).getByRole('button', { name: label }));
+    const rowOf = (name) => screen.getByRole('link', { name: name }).closest('.model-row');
+    const countOf = (name) => group(name).querySelector('.model-group-count').textContent;
+    const holdLine = (name) => group(name).querySelector('.model-hold-line').textContent;
+    const holdName = (name) => group(name).querySelector('.model-holds > .model-control-label');
+    const lists = () => [...document.querySelectorAll('.model-group .model-fold-title')].map((title) => title.textContent);
+    const count = () => document.querySelector('.model-count').textContent;
+
+    describe('Model type, under Filters', () => {
+        it('comes between What it predicts and Status: a row for each type, in the listing\'s order, pressed, with how many models it holds', async () => {
+            await thirteen();
+
+            expect(setNames()).toEqual(['What it predicts', 'Model type', 'Status']);
+            expect(typeRows()).toEqual(COUNTED);
+            within(typeSet()).getAllByRole('button').forEach((row) => expect(row).toHaveAttribute('aria-pressed', 'true'));
+            expect(count()).toBe('12');
+        });
+
+        it('is built as the other two sets are, so it looks as they do', async () => {
+            await thirteen();
+
+            //
+            // a set's markup, its words aside: the section, its heading, and the
+            // classes of each row's button and of the box, name and count in it
+            //
+            const shapeOf = (name) => {
+                const set = within(filters()).getByRole('region', { name: name });
+                const rows = [...set.querySelectorAll('ul > li > button')].map((row) => [
+                    row.className,
+                    row.type,
+                    ...[...row.children].map((part) => `${part.className}${part.getAttribute('aria-hidden') === 'true' ? ', hidden' : ''}`),
+                ].join(' | '));
+
+                return { set: `${set.tagName} ${set.className}`, heading: set.firstElementChild.tagName, rows: [...new Set(rows)] };
+            };
+
+            expect(shapeOf('Model type')).toEqual(shapeOf('What it predicts'));
+            expect(shapeOf('Model type')).toEqual(shapeOf('Status'));
+        });
+
+        it.each([13, 14])('is there from format 13 on: format %i', async (format) => {
+            await thirteen('both', {}, (listing) => ({ ...listing, format_version: format }));
+
+            expect(setNames()).toEqual(['What it predicts', 'Model type', 'Status']);
+            expect(typeRows()).toEqual(COUNTED);
+        });
+
+        it('isn\'t there at format 12, where the column keeps its two sets', async () => {
+            await stored(format12Of(format13ListingOf()), recordsOf());
+
+            expect(setNames()).toEqual(['What it predicts', 'Status']);
+            expect(within(filters()).queryByRole('region', { name: 'Model type' })).toBeNull();
+            expect(count()).toBe('9');
+        });
+
+        it('isn\'t there before format 13 even where the listing names types, and no model\'s type hides it', async () => {
+            await thirteen('both', {}, (listing) => ({ ...listing, format_version: 12 }));
+
+            expect(setNames()).toEqual(['What it predicts', 'Status']);
+            expect(count()).toBe('12');
+        });
+
+        it.each([
+            ['names none', (listing) => ({ ...listing, types: [] })],
+            ['has no types', (listing) => without(listing, 'types')],
+        ])('isn\'t there where a format 13 listing %s', async (which, change) => {
+            await thirteen('both', {}, change);
+
+            expect(setNames()).toEqual(['What it predicts', 'Status']);
+        });
+
+        it('isn\'t drawn while the listing is on its way, as its format isn\'t known until it is in', async () => {
+            loadListing.mockReturnValue(new Promise(() => {}));
+            await open();
+
+            expect(setNames()).toEqual(['What it predicts', 'Status']);
+        });
+
+        it('takes its rows from the listing\'s types, by their names and in their order, so a type it adds needs nothing more', async () => {
+            await thirteen('both', {}, (listing) => ({
+                ...listing,
+                types: [{ id: 'formula', name: 'Formula' }, { id: 'gnn', name: 'Graph network' }, { id: 'tree', name: 'Decision trees' }],
+            }));
+
+            expect(typeRows()).toEqual(['Formula1', 'Graph network8', 'Decision trees0']);
+        });
+
+        it('hides the models of a type when its row is pressed, and shows them again when it is pressed again', async () => {
+            await thirteen();
+
+            const row = within(typeSet()).getByRole('button', { name: 'Recurrent neural network 1' });
+
+            fireEvent.click(row);
+
+            expect(row).toHaveAttribute('aria-pressed', 'false');
+            expect(namesIn(PAIRS).sort()).toEqual(['tables-pairs', 'tables-pairs-trained']);
+            expect(countOf(PAIRS)).toBe('2 models');
+            expect(count()).toBe('11 of 12');
+            expect(typeRows()).toEqual(COUNTED);
+
+            fireEvent.click(row);
+
+            expect(row).toHaveAttribute('aria-pressed', 'true');
+            expect(namesIn(PAIRS).sort()).toEqual(PAIR_MODELS.slice().sort());
+            expect(count()).toBe('12');
+        });
+
+        it('leaves tables-gnn-prices, tables-pairs, tables-pairs-trained and tables-pairs-lstm once Graph neural network is turned off', async () => {
+            await thirteen();
+            filter('Graph neural network');
+
+            expect(lists()).toEqual([MOVES, PAIRS]);
+            expect(namesIn(MOVES)).toEqual(['tables-gnn-prices']);
+            expect(namesIn(PAIRS).sort()).toEqual(PAIR_MODELS.slice().sort());
+            expect(count()).toBe('4 of 12');
+        });
+
+        it('hides a model with another set, and shows it again only once neither hides it', async () => {
+            await thirteen();
+            filter(PAIRS);
+            filter('Linear regression');
+
+            expect(lists()).not.toContain(PAIRS);
+            expect(namesIn(MOVES)).not.toContain('tables-gnn-prices');
+            expect(count()).toBe('8 of 12');
+
+            filter(PAIRS);
+
+            expect(namesIn(PAIRS).sort()).toEqual(['tables-pairs', 'tables-pairs-lstm']);
+            expect(count()).toBe('10 of 12');
+        });
+
+        it('always shows a model with no type, or of a type the listing doesn\'t name, and counts it in no row', async () => {
+            const untyped = changing('tables-housing', (model) => without(model, 'type'));
+            const unnamed = changing('tables-minutes', (model) => ({ ...model, type: 'transformer' }));
+
+            await thirteen('both', {}, (listing) => unnamed(untyped(listing)));
+
+            expect(typeRows()).toEqual(['Graph neural network6', 'Recurrent neural network1', 'Linear regression2', 'Formula1']);
+
+            TYPES.forEach(filter);
+
+            expect(lists()).toEqual(['5-minute moves', 'Home values']);
+            expect(namesIn('5-minute moves')).toEqual(['tables-minutes']);
+            expect(namesIn('Home values')).toEqual(['tables-housing']);
+            expect(count()).toBe('2 of 12');
+        });
+
+        it('says so when its rows leave no model', async () => {
+            await thirteen();
+            TYPES.forEach(filter);
+
+            expect(screen.getByText('No model matches these filters.')).toHaveClass('model-status');
+            expect(lists()).toEqual([]);
+            expect(count()).toBe('0 of 12');
+        });
+
+        it('changes the folded column\'s count of models, as it does the count beside the title: 9 of 12', async () => {
+            await thirteen();
+            filter('Recurrent neural network');
+            filter('Linear regression');
+            fireEvent.click(within(filters()).getByRole('button', { name: 'Collapse the filters' }));
+
+            expect(filters().querySelector('.model-filters-summary')).toHaveTextContent(/^9 of 12 models$/);
+            expect(count()).toBe('9 of 12');
+        });
+    });
+
+    describe('the Option pairs list', () => {
+        const PAIR_NOTE = 'How long each pair is held before it’s sold.';
+        const GRAYED = 'A hold is grayed out until its first results come in.';
+
+        it('comes from the listing between Stock moves and Option picks, in the filters and the lists', async () => {
+            await thirteen();
+
+            const tasks = [...within(filters()).getByRole('region', { name: 'What it predicts' }).querySelectorAll('.model-filter-name')];
+
+            expect(tasks.map((name) => name.textContent)).toEqual(['5-minute moves', MOVES, PAIRS, 'Option picks', 'Home values']);
+            expect(lists()).toEqual(['5-minute moves', MOVES, PAIRS, 'Option picks', 'Home values']);
+            expect(countOf(PAIRS)).toBe('3 models');
+            expect(group(PAIRS).querySelector('.model-group-detail')).toHaveTextContent(PAIRS_TASK.description);
+        });
+
+        it('offers Top 10 right, Top 10 gain, Top 10 wins and Loss, on Top 10 right, and 20 and 30 days, on 20 days, with no Combined', async () => {
+            await thirteen();
+
+            expect(offered(PAIRS, 'Score')).toEqual(['Top 10 right', 'Top 10 gain', 'Top 10 wins', 'Loss']);
+            expect(pressedIn(PAIRS, 'Score')).toEqual(['Top 10 right']);
+            expect(offIn(PAIRS, 'Score')).toEqual([]);
+            expect(offered(PAIRS, 'Hold')).toEqual(['20 days', '30 days']);
+            expect(pressedIn(PAIRS, 'Hold')).toEqual(['20 days']);
+            expect(offIn(PAIRS, 'Hold')).toEqual([]);
+            expect(pressedIn(MOVES, 'Score')).toEqual(['Loss']);
+            expect(pressedIn(MOVES, 'Hold')).toEqual(['1 day']);
+        });
+
+        it('says under its pickers what its hold is, and after Hold how long each pair is held', async () => {
+            await thirteen();
+
+            expect(holdLine(PAIRS)).toBe('20-day hold: the call and the put are bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later.');
+            expect(holdName(PAIRS)).toHaveAccessibleDescription(PAIR_NOTE);
+
+            press(PAIRS, 'Hold', '30 days');
+
+            expect(pressedIn(PAIRS, 'Hold')).toEqual(['30 days']);
+            expect(holdLine(PAIRS)).toBe('30-day hold: the call and the put are bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 30 trading days later.');
+        });
+
+        it.each(['none', 'twenty'])('grays out 30 days until one of its models has a 30-day result, and stays on 20 days where 30 is kept: %s', async (results) => {
+            await thirteen(results, { holds: { 'option-pairs': 30 } });
+
+            expect(offIn(PAIRS, 'Hold')).toEqual(['30 days']);
+            expect(pressedIn(PAIRS, 'Hold')).toEqual(['20 days']);
+            expect(pressedIn(PAIRS, 'Score')).toEqual(['Top 10 right']);
+            expect(holdLine(PAIRS)).toMatch(/^20-day hold: /);
+            expect(holdName(PAIRS)).toHaveAccessibleDescription(`${PAIR_NOTE} ${GRAYED}`);
+        });
+
+        it('offers 30 days once one of its models has a 30-day result, and puts the list on it when it is picked', async () => {
+            //
+            // tables-pairs-lstm with its 24 nights, the oldest 14 with their
+            // 30-day results, beside the other two with their 20-day results
+            // alone
+            //
+            const [lstm] = format13ListingOf('both').models.filter((model) => model.name === 'tables-pairs-lstm');
+            const records = { ...recordsOf('twenty'), [lstm.name]: pairsTrackOf(lstm.name, NIGHTS.both) };
+
+            await stored(changing(lstm.name, () => lstm)(format13ListingOf('twenty')), records);
+
+            expect(offIn(PAIRS, 'Hold')).toEqual([]);
+            expect(holdName(PAIRS)).toHaveAccessibleDescription(PAIR_NOTE);
+
+            press(PAIRS, 'Hold', '30 days');
+
+            expect(pressedIn(PAIRS, 'Hold')).toEqual(['30 days']);
+            expect(namesIn(PAIRS)[0]).toBe(lstm.name);
+        });
+
+        it('shows each row\'s Top 10 right on the 20-day hold, under its note for pairs, best first', async () => {
+            await thirteen();
+
+            expect(namesIn(PAIRS)).toEqual(['tables-pairs-trained', 'tables-pairs-lstm', 'tables-pairs']);
+            expect(PAIR_MODELS.map((name) => rowOf(name).querySelector('.model-score-value').textContent)).toEqual(['7.1', '7.4', '7.3']);
+            expect(rowOf('tables-pairs').querySelector('.model-score-days')).toHaveAccessibleDescription(
+                'How many of each night’s 10 best pairs did better than the middle one of its 100 pairs. Higher is better, and a coin flip gets 5.',
+            );
+        });
+
+        it('lists its models by name before any has a result', async () => {
+            await thirteen('none');
+
+            expect(namesIn(PAIRS)).toEqual(['tables-pairs', 'tables-pairs-lstm', 'tables-pairs-trained']);
+            expect(countOf(PAIRS)).toBe('3 models');
+        });
+
+        it('lays its rows out on Loss as on any other score, each its one figure, with no parts, where the other lists show theirs', async () => {
+            await thirteen();
+            press(PAIRS, 'Score', 'Loss');
+
+            const list = group(PAIRS).querySelector('.model-list');
+            const rows = [...list.querySelectorAll('.model-row')];
+
+            expect(pressedIn(PAIRS, 'Score')).toEqual(['Loss']);
+            expect(list.className).toBe('model-list');
+            expect(list.querySelector('.model-cell-parts, .model-parts-note, .model-part-cells')).toBeNull();
+            expect(rows).toHaveLength(3);
+            rows.forEach((row) => {
+                expect([...row.children].map((cell) => cell.classList[1]))
+                    .toEqual(['model-cell-compare', 'model-cell-model', 'model-cell-score', 'model-cell-trend', 'model-cell-since']);
+                expect(row).not.toHaveClass('model-row-centered');
+                expect(row.querySelector('.model-score-value')).not.toBeNull();
+            });
+            expect(group(MOVES).querySelector('.model-list')).toHaveClass('model-list-parts');
+            expect(group('Option picks').querySelector('.model-list')).toHaveClass('model-list-parts');
+
+            press(PAIRS, 'Score', 'Top 10 right');
+
+            expect(group(PAIRS).querySelector('.model-list').className).toBe('model-list');
+        });
+
+        it('hands a score and a hold picked up with its task', async () => {
+            const onScore = jest.fn();
+            const onHold = jest.fn();
+            const records = recordsOf();
+
+            answer(format13ListingOf(), (name) => records[name]);
+            await open({ onScore: onScore, onHold: onHold });
+
+            press(PAIRS, 'Score', 'Loss');
+            press(PAIRS, 'Hold', '30 days');
+
+            expect(onScore.mock.calls).toEqual([['option-pairs', 'loss']]);
+            expect(onHold.mock.calls).toEqual([['option-pairs', 30]]);
+        });
+
+        it.each([
+            ['a score it doesn\'t have', { scores: { 'option-pairs': 'auc_up' } }],
+            ['Combined', { holds: { 'option-pairs': 'combined' } }],
+            ['a hold of days it doesn\'t have', { holds: { 'option-pairs': 5 } }],
+            ['a hold of minutes', { holds: { 'option-pairs': '15m' } }],
+        ])('opens on Top 10 right and 20 days where the store keeps %s for it', async (which, props) => {
+            await thirteen('both', props);
+
+            expect(pressedIn(PAIRS, 'Score')).toEqual(['Top 10 right']);
+            expect(pressedIn(PAIRS, 'Hold')).toEqual(['20 days']);
+        });
+    });
+
+    describe('ticked to compare', () => {
+        const compared = () => screen.queryByRole('heading', { name: /^Comparing / });
+        const whyNot = async (name) => {
+            await userEvent.hover(box(name).parentElement);
+
+            return (await screen.findByRole('tooltip')).textContent;
+        };
+
+        it('compares the pairs models with each other, on their list\'s score', async () => {
+            await thirteen();
+            fireEvent.click(box('tables-pairs'));
+            fireEvent.click(box('tables-pairs-trained'));
+
+            expect(compared()).toHaveTextContent(/^Comparing tables-pairs and tables-pairs-trained$/);
+            expect(screen.getByRole('region', { name: 'Comparison' }).querySelector('.model-chart')).toHaveAttribute('aria-label', expect.stringMatching(/^Top 10 right, /));
+            expect(window.location.search).toBe('?compare=tables-pairs,tables-pairs-trained');
+        });
+
+        it('lets no other task\'s model be ticked beside one, even on a top 10 score both lists are on', async () => {
+            await thirteen('both', { scores: { 'next-day-move': 'top10_gain', 'option-pairs': 'top10_gain' } });
+            fireEvent.click(box('tables-pairs'));
+
+            expect(box('tables-pairs-lstm')).toBeEnabled();
+            expect(box('tables-gnn')).toBeDisabled();
+            expect(box('pt-options')).toBeDisabled();
+            expect(await whyNot('tables-gnn')).toBe('Predicts something else, so it can’t be compared with the ticked models');
+        });
+
+        it('can\'t be ticked beside a stock model and an options model compared on the top 10', async () => {
+            await thirteen('both', { scores: { 'next-day-move': 'top10_gain', 'option-picks': 'top10_gain', 'option-pairs': 'top10_gain' } });
+            fireEvent.click(box('tables-gnn'));
+            fireEvent.click(box('pt-options'));
+
+            expect(compared()).toHaveTextContent(/^Comparing tables-gnn and pt-options$/);
+            expect(box('tables-pairs')).toBeDisabled();
+        });
+
+        it('reads an address naming one beside another task\'s model as what it can compare', () => {
+            const { models, tasks } = format13ListingOf();
+            const named = (search) => linkedCompare(search, models, tasks).map((each) => each.name);
+
+            expect(named('?compare=tables-gnn,tables-pairs,pt-gnn')).toEqual(['tables-gnn', 'pt-gnn']);
+            expect(named('?compare=tables-pairs,tables-gnn,tables-pairs-lstm')).toEqual(['tables-pairs', 'tables-pairs-lstm']);
+        });
+    });
+
+    describe('every other list', () => {
+        //
+        // a list as it is drawn, but for two kinds of id no reader sees: the one
+        // that names it to a screen reader by its place among the lists,
+        // 'model-group-3', which a list of Option pairs moves on for each list
+        // after it, and the one Recharts numbers each chart's clipping by, in the
+        // order the page's charts are drawn, 'recharts12-clip'
+        //
+        const OTHERS = ['5-minute moves', MOVES, 'Option picks', 'Home values'];
+        const drawn = () => OTHERS.map((name) => group(name).outerHTML
+            .replace(/model-group-\d+/g, 'model-group')
+            .replace(/recharts\d+-clip/g, 'recharts-clip'));
+
+        //
+        // the pairs models' records end on Thu Jan 14, 2027, the newest night the
+        // other records have, tables-gnn-prices': a pairs night is in its record
+        // only once its 20-day result is, 21 trading days on, so it never runs
+        // past every other model's newest night, and the days every daily row's
+        // trend line is drawn on stay theirs
+        //
+        const TO_JAN_14 = 22;
+
+        it.each([
+            ['as it opens', 'both', TO_JAN_14, {}],
+            ['before the pairs models\' first result', 'none', 0, {}],
+            ['with the pairs models\' 20-day results alone', 'twenty', NIGHTS.twenty, {}],
+            ['on other scores and holds', 'both', TO_JAN_14, {
+                scores: { 'next-5-minutes': 'auc_up', 'next-day-move': 'top10_gain', 'option-picks': 'top10_wins' },
+                holds: { 'next-5-minutes': '15m', 'next-day-move': 5, 'home-values': '3m' },
+            }],
+        ])('looks as it does with a format 12 listing, %s', async (which, results, nights, props) => {
+            const listing = format13ListingOf(results);
+            const records = recordsOf(results, nights);
+            const first = await stored(listing, records, props);
+            const before = drawn();
+
+            first.unmount();
+            await stored(format12Of(listing), records, props);
+
+            expect(drawn()).toEqual(before);
         });
     });
 });
