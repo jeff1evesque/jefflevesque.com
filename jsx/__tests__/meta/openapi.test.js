@@ -456,8 +456,9 @@ describe('model.json, from format 5 on (#300)', () => {
 
     it('documents each model\'s scores on each hold, which a listing before format 5 has none of', () => {
         //
-        // a stock or options model's holds, the first of the two shapes a
-        // model's holds take since a home-values model's are months (#350)
+        // a stock or options model's holds, the first of the three shapes a
+        // model's holds take, since a home-values model's are months (#350) and
+        // the 5-minute model's minutes (#361)
         //
         const holds = model.properties.holds;
         const [days] = holds.anyOf;
@@ -800,7 +801,7 @@ describe('model.json, formats 11 and 12 (#350)', () => {
         const valid = ajv().compile(holds);
         const hold = { days: 0, score: null, baseline: null };
 
-        expect(holds.anyOf).toHaveLength(2);
+        expect(holds.anyOf).toHaveLength(3);
         expect(months.required).toEqual(['1m', '3m', '12m']);
         expect(Object.keys(months.properties)).toEqual(['1m', '3m', '12m']);
         Object.values(months.properties).forEach((each) => expect(each.required).toEqual(['days', 'score', 'baseline']));
@@ -994,6 +995,81 @@ describe('model.json, formats 11 and 12 (#350)', () => {
         expect(media.examples['rates-history'].summary).toMatch(/^tables-gnn-rates history: /);
         expect(media.examples['housing-history'].summary).toMatch(/^tables-housing history: /);
         expect(media.examples['housing-track-record'].summary).toMatch(/^tables-housing track record: /);
+    });
+});
+
+//
+// the 5-minute model, whose holds are minutes, and tables-gnn-prices, which has
+// one hold and one of its loss's three parts (#361). The 5-minute model's two
+// examples are the api's own answers, their scores to 5 decimals
+//
+describe('model.json, the 5-minute model\'s holds, and what tables-gnn-prices predicts (#361)', () => {
+    const operation = documentOf('model').paths['/model'].get;
+    const media = operation.responses['200'].content['application/json'];
+    const said = operation.responses['200'].description;
+    const listing = media.schema.properties.report.anyOf[0];
+    const holds = listing.properties.models.items.properties.holds;
+    const report = media.examples['list-minutes'].value.report;
+    const page = fs.readFileSync(path.join(OPENAPI, '..', 'model.md'), 'utf8').replace(/\s+/g, ' ');
+    const HOLDS = ['5m', '15m', '30m'];
+
+    it('documents the 5-minute model\'s holds in minutes, beside the others\' in days and in months, and refuses a set that is not whole', () => {
+        const [, , minutes] = holds.anyOf;
+        const valid = ajv().compile(holds);
+        const hold = { days: 0, score: null, baseline: null };
+
+        expect(minutes.required).toEqual(HOLDS);
+        expect(Object.keys(minutes.properties)).toEqual(HOLDS);
+        Object.values(minutes.properties).forEach((each) => expect(each.required).toEqual(['days', 'score', 'baseline']));
+        expect(minutes.properties['5m'].description).toMatch(/9:35 AM to 3:55 PM/);
+        expect(minutes.properties['15m'].description).toMatch(/Its last mark is 3:45 PM/);
+        expect(minutes.properties['30m'].description).toMatch(/Its last mark is 3:30 PM/);
+        expect(valid({ '5m': hold, '15m': hold, '30m': hold })).toBe(true);
+        expect(valid({ '5m': hold, '15m': hold })).toBe(false);
+        expect(valid({ '3m': hold, '15m': hold, '30m': hold })).toBe(false);
+        expect(page).toContain('Here `m` means minutes, unlike a home-values model\'s `1m`, `3m` and `12m`');
+    });
+
+    it('shows them in a listing, held to the listing\'s own schema: scores on each, the 5-minute hold\'s its own, and checks that name no hold', () => {
+        const validate = ajv().compile(listing);
+        const valid = validate(report);
+        const [minutes] = report.models;
+
+        expect({ errors: valid ? null : validate.errors }).toEqual({ errors: null });
+        expect(report.tasks.map((task) => task.id)).toEqual(['next-5-minutes']);
+        expect(minutes).toMatchObject({ name: 'tables-minutes', task: 'next-5-minutes' });
+        expect(Object.keys(minutes.holds)).toEqual(HOLDS);
+        expect(minutes.holds['5m']).toEqual({ days: minutes.scored_days, score: minutes.score, baseline: minutes.baseline });
+        expect(minutes.behind.map((check) => 'hold' in check)).toEqual([false, false, false]);
+        expect(page).toContain('or of the 5-minute model, which is checked on its 5-minute hold alone');
+    });
+
+    it('shows its track record: the 5-minute hold in the plain columns, the same again for the 15 and 30-minute holds, and loss the sum of two parts on each', () => {
+        const rows = csvRowsOf(media.examples['minutes-track-record'].value.report);
+        const ONCE = ['day', 'version', 'down_days', 'down_in_a_row', 'down_hold'];
+        const header = Object.keys(rows[0]);
+        const plain = header.filter((name) => !/_\d+m$/.test(name));
+        const again = plain.filter((name) => !ONCE.includes(name));
+
+        expect(header).toEqual([...plain, ...again.map((name) => `${name}_15m`), ...again.map((name) => `${name}_30m`)]);
+        expect(header.filter((name) => /move_pinball|_combined$|^tested_/.test(name))).toEqual([]);
+        expect(again).toEqual(expect.arrayContaining(['marks', 'stocks', 'all_gain', 'loss', 'top10_gain', 'baseline_loss']));
+        rows.forEach((row) => {
+            expect([row.marks, row.marks_15m, row.marks_30m]).toEqual(['77', '75', '72']);
+            ['', '_15m', '_30m'].forEach((end) => ['', 'baseline_'].forEach((prefix) => {
+                const parts = Number(row[`${prefix}up_log_loss${end}`]) + Number(row[`${prefix}beats_log_loss${end}`]);
+
+                expect({ day: row.day, prefix, end, adds: Math.abs(parts - Number(row[`${prefix}loss${end}`])) < 0.00005 })
+                    .toEqual({ day: row.day, prefix, end, adds: true });
+            }));
+        });
+    });
+
+    it('says tables-gnn-prices has scores on its 1-day hold alone, and the baseline\'s for two of its loss\'s three parts', () => {
+        expect(holds.description).toMatch(/tables-gnn-prices, a stock model, predicts the 1-day hold alone, so only its 1d ever has scores/);
+        expect(page).toContain('tables-gnn-prices has a stock model\'s four, but predicts the 1-day hold alone, so only its `1d` ever has scores');
+        expect(said).toContain('its up_log_loss and beats_log_loss are the baseline\'s');
+        expect(page).toContain('Its `up_log_loss` and `beats_log_loss` are the baseline\'s');
     });
 });
 
