@@ -34,7 +34,13 @@
  *                           the kinds drawn, validation and fine-tuning each with
  *                           a note on what it is (#324, #334). The same in words
  *                           is for a screen reader alone (#334): on the screen it
- *                           said the strip over again
+ *                           said the strip over again. More than a year of days,
+ *                           each kind one unbroken run, has a row for each year
+ *                           and a box for each month (#361) -- see daysByMonth
+ *
+ * For a model that makes one attempt a week, `weekly` (#361), what came of it is
+ * said on the score picked, and one line, 'Built from scratch in 2.1 s.', stands
+ * in place of where it started and how long it took.
  *
  * A home-values model's page has neither the charts nor the panel (#350): its
  * attempts are monthly retrains, one on the first nightly run after each housing
@@ -67,6 +73,7 @@ import {
     shortDay,
     shortMonth,
     standing,
+    yearDay,
 } from './scores.js';
 
 /**
@@ -87,18 +94,24 @@ export function kindWords(point) {
 }
 
 //
-// how the new version stood against one it was tested beside, on loss: the
+// how the new version stood against one it was tested beside, on `score`: the
 // verb, and what it beat, lost to or tied, by how much
 //
-function against(gap, name) {
-    const stands = standing(gap, 'loss');
+function against(gap, name, score) {
+    const stands = standing(gap, score);
 
     if (stands === 'level') {
         return { verb: 'tied', said: name };
     }
 
-    return { verb: stands === 'better' ? 'beat' : 'lost to', said: `${name} by ${formatGap(gap, 'loss')}` };
+    return { verb: stands === 'better' ? 'beat' : 'lost to', said: `${name} by ${formatGap(gap, score)}` };
 }
+
+//
+// the scores a model with one attempt a week has (#361), as its result names
+// them: 'On the size of the move it beat the simple guess by 0.003'
+//
+const SCORE_SAID = { loss: 'loss', move_pinball: 'the size of the move' };
 
 /**
  * how far a night's new version beat or missed the simple guess and the version
@@ -107,11 +120,18 @@ function against(gap, name) {
  * loss it lost to the simple guess by 0.013 and beat the version in charge by
  * 0.014.' A first version has no version in charge to stand against. Nothing
  * where the night has neither gap.
+ *
+ * On the score picked, `picked`, for a model with one attempt a week (#361): 'On
+ * the size of the move it beat the simple guess by 0.003 and tied the version in
+ * charge.' The size of the move is all it predicts, and a new version beats the
+ * simple guess by as much on it as on loss, so either score says what decided.
  */
-export function resultWords(point) {
+export function resultWords(point, picked = null) {
+    const score = picked || 'loss';
+    const { guess, charge } = picked ? { guess: point.baselineGap, charge: point.gap } : point.lossGaps;
     const parts = [
-        point.lossGaps.guess === null ? null : against(point.lossGaps.guess, 'the simple guess'),
-        point.first || point.lossGaps.charge === null ? null : against(point.lossGaps.charge, 'the version in charge'),
+        guess === null ? null : against(guess, 'the simple guess', score),
+        point.first || charge === null ? null : against(charge, 'the version in charge', score),
     ].filter(Boolean);
 
     if (!parts.length) {
@@ -120,7 +140,7 @@ export function resultWords(point) {
 
     const said = parts.map((part, at) => (at && part.verb === parts[at - 1].verb ? part.said : `${part.verb} ${part.said}`));
 
-    return `On loss it ${said.join(' and ')}.`;
+    return `On ${SCORE_SAID[score]} it ${said.join(' and ')}.`;
 }
 
 //
@@ -223,6 +243,18 @@ export function tookWords(point) {
     return started ? `${parts} Started ${started}.` : parts;
 }
 
+/**
+ * how a new version of a model with one attempt a week was made (#361): 'Built
+ * from scratch in 2.1 s.', as each of them is, or 'Built from scratch.' where the
+ * night has no times. One line, with no note, in place of the two another model's
+ * night has: where it started, and how long it took.
+ */
+export function builtWords(point) {
+    const took = formatDuration(point.took);
+
+    return took ? `Built from scratch in ${took}.` : 'Built from scratch.';
+}
+
 //
 // a day's month, as its short day names it: 'Oct'
 //
@@ -257,6 +289,37 @@ export function dayList(days) {
     const said = (dates) => (dates.length === 1 ? String(dates[0]) : `${dates.slice(0, -1).join(', ')} and ${dates[dates.length - 1]}`);
 
     return months.map((each) => `${each.month} ${said(each.dates)}`).join(', and ');
+}
+
+//
+// how many days there are, in words: '400 days', or '1 day'
+//
+function dayCount(days) {
+    return `${days.length} ${days.length === 1 ? 'day' : 'days'}`;
+}
+
+/**
+ * a kind's days over more than a year in words (#361), for a screen reader: the
+ * first and the last, with their years, and how many, 'Dec 5, 2024 to Jul 14,
+ * 2026, 400 days', or 'Dec 11, 2026, 1 day'. dayList would read out 400 dates.
+ */
+export function dayRange(days) {
+    const first = yearDay(days[0]);
+
+    return `${days.length === 1 ? first : `${first} to ${yearDay(days[days.length - 1])}`}, ${dayCount(days)}`;
+}
+
+/**
+ * the days left out between one kind and the next, and why (#361), as the line
+ * under the key says it: 'Left out: Aug 17 and Jan 11, since each one’s result
+ * comes from the first day of the next group.'
+ */
+export function leftOutWords(days) {
+    const names = days.map(shortDay);
+
+    return names.length === 1
+        ? `Left out: ${names[0]}, since its result comes from the first day of the next group.`
+        : `Left out: ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}, since each one’s result comes from the first day of the next group.`;
 }
 
 //
@@ -338,16 +401,11 @@ DayStrip.propTypes = {
 };
 
 //
-// the full strip of a night's days (#318), as the canvas's late-November boards
-// draw it: a row for each month, its name before its days, oldest first, each
-// day a box in the look of its kind. `drawn` are the kinds the night has, each
-// with its days; a day listed twice is drawn once, as the first kind it is.
-// Each day of `tuned`, the days fine-tuning trained on, keeps its kind's look
-// and is marked by a corner of its box, and its title says so too (#334)
+// the kind each of a night's days is drawn as, by day: a day listed twice is
+// drawn once, as the first kind it is
 //
-function FullStrip({ drawn, tuned }) {
+function kindsByDay(drawn) {
     const kindOf = {};
-    const fineTuned = new Set(tuned);
 
     drawn.forEach((kind) => {
         kind.days.forEach((day) => {
@@ -355,24 +413,47 @@ function FullStrip({ drawn, tuned }) {
         });
     });
 
-    const months = [];
+    return kindOf;
+}
 
-    Object.keys(kindOf).sort().forEach((day) => {
-        const last = months[months.length - 1];
+//
+// a list in runs, in its own order: each run the key `keyOf` gives its neighbors
+// alike, `key`, and those neighbors, `all`
+//
+function inRuns(list, keyOf) {
+    const runs = [];
 
-        if (last && last.month === monthOf(day)) {
-            last.days.push(day);
+    list.forEach((each) => {
+        const key = keyOf(each);
+        const last = runs[runs.length - 1];
+
+        if (last && last.key === key) {
+            last.all.push(each);
         } else {
-            months.push({ month: monthOf(day), days: [day] });
+            runs.push({ key: key, all: [each] });
         }
     });
 
+    return runs;
+}
+
+//
+// the full strip of a night's days (#318): a row for each month, its name before
+// its days, oldest first, each day a box in the look of its kind. `drawn` are the
+// kinds the night has, each with its days. Each day of `tuned`, the days
+// fine-tuning trained on, keeps its kind's look and is marked by a corner of its
+// box, and its title says so too (#334)
+//
+function FullStrip({ drawn, tuned }) {
+    const kindOf = kindsByDay(drawn);
+    const fineTuned = new Set(tuned);
+
     return (
         <div className='model-day-strip model-day-rows' aria-hidden='true'>
-            {months.map((row) => (
-                <div key={row.days[0]} className='model-day-row'>
-                    <span className='model-day-month'>{row.month}</span>
-                    {row.days.map((day) => (
+            {inRuns(Object.keys(kindOf).sort(), monthOf).map((month) => (
+                <div key={month.all[0]} className='model-day-row'>
+                    <span className='model-day-month'>{month.key}</span>
+                    {month.all.map((day) => (
                         <span
                             key={day}
                             className={`model-day ${kindOf[day].look}${fineTuned.has(day) ? ' model-day-tuned' : ''}`}
@@ -395,6 +476,93 @@ FullStrip.propTypes = {
         days: PropTypes.arrayOf(PropTypes.string).isRequired,
     })).isRequired,
     tuned: PropTypes.arrayOf(PropTypes.string).isRequired,
+};
+
+//
+// a night's days by the month (#361), where a box for each would be too many --
+// tables-gnn-prices' 500 ran to 25 rows, their months named again and again with
+// no year -- or null where the strip keeps a box for each day. `years` are its
+// rows, each a year and its boxes, one for each kind a month has; `kinds` the
+// kinds drawn, each with its days; and `leftOut` the days left out between two
+// kinds, which get no box.
+//
+// Only where the days cover more than a year and each kind is one unbroken run of
+// them, so a box has one look for all its days. Most nights train on days picked
+// at random, which mixes the kinds within a month. Nor where days were skipped or
+// fine-tuned on, which a month's box could not say. A day left out between two
+// kinds breaks neither's run.
+//
+// A box says the month alone, 'Feb', where its kind has every day listed of that
+// month, and otherwise its days, 'Aug 3–14', or 'Jan 15' for one. The first and
+// last months always say theirs, as the days listed can start or stop partway
+// through them
+//
+function daysByMonth(drawn, tuned) {
+    const kindOf = kindsByDay(drawn);
+    const days = Object.keys(kindOf).sort();
+    const first = days[0];
+    const last = days[days.length - 1];
+    const kinds = inRuns(days, (day) => kindOf[day])
+        .map((run) => ({ ...run.key, days: run.all }))
+        .filter((kind) => kind.key !== 'unpicked');
+    const overYear = last > `${Number(first.slice(0, 4)) + 1}${first.slice(4)}`;
+    const unbroken = new Set(kinds.map((kind) => kind.key)).size === kinds.length;
+
+    if (!overYear || !unbroken || tuned.length || kinds.some((kind) => kind.key === 'skipped')) {
+        return null;
+    }
+
+    const monthIn = (day) => day.slice(0, 7);
+    const boxOf = (kind, month) => {
+        const from = month.all[0];
+        const to = month.all[month.all.length - 1];
+        const listed = days.filter((day) => monthIn(day) === month.key).length;
+        const whole = month.all.length === listed && month.key !== monthIn(first) && month.key !== monthIn(last);
+        const said = from === to ? shortDay(from) : `${shortDay(from)}–${dateOf(to)}`;
+
+        return { from: from, look: kind.look, title: kind.title, name: whole ? monthOf(from) : said };
+    };
+    const boxes = kinds.flatMap((kind) => inRuns(kind.days, monthIn).map((month) => boxOf(kind, month)));
+
+    return {
+        years: inRuns(boxes, (box) => box.from.slice(0, 4)).map((year) => ({ year: year.key, boxes: year.all })),
+        kinds: kinds,
+        leftOut: days.filter((day) => kindOf[day].key === 'unpicked'),
+    };
+}
+
+//
+// the strip of a night's days by the month (#361) -- see daysByMonth: a row for
+// each year, the year before its months, each month a box in the look of its
+// kind, as wide as its words
+//
+function MonthStrip({ years }) {
+    return (
+        <div className='model-day-strip model-day-rows model-day-years' aria-hidden='true'>
+            {years.map(({ year, boxes }) => (
+                <div key={year} className='model-day-row'>
+                    <span className='model-day-month model-day-year'>{year}</span>
+                    {boxes.map((box) => (
+                        <span key={box.from} className={`model-day model-day-span ${box.look}`} title={`${box.name}: ${box.title}`}>
+                            {box.name}
+                        </span>
+                    ))}
+                </div>
+            ))}
+        </div>
+    );
+}
+
+MonthStrip.propTypes = {
+    years: PropTypes.arrayOf(PropTypes.shape({
+        year: PropTypes.string.isRequired,
+        boxes: PropTypes.arrayOf(PropTypes.shape({
+            from: PropTypes.string.isRequired,
+            look: PropTypes.string.isRequired,
+            title: PropTypes.string.isRequired,
+            name: PropTypes.string.isRequired,
+        })).isRequired,
+    })).isRequired,
 };
 
 /**
@@ -443,6 +611,15 @@ KeyItem.propTypes = {
     note: PropTypes.string,
 };
 
+//
+// a kind's name in the key of a strip by the month (#361), with how many days it
+// has, which its boxes don't show: 'Trained on, 400 days'. The days whose results
+// aren't in yet have no count, as their box says which they are
+//
+function countedName({ key, name, days }) {
+    return key === 'pending' ? name : `${name}, ${dayCount(days)}`;
+}
+
 /**
  * which days a night used (#318). Where its history lists them, every day it
  * trained on, validated on, was tested on, skipped, had no result for yet or
@@ -450,6 +627,11 @@ KeyItem.propTypes = {
  * trained on marked in the strip and keyed last (#334). A line of each in words
  * is for a screen reader alone (#334), as the strip and its key had said it all
  * over again on the screen.
+ *
+ * Where the strip goes by the month (#361) -- see daysByMonth -- its key says how
+ * many days each kind has, a line under the key which days were left out between
+ * the kinds and why, and the words for a screen reader each kind's first and last
+ * day.
  *
  * Until the history lists them, its test days, as a strip, and how many earlier
  * days it trained on or validated on, 'Training and validation: 10 earlier days',
@@ -465,19 +647,23 @@ function DaysUsed({ test, studied, days = null }) {
     }
 
     if (drawn) {
+        const months = daysByMonth(drawn, tuned);
+        const kinds = months ? months.kinds : drawn;
+
         return (
             <div className='model-night-days'>
                 <h6 className='model-night-days-title'>Which days it used</h6>
-                <FullStrip drawn={drawn} tuned={tuned} />
+                {months ? <MonthStrip years={months.years} /> : <FullStrip drawn={drawn} tuned={tuned} />}
                 <ul className='model-day-legend'>
-                    {drawn.map((kind) => <KeyItem key={kind.key} look={kind.look} name={kind.name} note={kind.note} />)}
+                    {kinds.map((kind) => <KeyItem key={kind.key} look={kind.look} name={months ? countedName(kind) : kind.name} note={kind.note} />)}
                     {tuned.length ? <KeyItem key={TUNED.key} look='model-day-swatch-tuned' name={TUNED.name} note={TUNED.note} /> : null}
                 </ul>
+                {months && months.leftOut.length ? <p className='model-day-left-out'>{leftOutWords(months.leftOut)}</p> : null}
                 <dl className='model-day-lists visually-hidden'>
-                    {drawn.concat(tuned.length ? [{ ...TUNED, days: tuned }] : []).map((kind) => (
+                    {kinds.concat(tuned.length ? [{ ...TUNED, days: tuned }] : []).map((kind) => (
                         <div key={kind.key}>
                             <dt>{kind.list}</dt>
-                            <dd>{dayList(kind.days)}</dd>
+                            <dd>{months ? dayRange(kind.days) : dayList(kind.days)}</dd>
                         </div>
                     ))}
                 </dl>
@@ -540,11 +726,13 @@ DaysUsed.propTypes = {
 /**
  * the panel of the night picked: `point` is attempts-chart.jsx's attemptPoints'
  * of it, on `score`, and `marks` the marks its three boxes are named after, as
- * the charts draw them -- { attempt, live, baseline }.
+ * the charts draw them -- { attempt, live, baseline }. `weekly` says the model
+ * makes one attempt a week (#361), so its result is on `score`, and one line says
+ * how the new version was made -- see builtWords.
  */
-export default function NightPanel({ point, score, marks }) {
+export default function NightPanel({ point, score, marks, weekly = false }) {
     const from = startedFrom(point);
-    const result = resultWords(point);
+    const result = resultWords(point, weekly ? score : null);
     const boxes = [
         { key: 'attempt', name: 'New version', mark: marks.attempt, value: formatScore(point.attempt, score) },
         {
@@ -581,15 +769,19 @@ export default function NightPanel({ point, score, marks }) {
                 </span>
                 {result ? <><span className='visually-hidden'>.</span>{` ${result}`}</> : null}
             </p>
-            {from ? (
+            {from && !weekly ? (
                 <p className='model-night-line model-night-from'>
                     <InfoNote note={startedNote(point)} className='model-noted'>{from}</InfoNote>
                 </p>
             ) : null}
-            <p className='model-night-line'>
-                <span className='model-night-line-name'>How long it took:</span>
-                {` ${tookWords(point)}`}
-            </p>
+            {weekly
+                ? <p className='model-night-line'>{builtWords(point)}</p>
+                : (
+                    <p className='model-night-line'>
+                        <span className='model-night-line-name'>How long it took:</span>
+                        {` ${tookWords(point)}`}
+                    </p>
+                )}
             <DaysUsed test={point.test} studied={point.studied} days={point.days} />
         </section>
     );
@@ -608,6 +800,8 @@ NightPanel.propTypes = {
         attempt: PropTypes.number,
         live: PropTypes.number,
         baseline: PropTypes.number,
+        gap: PropTypes.number,
+        baselineGap: PropTypes.number,
         lossGaps: PropTypes.shape({
             guess: PropTypes.number,
             charge: PropTypes.number,
@@ -627,6 +821,7 @@ NightPanel.propTypes = {
         live: PropTypes.node.isRequired,
         baseline: PropTypes.node.isRequired,
     }).isRequired,
+    weekly: PropTypes.bool,
 };
 
 //

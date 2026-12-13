@@ -9,6 +9,9 @@
  * A home-values model's record by month, on its 1, 3 and 12-month holds, and a
  * rates model's card against its twin, the model without the rates (#350).
  *
+ * tables-gnn-prices' record on the size of the move, and its card against the
+ * model it starts from, and tables-minutes' record on its holds of minutes (#361).
+ *
  * Note: recharts is drawn for real, in a container given a size -- see
  *       sizedRecharts in test-support/model-fixtures.js.
  */
@@ -44,7 +47,7 @@ import TrackChart, {
     trackPoints,
     trackTitle,
 } from '../../../import/layout/model/track-chart.jsx';
-import { chartColors, firstMonthLine, trackLine } from '../../../import/layout/model/scores.js';
+import { chartColors, firstMonthLine, onlyWords, trackLine } from '../../../import/layout/model/scores.js';
 import { ThemeModeContext } from '../../../import/general/theme-mode.jsx';
 import { COMPARE_COLORS } from '../../../import/layout/model/scores.js';
 import {
@@ -52,9 +55,11 @@ import {
     heldTrackOf,
     housingHistoryOf,
     housingTrackOf,
+    minutesTrackOf,
     optionsTrackOf,
     phoneScreen,
     pointAt,
+    pricesRecordsOf,
     ratesHistoryOf,
     ratesTrackOf,
     tapAt,
@@ -92,6 +97,12 @@ function draw(props = {}) {
 //
 const popupIn = (container) => container.querySelector('.recharts-tooltip-wrapper .model-chart-tip');
 const point = (container, x = 300) => pointAt(container.querySelector('.recharts-wrapper'), x);
+
+//
+// a popup's rows, each its name and its value
+//
+const rowsIn = (tip) => [...tip.querySelectorAll('.model-tip-row')]
+    .map((row) => ['.model-tip-name', '.model-tip-value'].map((part) => row.querySelector(part).textContent));
 
 function yTicks(container) {
     return [...container.querySelectorAll('.recharts-yAxis .recharts-cartesian-axis-tick')].map((tick) => ({
@@ -927,6 +938,175 @@ describe('a stock model\'s holds and Combined, from format 5 on (#300)', () => {
 
         expect(trackPoints('tables-gnn', rows, 'pt-gnn', theirs, 'loss', 5)[3].other).toBe(theirs[3].average.loss_5d);
         expect(trackPoints('tables-gnn', rows, 'old', trackOf(30), 'loss', 5)[3].other).toBe(trackOf(30)[3].average.loss);
+    });
+});
+
+describe('tables-gnn-prices\' track record, on the size of the move (#361)', () => {
+    //
+    // 23 days from Fri Dec 11, beside tables-gnn's 66 from Mon Oct 12 to the same
+    // last day, each record with the columns of its task's every hold
+    //
+    const RECORDS = pricesRecordsOf();
+    const PRICES = {
+        name: 'tables-gnn-prices',
+        rows: RECORDS['tables-gnn-prices'],
+        score: 'move_pinball',
+        others: ['pt-gnn', 'tables-gnn', 'tables-gnn-rates'],
+    };
+    const BESIDE = { ...PRICES, other: 'tables-gnn', otherRows: RECORDS['tables-gnn'] };
+    const strokes = (container) => [...container.querySelectorAll('.recharts-line-curve')].map((line) => line.getAttribute('stroke'));
+
+    //
+    // the record with `down` on its newest day, whose score set off a check of the
+    // 1-day hold, as the api names the one it runs on
+    //
+    const takenDown = (down) => PRICES.rows.map((row, at) => (at === 22 ? { ...row, down_hold: 1, ...down } : row));
+
+    it('is titled by the score, naming no hold, and drawn beside the baseline with the smallest numbers at the top', () => {
+        const { container } = draw(PRICES);
+        const colors = chartColors('light');
+        const ticks = yTicks(container).sort((a, b) => a.y - b.y);
+
+        expect(screen.getByRole('heading', { level: 5, name: 'Track record: Size of the move' })).toBeInTheDocument();
+        expect(container.querySelectorAll('.model-day-dot')).toHaveLength(23);
+        expect(strokes(container)).toEqual([colors.baseline, colors.better]);
+        expect(ticks[0].value).toBeLessThan(ticks[ticks.length - 1].value);
+        expect(screen.getByText('Lower is better, so the smallest numbers are at the top.')).toHaveClass('model-legend-note');
+        expect(container.querySelector('.model-chart')).toHaveAttribute(
+            'aria-label',
+            'Size of the move of tables-gnn-prices and the know-nothing baseline, as averages of the last 20 days, with single days as dots. The numbers are in the table below.'
+        );
+    });
+
+    it('has tables-gnn drawn beside it on the same score, and says it has none itself on a day before its first', () => {
+        const { container, unmount } = draw(BESIDE);
+        const colors = chartColors('light');
+
+        expect(strokes(container)).toEqual([colors.baseline, COMPARE_COLORS[0], colors.better]);
+
+        point(container, 586);
+
+        expect(rowsIn(popupIn(container))).toEqual([
+            ['This day', '0.262'],
+            ['Last 20 days’ average', '0.261'],
+            ['tables-gnn, last 20 days', '0.262'],
+            ['Baseline, last 20 days', '0.264'],
+        ]);
+
+        unmount();
+
+        const before = draw(BESIDE).container;
+
+        point(before, 100);
+
+        expect(rowsIn(popupIn(before))).toEqual([['tables-gnn, last 20 days', '0.262']]);
+        expect(popupIn(before).querySelector('.model-tip-foot')).toHaveTextContent('tables-gnn-prices has no score this day');
+    });
+
+    it('lists both in its numbers', async () => {
+        draw(BESIDE);
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        const rows = within(screen.getByRole('table', { name: 'Size of the move, track record' })).getAllByRole('row')
+            .map((row) => [...row.children].map((cell) => cell.textContent));
+
+        expect(rows[0]).toEqual(['Day', 'This day', '20 days', 'tables-gnn, 20 days', 'Baseline, 20 days']);
+        expect(rows[1]).toEqual(['Jan 14', '0.262', '0.261', '0.262', '0.264']);
+        expect(rows).toHaveLength(67);
+    });
+
+    it('draws nothing of another model whose record has no size of the move, or no averages', () => {
+        const without = RECORDS['tables-gnn'].map(({ day, score }) => ({ day: day, score: score }));
+        const { container } = draw({ ...PRICES, other: 'old', otherRows: trackOf(23, '2026-12-11') });
+
+        point(container, 586);
+
+        expect(rowsIn(popupIn(container)).map(([name]) => name)).toEqual(['This day', 'Last 20 days’ average', 'Baseline, last 20 days']);
+        expect(trackPoints(PRICES.name, PRICES.rows, 'tables-gnn', without, 'move_pinball').every((each) => each.other === null)).toBe(true);
+    });
+
+    it('names no hold in why a version was taken down, in its popup and its numbers', async () => {
+        const { container } = draw({ ...PRICES, rows: takenDown({ down_days: 1, down_in_a_row: 5 }) });
+
+        point(container, 586);
+
+        expect(popupIn(container).querySelector('.model-tip-foot').textContent)
+            .toBe('Live version taken down: worse than the baseline 5 scored days in a row');
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        expect(within(screen.getByRole('table')).getAllByRole('row')[1].lastChild.textContent).toBe('worse than the baseline 5 scored days in a row');
+    });
+
+    it('names none for a check of an average either, and still names it for a model with more holds', () => {
+        const down = takenDown({ down_days: 5, down_in_a_row: 10 });
+        const reason = (props) => {
+            const { container, unmount } = draw({ ...PRICES, rows: down, ...props });
+
+            point(container, 586);
+
+            const text = popupIn(container).querySelector('.model-tip-foot').textContent;
+
+            unmount();
+
+            return text;
+        };
+
+        expect(reason()).toBe('Live version taken down: its 5-day average was worse than the baseline’s 10 days in a row');
+        expect(reason({ name: 'tables-gnn' })).toBe('Live version taken down: its 1-day hold’s 5-day average was worse than the baseline’s 10 days in a row');
+    });
+});
+
+describe('tables-minutes\' track record, on its holds of minutes (#361)', () => {
+    //
+    // 17 days from Thu Nov 12, the 5-minute hold's in the plain columns, so
+    // `hold_days` counts those of the other two alone
+    //
+    const MINUTES = { name: 'tables-minutes', rows: minutesTrackOf(), others: [] };
+
+    it.each([
+        ['5m', '5-minute hold', '1.385', '1.385', '1.386'],
+        ['15m', '15-minute hold', '1.387', '1.387', '1.387'],
+        ['30m', '30-minute hold', '1.389', '1.389', '1.388'],
+    ])('is drawn on the hold picked, %s, and named for it, with the days its average takes in', async (hold, name, single, average, baseline) => {
+        const { container } = draw({ ...MINUTES, hold: hold, about: trackLine({ id: 'next-5-minutes' }, hold) });
+
+        expect(screen.getByRole('heading', { level: 5, name: `Track record, ${name}: Loss` })).toBeInTheDocument();
+        expect(screen.getByText('The actual predictions the site published each day, scored once that day’s minutes are in.')).toHaveClass('model-card-sub');
+        expect(container.querySelector('.model-chart')).toHaveAttribute('aria-label', expect.stringContaining(`Loss on the ${name} of tables-minutes and the know-nothing baseline`));
+        expect(container.querySelectorAll('.model-day-dot')).toHaveLength(17);
+        expect(container.querySelector('.model-not-in')).toBeNull();
+
+        point(container, 586);
+
+        expect(rowsIn(popupIn(container))).toEqual([
+            ['This day', single],
+            ['Last 17 days’ average', average],
+            ['Baseline, last 20 days', baseline],
+        ]);
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        const newest = within(screen.getByRole('table', { name: `Loss on the ${name}, track record` })).getAllByRole('row')[1];
+
+        expect([...newest.children].map((cell) => cell.textContent)).toEqual(['Dec 7', single, average, baseline]);
+    });
+
+    it.each(['5m', '15m', '30m'])('says it has no score on a day only another model has, not that its %s result is on its way', (hold) => {
+        const { container } = draw({
+            ...MINUTES,
+            hold: hold,
+            score: 'top10_gain',
+            others: ['tables-gnn'],
+            other: 'tables-gnn',
+            otherRows: pricesRecordsOf(0)['tables-gnn'],
+        });
+
+        point(container, 100);
+
+        expect(rowsIn(popupIn(container))).toEqual([['tables-gnn, last 20 days', '0.12%']]);
+        expect(popupIn(container).querySelector('.model-tip-foot').textContent).toBe('tables-minutes has no score this day');
     });
 });
 
@@ -1930,5 +2110,264 @@ describe('Against tables-gnn, a rates model beside its twin (#350)', () => {
         expect(verdict(container)).toBeNull();
         expect(container.querySelector('.model-card-sub')).toBeNull();
         expect(JSON.stringify(window.localStorage)).toMatch(/against/);
+    });
+});
+
+describe('againstPoints and againstVerdict, for a model beside the one it starts from (#361)', () => {
+    it('count every day both were scored, whatever its history says, or with none', () => {
+        const { rows, twinRows, history } = pairOf([0.004, -0.002], { reads: [true, false] });
+        const counted = (...rest) => againstPoints(rows, twinRows, ...rest).map((each) => each.rates);
+
+        expect(counted(history, 'loss')).toEqual([true, false]);
+        expect(counted(history, 'loss', null, 20, null, true)).toEqual([true, true]);
+        expect(counted(undefined, 'loss', null, 20, null, true)).toEqual([true, true]);
+    });
+
+    it('name it in what the card says: how many days it won, and how it did on average', () => {
+        const said = (gaps, days = 20) => {
+            const { rows, twinRows } = pairOf(gaps);
+            const points = againstPoints(rows, twinRows, undefined, 'loss', null, days, null, true);
+
+            return againstVerdict(points, 'tables-gnn', 'loss', days, null, 'tables-gnn-prices');
+        };
+
+        expect(said([0.004, 0.002, -0.003])).toBe('tables-gnn-prices beat tables-gnn on 2 of 3 scored days so far, and by 0.001 on average.');
+        expect(said([-0.004, 0.001, -0.003])).toBe('tables-gnn-prices beat tables-gnn on 1 of 3 scored days so far, but did 0.002 worse on average.');
+        expect(said([0.002, -0.002])).toBe('tables-gnn-prices beat tables-gnn on 1 of 2 scored days so far, and the two were level on average.');
+        expect(said([0.003])).toBe('tables-gnn-prices beat tables-gnn on 1 of 1 scored day so far, and by 0.003 on average.');
+        expect(said([0.004, -0.001, 0.003], 2)).toBe('tables-gnn-prices beat tables-gnn on 1 of the last 2 scored days, and by 0.001 on average.');
+        expect(said([])).toBeNull();
+    });
+});
+
+describe('Against tables-gnn, tables-gnn-prices beside the model it starts from (#361)', () => {
+    beforeEach(() => window.localStorage.clear());
+
+    afterEach(() => {
+        window.localStorage.clear();
+        wideScreen();
+    });
+
+    //
+    // its record and tables-gnn's once it has `count` scored days, as its page
+    // hands them: on no hold, and with no history
+    //
+    const recordsAt = (count) => {
+        const records = pricesRecordsOf(count);
+
+        return { rows: records['tables-gnn-prices'], twinRows: records['tables-gnn'] };
+    };
+    const FULL = recordsAt(23);
+    const FEW = recordsAt(3);
+    const ui = (props = {}) => (
+        <ThemeModeContext.Provider value={{ theme: 'light' }}>
+            <AgainstCard
+                name='tables-gnn-prices'
+                twin='tables-gnn'
+                {...FULL}
+                score='move_pinball'
+                days={20}
+                about={onlyWords({ name: 'tables-gnn-prices' }).against[props.score || 'move_pinball']}
+                rates={false}
+                {...props}
+            />
+        </ThemeModeContext.Provider>
+    );
+    const draw = (props) => render(ui(props));
+    const verdict = (container) => container.querySelector('.model-verdict');
+    const charts = (container) => container.querySelectorAll('.recharts-wrapper');
+    const tip = (container) => container.querySelector('.recharts-tooltip-wrapper .model-chart-tip');
+    const keyed = (name) => within(screen.getByRole('list', { name: name })).getAllByRole('listitem').map((item) => item.textContent);
+    const axis = (container) => [...charts(container)[1].querySelectorAll('.recharts-yAxis .recharts-cartesian-axis-tick')].map((tick) => tick.textContent);
+
+    it('says what the gap means on the size of the move, and how many of the last 20 scored days it won', () => {
+        const { container } = draw();
+
+        expect(container.querySelector('section')).toHaveClass('model-card', 'model-against');
+        expect(screen.getByRole('heading', { level: 5, name: 'Against tables-gnn' })).toBeInTheDocument();
+        expect(container.querySelector('.model-card-sub').textContent).toBe(
+            'tables-gnn-prices starts from tables-gnn’s size of the move, so the gap between the two is what the daily prices add. Both are scored on the same days. Lower is better.'
+        );
+        expect(verdict(container).textContent).toBe('tables-gnn-prices beat tables-gnn on 16 of the last 20 scored days, and by 0.001 on average.');
+    });
+
+    it('runs its lines\' axis by thousandths on the size of the move, no two of them alike, the lowest at the top', () => {
+        const { container } = draw();
+        const ticks = [...charts(container)[0].querySelectorAll('.recharts-yAxis .recharts-cartesian-axis-tick')]
+            .map((tick) => ({ y: Number(tick.querySelector('line, text').getAttribute('y')), says: tick.textContent }))
+            .sort((a, b) => a.y - b.y);
+
+        expect(ticks.map((tick) => tick.says)).toEqual(['0.26', '0.261', '0.262', '0.263']);
+    });
+
+    it('says on loss what else the gap counts', () => {
+        const { container } = draw({ score: 'loss' });
+
+        expect(container.querySelector('.model-card-sub').textContent).toBe(
+            'On loss, the gap also counts tables-gnn’s predictions of up or down and of beating the average stock, which tables-gnn-prices doesn’t make. To see only what the daily prices add, pick “Size of the move”. Both are scored on the same days. Lower is better.'
+        );
+        expect(verdict(container).textContent).toBe('tables-gnn-prices beat tables-gnn on 20 of the last 20 scored days, and by 0.004 on average.');
+    });
+
+    it.each([
+        ['move_pinball', 'tables-gnn-prices beat tables-gnn on 2 of 3 scored days so far, and by 0.001 on average.'],
+        ['loss', 'tables-gnn-prices beat tables-gnn on 3 of 3 scored days so far, and by 0.004 on average.'],
+    ])('counts each scored day so far on %s until there are 20, tinting none', (score, says) => {
+        const { container } = draw({ ...FEW, score: score });
+
+        expect(verdict(container).textContent).toBe(says);
+        expect(container.querySelector('.model-against-window')).toBeNull();
+        expect(keyed('Legend, each day')).toEqual(['Better than tables-gnn', 'Worse than tables-gnn']);
+    });
+
+    it('keys its two lines and its bars, and says which way each runs', () => {
+        const { container } = draw();
+
+        expect(keyed('Legend, against tables-gnn')).toEqual([
+            'tables-gnn-prices',
+            'tables-gnn',
+            'Each line is the last 20 days’ average. Lower is better, so the smallest numbers are at the top.',
+        ]);
+        expect(screen.getByRole('heading', { level: 6, name: 'How far tables-gnn-prices beat or missed tables-gnn each day' })).toHaveClass('model-card-minor');
+        expect(keyed('Legend, each day')).toEqual(['Better than tables-gnn', 'Worse than tables-gnn', 'The last 20 scored days']);
+        expect(container.querySelector('.recharts-wrapper .model-against-window')).not.toBeNull();
+        expect(axis(container)).toEqual(['worse', '', 'better']);
+    });
+
+    it('draws a bar for each of its own scored days, and none for the days tables-gnn had before them', () => {
+        const { container } = draw();
+
+        expect(FULL.twinRows).toHaveLength(66);
+        expect(container.querySelectorAll('.model-gap-bar-better')).toHaveLength(18);
+        expect(container.querySelectorAll('.model-gap-bar-worse')).toHaveLength(5);
+    });
+
+    it('describes its charts in words', () => {
+        const { container } = draw();
+        const [lines, bars] = container.querySelectorAll('.model-chart');
+
+        expect(lines).toHaveAttribute(
+            'aria-label',
+            'Size of the move of tables-gnn-prices and tables-gnn on the same 23 scored days, as averages of the last 20 days. tables-gnn-prices beat tables-gnn on 16 of the last 20 scored days, and by 0.001 on average. The numbers are in the table below.'
+        );
+        expect(bars).toHaveAttribute('aria-label', 'How much better or worse tables-gnn-prices scored than tables-gnn each day. 18 of 23 days were better.');
+    });
+
+    it('gives a day\'s numbers in a popup over each chart, with no note under them', () => {
+        const { container, unmount } = draw(FEW);
+
+        pointAt(charts(container)[0], 500);
+
+        expect(rowsIn(tip(container))).toEqual([['tables-gnn-prices, last 3 days', '0.261'], ['tables-gnn, last 3 days', '0.262']]);
+        expect(tip(container).querySelector('.model-tip-foot')).toBeNull();
+
+        unmount();
+
+        const bars = draw(FEW).container;
+
+        pointAt(charts(bars)[1], 322, 40);
+
+        expect(rowsIn(tip(bars))).toEqual([['0.002 worse than tables-gnn', ''], ['tables-gnn-prices', '0.266'], ['tables-gnn', '0.264']]);
+        expect(tip(bars).querySelector('.model-tip-foot')).toBeNull();
+    });
+
+    it('lists its days with no column of how each was predicted', async () => {
+        draw(FEW);
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        const rows = within(screen.getByRole('table', { name: 'Size of the move, against tables-gnn' })).getAllByRole('row')
+            .map((row) => [...row.children].map((cell) => cell.textContent));
+
+        expect(rows).toEqual([
+            ['Day', 'tables-gnn-prices, 20 days', 'tables-gnn, 20 days', 'Against tables-gnn'],
+            ['Dec 15', '0.261', '0.262', '▲ 0.002 better'],
+            ['Dec 14', '0.263', '0.263', '▼ 0.002 worse'],
+            ['Dec 11', '0.260', '0.262', '▲ 0.002 better'],
+        ]);
+    });
+
+    it.each(['move_pinball', 'loss'])('says nothing of the rates on %s, in its words, its popup or its numbers, even with a history that does', async (score) => {
+        const { container } = draw({ score: score, history: ratesHistoryOf() });
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+        pointAt(charts(container)[0], 567);
+
+        expect(tip(container)).not.toBeNull();
+        expect(container.innerHTML).not.toMatch(/rates/i);
+    });
+
+    it.each(['move_pinball', 'loss'])('is not drawn on %s before its first scored day, whether or not tables-gnn\'s record is in', (score) => {
+        const none = recordsAt(0);
+        const { container, rerender } = draw({ ...none, score: score });
+
+        expect(none.twinRows).not.toHaveLength(0);
+        expect(container).toBeEmptyDOMElement();
+
+        [undefined, null].forEach((twinRows) => {
+            rerender(ui({ rows: none.rows, twinRows: twinRows, score: score }));
+
+            expect(container).toBeEmptyDOMElement();
+        });
+
+        //
+        // nor with days of its own that have no score
+        //
+        rerender(ui({ rows: FEW.rows.map((row) => ({ ...row, score: { ...row.score, [score]: null } })), twinRows: undefined, score: score }));
+
+        expect(container).toBeEmptyDOMElement();
+    });
+
+    it('is not drawn where the two were never scored on the same day', () => {
+        const { container } = draw({ twinRows: FULL.twinRows.filter((row) => row.day < FULL.rows[0].day) });
+
+        expect(container).toBeEmptyDOMElement();
+    });
+
+    it('says so under its title while tables-gnn\'s record is on its way, and where it could not be had', () => {
+        const { container, rerender } = draw({ twinRows: undefined });
+
+        expect(container.querySelector('.model-note').textContent).toBe('Loading tables-gnn’s track record…');
+        expect(container.querySelector('.model-card-sub')).toHaveTextContent(/^tables-gnn-prices starts from tables-gnn’s size of the move/);
+        expect(container.querySelector('.model-chart')).toBeNull();
+
+        rerender(ui({ twinRows: null }));
+
+        expect(container.querySelector('.model-note').textContent).toBe('The track record of tables-gnn could not be loaded.');
+    });
+
+    it('says nothing under its title where it is handed no text', () => {
+        const { container } = draw({ about: undefined });
+
+        expect(container.querySelector('.model-card-sub')).toBeNull();
+        expect(verdict(container)).not.toBeNull();
+    });
+
+    it('leaves a rates model\'s card in its own words, its bars\' axis in numbers', () => {
+        const { container } = draw({
+            name: 'tables-gnn-rates',
+            rows: ratesTrackOf(),
+            twinRows: twinTrackOf(),
+            history: ratesHistoryOf(),
+            score: 'loss',
+            hold: 1,
+            about: undefined,
+            rates: undefined,
+        });
+
+        expect(container.querySelector('.model-card-sub').textContent).toBe('tables-gnn-rates is tables-gnn with the rates added. Both are scored on the same days.');
+        expect(verdict(container).textContent).toBe('Beat tables-gnn on 6 of its 9 scored days so far, by 0.002 on average.');
+        expect(keyed('Legend, against tables-gnn').slice(2)).toEqual([
+            'Before the rates',
+            'Each line is the average of the last 20 days both were scored. Lower is better, so the smallest numbers are at the top.',
+        ]);
+        expect(axis(container)).toEqual(['−0.005', '0', '+0.005']);
+    });
+
+    it.each([['5m', '5-minute hold'], ['15m', '15-minute hold']])('takes a hold of minutes, %s, as the track record does', (hold, name) => {
+        const { container } = draw({ name: 'tables-minutes', rows: minutesTrackOf(), twin: 'other', twinRows: minutesTrackOf(), score: 'loss', hold: hold, about: undefined });
+
+        expect(container.querySelector('.model-chart')).toHaveAttribute('aria-label', expect.stringMatching(new RegExp(`^Loss on the ${name} of tables-minutes and other on the same 17 scored days`)));
+        expect(verdict(container).textContent).toBe('tables-minutes beat other on 0 of 17 scored days so far, and the two were level on average.');
     });
 });

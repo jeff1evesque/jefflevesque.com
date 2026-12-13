@@ -23,7 +23,13 @@
  *
  * From format 5 each list has a hold picker (#300), and a row's score, how it
  * stands, its days, its trend line and loss's parts are on the hold picked: the
- * listing's scores on it, and the track record's columns of it.
+ * listing's scores on it, and the track record's columns of it. 5-minute moves'
+ * list has holds of minutes, and its model's loss has two parts (#361).
+ *
+ * A model that predicts only some of loss's parts shows those alone, after a
+ * sentence in place of the rest, which are the baseline's, and one that predicts
+ * a single hold names none in its take-down reason (#361) -- see scores.js's
+ * PREDICTS_ONLY.
  *
  * From format 12 a home-values model's row counts months, not days (#350): under
  * its description, its newest month scored on the hold picked and how many ZIP
@@ -55,12 +61,11 @@ import { usePhone } from '../../general/phone.js';
 import { PendingBar } from '../graph/pending.jsx';
 import {
     BASELINE_DASH,
-    COMBINED,
     COMPARE_COLORS,
     DEFAULT_SCORE,
     HOUSING_CREDIT,
     MONTHS,
-    MONTH_HOLDS,
+    NAMED_HOLDS,
     TREND_DAYS,
     TREND_MONTHS,
     WINDOW,
@@ -72,6 +77,7 @@ import {
     formatScore,
     holdsOf,
     inMonths,
+    isOwnPart,
     liveKind,
     liveNight,
     lossParts,
@@ -79,6 +85,7 @@ import {
     namedHold,
     nightName,
     noteOf,
+    onlyWords,
     partsOf,
     scoreIn,
     scoreOf,
@@ -93,9 +100,10 @@ import {
 
 //
 // a hold a list can be on: 1, 5 or 20 days, or Combined (#300), or from format
-// 12 a home-values model's months, '1m', '3m' or '12m' (#350)
+// 12 a home-values model's months, '1m', '3m' or '12m' (#350), or the minutes of
+// 5-minute moves, '5m', '15m' or '30m' (#361)
 //
-const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED].concat(MONTH_HOLDS.map((each) => each.days)))]);
+const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)]);
 
 //
 // the trend line's size, in px: as wide as the room its row gives it, and 44px
@@ -481,7 +489,8 @@ function daysLabel(model, hold, rows) {
 // when the live version went live and how, and how many attempts did, as the
 // foot of a row says it (#300): 'Live since Wed Oct 28, nightly update', '4 of 30
 // attempts went live'. A retired model's says when it retired, and one taken
-// down when it was, and why (#263).
+// down when it was, and why (#263) -- naming no hold for a model that predicts
+// one (#361).
 //
 // When is the morning the version ran, as its page names it (#320). The list has
 // no history, so it is the day after the trainer's own -- see scores.js's
@@ -496,7 +505,7 @@ function sinceOf(model, status) {
     }
 
     if (status === 'down') {
-        const why = checkWords(model.down);
+        const why = checkWords(model.down, model);
 
         return { since: takenDown(model.down.since), went: went, why: `${why.charAt(0).toUpperCase()}${why.slice(1)}.` };
     }
@@ -518,15 +527,22 @@ function sinceOf(model, status) {
  * on (#300). Bars while the record is on its way, and dashes where it could not
  * be had or has no parts.
  *
- * A stock model's three fill the room. An options model's two (#322) stand
- * centered in it, under a line only as wide as they are -- see '_model.scss'.
- * Its loss and days on a hold the listing gives no scores on, as before format
- * 5, are its track record's, as a row's one score is, with a bar in their place
- * while the record is on its way -- see scoresAt.
+ * A stock model's three fill the room, as the two of 5-minute moves do (#361).
+ * An options model's two (#322) stand centered in it, under a line only as wide
+ * as they are -- see '_model.scss'. Its loss and days on a hold the listing
+ * gives no scores on, as before format 5, are its track record's, as a row's one
+ * score is, with a bar in their place while the record is on its way -- see
+ * scoresAt.
+ *
+ * A model that predicts only some of them shows those alone, where the other
+ * rows have them, after a sentence in place of the rest (#361) -- whether or not
+ * its track record is in, or has a scored day yet.
  */
 export function PartCells({ model, rows, task = undefined, hold = undefined }) {
     const on = scoresAt(model, hold, rows);
     const parts = Array.isArray(rows) && rows.length ? lossParts(rows[rows.length - 1], on.hold, task) : [];
+    const own = partsOf(task).filter((each) => isOwnPart(model, each.key));
+    const only = onlyWords(model);
     const centered = tradesOptions(task);
 
     return (
@@ -537,7 +553,8 @@ export function PartCells({ model, rows, task = undefined, hold = undefined }) {
                     : `Loss ${formatScore(scoreIn(on.score, DEFAULT_SCORE), DEFAULT_SCORE)}, part by part, ${daysLabel(model, hold, rows)}`}
             </InfoNote>
             <ul className={`model-part-cells${centered ? ' model-part-cells-centered' : ''}`} aria-label='Loss, part by part'>
-                {partsOf(task).map((each) => {
+                {only ? <li className='model-part-cell model-part-cell-only'>{only.row}</li> : null}
+                {own.map((each) => {
                     const part = parts.find((one) => one.key === each.key);
 
                     return (

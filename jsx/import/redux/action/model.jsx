@@ -8,6 +8,9 @@
  * stock model's to the next, Combined among them (#300). Each of /model's lists
  * keeps a hold of its own, by task, apart from a model page's.
  *
+ * tables-gnn-prices' page has a pick of its own (#361), so it hands setModelScore
+ * the model's name in place of a task -- see scores.js's scoreKeeper.
+ *
  */
 
 function setModelScore(task, score) {

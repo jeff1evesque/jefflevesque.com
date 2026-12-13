@@ -44,7 +44,7 @@ import {
 import { loadListing } from '../../../import/layout/model/source.js';
 import { TERMS, TERMS_VERSION } from '../../../import/general/notice-terms.jsx';
 import ModelAlarmRoute, { ModelAlarm } from '../../../import/layout/model/model-alarm.jsx';
-import { HOUSING_TASK, format12ListingOf, listingOf, modelOf } from '../../../test-support/model-fixtures.js';
+import { HOUSING_TASK, format12ListingOf, listingOf, modelOf, pricesListingOf } from '../../../test-support/model-fixtures.js';
 
 //
 // a call that never answers: the default, so the page stays as it first draws
@@ -182,6 +182,18 @@ describe('the page', () => {
 
         expect(about).not.toHaveTextContent('no higher than the live version');
         expect(about).not.toHaveTextContent('most nights');
+    });
+
+    it('says the same for tables-gnn-prices, which makes one attempt a week, and nothing of nights (#361)', async () => {
+        loadListing.mockResolvedValue(pricesListingOf());
+
+        await openAlarm('tables-gnn-prices');
+
+        const about = screen.getByRole('region', { name: 'What sets it off' });
+
+        expect(about).toHaveTextContent('It emails you when a new version of tables-gnn-prices goes live ahead of its previous version: on the days it was tested on');
+        expect(about).toHaveTextContent('Not every new version that goes live beats both, so it goes off less often than a model goes live.');
+        expect(document.body).not.toHaveTextContent(/night/i);
     });
 
     it('can be drawn by the name alone', async () => {

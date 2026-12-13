@@ -14,14 +14,18 @@ about each of the roughly 500 stocks in the S&P 500 for the next trading day, th
 that its loss scores: the chance its price goes up, the chance it beats the average
 stock, and how far it moves. From format 5 it predicts them for three holds: from
 9:40 AM to 3:40 PM on the next trading day, as before, and from 9:40 AM on the next
-trading day to 3:40 PM 5 or 20 trading days later. An options model predicts, for every
-S&P 500 option, the chance it makes money if bought at 9:40 AM on the next trading day
-and sold at 3:40 PM 1, 5 or 20 trading days later, after the gap between the buy and
-sell prices, and how much it makes. From format 12, a home-values model predicts, once a
-month, how each US ZIP code's home value changes over the next 1, 3 and 12 months: the
-housing market's home value. It counts months where the others count days. The api
-serves how those predictions score, and to a signed-in reader, each night's picks of an
-options model, the options it ranks best, and a home-values model's newest predictions.
+trading day to 3:40 PM 5 or 20 trading days later. One stock model, tables-gnn-prices,
+predicts only how far each stock moves on the next trading day. An options model
+predicts, for every S&P 500 option, the chance it makes money if bought at 9:40 AM on the
+next trading day and sold at 3:40 PM 1, 5 or 20 trading days later, after the gap between
+the buy and sell prices, and how much it makes. From format 7, the 5-minute model,
+tables-minutes, predicts every 5 minutes of the trading day: the chance each stock goes
+up, and the chance it beats the average stock, over the next 5, 15 and 30 minutes. From
+format 12, a home-values model predicts, once a month, how each US ZIP code's home value
+changes over the next 1, 3 and 12 months: the housing market's home value. It counts
+months where the others count days. The api serves how those predictions score, and to a
+signed-in reader, each night's picks of an options model, the options it ranks best, and
+a home-values model's newest predictions.
 
 Each night the trainer builds a new version of every model, then scores it and the
 live version on the same held-out days. The new version goes live only if its loss is
@@ -30,8 +34,10 @@ then trains again with the held-out days before it predicts. Each day a model
 predicts is scored once that day's prices are in, an
 options model's once each hold's sell day is, and from format 5 a stock model's 5 and
 20-day holds once their last day is. A new version is still judged on its 1-day hold
-alone. A home-values model's new version is built from scratch once a month instead,
-and goes live when its 1-month loss beats the better of two simple guesses.
+alone, and the 5-minute model's on its 5-minute hold. tables-gnn-prices' new version is
+built from scratch once a week instead, and isn't trained again. A home-values model's
+new version is built from scratch once a month instead, and goes live when its 1-month
+loss beats the better of two simple guesses.
 
 A model that keeps doing worse than the baseline has its live version taken down, and
 predicts nothing until a new version beats the baseline. A home-values model is never
@@ -50,7 +56,7 @@ One path, four calls:
 |---|---|---|
 | The listing | none | JSON: every task, and every model with its latest scores |
 | A model's summary | `Model=<name>&Report=summary` | JSON: one model's summary |
-| A model's history | `Model=<name>&Report=history` | CSV: one row per nightly attempt, or a home-values model's monthly retrain |
+| A model's history | `Model=<name>&Report=history` | CSV: one row per nightly attempt, tables-gnn-prices' weekly one, or a home-values model's monthly retrain |
 | A model's track record | `Model=<name>&Report=track-record` | CSV: one row per day it predicted, or a home-values model's month |
 
 | Parameter | Values | The application sends |
@@ -157,6 +163,11 @@ under the same prefixes: `attempt_up_log_loss`, `live_up_log_loss` and
 `baseline_up_log_loss` in a history, and `up_log_loss` and `baseline_up_log_loss` in a
 track record. The listing carries only `loss`.
 
+tables-gnn-prices predicts only the last of the three, the size of the move. Its
+`up_log_loss` and `beats_log_loss` are the baseline's, so it beats or misses the baseline
+by the same amount on `loss` as on `move_pinball`. Its `auc_up`, `auc_beats` and `acc_up`
+are the baseline's too, and its `top10_gain` and `top10_wins` are empty.
+
 An options model's `loss` on a hold is two scores added up, each lower-is-better:
 
 | Part | What it measures |
@@ -167,6 +178,21 @@ An options model's `loss` on a hold is two scores added up, each lower-is-better
 A track record carries them for each hold alone, as `profit_log_loss_1d`,
 `gain_pinball_1d` and so on, and the baseline's as `baseline_profit_log_loss_1d` and so
 on. Its plain columns have neither.
+
+The 5-minute model, from format 7, has a stock model's scores. Its top 10 is the 10
+stocks it is surest will go up at each 5-minute mark of the day, bought at the ask then
+and sold at the bid when the hold ends. Its `loss` is two scores added up, not three:
+`up_log_loss` and `beats_log_loss`. So a model that knows nothing scores about 1.39, and
+its reports have no `move_pinball`. It predicts three holds, in minutes, each scored on
+its own beside its own baseline, all three once the day's minutes are in:
+
+| Hold | From each 5-minute mark to | Its marks, on a full trading day |
+|---|---|---|
+| `5m` | 5 minutes later | 9:35 AM to 3:55 PM |
+| `15m` | 15 minutes later | 9:35 AM to 3:45 PM |
+| `30m` | 30 minutes later | 9:35 AM to 3:30 PM |
+
+Here `m` means minutes, unlike a home-values model's `1m`, `3m` and `12m`.
 
 A history and a track record carry more scores than these. Nothing on the site reads
 them, and none decides anything: going live and taking a version down go by `loss`. A
@@ -228,7 +254,7 @@ A **model** has:
 | `attempts` | the rows of its history: `total`, and `went_live`, those that replaced the live version |
 | `score` | each score averaged over the last `average_days` rows of its track record, or all of them while it has fewer; `null` while it has none. `loss`, `auc_up`, `auc_beats` and `acc_up` are always there, `null` where its task has none of them, and from format 3 `profit_auc`, `top10_gain` and `top10_wins` where it has them. An options model's are its 1-day hold's, and from format 5 a stock model's too |
 | `baseline` | the baseline's scores averaged over the same days |
-| `holds` | from format 5, the model's scores on each hold: `1d`, `5d` and `20d`, and for a stock model `combined`. Each has `days`, how many scored days it has, and `score` and `baseline`: its task's scores averaged over its own latest `average_days` scored days, or all of them while it has fewer, and `null` before its first. `combined` has no top 10 scores. The model's own `score` and `baseline` are its `1d`'s. From format 12, a home-values model's are `1m`, `3m` and `12m` instead, below |
+| `holds` | from format 5, the model's scores on each hold: `1d`, `5d` and `20d`, and for a stock model `combined`. Each has `days`, how many scored days it has, and `score` and `baseline`: its task's scores averaged over its own latest `average_days` scored days, or all of them while it has fewer, and `null` before its first. `combined` has no top 10 scores. The model's own `score` and `baseline` are its `1d`'s. tables-gnn-prices has a stock model's four, but predicts the 1-day hold alone, so only its `1d` ever has scores. The 5-minute model's are `5m`, `15m` and `30m` instead, and its own `score` and `baseline` its `5m`'s. From format 12, a home-values model's are `1m`, `3m` and `12m` instead, below |
 | `down` | `null` while its live version is live. Otherwise `since`, the night it was taken down, and the check that did it: `days`, 1 for each scored day on its own or 5 or 20 for an average over its latest scored days, and `in_a_row`, how many scored days in a row it was worse. From format 3, `hold`: for an options model, the hold the check ran on, in trading days, and from format 5 for a stock model too. From format 4, `reason`: `worse`, a check as above; `not_ahead`, its live version went live without beating the baseline; or `track_record`, its track record showed nothing better than the baseline. For the last two, no check did it, and `days` and `in_a_row` are `null`. From format 5, a take-down for `worse` or `track_record` names its `hold`, and one for `not_ahead` none, since an attempt is judged on the 1-day hold |
 | `behind` | one entry per check, as of the newest scored day: `days`; `in_a_row`, how many scored days in a row it has been worse, or `null` until it has enough days; and `limit`, the count that takes the live version down. From format 3, `hold`, as in `down`: an options model has every check for each hold, and from format 5 a stock model too |
 | `rates` | from format 12, a rates model's: the three rates its newest predictions read, below. Left out until the model's live version reads the rates |
@@ -236,7 +262,8 @@ A **model** has:
 The checks today: each day 5 days in a row, the 5-day average 10 days in a row, and the
 20-day average 5 days in a row. A version goes live again only if it beats the baseline
 on the days it was tested on. `down` and `behind` are there from `format_version` 2. A
-`hold` of `null`, or none at all, is a check of a model with no holds.
+`hold` of `null`, or none at all, is a check of a model with no holds, or of the 5-minute
+model, which is checked on its 5-minute hold alone.
 
 From format 12, a **rates model** is tables-gnn or tables-options plus three rates: the
 30 and 15-year mortgage rates and the prime rate. tables-gnn-rates is a stock model, and
@@ -373,6 +400,11 @@ from format 9, `skipped_days` counts from the attempt's oldest day to learn from
 first of those 100 days, rather than from its first day to train or stop on. For a
 model with holds, the lists are its 1-day hold's.
 
+tables-gnn-prices has a row a week, its `kind` always `weekly`. Each attempt trains on 400
+days, uses the 100 after them to decide when to stop, and is tested on the newest 3. Its
+`unpicked_days` are the two days it leaves out, one before those 100 and one before its
+held-out days, since each one's result comes from the first day of the next group.
+
 From format 11, `reason`, after `went_live`: why the attempt went live or was kept
 back.
 
@@ -467,6 +499,13 @@ The `_1d` columns repeat the plain ones. A day's 5 and 20-day columns are empty 
 their results are in, 6 and 21 trading days after the day, and its Combined columns
 until its 20-day result is, about a month after the day. The top 10 has no Combined: a
 20-day gain and a 1-day gain aren't the same kind of number.
+
+From format 7, the 5-minute model's track record has its 5-minute hold in its plain
+columns: `marks`, how many of the day's 5-minute marks the hold scored, `stocks`,
+`all_gain`, each score and the baseline's. Then it has each of them again for its other
+two holds, ending `_15m` and `_30m`: `loss_15m`, `baseline_loss_15m` and so on. A day's
+row has all three holds' from the start, once the day's minutes are in. It has no Combined
+and no `tested_<score>`.
 
 From format 12, a home-values model's track record has a row per predicted month,
 oldest first, keyed by `month` where the others have `day`. A month's row is added once

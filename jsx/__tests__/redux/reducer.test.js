@@ -308,6 +308,15 @@ describe('model (#243)', () => {
         expect(model(state, { type: 'SET-MODEL-SCORE', task: 'direction', score: 'loss' }).scores).toEqual({ direction: 'loss' });
     });
 
+    it('keeps the size of the move, and any score, under a model\'s name, apart from its task\'s (#361)', () => {
+        const state = { scores: { 'next-day-move': 'auc_up' }, hold: 1 };
+
+        expect(model(state, { type: 'SET-MODEL-SCORE', task: 'tables-gnn-prices', score: 'move_pinball' }))
+            .toEqual({ scores: { 'next-day-move': 'auc_up', 'tables-gnn-prices': 'move_pinball' }, hold: 1 });
+        expect(model(state, { type: 'SET-MODEL-SCORE', task: 'tables-gnn-prices', score: 'loss' }).scores)
+            .toEqual({ 'next-day-move': 'auc_up', 'tables-gnn-prices': 'loss' });
+    });
+
     it('turns down a score the pages have no button for, and a score for no task', () => {
         const state = { scores: { direction: 'auc_up' }, hold: 1 };
 
@@ -326,7 +335,7 @@ describe('model (#243)', () => {
         expect(model({ scores: {}, hold: 1 }, { type: 'SET-MODEL-HOLD', hold: 'combined' })).toEqual({ scores: {}, hold: 'combined' });
     });
 
-    it('turns down a hold that is none of the four', () => {
+    it('turns down a hold that is none of the pages\'', () => {
         const state = { scores: {}, hold: 5 };
 
         [2, '5', 'Combined', null, undefined].forEach((hold) => expect(model(state, { type: 'SET-MODEL-HOLD', hold: hold })).toBe(state));
@@ -351,16 +360,22 @@ describe('model (#243)', () => {
             .toEqual({ scores: {}, hold: 1, holds: { direction: 5, 'home-values': hold } });
     });
 
-    it('turns down tables-minutes\' 5m, 15m and 30m, which are minutes and no hold of the pages\' (#350)', () => {
+    it.each(['5m', '15m', '30m'])('takes tables-minutes\' %s hold, of minutes, for a model\'s page and for its task\'s list (#361)', (hold) => {
+        expect(model({ scores: {}, hold: 1, holds: {} }, { type: 'SET-MODEL-HOLD', hold: hold })).toEqual({ scores: {}, hold: hold, holds: {} });
+        expect(model({ scores: {}, hold: 1, holds: { direction: 5 } }, { type: 'SET-MODEL-LIST-HOLD', task: 'next-5-minutes', hold: hold }))
+            .toEqual({ scores: {}, hold: 1, holds: { direction: 5, 'next-5-minutes': hold } });
+    });
+
+    it('turns down a hold of months or minutes not written as the pages write it (#350, #361)', () => {
         const state = { scores: {}, hold: '3m', holds: { 'home-values': '3m' } };
 
-        ['5m', '15m', '30m', '3', 3, '1M'].forEach((hold) => {
+        ['3', 3, '1M', '15', 15, '15M', '60m'].forEach((hold) => {
             expect(model(state, { type: 'SET-MODEL-HOLD', hold: hold })).toBe(state);
             expect(model(state, { type: 'SET-MODEL-LIST-HOLD', task: 'home-values', hold: hold })).toBe(state);
         });
     });
 
-    it('turns down a list\'s hold that is none of the four, or for no task (#300)', () => {
+    it('turns down a list\'s hold that is none of the pages\', or for no task (#300)', () => {
         const state = { scores: {}, hold: 1, holds: {} };
 
         expect(model(state, { type: 'SET-MODEL-LIST-HOLD', task: 'direction', hold: 2 })).toBe(state);

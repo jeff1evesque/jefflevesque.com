@@ -36,6 +36,12 @@
  * model predicts home values, so its box is never ticked -- see scores.js's
  * compareBlocked.
  *
+ * A model is listed only where it has a score (#361): tables-gnn-prices, which
+ * predicts the size of the next trading day's move and nothing else, on Loss with
+ * the 1-day hold -- see scores.js's PREDICTS_ONLY. On any other score or hold its
+ * list leaves it out, and the list's heading says '3 of 4 models'. The list of
+ * 5-minute moves has holds of its own, 5, 15 and 30 minutes, and no Combined.
+ *
  * Ticking two or three models of one task draws their track records on one chart
  * over the lists, on the score its list shows; see model/compare-chart.jsx. A
  * model of another task can be ticked beside them only on a score of what each
@@ -43,7 +49,9 @@
  * chart then has a picker of those scores of its own. Neither can a fourth. The
  * address carries what is ticked, '?compare=a,b', so a comparison can be linked,
  * and the page reopens it -- one of models of different tasks on the first score
- * they share.
+ * they share. A model stays ticked while its list is on a score or a hold it
+ * doesn't have, and counts toward the three, and the comparison leaves it out
+ * until the list is back on one it has (#361) -- see ModelLayout.comparing.
  *
  * Each row's bell leads to its model's alarm page, and rings for a reader who holds
  * the alarm (#255). The reader's subscriptions are asked for once, for every row, as
@@ -77,12 +85,15 @@ import { listSubscriptions } from '../general/account-api.js';
 import { GUIDES } from '../general/api-url.js';
 import { loadListing, loadReport } from './model/source.js';
 import {
+    COMPARE_MAX,
+    NAMED_HOLDS,
     STATUSES,
     TREND_MONTHS,
     averageDays,
     chosenScore,
     compareBlocked,
     emptyHolds,
+    hasScore,
     heldOut,
     holdNote,
     holdsAmong,
@@ -114,9 +125,9 @@ function tasksOf(models, tasks) {
  * the comparison an address names -- '?compare=a,b' -- as the models it ticks,
  * each with the color slot it is drawn in: the first named the first color. A
  * name the listing does not hold is passed over, and so is one that could not be
- * ticked beside those before it: a fourth, or another task's on no score of what
- * each one's picks would have made that the tasks share (#279). `tasks` are the
- * listing's.
+ * ticked beside those before it: a fourth, or another task's, where the tasks
+ * share no score of what each one's picks would have made (#279), or it doesn't
+ * have the one they share (#361). `tasks` are the listing's.
  *
  * Note: names are joined by commas, which no model's name holds.
  */
@@ -190,6 +201,32 @@ const FILTERS_FOLD = 48;
 //
 const HINT = 'Tick two or three models that predict the same thing to compare them.';
 
+//
+// how to finish a comparison, from the models ticked, `chosen`, those of them in
+// it now, `compared`, and what they predict, `tasks`. One the comparison leaves
+// out still counts toward the three (#361), so the words say how many more there
+// is room for
+//
+function hintOf(chosen, compared, tasks) {
+    if (!compared.length) {
+        return chosen.length ? 'Tick two more models that predict the same thing to compare them.' : HINT;
+    }
+
+    const { name } = tasks[0];
+    const first = compared[0].name;
+
+    return COMPARE_MAX - chosen.length > 1
+        ? `Tick one or two more ${name} models to compare them with ${first}.`
+        : `Tick one more ${name} model to compare it with ${first}.`;
+}
+
+//
+// what a list says in place of its rows where the filters leave it only models
+// that don't have the score and hold it is on (#361). Its pickers stay over it,
+// for the way back
+//
+const NONE_LISTED = 'No model here has this score on this hold.';
+
 /**
  * the docs' page on the models (#296), as /stream links its api's docs: the page
  * icon in the docs links' gray, named in its tooltip and to a screen reader, and
@@ -241,12 +278,13 @@ Lead.propTypes = {
 };
 
 /**
- * one task's list (#279), under the task's name and how many models it has (#300):
+ * one task's list (#279), under the task's name and how many models it has (#300),
+ * or how many of them have the score and hold it is on, '3 of 4 models' (#361):
  * the name folds the list away and opens it again, as a model's page's sections
  * fold, kept between visits -- see parts.jsx's useFolds. Folded, the name and the
  * count stay, and what the task predicts, its pickers and its rows go.
  */
-export function TaskGroup({ task, index, count, children }) {
+export function TaskGroup({ task, index, count, listed = count, children }) {
     const [folds, toggle] = useFolds('model-list');
     const folded = Boolean(folds[task.id]);
 
@@ -254,7 +292,7 @@ export function TaskGroup({ task, index, count, children }) {
         <section className='model-group' aria-labelledby={`model-group-${index}`}>
             <div className='model-group-head'>
                 <FoldTitle as='h5' id={`model-group-${index}`} title={task.name} folded={folded} onFold={() => toggle(task.id)} />
-                <span className='model-group-count'>{`${count} ${count === 1 ? 'model' : 'models'}`}</span>
+                <span className='model-group-count'>{`${listed < count ? `${listed} of ` : ''}${count} ${count === 1 ? 'model' : 'models'}`}</span>
                 {task.description && !folded ? <p className='model-group-detail'>{task.description}</p> : null}
             </div>
             {folded ? null : children}
@@ -269,7 +307,12 @@ TaskGroup.propTypes = {
         description: PropTypes.string,
     }).isRequired,
     index: PropTypes.number.isRequired,
+    //
+    // how many models the filters leave the task, and how many of those the list
+    // shows (#361): all of them unless it says otherwise
+    //
     count: PropTypes.number.isRequired,
+    listed: PropTypes.number,
     children: PropTypes.node.isRequired,
 };
 
@@ -285,9 +328,10 @@ class ModelLayout extends Component {
         //
         // the hold each task's list is on, by its id, and the way to choose
         // another (#300): the store's, kept apart from a model page's. A task
-        // with none is on 1 day, and Home values on 1 month, '1m' (#350)
+        // with none is on 1 day, Home values on 1 month, '1m' (#350), and 5-minute
+        // moves on 5 minutes, '5m' (#361)
         //
-        holds: PropTypes.objectOf(PropTypes.oneOfType([PropTypes.number, PropTypes.string])),
+        holds: PropTypes.objectOf(PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)])),
         onHold: PropTypes.func,
     }
 
@@ -320,7 +364,8 @@ class ModelLayout extends Component {
             picked: [],
             // the score models of more than one task are compared on, which
             // the comparison's own picker chooses (#279), and none while they
-            // are of one task, whose list's score they are compared on
+            // are of one task, whose list's score they are compared on -- see
+            // comparing
             compare_score: null,
             // the names of the models whose alarms the reader holds, which ring
             // their bells: none until the subscriptions arrive, and none signed
@@ -466,10 +511,8 @@ class ModelLayout extends Component {
     //
     // the models ticked, as the listing holds them
     //
-    chosen() {
-        const { listing, picked } = this.state;
-
-        return picked.map((each) => listing.models.find((model) => model.name === each.name));
+    chosen(picked = this.state.picked) {
+        return picked.map((each) => this.state.listing.models.find((model) => model.name === each.name));
     }
 
     //
@@ -486,11 +529,12 @@ class ModelLayout extends Component {
     // listing gives any of its models' scores on -- and before then, the task's
     // own (#311): an options task's three, whose scores each row reads from its
     // model's track record, as the model's own page does (#279), and a stock
-    // task's three and Combined -- or Home values' 1, 3 and 12 months (#350).
-    // And the one it is on: the one picked for the task, where it is offered,
-    // and the first otherwise, 1 day or 1 month. A hold none of its models has a
-    // result on yet, `empty`, is offered grayed out until one comes in -- see
-    // scores.js's emptyHolds
+    // task's three and Combined -- or Home values' 1, 3 and 12 months (#350), or
+    // the 5, 15 and 30 minutes of 5-minute moves (#361). And the one it is on:
+    // the one picked for the task, where it is offered, and the first otherwise,
+    // 1 day, 1 month or 5 minutes. A hold none of its models has a result on yet,
+    // `empty`, is offered grayed out until one comes in -- see scores.js's
+    // emptyHolds
     //
     holdFor(task) {
         const models = this.state.listing.models.filter((model) => model.task === task.id);
@@ -506,18 +550,36 @@ class ModelLayout extends Component {
     }
 
     //
-    // the score the models ticked are compared on: their list's, while they are
-    // of one task, and the comparison's own once they are of more (#279). None
-    // while none is ticked
+    // what the models ticked, `chosen`, come to now: those in the comparison,
+    // `compared`, what they predict, `tasks`, and the score they are compared on,
+    // `score` -- their list's, while they are of one task, and the comparison's
+    // own once they are of more (#279), or null while none is in it.
     //
-    comparedScore(chosen) {
-        const tasks = tasksOf(chosen, this.state.listing.tasks);
+    // One whose list is on a score or a hold it doesn't have is left out (#361),
+    // and so, beside another task's, is one that doesn't have the score compared
+    // on. The rest are compared as if it weren't ticked
+    //
+    comparing(chosen) {
+        const { listing, compare_score } = this.state;
 
-        if (!tasks.length) {
-            return null;
+        let compared = chosen.filter((model) => {
+            const [task] = tasksOf([model], listing.tasks);
+
+            return hasScore(model, this.scoreFor(task), this.holdFor(task).hold);
+        });
+
+        if (tasksOf(compared, listing.tasks).length > 1) {
+            compared = compared.filter((model) => hasScore(model, compare_score));
         }
 
-        return tasks.length > 1 ? this.state.compare_score : this.scoreFor(tasks[0]);
+        const tasks = tasksOf(compared, listing.tasks);
+        let score = null;
+
+        if (tasks.length) {
+            score = tasks.length > 1 ? compare_score : this.scoreFor(tasks[0]);
+        }
+
+        return { compared: compared, tasks: tasks, score: score };
     }
 
     /**
@@ -530,18 +592,18 @@ class ModelLayout extends Component {
      *
      * A model of another task ticked on a score of what each one's picks would
      * have made is compared on that score, by the comparison's own picker, until
-     * the models ticked are of one task again (#279).
+     * the models compared are of one task again (#279).
      */
     pick(model) {
         const { listing, picked } = this.state;
         const chosen = this.chosen();
-        const score = this.comparedScore(chosen);
+        const { compared, score } = this.comparing(chosen);
         let next;
 
         if (picked.some((each) => each.name === model.name)) {
             next = picked.filter((each) => each.name !== model.name);
         } else {
-            if (compareBlocked(model, chosen, score, listing.tasks)) {
+            if (compareBlocked(model, chosen, score, listing.tasks, compared)) {
                 return;
             }
 
@@ -555,7 +617,7 @@ class ModelLayout extends Component {
             next = picked.concat([{ name: model.name, slot: slot }]).sort((a, b) => a.slot - b.slot);
         }
 
-        const across = tasksOf(next.map((each) => listing.models.find((one) => one.name === each.name)), listing.tasks).length > 1;
+        const across = this.comparing(this.chosen(next)).tasks.length > 1;
 
         this.setState(
             { picked: next, compare_score: across ? score : null },
@@ -720,55 +782,54 @@ class ModelLayout extends Component {
     }
 
     //
-    // over the lists: the comparison, once two models are ticked, and until
-    // then, how to start one -- each on or under the lists' first line (#306)
+    // over the lists: the comparison, once two models ticked are in it, and
+    // until then, how to start or finish one -- each on or under the lists'
+    // first line (#306)
     //
     comparison() {
-        const { listing, picked, records } = this.state;
+        const { picked, records } = this.state;
         const chosen = this.chosen();
+        const { compared, tasks, score } = this.comparing(chosen);
 
-        if (chosen.length >= 2) {
-            const tasks = tasksOf(chosen, listing.tasks);
-
+        if (compared.length >= 2) {
             //
-            // each model on the hold its list is on (#300)
+            // each model in the color it was given when it was ticked, on the hold
+            // its list is on (#300)
             //
+            const slotOf = (model) => picked.find((each) => each.name === model.name).slot;
             const holdOf = (model) => this.holdFor(tasks.find((task) => task.id === model.task)).hold;
 
             return (
                 <>
                     <Lead />
                     <CompareChart
-                        picks={chosen.map((model, at) => ({ model: model, slot: picked[at].slot, hold: holdOf(model) }))}
+                        picks={compared.map((model) => ({ model: model, slot: slotOf(model), hold: holdOf(model) }))}
                         records={records}
-                        score={this.comparedScore(chosen)}
+                        score={score}
                         task={tasks[0]}
                         tasks={tasks}
-                        onScore={tasks.length > 1 ? (score) => this.setState({ compare_score: score }) : null}
+                        onScore={tasks.length > 1 ? (key) => this.setState({ compare_score: key }) : null}
                         onClear={this.clear}
                     />
                 </>
             );
         }
 
-        const hint = chosen.length
-            ? `Tick one or two more ${listing.tasks.find((task) => task.id === chosen[0].task).name} models to compare them with ${chosen[0].name}.`
-            : HINT;
-
-        return <Lead hint={hint} />;
+        return <Lead hint={hintOf(chosen, compared, tasks)} />;
     }
 
     //
     // one list per task the filters leave, each sorted, and none for a task
     // they leave no model of. Each under a score picker of its own, of the
     // scores its task has (#279), in the listing's order, and Home values last
-    // (#350)
+    // (#350). A list shows only the models that have the score and hold it is on
+    // (#361)
     //
     groups(shown) {
         const { listing, records, picked, subscribed } = this.state;
         const { onScore, onHold } = this.props;
         const chosen = this.chosen();
-        const compared = this.comparedScore(chosen);
+        const comparing = this.comparing(chosen);
 
         //
         // the axis every row's trend line is drawn on: the last 60 days any of
@@ -797,6 +858,7 @@ class ModelLayout extends Component {
             const { holds, hold, empty } = this.holdFor(task);
             const score = this.scoreFor(task);
             const months = inMonths(task);
+            const listed = models.filter((model) => hasScore(model, score, hold));
 
             //
             // loss's parts on Loss (#283), and never for a home-values model,
@@ -820,7 +882,7 @@ class ModelLayout extends Component {
             // say what they are
             //
             return (
-                <TaskGroup key={task.id} task={task} index={index} count={models.length}>
+                <TaskGroup key={task.id} task={task} index={index} count={models.length} listed={listed.length}>
                     <div className='model-controls model-group-controls'>
                         <ScorePicker
                             score={score}
@@ -831,30 +893,33 @@ class ModelLayout extends Component {
                         <HoldPicker hold={hold} onHold={(key) => onHold(task.id, key)} holds={holds} disabled={empty} note={holdNote(task, empty.length > 0)} />
                     </div>
                     <p className='model-hold-line'>{listLine(task, hold)}</p>
-                    <div className={list}>
-                        <div role='list' aria-label={`${task.name} models`}>
-                            {sortModels(models, 'score', score, hold, records).map((model) => {
-                                const tick = picked.find((each) => each.name === model.name);
+                    {listed.length
+                        ? (
+                            <div className={list}>
+                                <div role='list' aria-label={`${task.name} models`}>
+                                    {sortModels(listed, 'score', score, hold, records).map((model) => {
+                                        const tick = picked.find((each) => each.name === model.name);
 
-                                return (
-                                    <ModelRow
-                                        key={model.name}
-                                        model={model}
-                                        task={task}
-                                        score={score}
-                                        hold={hold}
-                                        rows={records[model.name]}
-                                        axis={months ? axes.months : axes.days}
-                                        picked={tick ? tick.slot : null}
-                                        blocked={compareBlocked(model, chosen, compared, listing.tasks)}
-                                        onPick={this.pick}
-                                        held={subscribed.includes(model.name)}
-                                        parts={parts}
-                                    />
-                                );
-                            })}
-                        </div>
-                    </div>
+                                        return (
+                                            <ModelRow
+                                                key={model.name}
+                                                model={model}
+                                                task={task}
+                                                score={score}
+                                                hold={hold}
+                                                rows={records[model.name]}
+                                                axis={months ? axes.months : axes.days}
+                                                picked={tick ? tick.slot : null}
+                                                blocked={compareBlocked(model, chosen, comparing.score, listing.tasks, comparing.compared)}
+                                                onPick={this.pick}
+                                                held={subscribed.includes(model.name)}
+                                                parts={parts}
+                                            />
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        ) : <p className='model-status'>{NONE_LISTED}</p>}
                 </TaskGroup>
             );
         });

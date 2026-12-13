@@ -12,9 +12,10 @@
  * with an info icon (#311), about the attempts' nights and the panel of the
  * night picked (#318), about how wide the lines under a model's name and its
  * cards' titles run (#320), about an options model's two parts in /model's list
- * (#322), about when a night started, kept whole in its popup (#327), and about
- * the rates models' three cards, tables-housing's row and page by month, and
- * its ZIP page, on a phone too (#350), read out of the partial.
+ * (#322), about when a night started, kept whole in its popup (#327), about the
+ * rates models' three cards, tables-housing's row and page by month, and its ZIP
+ * page, on a phone too (#350), and about a strip of months and the loss parts of
+ * a model that predicts only one of them (#361), read out of the partial.
  *
  * jsdom lays nothing out and resolves no stylesheet, so no suite can see where a
  * cell lands. What can be held is what each rule says: a wide row's cells side
@@ -81,6 +82,14 @@ function whole(selector) {
 const ruleOf = (selector, property) => RULES.find((each) => each.selectors.join() === selector && declared(each, property));
 const rulesOf = (selector) => RULES.filter((each) => each.selectors.join() === selector);
 
+//
+// whether '_theme.scss' gives a color, by its name in the partial, a light value
+// and a dark one, so a rule that uses it draws in either theme
+//
+const THEME = fs.readFileSync(path.resolve(__dirname, '../../../../scss/_theme.scss'), 'utf8');
+const inBothThemes = (name) => THEME.includes(`'${name.slice(1)}': (${name}, $dark-${name.slice(1)}),`)
+    && THEME.includes(`${name}: var(--${name.slice(1)});`);
+
 describe('a list of /model, as #300 lays one out', () => {
     it('rules each list off from the one over it, its pickers, its line and its rows under its name, 14px apart', () => {
         const group = whole('.model-group');
@@ -93,6 +102,9 @@ describe('a list of /model, as #300 lays one out', () => {
         expect(declared(ruleOf('.model-main', 'gap'), 'gap')).toBe('1rem');
         expect(declared(group, 'padding-top')).toBe('18px');
         expect(group.body).toMatch(/> \.model-hold-line \{\s*margin: -4px 0 0;/);
+
+        // and what a list says with none of its models listed, the gap under it (#361)
+        expect(group.body).toMatch(/> \.model-status \{\s*margin: 0;/);
     });
 
     it('names its task at 17px, a step under the page\'s title, how many models it has beside it, and what they predict under them in a 14px gray', () => {
@@ -487,6 +499,12 @@ describe('loss\'s three parts on a model\'s page (#265)', () => {
         expect(declared(RULES.find((rule) => rule.selectors.join() === '.model-part-value'), 'font-weight')).toBeNull();
         expect(source).not.toMatch(/\.model-part-baseline/);
     });
+
+    it('say a part the model doesn\'t predict is the baseline\'s in the muted gray, in either theme (#361)', () => {
+        expect(declared(ruleOf('.model-part-theirs', 'color'), 'color')).toBe('$gray-6');
+        expect(inBothThemes('$gray-6')).toBe(true);
+        expect(whole('.model-part-theirs').body).not.toMatch(/@include dark/);
+    });
 });
 
 describe('a model\'s three cards on a wide screen (#267)', () => {
@@ -556,6 +574,22 @@ describe('a model\'s three cards on a wide screen (#267)', () => {
         expect(declared(notes, 'color')).toBe('$gray-6');
         expect(declared(rule('.model-stat-down'), 'color')).toBe('$gray-6');
     });
+
+    it('stand the checks and their counts at the left of their columns where a model predicts one hold, the first under the table\'s title, and at the right where a hold is named (#361)', () => {
+        const alone = whole('.model-checks-alone');
+
+        expect(declared(whole('.model-checks'), 'text-align')).toBe('left');
+        expect(whole('.model-checks').body).toMatch(/\n  th,\s*td \{[^}]*text-align: right;/);
+        expect(declared(alone, 'table-layout')).toBe('fixed');
+        expect(alone.body).toMatch(/\n  th,\s*td \{\s*padding-left: 0;\s*padding-right: 8px;\s*text-align: left;\s*\}/);
+        expect(alone.body).toMatch(/\n  th:first-child \{\s*width: 30%;\s*\}/);
+
+        //
+        // each is one class and a tag, as the rule it goes over is, so it has to
+        // come after it
+        //
+        expect(source.indexOf('.model-checks-alone {')).toBeGreaterThan(source.indexOf('.model-checks {'));
+    });
 });
 
 describe('a model\'s own page, as #300 lays it out', () => {
@@ -589,8 +623,12 @@ describe('a model\'s own page, as #300 lays it out', () => {
         expect(ruleOf('.model-lede', 'max-width')).toBeUndefined();
     });
 
-    it('runs the lines under Scores by hold\'s title and the attempts\' across their card, where every other card\'s stops at 860px (#320)', () => {
-        const across = rule('.model-page .model-by-hold .model-card-sub,.model-page .model-attempts > .model-card-head > .model-card-sub');
+    it('runs the lines under Scores by hold\'s title, the attempts\' and the Against card\'s (#361) across their card, where every other card\'s stops at 860px (#320)', () => {
+        const across = rule([
+            '.model-page .model-by-hold .model-card-sub',
+            '.model-page .model-attempts > .model-card-head > .model-card-sub',
+            '.model-page .model-against .model-card-sub',
+        ].join());
 
         expect(declared(across, 'max-width')).toBe('none');
         expect(declared(rule('.model-page .model-card-sub'), 'max-width')).toBe('860px');
@@ -691,6 +729,25 @@ describe('a model\'s own page, as #300 lays it out', () => {
                 .toBe('color-mix(in srgb, var(--stream-shade-0) 9%, $white-1)');
             expect(declared(rule('.model-summary-boxes .stream-focus-figure:has(.stream-focus-figure-bad)'), 'background-color'))
                 .toBe('color-mix(in srgb, var(--stream-missed) 9%, $white-1)');
+        });
+
+        it('keeps a name too long for its box inside it, on two lines of about one length, 4px from its rule at the closest (#361)', () => {
+            const name = rule('.model-summary-boxes .stream-focus-noted');
+            const boxes = fs.readFileSync(path.resolve(__dirname, '../../../../scss/_figure-boxes.scss'), 'utf8');
+            const sheet = fs.readFileSync(path.resolve(__dirname, '../../../../scss/style.scss'), 'utf8');
+
+            expect(declared(name, 'white-space')).toBe('normal');
+            expect(declared(name, 'text-wrap')).toBe('balance');
+            expect(parseInt(declared(rule('.model-summary-boxes .stream-focus-figure'), 'padding'), 10)
+                + parseInt(declared(name, 'margin').split(' ')[1], 10)).toBe(4);
+
+            //
+            // the boxes' own rule keeps a name on one line, two classes deep as
+            // this one is, so this one has to come after it
+            //
+            expect(boxes).toMatch(/\.stream-focus-figures \.stream-focus-noted \{\s*white-space: nowrap;/);
+            expect(sheet.indexOf("'model'")).toBeGreaterThan(sheet.indexOf("'figure-boxes'"));
+            expect(sheet.indexOf("'figure-boxes'")).toBeGreaterThan(-1);
         });
 
         it('names each box in 12px gray, over its 17px value in the figures\' ink, whatever its tone', () => {
@@ -857,6 +914,85 @@ describe('the attempts\' nights and the panel of the one picked (#318)', () => {
 
         expect(declared(scored, 'color')).toBe('$gray-6');
         expect(declared(scored, 'font-size')).toBe('13px');
+    });
+});
+
+describe('the strip of months, where an attempt used more than a year of days (#361)', () => {
+    const KINDS = ['.model-day-studied', '.model-day-stopping', '.model-day-test', '.model-day-pending'];
+    const row = whole('.model-day-row');
+    const box = ruleOf('.model-day.model-day-span', 'width');
+
+    it('lays its rows and their boxes out as a strip of days does, 6px apart either way, each row wrapping where it runs out of room', () => {
+        expect(declared(ruleOf('.model-day-strip', 'gap'), 'gap')).toBe('6px');
+        expect(declared(ruleOf('.model-day-rows', 'flex-direction'), 'flex-direction')).toBe('column');
+        expect(declared(row, 'flex-wrap')).toBe('wrap');
+        expect(declared(row, 'gap')).toBe('6px');
+    });
+
+    it('names each year as a month is named, at 13px and 600 in the page\'s dark gray in either theme, but at least 36px wide', () => {
+        const month = ruleOf('.model-day-month', 'color');
+
+        expect(declared(month, 'color')).toBe('$gray-7');
+        expect(declared(month, 'font-size')).toBe('13px');
+        expect(declared(month, 'font-weight')).toBe('600');
+        expect(inBothThemes('$gray-7')).toBe(true);
+
+        //
+        // a year has a month's class too, so its width has to come after a
+        // month's, and from inside the row as a month's does: one class of its
+        // own would lose to it
+        //
+        expect(row.body).toMatch(/> \.model-day-month \{\s*margin-right: 0;\s*min-width: 30px;\s*\}\s*> \.model-day-year \{\s*min-width: 36px;\s*\}/);
+        expect(rulesOf('.model-day-year')).toEqual([]);
+    });
+
+    it('draws a box as wide as its words and 8px at each end, at least 46px, its words on one line', () => {
+        expect(declared(box, 'width')).toBe('auto');
+        expect(declared(box, 'min-width')).toBe('46px');
+        expect(declared(box, 'padding')).toBe('0 8px');
+        expect(declared(box, 'white-space')).toBe('nowrap');
+    });
+
+    it('draws every box as tall as a day\'s, 30px, whichever kind it is, its border inside it', () => {
+        const day = ruleOf('.model-day', 'height');
+
+        expect(declared(day, 'height')).toBe('30px');
+        expect(declared(day, 'box-sizing')).toBe('border-box');
+        [box].concat(KINDS.map(whole)).forEach((rule) => {
+            expect(declared(rule, 'height')).toBeNull();
+        });
+    });
+
+    it('leaves each box the look of its kind of day, which has one in either theme', () => {
+        ['background-color', 'border', 'color'].forEach((property) => {
+            expect(declared(box, property)).toBeNull();
+
+            KINDS.forEach((kind) => {
+                const look = whole(kind);
+                const names = declared(look, property).match(/\$[a-z0-9-]+/g);
+
+                //
+                // a color of its own at night, one the theme gives a dark value,
+                // or the test day's, the same in either theme
+                //
+                expect({
+                    kind,
+                    property,
+                    drawn: /@include dark \{/.test(look.body) || names.every((name) => inBothThemes(name)) || kind === '.model-day-test',
+                }).toEqual({ kind, property, drawn: true });
+            });
+        });
+    });
+
+    it('says which days were left out 8px under the key, in 13px type in the muted gray in either theme', () => {
+        const line = ruleOf('.model-day-left-out', 'margin');
+        const [top, ...rest] = declared(line, 'margin').split(' ').map((each) => parseInt(each, 10));
+
+        expect(declared(line, 'color')).toBe('$gray-6');
+        expect(inBothThemes('$gray-6')).toBe(true);
+        expect(declared(line, 'font-size')).toBe('13px');
+        expect(parseInt(declared(ruleOf('.model-night-days', 'gap'), 'gap'), 10) + top).toBe(8);
+        expect(rest).toEqual([0, 0]);
     });
 });
 
@@ -1038,6 +1174,46 @@ describe('loss\'s three parts in /model\'s list (#283), as #300 lays them out', 
         expect(declared(part, 'grid-template-columns')).toBe('minmax(0, 1fr) auto auto');
         expect(declared(part, 'border-bottom')).toBe('1px solid $gray-1');
         expect(declared(rulesOf('.model-parts-note')[1], 'text-align')).toBe('left');
+    });
+});
+
+describe('what /model\'s list says in place of the parts a model doesn\'t predict (#361)', () => {
+    const ONLY = '.model-part-cell.model-part-cell-only';
+    const [wide, narrow] = rulesOf(ONLY);
+
+    it('spans the first two of a row\'s three columns, so the part it does predict stays in the third, under the other rows\'', () => {
+        const [cells] = rulesOf('.model-part-cells');
+
+        expect(declared(wide, 'grid-column')).toBe('span 2');
+        expect(declared(cells, 'grid-auto-flow')).toBe('column');
+        expect(declared(cells, 'grid-auto-columns')).toBe('minmax(0, 1fr)');
+    });
+
+    it('stands in the middle of that part\'s height, at most 30ch wide, in 13px type in the muted gray in either theme', () => {
+        expect(declared(wide, 'align-self')).toBe('center');
+        expect(declared(wide, 'max-width')).toBe('30ch');
+        expect(declared(wide, 'font-size')).toBe('13px');
+        expect(declared(wide, 'color')).toBe('$gray-6');
+        expect(inBothThemes('$gray-6')).toBe(true);
+    });
+
+    it('is plain text across a phone\'s card, with nothing left of the columns', () => {
+        //
+        // the phone's rules, as far as the brace that closes them
+        //
+        const phone = source.slice(source.indexOf('@media (max-width: 767.98px) {')).split('\n}\n')[0];
+
+        expect(phone).toContain(`\n  ${ONLY} {`);
+        expect(declared(narrow, 'display')).toBe('block');
+        expect(declared(narrow, 'align-self')).toBe('auto');
+        expect(declared(narrow, 'grid-column')).toBe('auto');
+        expect(declared(narrow, 'max-width')).toBe('none');
+    });
+
+    it('keeps its 13px there, its two classes outranking the one that sets a part\'s line in 14px', () => {
+        expect(declared(ruleOf('.model-part-cell', 'grid-template-columns'), 'font-size')).toBe('14px');
+        expect(declared(narrow, 'font-size')).toBeNull();
+        expect(rulesOf('.model-part-cell-only')).toEqual([]);
     });
 });
 

@@ -32,6 +32,7 @@ import { HOME_LOSS_NOTE, TREND_MONTHS, compareBlocked } from '../../../import/la
 import { STOCK_SCORES, heldModelOf, heldTrackOf, tapAt } from '../../../test-support/model-fixtures.js';
 import { OPTIONS_TASK, downModelOf, modelOf, olderTrackOf, optionsModelOf, optionsTrackOf, pointAt, trackOf } from '../../../test-support/model-fixtures.js';
 import { HOUSING_TASK, housingModelOf, housingTrackOf } from '../../../test-support/model-fixtures.js';
+import { minutesListingOf, minutesTrackOf, pricesListingOf, pricesModelOf, pricesRecordsOf } from '../../../test-support/model-fixtures.js';
 
 function draw(props = {}) {
     const onPick = props.onPick || jest.fn();
@@ -1451,5 +1452,166 @@ describe('a daily model\'s row beside them (#350)', () => {
 
         expect(container.querySelector('.model-trend-tip .model-tip-title')).toHaveTextContent(shortDay(rows[rows.length - 1].day));
         expect([...container.querySelectorAll('.model-trend-tip .model-tip-name')].map((name) => name.textContent)).toEqual(['Loss', 'Baseline']);
+    });
+});
+
+//
+// one of the four Stock moves models on Loss with the 1-day hold (#361), once
+// tables-gnn-prices has `count` scored days, as /model's list draws it there
+//
+function onLoss(name, count, props = {}) {
+    const { models, tasks } = pricesListingOf(count);
+    const records = pricesRecordsOf(count);
+
+    return draw({
+        model: models.find((model) => model.name === name),
+        task: tasks[0],
+        rows: records[name],
+        axis: recentDays(records),
+        hold: 1,
+        parts: true,
+        ...props,
+    });
+}
+
+const PRICES = 'tables-gnn-prices';
+const ONLY = 'Only predicts the size of the move. The loss’s other two parts are the baseline’s.';
+
+//
+// a row's cells of loss's parts, by their classes, and each part by its name, its
+// value and how it stands
+//
+const partCellsOf = (container) => [...container.querySelectorAll('.model-part-cells > li')].map((cell) => cell.className);
+const partsOfRow = (container) => [...container.querySelectorAll('.model-part-cell:not(.model-part-cell-only)')]
+    .map((cell) => ['.model-part-cell-name', '.model-part-cell-value', '.model-gap'].map((each) => cell.querySelector(each).textContent));
+
+describe('tables-gnn-prices\' row on Loss, the one part it predicts (#361)', () => {
+    it('says what it predicts in place of the two parts that aren\'t its own, then shows its own', () => {
+        const { container } = onLoss(PRICES, 23);
+
+        expect(partCellsOf(container)).toEqual(['model-part-cell model-part-cell-only', 'model-part-cell']);
+        expect(container.querySelector('.model-part-cell-only')).toHaveTextContent(ONLY);
+        expect(partsOfRow(container)).toEqual([['Size of the move', '0.261', '▲ 0.003 better']]);
+        expect(container.querySelector('.model-row')).not.toHaveTextContent('Up or down');
+        expect(container.querySelector('.model-row')).not.toHaveTextContent('Beats the average stock');
+    });
+
+    it('fills the room as the other Stock moves rows do, under its loss over its days', () => {
+        const { container } = onLoss(PRICES, 23);
+        const note = container.querySelector('.model-parts-note');
+
+        expect(note).toHaveTextContent(/^Loss 1\.647, part by part, last 20 days$/);
+        expect(note).toHaveAccessibleDescription(noteOf('loss'));
+        expect(container.querySelector('.model-row')).not.toHaveClass('model-row-centered');
+        expect(container.querySelector('.model-part-cells')).not.toHaveClass('model-part-cells-centered');
+    });
+
+    it('counts its days so far, with 3 scored', () => {
+        const { container } = onLoss(PRICES, 3);
+
+        expect(container.querySelector('.model-parts-note')).toHaveTextContent(/^Loss 1\.647, part by part, 3 days so far$/);
+        expect(partsOfRow(container)).toEqual([['Size of the move', '0.261', '▲ 0.003 better']]);
+        expect(container.querySelector('.model-part-cell-only')).toHaveTextContent(ONLY);
+    });
+
+    it('prints a dash for it before its first scored day, as any row does, and still says what it predicts', () => {
+        const { container } = onLoss(PRICES, 0);
+
+        expect(container.querySelector('.model-parts-note')).toHaveTextContent(/^Loss –, part by part, no scored days yet$/);
+        expect(partCellsOf(container)).toEqual(['model-part-cell model-part-cell-only', 'model-part-cell']);
+        expect(container.querySelector('.model-part-cell-only')).toHaveTextContent(ONLY);
+        expect(partsOfRow(container)).toEqual([['Size of the move', '–', '']]);
+        expect(container.querySelector('.model-pill')).toHaveTextContent(/^New$/);
+        expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'Not scored in the last 60 days');
+    });
+
+    it('holds a bar for its one part while its track record is on its way', () => {
+        const { container } = onLoss(PRICES, 23, { rows: undefined });
+
+        expect(container.querySelector('.model-part-cell-only')).toHaveTextContent(ONLY);
+        expect(container.querySelectorAll('.model-part-cell-value > .graph-pending-bar')).toHaveLength(1);
+    });
+
+    it('says why it was taken down without naming the one hold it has', () => {
+        const down = (check) => sinceOf(onLoss(PRICES, 23, { model: pricesModelOf({ down: { since: '2027-01-14', reason: 'worse', hold: 1, ...check } }) }).container);
+
+        expect(down({ days: 1, in_a_row: 5 })).toEqual(['Taken down Jan 14', '5 of 6 attempts went live', 'Worse than the baseline 5 scored days in a row.']);
+        expect(down({ days: 5, in_a_row: 10 })[2]).toBe('Its 5-day average was worse than the baseline’s 10 days in a row.');
+    });
+});
+
+describe('the Stock moves models beside it (#361)', () => {
+    it('keep their three parts, with no sentence', () => {
+        const { container } = onLoss('tables-gnn', 23);
+
+        expect(partCellsOf(container)).toEqual(['model-part-cell', 'model-part-cell', 'model-part-cell']);
+        expect(partsOfRow(container)).toEqual([
+            ['Up or down', '0.696', '▼ 0.003 worse'],
+            ['Beats the average stock', '0.693', 'level'],
+            ['Size of the move', '0.262', '▲ 0.002 better'],
+        ]);
+        expect(container.querySelector('.model-parts-note')).toHaveTextContent(/^Loss 1\.651, part by part, last 20 days$/);
+        expect(sinceOf(container)).toEqual(['Live since Sat Jan 16, weekly retrain', '36 of 69 attempts went live']);
+    });
+
+    it('still name the hold of the check that took one down', () => {
+        const model = { ...pricesListingOf(23).models[0], down: { since: '2027-01-14', reason: 'worse', days: 1, in_a_row: 5, hold: 1 } };
+
+        expect(sinceOf(onLoss('tables-gnn', 23, { model: model }).container)[2]).toBe('Its 1-day hold did worse than the baseline 5 scored days in a row.');
+    });
+});
+
+describe('tables-minutes\' row on each of its holds (#361)', () => {
+    const { models: [model], tasks: [task] } = minutesListingOf();
+    const rows = minutesTrackOf();
+    const axis = recentDays({ 'tables-minutes': rows });
+    const on = (hold, props = {}) => draw({ model: model, task: task, rows: rows, axis: axis, hold: hold, ...props });
+
+    it.each([
+        ['5m', '1.385', [['Up or down', '0.692', '▲ 0.001 better'], ['Beats the average stock', '0.693', 'level']]],
+        ['15m', '1.388', [['Up or down', '0.694', 'level'], ['Beats the average stock', '0.693', 'level']]],
+        ['30m', '1.390', [['Up or down', '0.696', '▼ 0.001 worse'], ['Beats the average stock', '0.693', 'level']]],
+    ])('shows loss\'s two parts on %s, from the hold\'s own columns, filling the room as a stock model\'s three do', (hold, loss, parts) => {
+        const { container } = on(hold, { parts: true });
+        const note = container.querySelector('.model-parts-note');
+
+        expect(partsOfRow(container)).toEqual(parts);
+        expect(note).toHaveTextContent(new RegExp(`^Loss ${loss.replace('.', '\\.')}, part by part, 17 days so far$`));
+        expect(note).toHaveAccessibleDescription(noteOf('loss', task));
+        expect(container.querySelector('.model-part-cell-only')).toBeNull();
+        expect(container.querySelector('.model-row')).not.toHaveClass('model-row-centered');
+        expect(container.querySelector('.model-part-cells')).not.toHaveClass('model-part-cells-centered');
+    });
+
+    it.each([
+        ['5m', 'Loss', '1.385'],
+        ['15m', 'Loss, 15-minute hold', '1.388'],
+        ['30m', 'Loss, 30-minute hold', '1.390'],
+    ])('prints its score and its days on %s, naming the hold unless it is the 5-minute one', (hold, named, value) => {
+        const { container } = on(hold);
+
+        expect(nameOf(container)).toHaveTextContent(new RegExp(`^${named}:$`));
+        expect(container.querySelector('.model-score-value')).toHaveTextContent(value);
+        expect(daysOf(container)).toHaveTextContent(/^17 days so far$/);
+        expect(screen.getByRole('img', { name: new RegExp(`^tables-minutes's ${named}, 20-day average, `) })).toBeInTheDocument();
+    });
+
+    it.each([
+        ['5m', 'Loss', 'loss'],
+        ['15m', 'Loss, 15-minute hold', 'loss_15m'],
+        ['30m', 'Loss, 30-minute hold', 'loss_30m'],
+    ])('draws its trend line on %s, the day under the pointer on the same hold', (hold, named, column) => {
+        const { container } = on(hold);
+
+        pointAt(container.querySelector('.recharts-wrapper'), 128, 18);
+
+        const newest = rows[rows.length - 1];
+        const tip = container.querySelector('.model-trend-tip');
+
+        expect(tip.querySelector('.model-tip-title')).toHaveTextContent(shortDay(newest.day));
+        expect([...tip.querySelectorAll('.model-tip-row')].map((row) => row.textContent)).toEqual([
+            `${named}${formatScore(newest.average[column], 'loss')}`,
+            `Baseline${formatScore(newest.baseline_average[column], 'loss')}`,
+        ]);
     });
 });

@@ -33,10 +33,11 @@
  * one and not the others shows up here.
  *
  * The model container is the exception to both (#243). It maps what the model
- * pages share, the score they show for each task and a model page's hold (#279),
- * which the picks page and the ZIP page share too (#290, #350), and each of
- * /model's lists' holds (#300), and binds its creators properly, so what a page
- * hands onScore or onHold is the action's.
+ * pages share, the score they show for each task, or for tables-gnn-prices' own
+ * page (#361), and a model page's hold (#279), which the picks page and the ZIP
+ * page share too (#290, #350), and each of /model's lists' holds (#300), and
+ * binds its creators properly, so what a page hands onScore or onHold is the
+ * action's.
  */
 
 import React from 'react';
@@ -107,6 +108,9 @@ import page from '../../import/redux/reducer/page.jsx';
 import article from '../../import/redux/reducer/article.jsx';
 import hide from '../../import/redux/reducer/hide.jsx';
 import model from '../../import/redux/reducer/model.jsx';
+
+import { chosenScore, scoreKeeper } from '../../import/layout/model/scores.js';
+import { STOCK_TASK, pricesListingOf } from '../../test-support/model-fixtures.js';
 
 //
 // a store that keeps whatever state it is given and records what was dispatched
@@ -286,6 +290,41 @@ describe.each([
     });
 });
 
+describe('the model container\'s scores, for tables-gnn-prices\' own page (#361)', () => {
+    const { models } = pricesListingOf();
+    const named = (name) => models.find((each) => each.name === name);
+    const shown = (name) => chosenScore(mockSeen['model-page'].scores, STOCK_TASK, named(name));
+
+    it('keeps the score picked there under the model\'s name, so /model and its task\'s other pages stay on theirs', () => {
+        const store = realStore();
+
+        render(<Provider store={store}><ModelLayoutState /><ModelPageState /></Provider>);
+        act(() => mockSeen.model.onScore(STOCK_TASK.id, 'auc_up'));
+        act(() => mockSeen['model-page'].onScore(scoreKeeper(named('tables-gnn-prices')), 'move_pinball'));
+
+        expect(store.getState().model.scores).toEqual({ 'next-day-move': 'auc_up', 'tables-gnn-prices': 'move_pinball' });
+        expect(shown('tables-gnn-prices')).toBe('move_pinball');
+        expect(shown('tables-gnn')).toBe('auc_up');
+        expect(chosenScore(mockSeen.model.scores, STOCK_TASK)).toBe('auc_up');
+    });
+
+    it('opens it on the size of the move, or on Loss once that is picked for its task, until it has a pick of its own', () => {
+        render(<Provider store={realStore()}><ModelPageState /></Provider>);
+
+        expect(shown('tables-gnn-prices')).toBe('move_pinball');
+        expect(shown('tables-gnn')).toBe('loss');
+
+        act(() => mockSeen['model-page'].onScore(scoreKeeper(named('tables-gnn')), 'loss'));
+
+        expect(shown('tables-gnn-prices')).toBe('loss');
+
+        act(() => mockSeen['model-page'].onScore(scoreKeeper(named('tables-gnn-prices')), 'move_pinball'));
+
+        expect(shown('tables-gnn-prices')).toBe('move_pinball');
+        expect(shown('tables-gnn')).toBe('loss');
+    });
+});
+
 describe('the model container\'s holds, for /model\'s lists (#300)', () => {
     it('maps /model the scores and each list\'s hold, and the ways to pick them, and nothing else', () => {
         const { props } = propsOf(ModelLayoutState, { user: { name: 'jeff' } }, 'model');
@@ -377,6 +416,23 @@ describe('the model container\'s hold, for an options model\'s picks page (#290)
     it('hands it 1 day while the store keeps a home-values model\'s month hold, which an options model has none of (#350)', () => {
         expect(propsOf(ModelPicksState, { model: { scores: {}, hold: '3m' } }, 'picks-page').props.hold).toBe(1);
         expect(propsOf(ModelPicksState, { model: { scores: {}, hold: '12m' } }, 'picks-page').props.hold).toBe(1);
+    });
+
+    it.each(['5m', '15m', '30m'])('hands it 1 day while the store keeps tables-minutes\' %s hold, which an options model has none of (#361)', (hold) => {
+        expect(propsOf(ModelPicksState, { model: { scores: {}, hold: hold } }, 'picks-page').props.hold).toBe(1);
+    });
+
+    it('and a minute hold picked on a model\'s page is that page\'s, beside the picks page\'s 1 day, until one is picked here (#361)', () => {
+        render(<Provider store={realStore()}><ModelPageState /><ModelPicksState /></Provider>);
+        act(() => mockSeen['model-page'].onHold('15m'));
+
+        expect(mockSeen['model-page'].hold).toBe('15m');
+        expect(mockSeen['picks-page'].hold).toBe(1);
+
+        act(() => mockSeen['picks-page'].onHold(5));
+
+        expect(mockSeen['model-page'].hold).toBe(5);
+        expect(mockSeen['picks-page'].hold).toBe(5);
     });
 });
 

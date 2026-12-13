@@ -5,10 +5,14 @@
  * stock model's too, or Combined (#300) -- and the hold each of /model's lists
  * shows, by task, kept apart from it.
  *
+ * A score is kept by its task, or by the model's name where its page has a pick
+ * of its own, as tables-gnn-prices' does (#361): an action's `task` is either
+ * one -- see scores.js's scoreKeeper.
+ *
  * A score the pages do not know is not taken, so the store never holds one no
- * picker has a button for; neither is a hold that is none of the seven -- 1, 5
- * and 20 days, Combined, and 1, 3 and 12 months (#350) -- nor a score or a
- * list's hold for no task.
+ * picker has a button for; neither is a hold that is none of theirs -- 1, 5 and
+ * 20 days, Combined, 1, 3 and 12 months (#350), and 5, 15 and 30 minutes (#361)
+ * -- nor a score or a list's hold for no task.
  *
  */
 

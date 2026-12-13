@@ -12,6 +12,10 @@
  *       test of the worker and a test of a page see the same numbers. The rates
  *       models' nights are trading days, Thanksgiving left out, and
  *       tables-housing's reports go by month, each written as its first day.
+ *
+ * Note: what the pages get of tables-minutes and tables-gnn-prices (#361) is the
+ *       real worker's reading of reports with the columns the api's have, so a
+ *       test of a page sees what the page will.
  */
 
 export const TASKS = [
@@ -1762,12 +1766,21 @@ const MINUTES_TASK = {
 
 //
 // tables-minutes' stock scores on a day, made up (#350): the model's beside a
-// loss of `loss`, or the baseline's
+// loss of `loss`, or the baseline's. Its reports give the two scores its loss
+// adds up too -- see minutesPartsAt -- and its listing doesn't
 //
 function minutesScoresAt(loss, baseline = false) {
     return baseline
         ? { loss: loss, auc_up: 0.5, auc_beats: 0.5, acc_up: 0.527, top10_gain: -0.0015, top10_wins: 2.5 }
         : { loss: loss, auc_up: 0.515, auc_beats: 0.501, acc_up: 0.522, top10_gain: -0.0021, top10_wins: 2.2 };
+}
+
+//
+// the two scores a loss of tables-minutes' adds up (#361): whether each stock
+// went up, and a coin flip's on whether it beat the average stock
+//
+function minutesPartsAt(loss) {
+    return { up_log_loss: fixed(loss - 0.6931), beats_log_loss: 0.6931 };
 }
 
 //
@@ -1806,8 +1819,11 @@ function minutesTrackCells() {
         });
 
         ['', '_15m', '_30m'].forEach((end, longer) => {
-            write('', end, minutesScoresAt(fixed(1.384 + (at % 3) * 0.001 + longer * 0.002)));
-            write('baseline_', end, minutesScoresAt(fixed(1.386 + longer * 0.001), true));
+            const loss = fixed(1.384 + (at % 3) * 0.001 + longer * 0.002);
+            const baseline = fixed(1.386 + longer * 0.001);
+
+            write('', end, { ...minutesScoresAt(loss), ...minutesPartsAt(loss) });
+            write('baseline_', end, { ...minutesScoresAt(baseline, true), ...minutesPartsAt(baseline) });
         });
 
         return cells;
@@ -1819,8 +1835,8 @@ function minutesTrackCells() {
  * real worker's reading of the api's json, with the task of 5-minute moves,
  * scored on the stock scores. Made up: 17 scored days, so New, and a loss of
  * 1.3854 against the baseline's 1.3861. The api gives its holds as `5m`,
- * `15m` and `30m`, minutes, which the worker reads as none, as the pages have
- * no hold of minutes.
+ * `15m` and `30m`, minutes (#361): 17 days on each, at 1.3854, 1.3876 and 1.3904
+ * against the baseline's 1.3861, 1.3863 and 1.3872.
  */
 export function minutesListingOf() {
     const read = workerAnswer({ kind: 'list', report: { format_version: 12, average_days: 20, tasks: [MINUTES_TASK], models: [minutesEntry()] } });
@@ -1831,15 +1847,422 @@ export function minutesListingOf() {
 /**
  * tables-minutes' track record (#350), as the page gets it: the real worker's
  * reading of the api's csv, over 20 days. A row for each of its 17 scored
- * trading days, Thu Nov 12 to Mon Dec 7, with its stock scores and the
- * baseline's on its 5-minute hold, its own columns, and again on its 15 and
- * 30-minute holds, ending `_15m` and `_30m`, which the worker reads no score
- * from.
+ * trading days, Thu Nov 12 to Mon Dec 7, with its stock scores, the two its loss
+ * adds up and the baseline's on its 5-minute hold, its own columns, and again on
+ * its 15 and 30-minute holds, ending `_15m` and `_30m` (#361). Its loss is 1.384,
+ * 1.385 and 1.386 by turns, and 0.002 and 0.004 more on the longer holds; the
+ * baseline's 1.386, 1.387 and 1.388.
  */
 export function minutesTrackOf() {
     const cells = minutesTrackCells();
 
     return workerAnswer({ kind: 'track-record', report: csvOf(Object.keys(cells[0]), cells), name: 'tables-minutes', average_days: 20 }).rows;
+}
+
+/**
+ * tables-minutes' history (#361), as the page gets it: the real worker's reading
+ * of the api's csv. `count` nights up to Mon Dec 7, each tested on its 5-minute
+ * hold, the plain columns: the first went live, and every other one after it.
+ */
+export function minutesHistoryOf(count = 5) {
+    const rows = tradingDays(count, '2026-12-07').map((day, at) => {
+        const cells = {
+            day: day,
+            kind: at === 0 || new Date(`${day}T12:00:00Z`).getUTCDay() === 5 ? 'weekly' : 'nightly',
+            went_live: String(at % 2 === 0),
+            reason: at % 2 === 0 ? 'ahead_of_baseline' : 'behind_baseline',
+            attempt: attemptName(day, 'tables-minutes'),
+            held_out_days: tradingDays(4, day).slice(0, 3).join(' '),
+            training_days: String(20 + at),
+            started: `${dayAfter(day)}T09:12:44+00:00`,
+            training_seconds: '307.8',
+            total_seconds: '331.1',
+        };
+
+        [['attempt_', 1.3852 + (at % 2) * 0.0011], ['live_', at ? 1.3856 : null], ['baseline_', 1.3859]].forEach(([set, value]) => {
+            const loss = value === null ? null : fixed(value);
+            const scores = { ...minutesScoresAt(loss, set === 'baseline_'), ...minutesPartsAt(loss) };
+
+            Object.keys(scores).forEach((score) => {
+                cells[set + score] = loss === null ? '' : textIn(scores[score]);
+            });
+        });
+
+        return cells;
+    });
+
+    return workerAnswer({ kind: 'history', report: csvOf(Object.keys(rows[0]), rows), name: 'tables-minutes' }).rows;
+}
+
+//
+// tables-gnn-prices (#361), the one model in scores.js's PREDICTS_ONLY: how big
+// each stock's move will be on the next trading day, and nothing else. Its
+// reports have the columns of every Stock moves model, the holds it will never
+// have among them, empty
+//
+const PRICES = 'tables-gnn-prices';
+
+//
+// the weekdays the market was closed from Dec 5, 2024, the first day its first
+// version trained on, to Jan 15, 2027: Jan 9, 2025, a day of mourning, is the one
+// no calendar of holidays has
+//
+const MARKET_CLOSED = [
+    '2024-12-25', '2025-01-01', '2025-01-09', '2025-01-20', '2025-02-17', '2025-04-18', '2025-05-26',
+    '2025-06-19', '2025-07-04', '2025-09-01', '2025-11-27', '2025-12-25', '2026-01-01', '2026-01-19',
+    '2026-02-16', '2026-04-03', '2026-05-25', '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26',
+    '2026-12-25', '2027-01-01',
+];
+
+//
+// every trading day from `first` to `last`, oldest first
+//
+function marketDays(first, last) {
+    const days = [];
+    const at = new Date(`${first}T12:00:00Z`);
+
+    while (at.toISOString().slice(0, 10) <= last) {
+        const day = at.toISOString().slice(0, 10);
+
+        if (at.getUTCDay() !== 0 && at.getUTCDay() !== 6 && !MARKET_CLOSED.includes(day)) {
+            days.push(day);
+        }
+
+        at.setUTCDate(at.getUTCDate() + 1);
+    }
+
+    return days;
+}
+
+//
+// its six weekly attempts: the last trading day of each week, the size of the
+// move of its new version, the version in charge and the baseline on the 3 test
+// days, loss's other two parts together, the same for all three, how long it
+// took in seconds, and when its run started, in UTC. The first is the real one of
+// Sat Dec 12, 2026, and the rest are made up
+//
+const PRICES_WEEKS = [
+    { day: '2026-12-11', attempt: 0.2599, live: null, baseline: 0.2637, rest: 1.4021, training: 1.6, total: 2.1, clock: '23:16:47' },
+    { day: '2026-12-18', attempt: 0.2643, live: 0.2643, baseline: 0.2673, rest: 1.3958, training: 1.5, total: 2, clock: '09:21:08' },
+    { day: '2026-12-24', attempt: 0.2712, live: 0.2712, baseline: 0.2702, rest: 1.4066, training: 1.7, total: 2.2, clock: '09:21:08' },
+    { day: '2026-12-31', attempt: 0.2652, live: 0.2662, baseline: 0.2692, rest: 1.3902, training: 1.6, total: 2.1, clock: '09:21:08' },
+    { day: '2027-01-08', attempt: 0.2588, live: 0.2588, baseline: 0.2618, rest: 1.3984, training: 1.4, total: 1.9, clock: '09:21:08' },
+    { day: '2027-01-15', attempt: 0.2613, live: 0.2613, baseline: 0.2643, rest: 1.3944, training: 1.6, total: 2.1, clock: '09:21:08' },
+];
+
+//
+// a weekly attempt's days, counted back from the last trading day of its week,
+// whose own result isn't in yet: 3 test days, a day left out, 100 validation
+// days, another left out, and the 400 it trained on
+//
+function pricesDays(day) {
+    const days = marketDays('2024-12-05', day);
+    const before = (from, count) => days.slice(days.length - from - count, days.length - from);
+
+    return {
+        pending_days: before(0, 1),
+        held_out_days: before(1, 3),
+        stopping_days: before(5, 100),
+        studied_days: before(106, 400),
+        unpicked_days: before(105, 1).concat(before(4, 1)),
+    };
+}
+
+/**
+ * tables-gnn-prices' history (#361), as the page gets it: the real worker's
+ * reading of the api's csv. `weeks` weekly attempts from Sat Dec 12, 2026, up to
+ * 6, each built from scratch and tested on the 3 newest days whose results were
+ * in. Every one but the third, Fri Dec 25's, beat the baseline and took over.
+ *
+ * The first is the real attempt: trained on 400 days, Dec 5, 2024 to Jul 14,
+ * 2026, validated on 100, Jul 16 to Dec 4, and tested on Dec 8, 9 and 10, with
+ * Dec 11's result not in yet, and Jul 15 and Dec 7 left out. On the size of the
+ * move it scored 0.2599 against the baseline's 0.2637, and it had no version in
+ * charge to beat. Each attempt's other two parts of loss are the baseline's, so
+ * its loss beats the baseline's by as much as its size of the move does.
+ */
+export function pricesHistoryOf(weeks = 6) {
+    const rows = PRICES_WEEKS.slice(0, weeks).map((week) => {
+        const days = pricesDays(week.day);
+        const went = week.attempt < week.baseline;
+        const cells = {
+            day: week.day,
+            kind: 'weekly',
+            went_live: String(went),
+            reason: went ? 'ahead_of_baseline' : 'behind_baseline',
+            attempt: attemptName(week.day, PRICES),
+            held_out_days: days.held_out_days.join(' '),
+            training_days: '500',
+            studied_days: days.studied_days.join(' '),
+            stopping_days: days.stopping_days.join(' '),
+            unpicked_days: days.unpicked_days.join(' '),
+            skipped_days: '',
+            pending_days: days.pending_days.join(' '),
+            trained_again_days: '',
+            started: `${dayAfter(week.day)}T${week.clock}+00:00`,
+            training_seconds: String(week.training),
+            total_seconds: String(week.total),
+            trained_again: 'false',
+            trained_again_seconds: '',
+        };
+
+        [['attempt_', week.attempt], ['live_', week.live], ['baseline_', week.baseline]].forEach(([set, move]) => {
+            const scores = {
+                loss: fixed(move + week.rest),
+                auc_up: 0.5,
+                auc_beats: 0.5,
+                acc_up: 0.518,
+                top10_gain: null,
+                top10_wins: null,
+                up_log_loss: fixed(week.rest - 0.6931),
+                beats_log_loss: 0.6931,
+                move_pinball: move,
+            };
+
+            Object.keys(scores).forEach((score) => {
+                cells[set + score] = move === null ? '' : textIn(scores[score]);
+            });
+        });
+
+        return cells;
+    });
+
+    return workerAnswer({ kind: 'history', report: csvOf(Object.keys(rows[0]), rows), name: PRICES }).rows;
+}
+
+//
+// the days the Stock moves models beside it were scored on, and those it was:
+// its first version's first day was Fri Dec 11, 2026
+//
+const MOVES_DAYS = marketDays('2026-10-12', '2027-01-14');
+const PRICES_DAYS = MOVES_DAYS.filter((day) => day >= '2026-12-11');
+
+//
+// the baseline's three parts of loss on a day, made up, each day's a little
+// different, and each Stock moves model's beside them: tables-gnn-prices' size of
+// the move is the lowest of the four by 0.002 on four days in five, and 0.002
+// above tables-gnn's on the fifth, and its other two parts are the baseline's
+//
+function movesPartsAt(name, day) {
+    const at = MOVES_DAYS.indexOf(day);
+    const up = fixed(0.69 + (at % 4) * 0.002);
+    const move = fixed(0.262 + (at % 3) * 0.002);
+    const gnn = fixed(move - 0.002);
+
+    return {
+        baseline: { up_log_loss: up, beats_log_loss: 0.6931, move_pinball: move },
+        'tables-gnn': { up_log_loss: fixed(up + 0.003), beats_log_loss: 0.6933, move_pinball: gnn },
+        'pt-gnn': { up_log_loss: fixed(up + 0.002), beats_log_loss: 0.6934, move_pinball: fixed(move - 0.001) },
+        'tables-gnn-rates': { up_log_loss: fixed(up + 0.0035), beats_log_loss: 0.6932, move_pinball: fixed(gnn + 0.0002) },
+        [PRICES]: { up_log_loss: up, beats_log_loss: 0.6931, move_pinball: fixed(at % 5 === 4 ? gnn + 0.002 : gnn - 0.002) },
+    }[name];
+}
+
+//
+// a Stock moves model's scores on a day, or the baseline's, as its track record's
+// columns: the plain ones, the same again for the 1-day hold, and for the 5 and
+// 20-day holds and Combined where `held` says their results are in. Never in for
+// tables-gnn-prices, whose columns of them are there and empty
+//
+function movesCells(name, day, set, held) {
+    const parts = movesPartsAt(name, day);
+    const baseline = name === 'baseline';
+    const cells = {};
+    const scoresFrom = (longer) => {
+        const size = fixed(parts.move_pinball + longer);
+
+        return {
+            loss: fixed(parts.up_log_loss + parts.beats_log_loss + size),
+            auc_up: baseline || name === PRICES ? 0.5 : 0.52,
+            auc_beats: baseline || name === PRICES ? 0.5 : 0.51,
+            acc_up: baseline || name === PRICES ? 0.518 : 0.525,
+            up_log_loss: parts.up_log_loss,
+            beats_log_loss: parts.beats_log_loss,
+            move_pinball: size,
+            top10_gain: name === PRICES ? null : 0.0012,
+            top10_wins: name === PRICES ? null : 5.4,
+        };
+    };
+    const write = (end, scores, isIn) => Object.keys(scores)
+        .filter((score) => end !== '_combined' || !score.startsWith('top10'))
+        .forEach((score) => {
+            cells[`${set}${score}${end}`] = isIn ? textIn(scores[score]) : '';
+        });
+
+    write('', scoresFrom(0), true);
+    write('_1d', scoresFrom(0), true);
+    write('_5d', scoresFrom(0.04), held.five);
+    write('_20d', scoresFrom(0.07), held.twenty);
+    write('_combined', scoresFrom(0.0367), held.twenty);
+
+    return cells;
+}
+
+//
+// a Stock moves model's track record over `days`, the real worker's reading of a
+// csv with the api's columns, its header there with no day scored yet. The 5-day
+// hold's results are in for all but the newest 5 days, and the 20-day hold's for
+// all but the newest 20
+//
+function movesRecord(name, days) {
+    const rows = (days.length ? days : [PRICES_DAYS[0]]).map((day, at) => {
+        const held = { five: name !== PRICES && at < days.length - 5, twenty: name !== PRICES && at < days.length - 20 };
+
+        return {
+            day: day,
+            version: attemptName(day, name),
+            down_days: '',
+            down_in_a_row: '',
+            down_hold: '',
+            ...movesCells(name, day, '', held),
+            ...movesCells('baseline', day, 'baseline_', held),
+        };
+    });
+    const header = Object.keys(rows[0]);
+
+    return workerAnswer({ kind: 'track-record', report: csvOf(header, days.length ? rows : []), name: name, average_days: 20 }).rows;
+}
+
+/**
+ * the track records of the four Stock moves models (#361), by name, as a page
+ * gets them, once tables-gnn-prices has `count` scored days, up to 23: from Fri
+ * Dec 11, 2026, each day's result in on the next trading day. The other three
+ * were scored from Mon Oct 12 to the same last day, so on every day it was -- or,
+ * with none of its own yet, to Thu Dec 10.
+ *
+ * tables-gnn-prices' size of the move beats the baseline's on four days in five
+ * and is level with it on the fifth, and beats tables-gnn's on the same four, by
+ * 0.002, missing it by as much on the fifth. It is the best of the four on that
+ * and on loss, over its own days. Its other two parts of loss are the baseline's.
+ * It has no score on the 5 and 20-day holds or Combined, though its record has
+ * their columns, and none of its task's top 10's.
+ */
+export function pricesRecordsOf(count = 23) {
+    const mine = PRICES_DAYS.slice(0, count);
+    const last = mine.length ? mine[mine.length - 1] : '2026-12-10';
+    const theirs = MOVES_DAYS.filter((day) => day <= last);
+
+    return {
+        'tables-gnn': movesRecord('tables-gnn', theirs),
+        'pt-gnn': movesRecord('pt-gnn', theirs),
+        'tables-gnn-rates': movesRecord('tables-gnn-rates', theirs),
+        [PRICES]: movesRecord(PRICES, mine),
+    };
+}
+
+//
+// how many of its weekly attempts tables-gnn-prices has made by the time `count`
+// days are scored: those of the weeks ended by the trading day after the last
+//
+function pricesWeeks(count) {
+    const next = count < PRICES_DAYS.length ? PRICES_DAYS[count] : '2027-01-15';
+
+    return Math.max(1, PRICES_WEEKS.filter((week) => week.day <= next).length);
+}
+
+//
+// a model's scores on each hold as the api's listing gives them: each hold's
+// scored days, and its task's scores and the baseline's, its newest day's
+// averages. A hold with no scored day has neither
+//
+function apiHolds(rows) {
+    const holds = {};
+
+    ['1d', '5d', '20d', 'combined'].forEach((key) => {
+        const scored = rows.filter((row) => row.score[`loss_${key}`] !== null);
+        const set = (field) => {
+            const scores = {};
+
+            STOCK_SCORES.forEach((name) => {
+                const value = rows[rows.length - 1][field][`${name}_${key}`];
+
+                scores[name] = value === undefined ? null : value;
+            });
+
+            return scores;
+        };
+
+        holds[key] = {
+            days: scored.length,
+            score: scored.length ? set('average') : null,
+            baseline: scored.length ? set('baseline_average') : null,
+        };
+    });
+
+    return holds;
+}
+
+/**
+ * a format 12 listing of the four Stock moves models (#361), as a page gets it:
+ * the real worker's reading of the api's json, their scores those of
+ * pricesRecordsOf's same `count`. tables-gnn-prices has `count` scored days, 23
+ * by default, so Live, on its 1-day hold; the listing gives it the 5-day and
+ * 20-day holds and Combined too, as the api does, each with no scored days, which
+ * it will never have. Its checks are all on the 1-day hold, each 'not yet' until
+ * it has the days it needs.
+ *
+ * Its attempts are pricesHistoryOf's by then: 5 of 6 went live, the newest Sat
+ * Jan 16, 2027's -- or with 3 days or none, 1 of 1, its first version, of Sat Dec
+ * 12, 2026.
+ */
+export function pricesListingOf(count = 23) {
+    const records = pricesRecordsOf(count);
+    const weeks = pricesHistoryOf(pricesWeeks(count));
+    const went = weeks.filter((week) => week.went_live);
+    const live = went[went.length - 1];
+    const entry = (name, description, more = {}) => {
+        const holds = apiHolds(records[name]);
+
+        return {
+            name: name,
+            task: STOCK_TASK.id,
+            description: description,
+            started: records[name].length ? records[name][0].day : '2026-12-11',
+            retired: null,
+            scored_days: records[name].length,
+            live: { since: '2027-01-15', kind: 'weekly', days: { training: 42, stopping: 3, first: '2026-10-05', last: '2027-01-06' }, fine_tune: null },
+            attempts: { total: 69, went_live: 36 },
+            score: holds['1d'].score,
+            baseline: holds['1d'].baseline,
+            holds: holds,
+            down: null,
+            behind: [1, 5, 20].flatMap((hold) => [1, 5, 20].map((days) => ({ hold: hold, days: days, in_a_row: hold === 20 ? null : 0, limit: days === 5 ? 10 : 5 }))),
+            ...more,
+        };
+    };
+    const read = workerAnswer({
+        kind: 'list',
+        report: {
+            format_version: 12,
+            average_days: 20,
+            tasks: [STOCK_TASK],
+            models: [
+                entry('tables-gnn', 'Graph neural network trained on the daily tables'),
+                entry('pt-gnn', 'Graph neural network trained on each day’s whole graph'),
+                entry('tables-gnn-rates', 'Graph neural network trained on the daily tables, with the prime rate and mortgage rates'),
+                entry(PRICES, 'tables-gnn’s size of the move, averaged with one worked out from each stock’s daily prices', {
+                    live: {
+                        since: live.day,
+                        kind: went.length > 1 ? 'weekly' : 'first',
+                        days: { training: 400, stopping: 100, first: live.studied_days[0], last: live.stopping_days[99] },
+                        fine_tune: null,
+                    },
+                    attempts: { total: weeks.length, went_live: went.length },
+                    behind: [1, 5, 20].map((days) => ({ hold: 1, days: days, in_a_row: count >= days ? 0 : null, limit: days === 5 ? 10 : 5 })),
+                }),
+            ],
+        },
+    });
+
+    return { tasks: read.tasks, models: read.models, average_days: read.average_days };
+}
+
+/**
+ * tables-gnn-prices as pricesListingOf's listing holds it (#361), with `count`
+ * scored days.
+ */
+export function pricesModelOf(overrides = {}, count = 23) {
+    return { ...pricesListingOf(count).models.find((model) => model.name === PRICES), ...overrides };
 }
 
 //

@@ -5,7 +5,8 @@
  * status, its bell (#255), the marks a legend and a panel share, the panel under a
  * chart that holds a day's numbers (#251), and the table every chart can be read
  * as instead. From #350 the hold picker offers a home-values model's 1, 3 and 12
- * months too, and its gaps print to 4 places.
+ * months too, and its gaps print to 4 places. From #361 the hold picker offers
+ * the 5, 15 and 30 minutes of 5-minute moves.
  *
  * Note: a series' color is only ever a mark's -- a line, a dot, a bar or a swatch
  *       -- and the words beside it are the page's own text. A name written in its
@@ -20,16 +21,14 @@ import NotificationsIcon from '@mui/icons-material/Notifications';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import {
     BASELINE_DASH,
-    COMBINED,
     DEFAULT_SCORE,
     HOLDS,
-    MONTH_HOLDS,
+    NAMED_HOLDS,
     SCORES,
     SCORING_OPACITY,
     betterBy,
     formatGap,
     formatScore,
-    isMonthHold,
     scoreOf,
     standing,
     statusOf,
@@ -96,10 +95,11 @@ Choices.propTypes = {
 
 /**
  * a task's scores, `offered` -- see scores.js's scoresFor (#279) -- the four
- * stock scores unless it says otherwise. Every chart on the page, and the
- * list's figures, follow the one picked. Those `disabled` are offered and
- * cannot be picked: the top 10's on Combined, which has none (#300) -- see
- * scores.js's heldOut.
+ * stock scores unless it says otherwise, or the two that tables-gnn-prices' page
+ * offers (#361) -- see scoresBy -- in the order it is handed them. Every chart on
+ * the page, and the list's figures, follow the one picked. Those `disabled` are
+ * offered and cannot be picked: the top 10's on Combined, which has none (#300)
+ * -- see scores.js's heldOut.
  */
 export function ScorePicker({ score, onScore, offered = SCORES.map((each) => each.key), disabled = [] }) {
     return (
@@ -122,19 +122,21 @@ ScorePicker.propTypes = {
 };
 
 //
-// a hold as a picker is handed it and hands it up: its number of days,
-// COMBINED, or a home-values model's month hold by its key, '3m' (#350)
+// a hold as a picker is handed it and hands it up: its number of days, or the
+// name it is kept by, Combined's, a home-values model's '3m' (#350) or 5-minute
+// moves' '15m' (#361) -- see scores.js's NAMED_HOLDS
 //
-const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED].concat(MONTH_HOLDS.map((each) => each.days)))]);
+const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)]);
 
 /**
  * how long a model's picks are held, beside the score picker (#279): the holds
  * it has, `holds` -- see scores.js's holdsOf and listedHolds -- an options
- * model's three, and from format 5 a stock model's and Combined (#300), or a
- * home-values model's 1, 3 and 12 months (#350). It hands a hold up as its
- * number of days, as COMBINED, or as a month hold's key, '3m'. Those `disabled`
- * have no result yet, and are offered grayed out until one comes in (#300) --
- * see scores.js's emptyHolds. With a `note`, its name has the info icon after it
+ * model's three, and from format 5 a stock model's and Combined (#300), a
+ * home-values model's 1, 3 and 12 months (#350), or the 5, 15 and 30 minutes of
+ * 5-minute moves (#361). It hands a hold up as its number of days, or as it is
+ * where it is kept by a name: 'combined', '3m' or '15m'. Those `disabled` have no
+ * result yet, and are offered grayed out until one comes in (#300) -- see
+ * scores.js's emptyHolds. With a `note`, its name has the info icon after it
  * (#311) -- see scores.js's holdNote.
  */
 export function HoldPicker({ hold, onHold, holds = HOLDS, disabled = [], note = null }) {
@@ -144,7 +146,7 @@ export function HoldPicker({ hold, onHold, holds = HOLDS, disabled = [], note = 
             name='Hold'
             choices={holds.map((each) => ({ key: String(each.days), label: each.label }))}
             chosen={String(hold)}
-            onChoose={(key) => onHold(key === COMBINED || isMonthHold(key) ? key : Number(key))}
+            onChoose={(key) => onHold(NAMED_HOLDS.includes(key) ? key : Number(key))}
             disabled={disabled.map(String)}
             note={note}
         />
