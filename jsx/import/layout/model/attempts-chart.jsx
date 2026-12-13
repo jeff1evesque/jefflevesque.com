@@ -1126,7 +1126,9 @@ function AttemptsChart({ rows, score, held = false, weekly = false }) {
     // the card folded down to its title by the reader, kept between visits on
     // every model's page -- see useFolds. Its title alone folds it, all three
     // charts at once, as each section of the page folds (#300): the charts in it
-    // folding on their own put a fold in a fold
+    // folding on their own put a fold in a fold. The days a night used, the
+    // tallest part of its panel, are the one part that does (#363) -- see
+    // night-panel.jsx's DaysUsed
     //
     const [folds, toggle] = useFolds('model-page');
 
