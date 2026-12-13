@@ -32,7 +32,8 @@
  * Note: the days are every day any of them was scored on. A day one of them was
  *       not running is a gap in its line, and the tooltip says why: it had not
  *       started, it had retired, or it has no score for the day -- or, for its
- *       newest days alone, that its result on its hold is not in yet (#363).
+ *       newest days alone, that its result on its hold is not in yet (#363), as
+ *       an option's is a trading day after a stock's.
  */
 
 import React, { useContext } from 'react';
@@ -51,6 +52,7 @@ import { Legend, Mark, NoBox, Numbers, Readout, ScorePicker, axisNote, axisStyle
 import {
     BASELINE_DASH,
     COMPARE_COLORS,
+    DEFAULT_HOLD,
     NAMED_HOLDS,
     alignDays,
     averageDays,
@@ -65,6 +67,7 @@ import {
     isMinuteHold,
     longDay,
     namedHold,
+    resultDays,
     resultName,
     scoreIn,
     scoreOf,
@@ -206,6 +209,32 @@ function CompareChart({ picks, records, score, task, tasks = [task], onScore = n
     };
 
     const aligned = alignDays(held);
+
+    //
+    // the days a model has no row for while its result is still on its way
+    // (#363): an option's comes in a trading day after a stock's, and a 5-minute
+    // model's the same day -- see resultDays. They are the days after its newest
+    // row too late for its result to be in by `now`, the newest trading day any
+    // model compared has results in for, counted in the chart's days. A day it
+    // has no row for before them never will have one
+    //
+    const lagOf = (model) => {
+        const its = tasks.find((each) => each.id === model.task) || task;
+
+        return resultDays(its, holdsFor(its)[0].days);
+    };
+    const newest = {};
+    let now = -1;
+
+    picks.forEach(({ model }) => {
+        newest[model.name] = aligned.map((entry) => Boolean(entry[model.name])).lastIndexOf(true);
+
+        if (newest[model.name] >= 0) {
+            now = Math.max(now, newest[model.name] + lagOf(model));
+        }
+    });
+
+    const coming = (model, at) => newest[model.name] >= 0 && at > newest[model.name] && at + lagOf(model) > now;
     const data = aligned.map((entry) => {
         const point = { day: entry.day };
 
@@ -247,12 +276,15 @@ function CompareChart({ picks, records, score, task, tasks = [task], onScore = n
 
         const why = ({ model }) => {
             const { hold } = columns[model.name];
+            const notIn = `its ${resultName(hold || DEFAULT_HOLD)} is not in yet`;
 
-            if (daysWaiting(held[model.name], score, hold).includes(entry.day)) {
-                return `its ${resultName(hold)} is not in yet`;
+            if (entry[model.name]) {
+                return daysWaiting(held[model.name], score, hold).includes(entry.day) ? notIn : NO_SCORE;
             }
 
-            return entry[model.name] ? NO_SCORE : absence(model, entry.day);
+            const gone = absence(model, entry.day);
+
+            return gone === NO_SCORE && coming(model, aligned.indexOf(entry)) ? notIn : gone;
         };
 
         //
