@@ -1621,6 +1621,30 @@ describe('the lists\' holds, from format 5 on (#300)', () => {
         expect(buttons('Option picks', 'Score').some((button) => button.disabled)).toBe(false);
     });
 
+    it('compares a list\'s models on the hold it is on, and says how long its trades last on it (#363)', async () => {
+        at('/model?compare=tables-gnn,pt-options');
+        await allIn({ holds: { direction: 5, 'option-picks': 1 } });
+
+        const chart = within(screen.getByRole('region', { name: 'Comparison' }));
+
+        expect(chart.getByRole('list', { name: 'Legend' })).toHaveTextContent('tables-gnn, 5-day hold');
+        expect(chart.getByText(/These trades last different lengths: 5 trading days for Next-day direction, and 9:40 to 3:40 the next trading day for Option picks\./))
+            .toBeInTheDocument();
+    });
+
+    it('compares a list on Combined by its 1-day hold, as Combined has no top 10 to wait for (#363)', async () => {
+        at('/model?compare=tables-gnn,pt-options');
+        const { container } = await allIn({ holds: { direction: 'combined' } });
+        const chart = screen.getByRole('region', { name: 'Comparison' });
+
+        expect(pressedIn('Next-day direction', 'Hold')).toEqual(['Combined']);
+        expect(container.querySelectorAll('.model-compare .recharts-line-curve')).toHaveLength(4);
+        expect(within(chart).getByRole('list', { name: 'Legend' })).not.toHaveTextContent('combined');
+        expect(within(chart).getByText(/9:40 to 3:40 the same day for Next-day direction/)).toBeInTheDocument();
+        expect(container.querySelector('.model-compare .model-readout')).toHaveTextContent('tables-gnn');
+        expect(container.querySelector('.model-compare .model-readout')).not.toHaveTextContent('not in yet');
+    });
+
     it('grays out a hold no model of the list has a result on yet, in the buttons and a phone\'s menu', async () => {
         await held();
 
