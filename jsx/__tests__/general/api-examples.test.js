@@ -36,7 +36,7 @@ import { sourceNamespace } from '../../import/animation/encoding.js';
 import { loadArchiveListing, archiveFiles } from '../../import/general/archive-links.js';
 import { performanceUrl, datalakeUrl } from '../../import/general/api-url.js';
 import modelReport from '../../import/worker/model/report.js';
-import { LOSS_PARTS, SCORES, holdsOf, scoresFor, statusOf, tradesOptions } from '../../import/layout/model/scores.js';
+import { LOSS_PARTS, MINUTE_LOSS_PARTS, SCORES, holdsOf, scoresFor, statusOf, tradesOptions } from '../../import/layout/model/scores.js';
 
 const OPENAPI = path.join(__dirname, '..', '..', '..', 'documentation', 'api', 'openapi');
 
@@ -799,6 +799,32 @@ describe('model, as /model and /model/:model read it (#243)', () => {
             });
             expect(rows[1]).toMatchObject({ metro: '', state: 'ME' });
             expect(rows[2].metro).toBe('New York-Newark-Jersey City, NY-NJ-PA');
+        });
+    });
+
+    //
+    // the 5-minute model (#361), whose holds are minutes: each example read as
+    // the pages read it
+    //
+    describe('the 5-minute model, its holds in minutes (#361)', () => {
+        const HOLDS = ['5m', '15m', '30m'];
+
+        it('reads the listing: its scores on each of its three holds, its own the 5-minute hold\'s', () => {
+            const [minutes] = read('list', media.examples['list-minutes'].value).models;
+
+            expect(Object.keys(minutes.holds)).toEqual(HOLDS);
+            expect(minutes.holds['5m'].score).toEqual(minutes.score);
+            HOLDS.forEach((hold) => expect(Number.isFinite(minutes.holds[hold].score.loss)).toBe(true));
+        });
+
+        it('reads its track record: the same three holds, each one\'s two parts adding up to its loss', () => {
+            const rows = read('track-record', media.examples['minutes-track-record'].value, 'tables-minutes', 20).rows;
+
+            expect(rows).toHaveLength(3);
+            expect(holdsOf(rows).map((hold) => hold.days)).toEqual(HOLDS);
+            rows.forEach((row) => ['', '_15m', '_30m'].forEach((end) => {
+                expect(MINUTE_LOSS_PARTS.reduce((total, part) => total + row.score[`${part.key}${end}`], 0)).toBeCloseTo(row.score[`loss${end}`], 4);
+            }));
         });
     });
 });
