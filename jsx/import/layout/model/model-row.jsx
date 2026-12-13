@@ -66,7 +66,7 @@ import Tooltip from '@mui/material/Tooltip';
 import { isMobile } from 'react-device-detect';
 import { ThemeModeContext } from '../../general/theme-mode.jsx';
 import InfoNote from '../../general/info-note.jsx';
-import { AlarmBell, Mark, StatusPill, gapWords, partGap } from './parts.jsx';
+import { AlarmBell, Mark, StatusPill, TypePill, gapWords, partGap } from './parts.jsx';
 import { usePhone } from '../../general/phone.js';
 import { PendingBar } from '../graph/pending.jsx';
 import {
@@ -759,7 +759,7 @@ MonthScore.propTypes = {
     hold: HOLD,
 };
 
-function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = false, task = undefined, parts = false, hold = null }) {
+function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = false, task = undefined, parts = false, hold = null, type = null }) {
     const status = statusOf(model);
     const since = sinceOf(model, status);
     const on = scoresAt(model, hold, rows);
@@ -832,7 +832,8 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     // #300's row: the name and its status over the description,
     // the score -- or loss's parts -- the trend line, and when the live version
     // went live. The box that ticks it for the comparison comes first, and its
-    // bell after its status, as #300 draws neither
+    // bell after its status, as #300 draws neither -- and from format 13 its
+    // type's badge between the two (#368)
     //
     return (
         <div className={`model-row${status === 'retired' ? ' model-row-retired' : ''}${centered ? ' model-row-centered' : ''}`} role='listitem'>
@@ -846,6 +847,7 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
                 <div className='model-name-line'>
                     <Link className='model-name' to={address}>{model.name}</Link>
                     <StatusPill model={model} />
+                    <TypePill name={type} />
                     <AlarmBell model={model} held={held} />
                 </div>
                 {model.description ? <p className='model-description'>{model.description}</p> : null}
@@ -952,6 +954,11 @@ ModelRow.propTypes = {
     // home-values model's newest month and its simple guesses' lines (#350)
     //
     hold: HOLD,
+    //
+    // what type of model it is, in the filters' words, for its badge (#368) --
+    // see scores.js's modelTypeName -- or null for none
+    //
+    type: PropTypes.string,
 };
 
 export default ModelRow;

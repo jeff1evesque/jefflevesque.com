@@ -237,6 +237,20 @@ StatusPill.propTypes = {
 };
 
 /**
+ * a model's type, in a badge after its status (#368), in the words of the
+ * filters' row for it -- scores.js's modelTypeName -- drawn as the status's pill
+ * is, with no dot. None for no name: a model with no type, or one the listing
+ * doesn't name, and every model before format 13.
+ */
+export function TypePill({ name }) {
+    return name ? <span className='model-pill model-pill-type'>{name}</span> : null;
+}
+
+TypePill.propTypes = {
+    name: PropTypes.string,
+};
+
+/**
  * the names of the models whose alarms the reader holds (#255), from their
  * subscriptions as listSubscriptions answers them: none for null, which is a
  * reader signed out. A stream's subscription names no model, and is passed over.

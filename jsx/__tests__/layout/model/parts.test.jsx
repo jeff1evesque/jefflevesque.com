@@ -29,6 +29,7 @@ import {
     ScorePicker,
     StatusPill,
     TipBox,
+    TypePill,
     axisNote,
     axisStyle,
     gapWords,
@@ -536,6 +537,31 @@ describe('StatusPill', () => {
         render(<StatusPill model={model} />);
 
         expect(screen.getByText(said)).toHaveClass('model-pill', kind);
+    });
+});
+
+describe('TypePill (#368)', () => {
+    it.each(['GNN', 'RNN', 'Linear regression', 'Formula'])('says a model\'s type, %s, in a pill with no dot', (name) => {
+        const { container } = render(<TypePill name={name} />);
+        const pill = container.firstChild;
+
+        expect(container.children).toHaveLength(1);
+        expect(pill.tagName).toBe('SPAN');
+        expect(pill.className).toBe('model-pill model-pill-type');
+        expect(pill.textContent).toBe(name);
+        expect(pill.querySelector('.model-pill-dot')).toBeNull();
+    });
+
+    it.each([null, undefined, ''])('draws nothing for no name: %p', (name) => {
+        const { container } = render(<TypePill name={name} />);
+
+        expect(container.innerHTML).toBe('');
+    });
+
+    it('draws nothing with no name given', () => {
+        const { container } = render(<TypePill />);
+
+        expect(container.innerHTML).toBe('');
     });
 });
 

@@ -110,6 +110,7 @@ import {
     inMonths,
     inPairs,
     isFormula,
+    modelTypeName,
     isHold,
     isMinuteHold,
     isMonthHold,
@@ -170,6 +171,8 @@ import {
     tradingDaysAfter,
     trainedDays,
     trainedOn,
+    typeName,
+    typesOf,
     twoPasses,
     newYorkToday,
     weekDay,
@@ -3210,6 +3213,52 @@ describe('the formula and the two models that learn (#365)', () => {
         expect(isWeekly(pairsOf('tables-pairs'))).toBe(false);
         expect(isWeekly(PRICES)).toBe(true);
         WHOLE.concat([heldModelOf(), null]).forEach((model) => expect(isWeekly(model)).toBe(false));
+    });
+});
+
+describe('the types of model, and what the pages call them (#368)', () => {
+    const listing = format13ListingOf();
+    const named = (name) => listing.models.find((model) => model.name === name);
+
+    it('are the listing\'s types from format 13 on, in its order, and none before then, where it names none, or for no listing', () => {
+        expect(typesOf(listing).map((type) => type.id)).toEqual(['gnn', 'rnn', 'linear', 'formula']);
+        expect(typesOf({ ...listing, format_version: 14 })).toBe(listing.types);
+        expect(typesOf({ ...listing, format_version: 12 })).toEqual([]);
+        expect(typesOf({ ...listing, format_version: undefined })).toEqual([]);
+        expect(typesOf({ ...listing, types: undefined })).toEqual([]);
+        expect(typesOf({ ...listing, types: 'gnn' })).toEqual([]);
+        expect(typesOf(null)).toEqual([]);
+        expect(typesOf(undefined)).toEqual([]);
+    });
+
+    it('call a graph neural network GNN and a recurrent one RNN, and any other type by the listing\'s name', () => {
+        expect(listing.types.map(typeName)).toEqual(['GNN', 'RNN', 'Linear regression', 'Formula']);
+        expect(typeName({ id: 'gnn', name: 'Graph network' })).toBe('GNN');
+        expect(typeName({ id: 'tree', name: 'Decision trees' })).toBe('Decision trees');
+        expect(typeName({ id: 'constructor', name: 'Constructor' })).toBe('Constructor');
+    });
+
+    it('give each model the name of its type, for its badge', () => {
+        expect(modelTypeName(named('tables-gnn'), listing)).toBe('GNN');
+        expect(modelTypeName(named('tables-pairs-lstm'), listing)).toBe('RNN');
+        expect(modelTypeName(named('tables-gnn-prices'), listing)).toBe('Linear regression');
+        expect(modelTypeName(named('tables-pairs-trained'), listing)).toBe('Linear regression');
+        expect(modelTypeName(named('tables-pairs'), listing)).toBe('Formula');
+    });
+
+    it('give none to a model with no type, or one the listing\'s types don\'t name, before format 13, or with no model or listing', () => {
+        const gnn = named('tables-gnn');
+        const { type, ...untyped } = gnn;
+
+        expect(type).toBe('gnn');
+        expect(modelTypeName(untyped, listing)).toBeNull();
+        expect(modelTypeName({ ...gnn, type: 'transformer' }, listing)).toBeNull();
+        expect(modelTypeName(gnn, { ...listing, format_version: 12 })).toBeNull();
+        expect(modelTypeName(gnn, format12Of(listing))).toBeNull();
+        expect(modelTypeName(gnn, null)).toBeNull();
+        expect(modelTypeName(gnn, undefined)).toBeNull();
+        expect(modelTypeName(null, listing)).toBeNull();
+        expect(modelTypeName(undefined, listing)).toBeNull();
     });
 });
 

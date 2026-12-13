@@ -57,7 +57,7 @@ import {
     loadZipPicks,
 } from '../../../import/layout/model/source.js';
 import { signedIn } from '../../../import/general/account-api.js';
-import { TASKS, modelOf } from '../../../test-support/model-fixtures.js';
+import { MODEL_TYPES, TASKS, modelOf } from '../../../test-support/model-fixtures.js';
 
 const HOUSING_TASK = {
     id: 'home-values',
@@ -329,6 +329,31 @@ describe('signed out', () => {
         expect(document.querySelector('.model-heading .model-pill')).toHaveTextContent('New · month 5 of 12');
         expect(screen.getByRole('link', { name: '‹ tables-housing' })).toHaveAttribute('href', '/model/tables-housing');
         expect(document.querySelector('.model-lede')).toBeNull();
+    });
+
+    it('has the model\'s type in a badge after its status, from format 13 (#368)', async () => {
+        answer({
+            listing: {
+                ...listingWith([modelOf({ name: 'tables-gnn', type: 'gnn' }), tablesHousing({ type: 'gnn' })]),
+                format_version: 13,
+                types: MODEL_TYPES,
+            },
+        });
+        await open();
+
+        const parts = [...document.querySelector('.model-heading').children];
+
+        expect(parts.map((part) => part.className)).toEqual(['', 'model-pill model-pill-new', 'model-pill model-pill-type']);
+        expect(parts[1]).toHaveTextContent('New · month 5 of 12');
+        expect(parts[2]).toHaveTextContent(/^GNN$/);
+    });
+
+    it('has no type badge before format 13 (#368)', async () => {
+        answer({ listing: { ...listingWith([tablesHousing({ type: 'gnn' })]), format_version: 12, types: MODEL_TYPES } });
+        await open();
+
+        expect(document.querySelector('.model-heading .model-pill')).toHaveTextContent('New · month 5 of 12');
+        expect(document.querySelector('.model-pill-type')).toBeNull();
     });
 
     it('is the view of a session the api no longer takes', async () => {

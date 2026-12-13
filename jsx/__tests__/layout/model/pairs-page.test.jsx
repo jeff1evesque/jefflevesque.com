@@ -75,6 +75,7 @@ function listingWith(models = null, results = 'both') {
     return {
         tasks: TASKS.concat([PAIRS_TASK]),
         types: MODEL_TYPES,
+        format_version: 13,
         average_days: 20,
         models: models || [
             modelOf({ name: 'pt-gnn' }),
@@ -192,6 +193,36 @@ describe('signed out', () => {
         expect(TITLE).toBe('Option Pairs');
         expect(document.querySelector('.model-heading .model-pill')).toHaveTextContent('Live');
         expect(screen.getByRole('link', { name: '‹ tables-pairs' })).toHaveAttribute('href', '/model/tables-pairs');
+    });
+
+    it.each([
+        ['tables-pairs', 'Formula'],
+        ['tables-pairs-trained', 'Linear regression'],
+        ['tables-pairs-lstm', 'RNN'],
+    ])('has %s\'s type in a badge after its status (#368): %s', async (name, said) => {
+        answer();
+        await open(name);
+
+        const parts = [...document.querySelector('.model-heading').children];
+
+        expect(parts.map((part) => part.className)).toEqual(['', 'model-pill model-pill-live', 'model-pill model-pill-type']);
+        expect(parts[2]).toHaveTextContent(new RegExp(`^${said}$`));
+    });
+
+    it('has no type badge before format 13, nor for a model whose type the listing doesn\'t name (#368)', async () => {
+        answer({ listing: { ...listingWith(), format_version: 12 } });
+
+        const view = await open();
+
+        expect(document.querySelector('.model-heading .model-pill-live')).not.toBeNull();
+        expect(document.querySelector('.model-pill-type')).toBeNull();
+        view.unmount();
+
+        answer({ listing: listingWith([pairsModelOf('tables-pairs', 'both', { type: 'transformer' })]) });
+        await open();
+
+        expect(document.querySelector('.model-heading .model-pill-live')).not.toBeNull();
+        expect(document.querySelector('.model-pill-type')).toBeNull();
     });
 
     it('says so too where the api no longer takes the reader\'s session', async () => {
@@ -649,6 +680,7 @@ describe('while on its way', () => {
         expect(screen.getByRole('status')).toHaveTextContent('Loading the pairs…');
         expect(document.querySelector('.model-pairs-pending')).not.toBeNull();
         expect(document.querySelector('.model-heading .model-pill')).toBeNull();
+        expect(document.querySelector('.model-heading .graph-pending-bar')).not.toBeNull();
         expect(screen.getByRole('link', { name: '‹ tables-pairs' })).toHaveAttribute('href', '/model/tables-pairs');
         expect(loadPairPicks).not.toHaveBeenCalled();
 

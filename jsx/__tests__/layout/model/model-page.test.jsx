@@ -5644,14 +5644,23 @@ describe('the option pairs models\' pages (#365)', () => {
             ['tables-gnn', { 'next-day-move': 'top10_gain' }, historyOf, twinTrackOf],
             ['tables-options', { 'option-picks': 'top10_gain' }, optionsHistoryOf, optionsTrackOf],
             ['tables-options', { 'option-picks': 'top10_wins' }, optionsHistoryOf, optionsTrackOf],
-        ])('reads the same for %s on %p with a format 13 listing as with a format 12 one', async (name, scores, historyFor, trackFor) => {
+        ])('reads the same for %s on %p with a format 13 listing as with a format 12 one, but for its type\'s badge (#368)', async (name, scores, historyFor, trackFor) => {
             const listing = format13ListingOf();
             const pageOf = async (given) => {
                 loadListing.mockResolvedValue(given);
                 loadReport.mockImplementation((asked, kind) => Promise.resolve(kind === 'history' ? historyFor() : trackFor()));
 
                 const view = await open(name, { scores: scores });
-                const read = { text: view.container.textContent, menu: textsOf('.model-track .model-other option') };
+                const copy = view.container.cloneNode(true);
+                const badges = [...copy.querySelectorAll('.model-pill-type')];
+
+                badges.forEach((badge) => badge.remove());
+
+                const read = {
+                    text: copy.textContent,
+                    menu: textsOf('.model-track .model-other option'),
+                    badges: badges.map((badge) => badge.textContent),
+                };
 
                 view.unmount();
 
@@ -5662,8 +5671,105 @@ describe('the option pairs models\' pages (#365)', () => {
             const older = await pageOf(format12Of(listing));
 
             expect(newer.text).not.toBe('');
-            expect(newer).toEqual(older);
+            expect(newer.badges).toEqual(['GNN']);
+            expect(older.badges).toEqual([]);
+            expect({ ...newer, badges: [] }).toEqual(older);
         });
+    });
+});
+
+describe('the type badge in a model page\'s title (#368)', () => {
+    const heading = () => document.querySelector('.model-heading');
+    const parts = () => [...heading().children].map((part) => (part.tagName === 'H4' ? 'name' : part.className));
+    const badges = () => [...heading().querySelectorAll('.model-pill-type')].map((badge) => badge.textContent);
+
+    //
+    // the page over `listing`, with each model's history and track record as
+    // `historyFor` and `trackFor` give them, by its name
+    //
+    function reports(listing, historyFor, trackFor) {
+        loadListing.mockResolvedValue(listing);
+        loadReport.mockImplementation((name, kind) => Promise.resolve(kind === 'history' ? historyFor(name) : trackFor(name)));
+    }
+
+    //
+    // the option pairs models with every night's results in, both holds'
+    //
+    function pairsReports() {
+        mockToday = '2027-02-22';
+        reports(format13ListingOf(), (name) => pairsHistoryOf(name), (name) => pairsTrackOf(name, 24));
+    }
+
+    //
+    // format 13's listing with tables-gnn `change`d
+    //
+    function withGnn(change) {
+        const listing = format13ListingOf();
+
+        return { ...listing, models: listing.models.map((model) => (model.name === 'tables-gnn' ? change(model) : model)) };
+    }
+
+    it('comes right after the status and before the bell on a stock model\'s page, as GNN', async () => {
+        reports(format13ListingOf(), () => historyOf(), () => twinTrackOf());
+        await open('tables-gnn');
+
+        expect(parts()).toEqual(['name', 'model-pill model-pill-live', 'model-pill model-pill-type', 'control-tray model-bell']);
+        expect(badges()).toEqual(['GNN']);
+        expect(heading().querySelector('.model-pill-live .model-pill-dot')).not.toBeNull();
+        expect(heading().querySelector('.model-pill-type .model-pill-dot')).toBeNull();
+    });
+
+    it.each([
+        ['tables-pairs-lstm', 'RNN'],
+        ['tables-pairs-trained', 'Linear regression'],
+    ])('says %s\'s type on its option pairs page: %s', async (name, said) => {
+        pairsReports();
+        await open(name);
+
+        expect(parts()).toEqual(['name', 'model-pill model-pill-live', 'model-pill model-pill-type', 'control-tray model-bell']);
+        expect(badges()).toEqual([said]);
+    });
+
+    it('ends the title of tables-pairs, a formula, which has no bell', async () => {
+        pairsReports();
+        await open('tables-pairs');
+
+        expect(parts()).toEqual(['name', 'model-pill model-pill-live', 'model-pill model-pill-type']);
+        expect(badges()).toEqual(['Formula']);
+    });
+
+    it('comes before the Home values pill on tables-housing\'s page', async () => {
+        reports(format13ListingOf(), () => housingHistoryOf(), () => housingTrackOf());
+        await open('tables-housing');
+
+        expect(parts()).toEqual([
+            'name',
+            expect.stringMatching(/^model-pill model-pill-(live|new)$/),
+            'model-pill model-pill-type',
+            'model-pill model-pill-task',
+            'control-tray model-bell',
+        ]);
+        expect(badges()).toEqual(['GNN']);
+        expect(heading().querySelector('.model-pill-task')).toHaveTextContent(/^Home values$/);
+    });
+
+    it.each([
+        ['has no type', (model) => Object.fromEntries(Object.entries(model).filter(([key]) => key !== 'type'))],
+        ['is of a type the listing doesn\'t name', (model) => ({ ...model, type: 'transformer' })],
+    ])('isn\'t there for a model that %s, whose title is as it was', async (which, change) => {
+        reports(withGnn(change), () => historyOf(), () => twinTrackOf());
+        await open('tables-gnn');
+
+        expect(badges()).toEqual([]);
+        expect(parts()).toEqual(['name', 'model-pill model-pill-live', 'control-tray model-bell']);
+    });
+
+    it('isn\'t there at format 12', async () => {
+        reports(format12Of(format13ListingOf()), () => historyOf(), () => twinTrackOf());
+        await open('tables-gnn');
+
+        expect(badges()).toEqual([]);
+        expect(parts()).toEqual(['name', 'model-pill model-pill-live', 'control-tray model-bell']);
     });
 });
 
