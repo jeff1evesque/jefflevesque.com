@@ -45,7 +45,7 @@
         ],
         "responses": {
           "200": {
-            "description": "With no parameters, the listing. With Model and Report=summary, the model's summary, as an object. With Model and Report=history or track-record, a CSV string with a header row, oldest row first. Each score column is a number, or empty where a day has no such score.\n\nhistory, one row per nightly attempt: day, the night it was trained; kind, nightly for a nightly update or weekly for a weekly retrain, or from format 12, monthly, a home-values model's monthly retrain; went_live, true when it replaced the live version; attempt, the attempt's name, its night and the model's, e.g. 20261029_pt-gnn; held_out_days, the days it was tested on, the newest whose results were known, which it never trained on, each YYYY-MM-DD with a space between them; training_days, how many earlier days it trained on or used to decide when to stop, as one count; from format 8, five lists of days, each YYYY-MM-DD with a space between them, empty for attempts made before format 8: studied_days, the days it trained on; stopping_days, the days used to decide when to stop, which it never trained on; skipped_days, the trading days from its oldest day to learn from up to its last held-out day that it left out, because their data was incomplete; pending_days, the trading days after its last held-out day, up to its own night, whose results weren't in yet; and trained_again_days, the days its second run trained on, the held-out days and 3 older days drawn from studied_days, set whenever trained_again_seconds is and empty where there was no second run; from format 9, unpicked_days, the older days a nightly update's random draw left out, those of the latest 100 days with results, less the held-out ones, in neither studied_days nor stopping_days, empty for a weekly retrain, which uses them all, and for an update while there are no more older days than its draw takes; also from format 9, skipped_days counts from the first of those 100 days, the attempt's oldest day to learn from, rather than from its first day to train or stop on; for a model with holds, the lists are its 1-day hold's; from format 6, trained_again, true when the attempt beat the baseline and then trained again with its held-out days before it went live, false when it was kept back or went live as it was tested, and empty for attempts made before format 6; from format 6 too, trained_again_seconds, how long a second run trained, to one decimal, the training alone, set even where it failed its check or was stopped by the night's deadline and the version as tested went live, and empty where none trained: an attempt kept back, a night with no time left to start one, and every attempt before format 6; and stopping_tested_loss and stopping_again_loss, the first and the second run's loss on the days the first run stopped on, the check the listing's live.fine_tune reports, each empty where there was no second run; started, when the attempt began, in UTC with its offset, e.g. 2026-10-16T07:58:10+00:00; training_seconds, the time spent training, reading the days included, to one decimal; total_seconds, from started until the attempt's scores are known, so its training and then scoring the held-out days for the attempt and for the live version, to one decimal; and each score of the attempt, of the live version and of the know-nothing baseline, all on the same held-out days: attempt_<score>, live_<score> and baseline_<score>. started, training_seconds and total_seconds are empty for attempts made before 2026-10-15. From format 11, reason, after went_live: why the attempt went live or was kept back. ahead_of_baseline: it went live, its loss 0.0005 or more below the baseline's. behind_baseline: it was kept back, not ahead of the baseline. same_for_every_stock: it was kept back, though ahead of the baseline, for giving every stock the same answer. From format 12, same_for_every_zip: a home-values model's kept back, though it beat the better simple guess, for giving every ZIP code the same prediction for one of its holds. Rows from before format 11 have a reason too, worked out from their losses, and may instead have what the rule then decided: ahead_of_live, it went live for beating the live version, not the baseline; behind_live, it was kept back for losing to the live version, though ahead of the baseline; or first, a model's first version, which went live though not ahead of the baseline. From format 12, a rates model's history ends with rates, true when the night's new version reads the three rates and false when it doesn't, and then four no_rates_<score> columns: four of its attempt_<score> scores again, with the three rates hidden, set to zero as on a day without them. Each scores the same new version on the same held-out days, and is empty where rates is false. tables-gnn-rates has no_rates_loss, no_rates_auc_up, no_rates_auc_beats and no_rates_acc_up, and tables-options-rates no_rates_loss, no_rates_profit_auc, no_rates_top10_gain and no_rates_top10_wins.\n\nFrom format 12, a home-values model's history has a row per monthly retrain: a new version built from scratch on the first nightly run after a new housing market month counts, from the 20th of the month after it. Its columns are day, month, kind, went_live, reason, attempt, held_out_months, training_months, studied_months, stopping_months, started, training_seconds, total_seconds, zips, zips_3m and zips_12m, then attempt_loss, live_loss, baseline_loss, no_change_loss and carried_loss, each followed by its own _3m and _12m: attempt_loss, attempt_loss_3m, attempt_loss_12m, live_loss and so on. month is the housing market month the new version predicts from, as YYYY-MM-01: 2026-10-01 for the first. kind is always monthly. held_out_months lists its 3 test months, each YYYY-MM-01 with a space between them, and training_months, studied_months and stopping_months work as training_days, studied_days and stopping_days do, in months. zips is how many ZIP codes the 1-month hold was scored on, counted once for each test month, so about 3 times one month's count. The losses are on its test months: the new version's, the version in charge's, empty for the first, the better simple guess's, and each simple guess's. The plain ones are the 1-month hold's. The _3m columns cover only the oldest test month, July's change to October for the retrain made from October 2026's values, so zips_3m is one month's count. The _12m columns, zips_12m among them, are always empty, since no test month's 12-month change is known yet. Its reason is ahead_of_baseline where it went live, its 1-month loss on the test months below the better simple guess's; behind_baseline where it was kept back for not beating it; or same_for_every_zip.\n\ntrack-record, one row per day the model predicted, written once that day is scored: day, the day the prediction was made; version, the version that predicted it, as the history names it in attempt; each score, as <score>; and the baseline's, as baseline_<score>. A day the model was not running has no row. From format 2, down_days and down_in_a_row: the check that took the live version down, on the day whose score set it off, and empty on every other row. While a model is down it predicts nothing, so its track record has no rows until a new version goes live. From format 6, tested_<score> for each of the task's scores: where the live version trained again with its held-out days, the version as it was tested predicts each day too, and these are its scores on the day's 1-day hold, beside the live version's; empty where the live version is the one that was tested. From format 3, an options model's track record has a set of columns for each hold, each score again as <score>_1d, <score>_5d and <score>_20d, and the baseline's as baseline_<score>_1d and so on. Its plain columns repeat the 1-day hold's. Each hold's set has the two scores its loss adds up too, each lower-is-better: profit_log_loss_1d, the log loss of the chance each option makes money, and gain_pinball_1d, the pinball loss of its gain, and so on, with the baseline's as baseline_profit_log_loss_1d and so on. The plain columns have neither. A day's 5 and 20-day columns are empty until those holds' sell days are in, 6 and 21 trading days after the day. From format 5, a stock model's track record has a set of columns for each hold too. Every column it had stays, with the same values, the 1-day hold's: among them stocks, how many stocks the day scored, and all_gain, the average gain of every stock with one, what a random pick got. Then, for each hold, columns ending _1d, _5d and _20d: stocks, all_gain and each score, loss's three parts among them, with the baseline's scores as baseline_<score>_1d and so on. The _1d columns repeat the plain ones. A day's 5 and 20-day columns are empty until their results are in, 6 and 21 trading days after the day. Then Combined, in columns ending _combined: loss, up_log_loss, beats_log_loss, move_pinball, auc_up, auc_beats and acc_up, each the average of the day's 1, 5 and 20-day ones, beside the same average of the baseline's, as baseline_loss_combined and so on. They are filled in with the day's 20-day result, about a month after the day. The top 10 has no Combined: a 20-day gain and a 1-day gain aren't the same kind of number. And it has down_hold, as an options model's does: the hold, in trading days, of the check that took the live version down, beside down_days and down_in_a_row. From format 12, a home-values model's track record has a row per predicted month instead, keyed by month, not day, and added once its 1-month change is scored: October 2026's in the run on Tue Dec 22, 2026, for Mon Dec 21, the first after November 2026's values count, on Dec 20. Its columns are month, as YYYY-MM-01; version; zips, how many ZIP codes were scored for the month; loss; baseline_loss, the lower of the two simple guesses' losses; no_change_loss and carried_loss, each simple guess's; then the last five again, each ending _3m, and again, each ending _12m, each set empty until its hold is scored. The plain ones are the 1-month hold's. Its averages are over its latest 12 scored months, whatever average_days says, and each hold's over its own latest 12.\n\nThe scores are each task's: from format 3 the listing's tasks name them, and a task that names none has the four of the stock models, loss, auc_up, auc_beats and acc_up. Loss is lower-is-better, and an attempt goes live only when its loss is no higher than the live version's. From format 6, it goes live when its loss beats the baseline's, and a history's live_<score> columns are the live version's scores as it was tested, before it trained again, so none of the held-out days is one it learned. Loss is three scores added up for a stock model, each lower-is-better, which a history and a track record carry under every prefix they carry a score under: up_log_loss, the log loss of whether each stock went up; beats_log_loss, the log loss of whether it beat the average stock; and move_pinball, the pinball loss of the size of its move. A coin flip scores 0.693 on each of the first two. The listing carries only loss.\n\nFrom format 3 a stock model also has top10_gain, the average gain of each night's top 10, the 10 stocks it is surest will go up, bought at the 9:40 AM ask and sold at the 3:40 PM bid the same day, as a share of what they cost; and top10_wins, how many of each night's top 10 made money, 0 to 10. An options model has loss, which adds up, for each hold that is on, the log loss of its chance and the pinball loss of its gain; profit_auc, how well its chance ranks the options that made money above the ones that didn't, where 0.5 is a coin flip; and top10_gain and top10_wins, of each hold's 10 best options, bought at the 9:40 AM ask and sold at the 3:40 PM bid on the sell day. The baseline's top10_gain and top10_wins are those of everything the model could have picked: what a random pick got.\n\nFrom format 5 a stock model predicts three holds, each scored on its own, beside its own baseline: the 1-day hold, how each stock moves from 9:40 AM to 3:40 PM on the next trading day, as before; and the 5 and 20-day holds, from 9:40 AM on the next trading day to 3:40 PM 5 or 20 trading days later, the same days as an options model's holds. A hold's top10_gain and top10_wins are of its own top 10, bought at the 9:40 AM ask and sold at the 3:40 PM bid on the hold's last day. A stock model's 1-day result comes in the next trading day, its 5-day result 6 trading days after the prediction, and its 20-day result and Combined 21. An attempt is still judged on the 1-day hold alone, so a stock model's history is as it was.\n\nFrom format 12, a home-values model has loss alone: how far the predicted change in each ZIP code's home value was from the real one, averaged over the ZIP codes, as a log change. 0.0042 means off by about 0.42% of the home value. It is scored against two simple guesses, not a know-nothing baseline: no change, every ZIP code's home value staying the same, and last month's change carried forward, each ZIP code changing as it did over its newest month. Its baseline is the better guess, the one with the lower loss, and an attempt goes live when its 1-month loss beats it. It predicts three holds, in months: from a month's home values to those 1, 3 or 12 months later. Here m means months, unlike the 5-minute task's 5m, 15m and 30m. A month's values count from the 20th of the month after it, and a hold's result comes in once its last month's values count. If its first version goes live, its first 1-month results come in the run on Tue Dec 22, 2026, for Mon Dec 21; its first 3-month results once January 2027 counts, from Feb 20, 2027; and its first 12-month results once October 2027 counts, from Nov 20, 2027.\n\nA history and a track record carry more scores, which nothing on the site reads and none of which decides anything: going live and taking a version down go by loss. A stock model's come under the same prefixes as its other scores, and in a track record for each hold too, though not for Combined: share_up, the share of stocks that went up, which describes the days, so it is the same for the model and the baseline; up_brier, up_precision, up_recall and up_f1, the Brier score, precision, recall and F1 of whether each stock went up, a chance of 50% or more counting as a yes, with precision 0 where it said yes to none and recall 0 where none went up; beats_brier, beats_accuracy, beats_precision, beats_recall and beats_f1, the same for whether it beat the average stock, beats_accuracy being the share of those calls that were right; move_pinball_p10, move_pinball_p50 and move_pinball_p90, the pinball loss of each of its three guesses at the size of the move, the 10th, 50th and 90th percentile, whose average is move_pinball; move_inside_p10_p90, the share of moves between its 10th and 90th percentile guesses, 0.8 for a range as wide as it should be; move_auc_bigger_than_expected, how well its middle guess ranks the stocks that moved more than the options expected above the ones that didn't, where 0.5 is a coin flip; and move_rank_correlation, the rank correlation of its middle guesses and the real moves, -1 to 1. The baseline gives every stock the same chance, so it says yes to all of them or to none, and its precision and recall are the share that went up and 1, or 0 and 0. An options model's come in a history as its plain scores do, and in a track record for each hold alone: share_profit, the share of options that made money, the same for the model and the baseline; and gain_inside_p10_p90, the share of options whose gain landed between its 10th and 90th percentile guesses.",
+            "description": "With no parameters, the listing. With Model and Report=summary, the model's summary, as an object. With Model and Report=history or track-record, a CSV string with a header row, oldest row first. Each score column is a number, or empty where a day has no such score.\n\nhistory, one row per nightly attempt: day, the night it was trained; kind, nightly for a nightly update or weekly for a weekly retrain, or from format 12, monthly, a home-values model's monthly retrain; went_live, true when it replaced the live version; attempt, the attempt's name, its night and the model's, e.g. 20261029_pt-gnn; held_out_days, the days it was tested on, the newest whose results were known, which it never trained on, each YYYY-MM-DD with a space between them; training_days, how many earlier days it trained on or used to decide when to stop, as one count; from format 8, five lists of days, each YYYY-MM-DD with a space between them, empty for attempts made before format 8: studied_days, the days it trained on; stopping_days, the days used to decide when to stop, which it never trained on; skipped_days, the trading days from its oldest day to learn from up to its last held-out day that it left out, because their data was incomplete; pending_days, the trading days after its last held-out day, up to its own night, whose results weren't in yet; and trained_again_days, the days its second run trained on, the held-out days and 3 older days drawn from studied_days, set whenever trained_again_seconds is and empty where there was no second run; from format 9, unpicked_days, the older days a nightly update's random draw left out, those of the latest 100 days with results, less the held-out ones, in neither studied_days nor stopping_days, empty for a weekly retrain, which uses them all, and for an update while there are no more older days than its draw takes, though tables-gnn-prices' lists the two days it leaves out, one before its stopping_days and one before its held_out_days; also from format 9, skipped_days counts from the first of those 100 days, the attempt's oldest day to learn from, rather than from its first day to train or stop on; for a model with holds, the lists are its 1-day hold's; from format 6, trained_again, true when the attempt beat the baseline and then trained again with its held-out days before it went live, false when it was kept back or went live as it was tested, and empty for attempts made before format 6; from format 6 too, trained_again_seconds, how long a second run trained, to one decimal, the training alone, set even where it failed its check or was stopped by the night's deadline and the version as tested went live, and empty where none trained: an attempt kept back, a night with no time left to start one, and every attempt before format 6; and stopping_tested_loss and stopping_again_loss, the first and the second run's loss on the days the first run stopped on, the check the listing's live.fine_tune reports, each empty where there was no second run; started, when the attempt began, in UTC with its offset, e.g. 2026-10-16T07:58:10+00:00; training_seconds, the time spent training, reading the days included, to one decimal; total_seconds, from started until the attempt's scores are known, so its training and then scoring the held-out days for the attempt and for the live version, to one decimal; and each score of the attempt, of the live version and of the know-nothing baseline, all on the same held-out days: attempt_<score>, live_<score> and baseline_<score>. started, training_seconds and total_seconds are empty for attempts made before 2026-10-15. From format 11, reason, after went_live: why the attempt went live or was kept back. ahead_of_baseline: it went live, its loss 0.0005 or more below the baseline's. behind_baseline: it was kept back, not ahead of the baseline. same_for_every_stock: it was kept back, though ahead of the baseline, for giving every stock the same answer. From format 12, same_for_every_zip: a home-values model's kept back, though it beat the better simple guess, for giving every ZIP code the same prediction for one of its holds. Rows from before format 11 have a reason too, worked out from their losses, and may instead have what the rule then decided: ahead_of_live, it went live for beating the live version, not the baseline; behind_live, it was kept back for losing to the live version, though ahead of the baseline; or first, a model's first version, which went live though not ahead of the baseline. From format 12, a rates model's history ends with rates, true when the night's new version reads the three rates and false when it doesn't, and then four no_rates_<score> columns: four of its attempt_<score> scores again, with the three rates hidden, set to zero as on a day without them. Each scores the same new version on the same held-out days, and is empty where rates is false. tables-gnn-rates has no_rates_loss, no_rates_auc_up, no_rates_auc_beats and no_rates_acc_up, and tables-options-rates no_rates_loss, no_rates_profit_auc, no_rates_top10_gain and no_rates_top10_wins.\n\nFrom format 12, a home-values model's history has a row per monthly retrain: a new version built from scratch on the first nightly run after a new housing market month counts, from the 20th of the month after it. Its columns are day, month, kind, went_live, reason, attempt, held_out_months, training_months, studied_months, stopping_months, started, training_seconds, total_seconds, zips, zips_3m and zips_12m, then attempt_loss, live_loss, baseline_loss, no_change_loss and carried_loss, each followed by its own _3m and _12m: attempt_loss, attempt_loss_3m, attempt_loss_12m, live_loss and so on. month is the housing market month the new version predicts from, as YYYY-MM-01: 2026-10-01 for the first. kind is always monthly. held_out_months lists its 3 test months, each YYYY-MM-01 with a space between them, and training_months, studied_months and stopping_months work as training_days, studied_days and stopping_days do, in months. zips is how many ZIP codes the 1-month hold was scored on, counted once for each test month, so about 3 times one month's count. The losses are on its test months: the new version's, the version in charge's, empty for the first, the better simple guess's, and each simple guess's. The plain ones are the 1-month hold's. The _3m columns cover only the oldest test month, July's change to October for the retrain made from October 2026's values, so zips_3m is one month's count. The _12m columns, zips_12m among them, are always empty, since no test month's 12-month change is known yet. Its reason is ahead_of_baseline where it went live, its 1-month loss on the test months below the better simple guess's; behind_baseline where it was kept back for not beating it; or same_for_every_zip.\n\ntrack-record, one row per day the model predicted, written once that day is scored: day, the day the prediction was made; version, the version that predicted it, as the history names it in attempt; each score, as <score>; and the baseline's, as baseline_<score>. A day the model was not running has no row. From format 2, down_days and down_in_a_row: the check that took the live version down, on the day whose score set it off, and empty on every other row. While a model is down it predicts nothing, so its track record has no rows until a new version goes live. From format 6, tested_<score> for each of the task's scores: where the live version trained again with its held-out days, the version as it was tested predicts each day too, and these are its scores on the day's 1-day hold, beside the live version's; empty where the live version is the one that was tested. From format 3, an options model's track record has a set of columns for each hold, each score again as <score>_1d, <score>_5d and <score>_20d, and the baseline's as baseline_<score>_1d and so on. Its plain columns repeat the 1-day hold's. Each hold's set has the two scores its loss adds up too, each lower-is-better: profit_log_loss_1d, the log loss of the chance each option makes money, and gain_pinball_1d, the pinball loss of its gain, and so on, with the baseline's as baseline_profit_log_loss_1d and so on. The plain columns have neither. A day's 5 and 20-day columns are empty until those holds' sell days are in, 6 and 21 trading days after the day. From format 5, a stock model's track record has a set of columns for each hold too. Every column it had stays, with the same values, the 1-day hold's: among them stocks, how many stocks the day scored, and all_gain, the average gain of every stock with one, what a random pick got. Then, for each hold, columns ending _1d, _5d and _20d: stocks, all_gain and each score, loss's three parts among them, with the baseline's scores as baseline_<score>_1d and so on. The _1d columns repeat the plain ones. A day's 5 and 20-day columns are empty until their results are in, 6 and 21 trading days after the day. Then Combined, in columns ending _combined: loss, up_log_loss, beats_log_loss, move_pinball, auc_up, auc_beats and acc_up, each the average of the day's 1, 5 and 20-day ones, beside the same average of the baseline's, as baseline_loss_combined and so on. They are filled in with the day's 20-day result, about a month after the day. The top 10 has no Combined: a 20-day gain and a 1-day gain aren't the same kind of number. And it has down_hold, as an options model's does: the hold, in trading days, of the check that took the live version down, beside down_days and down_in_a_row. From format 7, the 5-minute model's track record has its 5-minute hold in its plain columns: marks, how many of the day's 5-minute marks the hold scored, stocks, all_gain, each score and the baseline's. Then it has each of them again for its other two holds, ending _15m and _30m: loss_15m, baseline_loss_15m and so on. A day's row has all three holds' from the start, once the day's minutes are in. It has no Combined and no tested_<score>. From format 12, a home-values model's track record has a row per predicted month instead, keyed by month, not day, and added once its 1-month change is scored: October 2026's in the run on Tue Dec 22, 2026, for Mon Dec 21, the first after November 2026's values count, on Dec 20. Its columns are month, as YYYY-MM-01; version; zips, how many ZIP codes were scored for the month; loss; baseline_loss, the lower of the two simple guesses' losses; no_change_loss and carried_loss, each simple guess's; then the last five again, each ending _3m, and again, each ending _12m, each set empty until its hold is scored. The plain ones are the 1-month hold's. Its averages are over its latest 12 scored months, whatever average_days says, and each hold's over its own latest 12.\n\nThe scores are each task's: from format 3 the listing's tasks name them, and a task that names none has the four of the stock models, loss, auc_up, auc_beats and acc_up. Loss is lower-is-better, and an attempt goes live only when its loss is no higher than the live version's. From format 6, it goes live when its loss beats the baseline's, and a history's live_<score> columns are the live version's scores as it was tested, before it trained again, so none of the held-out days is one it learned. Loss is three scores added up for a stock model, each lower-is-better, which a history and a track record carry under every prefix they carry a score under: up_log_loss, the log loss of whether each stock went up; beats_log_loss, the log loss of whether it beat the average stock; and move_pinball, the pinball loss of the size of its move. A coin flip scores 0.693 on each of the first two. The listing carries only loss. tables-gnn-prices predicts only the last of the three, the size of the move: its up_log_loss and beats_log_loss are the baseline's, and so are its auc_up, auc_beats and acc_up, and its top10_gain and top10_wins are empty.\n\nFrom format 3 a stock model also has top10_gain, the average gain of each night's top 10, the 10 stocks it is surest will go up, bought at the 9:40 AM ask and sold at the 3:40 PM bid the same day, as a share of what they cost; and top10_wins, how many of each night's top 10 made money, 0 to 10. An options model has loss, which adds up, for each hold that is on, the log loss of its chance and the pinball loss of its gain; profit_auc, how well its chance ranks the options that made money above the ones that didn't, where 0.5 is a coin flip; and top10_gain and top10_wins, of each hold's 10 best options, bought at the 9:40 AM ask and sold at the 3:40 PM bid on the sell day. The baseline's top10_gain and top10_wins are those of everything the model could have picked: what a random pick got.\n\nFrom format 5 a stock model predicts three holds, each scored on its own, beside its own baseline: the 1-day hold, how each stock moves from 9:40 AM to 3:40 PM on the next trading day, as before; and the 5 and 20-day holds, from 9:40 AM on the next trading day to 3:40 PM 5 or 20 trading days later, the same days as an options model's holds. A hold's top10_gain and top10_wins are of its own top 10, bought at the 9:40 AM ask and sold at the 3:40 PM bid on the hold's last day. A stock model's 1-day result comes in the next trading day, its 5-day result 6 trading days after the prediction, and its 20-day result and Combined 21. An attempt is still judged on the 1-day hold alone, so a stock model's history is as it was.\n\nFrom format 7, the 5-minute model, tables-minutes, predicts every 5 minutes of the trading day whether each stock goes up and whether it beats the average stock. It has a stock model's scores. Its top 10 is the 10 stocks it is surest will go up at each 5-minute mark of the day, bought at the ask then and sold at the bid when the hold ends. Its loss is two scores added up, not three, up_log_loss and beats_log_loss, so a model that knows nothing scores about 1.39, and its reports have no move_pinball. It predicts three holds, in minutes: from each 5-minute mark to 5, 15 or 30 minutes later, from 9:35 AM to 3:55 PM for the 5-minute hold, 3:45 PM for the 15-minute hold and 3:30 PM for the 30-minute hold, on a full trading day. Here m means minutes, unlike a home-values model's 1m, 3m and 12m. All three holds' results come in once the day's minutes are in, and an attempt is judged on the 5-minute hold alone.\n\nFrom format 12, a home-values model has loss alone: how far the predicted change in each ZIP code's home value was from the real one, averaged over the ZIP codes, as a log change. 0.0042 means off by about 0.42% of the home value. It is scored against two simple guesses, not a know-nothing baseline: no change, every ZIP code's home value staying the same, and last month's change carried forward, each ZIP code changing as it did over its newest month. Its baseline is the better guess, the one with the lower loss, and an attempt goes live when its 1-month loss beats it. It predicts three holds, in months: from a month's home values to those 1, 3 or 12 months later. Here m means months, unlike the 5-minute task's 5m, 15m and 30m. A month's values count from the 20th of the month after it, and a hold's result comes in once its last month's values count. If its first version goes live, its first 1-month results come in the run on Tue Dec 22, 2026, for Mon Dec 21; its first 3-month results once January 2027 counts, from Feb 20, 2027; and its first 12-month results once October 2027 counts, from Nov 20, 2027.\n\nA history and a track record carry more scores, which nothing on the site reads and none of which decides anything: going live and taking a version down go by loss. A stock model's come under the same prefixes as its other scores, and in a track record for each hold too, though not for Combined: share_up, the share of stocks that went up, which describes the days, so it is the same for the model and the baseline; up_brier, up_precision, up_recall and up_f1, the Brier score, precision, recall and F1 of whether each stock went up, a chance of 50% or more counting as a yes, with precision 0 where it said yes to none and recall 0 where none went up; beats_brier, beats_accuracy, beats_precision, beats_recall and beats_f1, the same for whether it beat the average stock, beats_accuracy being the share of those calls that were right; move_pinball_p10, move_pinball_p50 and move_pinball_p90, the pinball loss of each of its three guesses at the size of the move, the 10th, 50th and 90th percentile, whose average is move_pinball; move_inside_p10_p90, the share of moves between its 10th and 90th percentile guesses, 0.8 for a range as wide as it should be; move_auc_bigger_than_expected, how well its middle guess ranks the stocks that moved more than the options expected above the ones that didn't, where 0.5 is a coin flip; and move_rank_correlation, the rank correlation of its middle guesses and the real moves, -1 to 1. The baseline gives every stock the same chance, so it says yes to all of them or to none, and its precision and recall are the share that went up and 1, or 0 and 0. An options model's come in a history as its plain scores do, and in a track record for each hold alone: share_profit, the share of options that made money, the same for the model and the baseline; and gain_inside_p10_p90, the share of options whose gain landed between its 10th and 90th percentile guesses.",
             "content": {
               "application/json": {
                 "schema": {
@@ -321,7 +321,7 @@
                                           "number",
                                           "null"
                                         ],
-                                        "description": "Lower is better. Three scores added up: a history and a track record carry each one, as up_log_loss, beats_log_loss and move_pinball, and the listing does not."
+                                        "description": "Lower is better. For a stock model, three scores added up: a history and a track record carry each one, as up_log_loss, beats_log_loss and move_pinball, and the listing does not. The 5-minute model's adds up the first two alone."
                                       },
                                       "auc_up": {
                                         "type": [
@@ -383,7 +383,7 @@
                                           "number",
                                           "null"
                                         ],
-                                        "description": "Lower is better. Three scores added up: a history and a track record carry each one, as up_log_loss, beats_log_loss and move_pinball, and the listing does not."
+                                        "description": "Lower is better. For a stock model, three scores added up: a history and a track record carry each one, as up_log_loss, beats_log_loss and move_pinball, and the listing does not. The 5-minute model's adds up the first two alone."
                                       },
                                       "auc_up": {
                                         "type": [
@@ -429,7 +429,7 @@
                                   },
                                   "holds": {
                                     "type": "object",
-                                    "description": "From format 5: the model's scores on each of its holds, by how long each is held. A stock or options model has 1d, 5d and 20d, and a stock model combined, its three holds averaged; its own score and baseline are its 1d's. From format 12, a home-values model has 1m, 3m and 12m instead, held 1, 3 and 12 months, each with loss alone; its own score and baseline are its 1m's. Left out before format 5.",
+                                    "description": "From format 5: the model's scores on each of its holds, by how long each is held. A stock or options model has 1d, 5d and 20d, and a stock model combined, its three holds averaged; its own score and baseline are its 1d's. tables-gnn-prices, a stock model, predicts the 1-day hold alone, so only its 1d ever has scores. From format 7, the 5-minute model has 5m, 15m and 30m instead, held 5, 15 and 30 minutes; its own score and baseline are its 5m's. From format 12, a home-values model has 1m, 3m and 12m instead, held 1, 3 and 12 months, each with loss alone; its own score and baseline are its 1m's. Left out before format 5.",
                                     "anyOf": [
                                       {
                                         "title": "A stock or options model's holds",
@@ -744,6 +744,142 @@
                                             }
                                           }
                                         }
+                                      },
+                                      {
+                                        "title": "The 5-minute model's holds, from format 7",
+                                        "required": [
+                                          "5m",
+                                          "15m",
+                                          "30m"
+                                        ],
+                                        "properties": {
+                                          "5m": {
+                                            "type": "object",
+                                            "description": "The 5-minute hold, from each 5-minute mark to 5 minutes later, 9:35 AM to 3:55 PM on a full trading day, whose scores are the model's own score and baseline.",
+                                            "required": [
+                                              "days",
+                                              "score",
+                                              "baseline"
+                                            ],
+                                            "properties": {
+                                              "days": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "description": "How many scored days it has: the days whose result for it is in."
+                                              },
+                                              "score": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "Each of the task's scores, averaged over its own latest average_days scored days, or all of them while it has fewer. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              },
+                                              "baseline": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "The baseline's scores, averaged over the same days. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "15m": {
+                                            "type": "object",
+                                            "description": "The 15-minute hold, from each 5-minute mark to 15 minutes later. Its last mark is 3:45 PM.",
+                                            "required": [
+                                              "days",
+                                              "score",
+                                              "baseline"
+                                            ],
+                                            "properties": {
+                                              "days": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "description": "How many scored days it has: the days whose result for it is in."
+                                              },
+                                              "score": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "Each of the task's scores, averaged over its own latest average_days scored days, or all of them while it has fewer. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              },
+                                              "baseline": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "The baseline's scores, averaged over the same days. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "30m": {
+                                            "type": "object",
+                                            "description": "The 30-minute hold, from each 5-minute mark to 30 minutes later. Its last mark is 3:30 PM.",
+                                            "required": [
+                                              "days",
+                                              "score",
+                                              "baseline"
+                                            ],
+                                            "properties": {
+                                              "days": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "description": "How many scored days it has: the days whose result for it is in."
+                                              },
+                                              "score": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "Each of the task's scores, averaged over its own latest average_days scored days, or all of them while it has fewer. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              },
+                                              "baseline": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "The baseline's scores, averaged over the same days. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
                                       }
                                     ]
                                   },
@@ -794,7 +930,7 @@
                                           "null"
                                         ],
                                         "minimum": 1,
-                                        "description": "From format 3: the hold the check ran on, in trading days, for an options model, whose checks run on each hold, and from format 5 for a stock model too. From format 5, a take-down for worse or track_record names the hold it was on, and one for not_ahead names none, since an attempt is judged on the 1-day hold. Null, or left out, for a model with no holds."
+                                        "description": "From format 3: the hold the check ran on, in trading days, for an options model, whose checks run on each hold, and from format 5 for a stock model too. From format 5, a take-down for worse or track_record names the hold it was on, and one for not_ahead names none, since an attempt is judged on the 1-day hold. Null, or left out, for a model with no holds, and for the 5-minute model, which is checked on its 5-minute hold alone."
                                       }
                                     }
                                   },
@@ -833,7 +969,7 @@
                                             "null"
                                           ],
                                           "minimum": 1,
-                                          "description": "From format 3: the hold the check ran on, in trading days, for an options model, whose checks run on each hold, and from format 5 for a stock model too. Null, or left out, for a model with no holds."
+                                          "description": "From format 3: the hold the check ran on, in trading days, for an options model, whose checks run on each hold, and from format 5 for a stock model too. Null, or left out, for a model with no holds, and for the 5-minute model, which is checked on its 5-minute hold alone."
                                         }
                                       }
                                     }
@@ -2249,6 +2385,164 @@
                       }
                     }
                   },
+                  "list-minutes": {
+                    "summary": "5-minute moves in a format 12 listing: tables-minutes, with its scores on its 5, 15 and 30-minute holds, its own score and baseline the 5-minute hold's",
+                    "value": {
+                      "report": {
+                        "format_version": 12,
+                        "average_days": 20,
+                        "updated": "2026-12-12T23:16:57+00:00",
+                        "tasks": [
+                          {
+                            "id": "next-5-minutes",
+                            "name": "5-minute moves",
+                            "description": "Each S&P 500 stock's move over the next 5 minutes, and over 15 and 30, predicted every 5 minutes from 9:35 AM to 3:55 PM, scored once the day's minutes are in.",
+                            "scores": [
+                              "loss",
+                              "auc_up",
+                              "auc_beats",
+                              "acc_up",
+                              "top10_gain",
+                              "top10_wins"
+                            ]
+                          }
+                        ],
+                        "models": [
+                          {
+                            "name": "tables-minutes",
+                            "task": "next-5-minutes",
+                            "description": "Graph neural network that predicts, every 5 minutes, whether each S&P 500 stock goes up and beats the average over the next 5, 15 and 30 minutes",
+                            "started": "2026-11-12",
+                            "retired": null,
+                            "scored_days": 21,
+                            "live": {
+                              "since": "2026-12-11",
+                              "kind": "weekly",
+                              "days": {
+                                "training": 29,
+                                "stopping": 0,
+                                "first": "2026-10-28",
+                                "last": "2026-12-11"
+                              },
+                              "fine_tune": {
+                                "passed": true,
+                                "by": -0.0001,
+                                "slack": 0.005
+                              },
+                              "held_out": {
+                                "days": [
+                                  "2026-12-09",
+                                  "2026-12-10",
+                                  "2026-12-11"
+                                ],
+                                "loss": 1.38265,
+                                "replaced_loss": 1.38309,
+                                "baseline_loss": 1.38371,
+                                "reason": "ahead_of_baseline"
+                              }
+                            },
+                            "attempts": {
+                              "total": 25,
+                              "went_live": 14
+                            },
+                            "score": {
+                              "loss": 1.38541,
+                              "auc_up": 0.51501,
+                              "auc_beats": 0.50207,
+                              "acc_up": 0.52145,
+                              "top10_gain": -0.00191,
+                              "top10_wins": 2.35077
+                            },
+                            "baseline": {
+                              "loss": 1.38532,
+                              "auc_up": 0.5,
+                              "auc_beats": 0.5,
+                              "acc_up": 0.52656,
+                              "top10_gain": -0.00148,
+                              "top10_wins": 2.48056
+                            },
+                            "holds": {
+                              "5m": {
+                                "days": 21,
+                                "score": {
+                                  "loss": 1.38541,
+                                  "auc_up": 0.51501,
+                                  "auc_beats": 0.50207,
+                                  "acc_up": 0.52145,
+                                  "top10_gain": -0.00191,
+                                  "top10_wins": 2.35077
+                                },
+                                "baseline": {
+                                  "loss": 1.38532,
+                                  "auc_up": 0.5,
+                                  "auc_beats": 0.5,
+                                  "acc_up": 0.52656,
+                                  "top10_gain": -0.00148,
+                                  "top10_wins": 2.48056
+                                }
+                              },
+                              "15m": {
+                                "days": 21,
+                                "score": {
+                                  "loss": 1.3872,
+                                  "auc_up": 0.50469,
+                                  "auc_beats": 0.49607,
+                                  "acc_up": 0.51063,
+                                  "top10_gain": -0.00185,
+                                  "top10_wins": 3.17146
+                                },
+                                "baseline": {
+                                  "loss": 1.38596,
+                                  "auc_up": 0.5,
+                                  "auc_beats": 0.5,
+                                  "acc_up": 0.52558,
+                                  "top10_gain": -0.00152,
+                                  "top10_wins": 3.27029
+                                }
+                              },
+                              "30m": {
+                                "days": 21,
+                                "score": {
+                                  "loss": 1.3893,
+                                  "auc_up": 0.49669,
+                                  "auc_beats": 0.49842,
+                                  "acc_up": 0.50349,
+                                  "top10_gain": -0.00187,
+                                  "top10_wins": 3.48062
+                                },
+                                "baseline": {
+                                  "loss": 1.38652,
+                                  "auc_up": 0.5,
+                                  "auc_beats": 0.5,
+                                  "acc_up": 0.51158,
+                                  "top10_gain": -0.00164,
+                                  "top10_wins": 3.5565
+                                }
+                              }
+                            },
+                            "down": null,
+                            "behind": [
+                              {
+                                "days": 1,
+                                "in_a_row": null,
+                                "limit": 5
+                              },
+                              {
+                                "days": 5,
+                                "in_a_row": null,
+                                "limit": 10
+                              },
+                              {
+                                "days": 20,
+                                "in_a_row": null,
+                                "limit": 5
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
                   "history": {
                     "summary": "pt-gnn-5day history: its nine nightly attempts, the last two with times",
                     "value": {
@@ -2295,6 +2589,12 @@
                     "summary": "tables-housing track record: its first five scored months, October 2026 to February 2027, beside both simple guesses, the 3-month hold's in for three and the 12-month hold's for none yet",
                     "value": {
                       "report": "month,version,zips,loss,baseline_loss,no_change_loss,carried_loss,zips_3m,loss_3m,baseline_loss_3m,no_change_loss_3m,carried_loss_3m,zips_12m,loss_12m,baseline_loss_12m,no_change_loss_12m,carried_loss_12m\n2026-10-01,20261120_tables-housing,26377,0.0039,0.0042,0.0049,0.0042,26341,0.0098,0.0108,0.0141,0.0108,,,,,\n2026-11-01,20261120_tables-housing,26389,0.0044,0.0045,0.0052,0.0045,26352,0.0105,0.0113,0.0148,0.0113,,,,,\n2026-12-01,20270120_tables-housing,26402,0.0041,0.0044,0.0051,0.0044,26368,0.0101,0.011,0.0144,0.011,,,,,\n2027-01-01,20270120_tables-housing,26410,0.0045,0.0046,0.0053,0.0046,,,,,,,,,,\n2027-02-01,20270322_tables-housing,26418,0.0041,0.0043,0.005,0.0043,,,,,,,,,,\n"
+                    }
+                  },
+                  "minutes-track-record": {
+                    "summary": "tables-minutes track record: its three newest scored days, the 5-minute hold in the plain columns, then the 15 and 30-minute holds in columns of their own",
+                    "value": {
+                      "report": "day,version,marks,stocks,all_gain,down_days,down_in_a_row,down_hold,loss,auc_up,auc_beats,acc_up,top10_gain,top10_wins,up_log_loss,beats_log_loss,beats_accuracy,share_up,baseline_loss,baseline_auc_up,baseline_auc_beats,baseline_acc_up,baseline_top10_gain,baseline_top10_wins,baseline_up_log_loss,baseline_beats_log_loss,baseline_beats_accuracy,baseline_share_up,marks_15m,stocks_15m,all_gain_15m,loss_15m,auc_up_15m,auc_beats_15m,acc_up_15m,top10_gain_15m,top10_wins_15m,up_log_loss_15m,beats_log_loss_15m,beats_accuracy_15m,share_up_15m,baseline_loss_15m,baseline_auc_up_15m,baseline_auc_beats_15m,baseline_acc_up_15m,baseline_top10_gain_15m,baseline_top10_wins_15m,baseline_up_log_loss_15m,baseline_beats_log_loss_15m,baseline_beats_accuracy_15m,baseline_share_up_15m,marks_30m,stocks_30m,all_gain_30m,loss_30m,auc_up_30m,auc_beats_30m,acc_up_30m,top10_gain_30m,top10_wins_30m,up_log_loss_30m,beats_log_loss_30m,beats_accuracy_30m,share_up_30m,baseline_loss_30m,baseline_auc_up_30m,baseline_auc_beats_30m,baseline_acc_up_30m,baseline_top10_gain_30m,baseline_top10_wins_30m,baseline_up_log_loss_30m,baseline_beats_log_loss_30m,baseline_beats_accuracy_30m,baseline_share_up_30m\n2026-12-09,20261207_tables-minutes,77,503,-0.00150,,,,1.38666,0.50699,0.50764,0.50130,-0.00123,2.58442,0.69370,0.69296,0.50652,0.47727,1.38549,0.50000,0.50000,0.52273,-0.00150,2.41409,0.69234,0.69315,0.49684,0.47727,75,503,-0.00159,1.38887,0.50110,0.51048,0.48135,-0.00111,2.80000,0.69579,0.69308,0.50805,0.46558,1.38571,0.50000,0.50000,0.53442,-0.00159,3.16634,0.69256,0.69315,0.49710,0.46558,72,503,-0.00202,1.38930,0.50551,0.50000,0.47567,-0.00111,2.98611,0.69615,0.69315,0.49776,0.43417,1.38572,0.50000,0.50000,0.56583,-0.00202,3.19113,0.69257,0.69315,0.49776,0.43417\n2026-12-10,20261207_tables-minutes,77,502,-0.00170,,,,1.38224,0.51859,0.50749,0.54666,-0.00160,2.80519,0.68919,0.69305,0.50314,0.42899,1.38316,0.50000,0.50000,0.57101,-0.00170,2.21730,0.69002,0.69315,0.50507,0.42899,75,502,-0.00225,1.38268,0.52153,0.50254,0.53829,-0.00188,3.01333,0.68952,0.69317,0.49927,0.39862,1.38450,0.50000,0.50000,0.60138,-0.00225,2.70953,0.69135,0.69315,0.50857,0.39862,72,502,-0.00294,1.38367,0.52694,0.50000,0.53319,-0.00224,3.23611,0.69052,0.69315,0.51262,0.38032,1.38524,0.50000,0.50000,0.61968,-0.00294,2.76883,0.69209,0.69315,0.51262,0.38032\n2026-12-11,20261210_tables-minutes,77,503,-0.00120,,,,1.38468,0.51653,0.50539,0.52581,-0.00104,2.31169,0.69165,0.69302,0.50484,0.45462,1.38413,0.50000,0.50000,0.54538,-0.00120,2.27286,0.69098,0.69315,0.49681,0.45462,75,503,-0.00126,1.38591,0.48506,0.49028,0.53172,-0.00122,3.20000,0.69270,0.69321,0.49307,0.43663,1.38442,0.50000,0.50000,0.56337,-0.00126,2.93598,0.69128,0.69315,0.49585,0.43663,72,503,-0.00129,1.38484,0.50000,0.50000,0.58085,-0.00065,3.86111,0.69169,0.69315,0.49337,0.41915,1.38484,0.50000,0.50000,0.58085,-0.00129,3.14612,0.69169,0.69315,0.49337,0.41915\n"
                     }
                   }
                 }
