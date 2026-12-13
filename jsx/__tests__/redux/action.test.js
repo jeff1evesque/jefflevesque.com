@@ -229,6 +229,13 @@ describe('setModelScore (#243)', () => {
     it('is what the model reducer takes', () => {
         expect(model(undefined, setModelScore('direction', 'acc_up'))).toEqual({ scores: { direction: 'acc_up' }, hold: 1, holds: {} });
     });
+
+    it('carries a model\'s name in place of a task, for tables-gnn-prices\' own pick (#361)', () => {
+        const picked = setModelScore('tables-gnn-prices', 'move_pinball');
+
+        expect(picked).toEqual({ type: 'SET-MODEL-SCORE', task: 'tables-gnn-prices', score: 'move_pinball' });
+        expect(model(undefined, picked)).toEqual({ scores: { 'tables-gnn-prices': 'move_pinball' }, hold: 1, holds: {} });
+    });
 });
 
 describe('setModelHold (#279)', () => {
