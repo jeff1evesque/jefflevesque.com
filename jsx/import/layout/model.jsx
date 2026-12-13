@@ -45,8 +45,10 @@
  * From format 13 the listing says what type of model each one is (#365), and the
  * filters have a third set, Model type, between what a model predicts and its
  * status: a row for each of the listing's `types`, in its order and by its names,
- * so a new type needs no change here. A model with no type, or one the types
- * don't name, is always shown. Before format 13 the column keeps its two sets.
+ * but GNN and RNN in short (#368), so a new type needs no change here -- see
+ * scores.js's typeName. Each row's model has the same name in a badge after its
+ * status. A model with no type, or one the types don't name, is always shown, and
+ * has no badge. Before format 13 the column keeps its two sets.
  * Format 13 also brings a task of Option pairs, listed between Stock moves and
  * Option picks, as its id sorts: pairs of a call and a put on one stock, held 20
  * or 30 days, with no Combined. Its list opens on Top 10 right, and lays its rows
@@ -112,6 +114,7 @@ import {
     holdsFor,
     inMonths,
     listLine,
+    modelTypeName,
     orderTasks,
     recentDays,
     scoreOnHold,
@@ -120,6 +123,8 @@ import {
     showsParts,
     sortModels,
     statusOf,
+    typeName,
+    typesOf,
 } from './model/scores.js';
 
 //
@@ -238,22 +243,6 @@ function hintOf(chosen, compared, tasks) {
 // for the way back
 //
 const NONE_LISTED = 'No model here has this score on this hold.';
-
-//
-// the format whose listing first says what type of model each one is (#365),
-// which the filters then offer as a set of their own
-//
-const TYPES_FORMAT = 13;
-
-//
-// the types of model the filters offer (#365): the listing's `types`, in its
-// order and by its names, from format 13 on -- the worker drops one without an
-// id and a name -- and none before then, or where it names none, so the column
-// keeps its two sets
-//
-function typesOf(listing) {
-    return listing.format_version >= TYPES_FORMAT && Array.isArray(listing.types) ? listing.types : [];
-}
 
 /**
  * the docs' page on the models (#296), as /stream links its api's docs: the page
@@ -780,7 +769,7 @@ class ModelLayout extends Component {
                             <ul>
                                 {types.map((type) => row(
                                     type.id,
-                                    type.name,
+                                    typeName(type),
                                     models.filter((model) => model.type === type.id).length,
                                     !hidden_types.includes(type.id),
                                     () => this.toggleFilter('hidden_types', type.id),
@@ -976,6 +965,7 @@ class ModelLayout extends Component {
                                                 onPick={this.pick}
                                                 held={subscribed.includes(model.name)}
                                                 parts={parts}
+                                                type={modelTypeName(model, listing)}
                                             />
                                         );
                                     })}
