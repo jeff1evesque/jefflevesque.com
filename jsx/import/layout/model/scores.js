@@ -604,8 +604,8 @@ export function inMonths(source) {
 
 /**
  * the key a hold's scores are given under (#300): '5d', or 'combined' -- the
- * listing's `holds` and a track record's `hold_days` key them so -- and a month
- * hold by itself, '3m' (#350), as a minute hold is, '15m' (#361).
+ * listing's `holds` keys them so -- and a month hold by itself, '3m' (#350), as a
+ * minute hold is, '15m' (#361).
  */
 export function holdKey(hold) {
     return NAMED_HOLDS.includes(hold) ? hold : `${hold}d`;
@@ -1740,6 +1740,25 @@ export function averageOver(rows, score, days) {
     }
 
     return days.reduce((sum, day) => sum + on[day], 0) / days.length;
+}
+
+/**
+ * the days of a model's track record, `rows`, whose result for a score is still on
+ * its way on `hold` (#363): those after the last day that has one, or every day
+ * while none does. An earlier day without one will never have it: the model was
+ * not predicting that far ahead yet, or the score was added since. None for no
+ * hold, for one of 5-minute moves', whose results all come in with the day (#361),
+ * and for a record not in.
+ */
+export function daysWaiting(rows, score, hold) {
+    if (!hold || isMinuteHold(hold) || !Array.isArray(rows)) {
+        return [];
+    }
+
+    const column = columnOf(score, hold);
+    const last = rows.map((row) => scoreIn(row.score, column) !== null).lastIndexOf(true);
+
+    return rows.slice(last + 1).map((row) => row.day);
 }
 
 /**

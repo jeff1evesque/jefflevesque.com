@@ -70,6 +70,7 @@ import {
     compareBlocked,
     countsFrom,
     daysAveraged,
+    daysWaiting,
     fineTuneWords,
     firstMonthLine,
     firstResult,
@@ -1096,7 +1097,7 @@ describe('a stock model\'s holds, from format 5 on (#300)', () => {
         expect([2, '5', 'Combined', null, undefined].some(isHold)).toBe(false);
     });
 
-    it('key each hold as the listing\'s holds and a track record\'s hold_days do', () => {
+    it('key each hold as the listing\'s holds do', () => {
         expect([1, 5, 20, COMBINED].map(holdKey)).toEqual(['1d', '5d', '20d', 'combined']);
     });
 
@@ -2511,6 +2512,39 @@ describe('the Live version card of a model with one hold (#361)', () => {
         expect(noResultsYet(MOVES)).toBe('No results yet: each one comes in the next trading day.');
         expect(noResultsYet(MOVES, null)).toBe('No results yet: each one comes in the next trading day.');
         expect(noResultsYet(MOVES, 1)).toBe('No 1-day results yet: each one comes in the next trading day.');
+    });
+});
+
+describe('daysWaiting, the days whose result is still on its way (#363)', () => {
+    //
+    // twenty days from Sep 1: 5-day results on the 7th to the 15th, and the top
+    // 10's from the 4th
+    //
+    const rows = heldTrackOf(20, { five: 6, top: 3 });
+    const last = (count) => rows.slice(-count).map((row) => row.day);
+
+    it('are those after the last day that has one, and not a day before it without one', () => {
+        expect(daysWaiting(rows, 'loss', 5)).toEqual(last(5));
+        expect(daysWaiting(rows.filter((row, at) => at !== 17), 'loss', 5)).toHaveLength(4);
+        expect(daysWaiting(rows.map((row, at) => (at === 10 ? { ...row, score: { ...row.score, loss_5d: null } } : row)), 'loss', 5)).toEqual(last(5));
+    });
+
+    it('are none where every one is in, whenever the score was added', () => {
+        expect(daysWaiting(rows, 'loss', 1)).toEqual([]);
+        expect(daysWaiting(rows, 'top10_gain', 1)).toEqual([]);
+    });
+
+    it('are every day, while none has one', () => {
+        expect(daysWaiting(rows, 'loss', 20)).toEqual(last(20));
+        expect(daysWaiting(rows, 'loss', 'combined')).toEqual(last(20));
+    });
+
+    it('are none for no hold, for a hold of minutes, and for a record not in', () => {
+        const minutes = minutesTrackOf().map((row, at) => (at > 9 ? { ...row, score: { ...row.score, loss_30m: null } } : row));
+
+        expect(daysWaiting(rows, 'loss', null)).toEqual([]);
+        expect(daysWaiting(minutes, 'loss', '30m')).toEqual([]);
+        [undefined, null, []].forEach((none) => expect(daysWaiting(none, 'loss', 5)).toEqual([]));
     });
 });
 

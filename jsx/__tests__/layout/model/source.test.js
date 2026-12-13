@@ -211,7 +211,7 @@ describe('a report', () => {
 
         const rows = await loadReport('pt-gnn', 'track-record', 2);
 
-        expect(rows[2].days).toBe(2);
+        expect(rows[2].average_counts.loss).toBe(2);
         expect(rows[2].average.loss).toBeCloseTo(1.75);
         expect(asked()).toEqual([`${MODEL}?Model=pt-gnn&Report=track-record`]);
     });
@@ -221,7 +221,7 @@ describe('a report', () => {
 
         const rows = await loadReport('pt-gnn', 'track-record');
 
-        expect(rows[2].days).toBe(3);
+        expect(rows[2].average_counts.loss).toBe(3);
         expect(rows[2].average.loss).toBeCloseTo(1.7);
     });
 
@@ -441,8 +441,8 @@ describe('the worker', () => {
     it('hands the worker the days a track record\'s averages take in (#293)', async () => {
         const report = 'day,loss\n2026-10-12,1.6\n2026-10-13,1.8';
 
-        expect((await readInWorker('track-record', report, 'pt-gnn', 1)).rows.map((row) => row.days)).toEqual([1, 1]);
-        expect((await readInWorker('track-record', report, 'pt-gnn')).rows.map((row) => row.days)).toEqual([1, 2]);
+        expect((await readInWorker('track-record', report, 'pt-gnn', 1)).rows.map((row) => row.average_counts.loss)).toEqual([1, 1]);
+        expect((await readInWorker('track-record', report, 'pt-gnn')).rows.map((row) => row.average_counts.loss)).toEqual([1, 2]);
     });
 
     it('resolves to null where it cannot run, and every load that leans on it does too', async () => {

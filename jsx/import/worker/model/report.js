@@ -751,22 +751,34 @@ export default () => {
     }
 
     //
-    // each score's mean over `recent`, the days that have one, or null where none
-    // does. Loss's three parts are averaged alike, so where every day has them,
-    // their averages add up to loss's. Every row of one report carries the same
-    // scores, its header's -- see scoresOf -- so the newest's are every row's
+    // one score's mean over `days`, those of them that have one, into `average`,
+    // or null where none does -- and into `counts`, how many have one (#363), so
+    // the pages say how many days a number averages rather than how many it
+    // looked back over
     //
-    function averageOf(recent, field) {
+    function averageScore(days, field, score, average, counts) {
+        const values = days
+            .map(function (row) { return row[field][score]; })
+            .filter(function (value) { return value !== null; });
+
+        average[score] = values.length
+            ? values.reduce(function (sum, value) { return sum + value; }, 0) / values.length
+            : null;
+        counts[score] = values.length;
+    }
+
+    //
+    // each score's mean over `recent`, and how many days it takes in, in `counts`
+    // -- see averageScore. Loss's three parts are averaged alike, so where every
+    // day has them, their averages add up to loss's. Every row of one report
+    // carries the same scores, its header's -- see scoresOf -- so the newest's are
+    // every row's
+    //
+    function averageOf(recent, field, counts = {}) {
         const average = {};
 
         Object.keys(recent[recent.length - 1][field]).forEach(function (score) {
-            const values = recent
-                .map(function (row) { return row[field][score]; })
-                .filter(function (value) { return value !== null; });
-
-            average[score] = values.length
-                ? values.reduce(function (sum, value) { return sum + value; }, 0) / values.length
-                : null;
+            averageScore(recent, field, score, average, counts);
         });
 
         return average;
@@ -1138,33 +1150,29 @@ export default () => {
     //
     // each of a hold's columns in `average`, averaged over `days`, the hold's own
     // latest scored days, in place of averageOf's over the record's latest rows
-    // (#300). Where none has the hold yet, each is null
+    // (#300), and its count in `counts` with it (#363). Where none has the hold
+    // yet, each is null, over no days
     //
-    function averageHold(days, field, end, average) {
+    function averageHold(days, field, end, average, counts = {}) {
         Object.keys(average).forEach(function (name) {
-            if (!endsWith(name, end)) {
-                return;
+            if (endsWith(name, end)) {
+                averageScore(days, field, name, average, counts);
             }
-
-            const values = days
-                .map(function (row) { return row[field][name]; })
-                .filter(function (value) { return value !== null; });
-
-            average[name] = values.length
-                ? values.reduce(function (sum, value) { return sum + value; }, 0) / values.length
-                : null;
         });
     }
 
     //
     // the track record: every scored day, with the averages ending at it, the
     // model's and the baseline's, over `averageDays` days -- the listing's
-    // `average_days` (#293) -- and how many days they take in.
+    // `average_days` (#293). A hold's columns are averaged over its own latest
+    // `averageDays` scored days up to the day, as the trainer averages them
+    // (#300).
     //
-    // A hold's columns are averaged over its own latest `averageDays` scored days
-    // up to the day, as the trainer averages them, and `hold_days` says how many
-    // each hold's take in, keyed as the listing's `holds` are, `5d` or `combined`
-    // (#300). A record with no hold's columns has none.
+    // Beside each day's averages are how many days each one takes in (#363), by
+    // the same names, `average_counts` and `baseline_average_counts`: fewer than
+    // `averageDays` in a record's first days, a hold's first results, and where a
+    // score was added later. A day had one count for them all, and one for each
+    // hold, which said 16 days of an average of one.
     //
     // From format 2 on, the day whose score set off a check that took the live
     // version down says which check, as the listing's `down` does (#263), and from
@@ -1223,19 +1231,14 @@ export default () => {
                 return has(row, set);
             });
 
-            row.days = recent.length;
-            row.average = averageOf(recent, 'score');
-            row.baseline_average = averageOf(recent, 'baseline');
+            row.average_counts = {};
+            row.average = averageOf(recent, 'score', row.average_counts);
+            row.baseline_average_counts = {};
+            row.baseline_average = averageOf(recent, 'baseline', row.baseline_average_counts);
 
             guesses.forEach(function (set) {
                 row[set + '_average'] = averageOf(recent, set);
             });
-
-            if (!ends.length) {
-                return;
-            }
-
-            row.hold_days = {};
 
             ends.forEach(function (end) {
                 if (hasHold(row, end)) {
@@ -1244,14 +1247,12 @@ export default () => {
 
                 const latest = held[end].slice(-averageOver);
 
-                averageHold(latest, 'score', end, row.average);
-                averageHold(latest, 'baseline', end, row.baseline_average);
+                averageHold(latest, 'score', end, row.average, row.average_counts);
+                averageHold(latest, 'baseline', end, row.baseline_average, row.baseline_average_counts);
 
                 guesses.forEach(function (set) {
                     averageHold(latest, set, end, row[set + '_average']);
                 });
-
-                row.hold_days[end.slice(1)] = latest.length;
             });
         });
 

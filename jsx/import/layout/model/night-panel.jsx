@@ -36,7 +36,8 @@
  *                           is for a screen reader alone (#334): on the screen it
  *                           said the strip over again. More than a year of days,
  *                           each kind one unbroken run, has a row for each year
- *                           and a box for each month (#361) -- see daysByMonth
+ *                           and a box for each month (#361) -- see daysByMonth.
+ *                           Its title folds it away, as a card's does (#363)
  *
  * For a model that makes one attempt a week, `weekly` (#361), what came of it is
  * said on the score picked, and one line, 'Built from scratch in 2.1 s.', stands
@@ -637,8 +638,13 @@ function countedName({ key, name, days }) {
  * days it trained on or validated on, 'Training and validation: 10 earlier days',
  * a count no strip shows. The test days' line in words is for a screen reader
  * alone, as the full strip's lines are. Nothing for a night that says none of it.
+ *
+ * Its title folds it away (#363), open until the reader does, and kept between
+ * visits as the cards' folds are -- see useFolds. A strip by the month is kept
+ * apart from one by the day, so folding it leaves the other models' open.
  */
 function DaysUsed({ test, studied, days = null }) {
+    const [folds, toggle] = useFolds('model-page');
     const drawn = daysDrawn(test, days);
     const tuned = tunedDays(days);
 
@@ -646,13 +652,28 @@ function DaysUsed({ test, studied, days = null }) {
         return null;
     }
 
+    const months = drawn ? daysByMonth(drawn, tuned) : null;
+    const fold = months ? 'days_by_month' : 'days';
+    const folded = Boolean(folds[fold]);
+    const title = (
+        <FoldTitle
+            className='model-night-days-title'
+            title='Which days it used'
+            folded={folded}
+            onFold={() => toggle(fold)}
+        />
+    );
+
+    if (folded) {
+        return <div className='model-night-days'>{title}</div>;
+    }
+
     if (drawn) {
-        const months = daysByMonth(drawn, tuned);
         const kinds = months ? months.kinds : drawn;
 
         return (
             <div className='model-night-days'>
-                <h6 className='model-night-days-title'>Which days it used</h6>
+                {title}
                 {months ? <MonthStrip years={months.years} /> : <FullStrip drawn={drawn} tuned={tuned} />}
                 <ul className='model-day-legend'>
                     {kinds.map((kind) => <KeyItem key={kind.key} look={kind.look} name={months ? countedName(kind) : kind.name} note={kind.note} />)}
@@ -673,7 +694,7 @@ function DaysUsed({ test, studied, days = null }) {
 
     return (
         <div className='model-night-days'>
-            <h6 className='model-night-days-title'>Which days it used</h6>
+            {title}
             {test.length
                 ? (
                     <>

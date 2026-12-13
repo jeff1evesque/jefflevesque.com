@@ -12,7 +12,7 @@ import React from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import CompareChart from '../../../import/layout/model/compare-chart.jsx';
+import CompareChart, { tradesLine } from '../../../import/layout/model/compare-chart.jsx';
 import { ThemeModeContext } from '../../../import/general/theme-mode.jsx';
 import { COMPARE_COLORS } from '../../../import/layout/model/scores.js';
 import {
@@ -178,11 +178,11 @@ describe('the comparison', () => {
 
 describe('the days each line averages, the listing\'s average_days (#293)', () => {
     //
-    // the two models of a listing of `days`, and records whose days each count
-    // every row so far, up to `days`, as the worker counts them
+    // the two models of a listing of `days`, and records whose averages each take
+    // in every day so far, up to `days`, as the worker counts them
     //
     const over = (days) => [{ model: { ...ptGnn, average_days: days }, slot: 0 }, { model: { ...tables, average_days: days }, slot: 2 }];
-    const counted = (count, days) => trackOf(count).map((row, at) => ({ ...row, days: Math.min(at + 1, days) }));
+    const counted = (count, days) => trackOf(count).map((row, at) => ({ ...row, average_counts: { loss: Math.min(at + 1, days) } }));
 
     it('are said under the title, to a screen reader, and in the table\'s name', async () => {
         const { container } = draw({ picks: over(30) });
@@ -286,7 +286,7 @@ describe('the panel (#251)', () => {
 
         const names = [...container.querySelectorAll('.model-tip-name')].map((name) => name.textContent);
 
-        expect(names).toEqual(['tables (1 days)', 'pt-gnn (1 days)', 'tables’s baseline', 'pt-gnn’s baseline']);
+        expect(names).toEqual(['tables (1 day)', 'pt-gnn (1 day)', 'tables’s baseline', 'pt-gnn’s baseline']);
         expect(container.querySelector('.model-tip-title')).toHaveTextContent('Tue, Sep 1, 2026');
     });
 
@@ -394,13 +394,40 @@ describe('models of different tasks, on a score of what their picks made (#279)'
         expect(onScore).toHaveBeenCalledWith('top10_wins');
     });
 
-    it('says what each predicts, and that the trades last different lengths and options swing more', () => {
-        across();
+    it('says what each predicts, how long its trades last, and that options swing more', () => {
+        const { container } = across();
 
-        expect(screen.getByText(/^Next-day direction and Option picks, scored on the same days\./)).toBeInTheDocument();
-        expect(screen.getByText(/These trades last different lengths: the stocks are held from 9:40 to 3:40 the same day, the options’ 1-day hold until 3:40 the next day\. Options also swing far more than stocks\./))
-            .toBeInTheDocument();
-        expect(screen.queryByText(/flipped/)).toBeNull();
+        expect(container.querySelector('.model-card-sub').textContent).toBe(
+            'Next-day direction and Option picks, scored on the same days. '
+            + 'These trades last different lengths: 9:40 to 3:40 the same day for Next-day direction, and 9:40 to 3:40 the next trading day for Option picks. '
+            + 'Options also swing far more than stocks. '
+            + 'Lines are averages of the last 20 days, and each model’s own know-nothing baseline is dashed in its color. Higher is better.'
+        );
+    });
+
+    it('says it of the hold each one\'s list is on, and only that options swing more where both are on the same (#363)', () => {
+        const onHolds = (stockHold, optionHold) => {
+            const { container, unmount } = across({
+                picks: [{ model: named('pt-gnn'), slot: 0, hold: stockHold }, { model: named('pt-options'), slot: 1, hold: optionHold }],
+            });
+            const [, text] = /same days\. (.*) Lines are averages/.exec(container.querySelector('.model-card-sub').textContent);
+
+            unmount();
+
+            return text;
+        };
+
+        expect(onHolds(5, 1)).toBe('These trades last different lengths: 5 trading days for Next-day direction, and 9:40 to 3:40 the next trading day for Option picks. Options also swing far more than stocks.');
+        expect(onHolds(1, 5)).toBe('These trades last different lengths: 9:40 to 3:40 the same day for Next-day direction, and 5 trading days for Option picks. Options also swing far more than stocks.');
+        expect(onHolds(5, 5)).toBe('Options swing far more than stocks.');
+    });
+
+    it('names them in the order it names what each predicts, whichever was ticked first (#363)', () => {
+        const { container } = across({ task: options, tasks: [options, stocks] });
+
+        expect(container.querySelector('.model-card-sub')).toHaveTextContent(
+            'Option picks and Next-day direction, scored on the same days. These trades last different lengths: 9:40 to 3:40 the next trading day for Option picks, and 9:40 to 3:40 the same day for Next-day direction.'
+        );
     });
 
     it('has no picker of its own, and says nothing of lengths, for models of one task', () => {
@@ -421,9 +448,113 @@ describe('models of different tasks, on a score of what their picks made (#279)'
         const names = [...container.querySelectorAll('.model-tip-name')].map((name) => name.textContent);
         const values = [...container.querySelectorAll('.model-tip-value')].map((value) => value.textContent);
 
-        expect(names.slice(0, 2)).toEqual(['pt-options (3 days)', 'pt-gnn (3 days)']);
+        //
+        // counted over no days, as it has none of the score (#363)
+        //
+        expect(names.slice(0, 2)).toEqual(['pt-options (3 days)', 'pt-gnn']);
         expect(values[1]).toBe('–');
         expect(names).not.toContain('pt-gnn’s baseline');
+    });
+
+    //
+    // what the panel says under its rows of the day at `at`, counted from 0, of
+    // the four days `records` have between them, or null for nothing
+    //
+    const footOn = (records, at) => {
+        const { container, unmount } = across({ records: records });
+
+        pointAt(container.querySelector('.recharts-wrapper'), 56 + (at * 532) / 3);
+
+        const foot = container.querySelector('.model-tip-foot');
+        const read = foot ? foot.textContent : null;
+
+        unmount();
+
+        return read;
+    };
+
+    it('says an options model\'s newest day is not in yet, as its result comes in a trading day after a stock\'s (#363)', () => {
+        const behind = { 'pt-gnn': withTop10(trackOf(4)), 'pt-options': optionsTrackOf(3) };
+
+        expect(footOn(behind, 3)).toBe('pt-options: its 1-day result is not in yet');
+        expect(footOn(behind, 2)).toBeNull();
+    });
+
+    it('says a day it has no row for has no score, where its result would be in by now (#363)', () => {
+        const stopped = { 'pt-gnn': withTop10(trackOf(4)), 'pt-options': optionsTrackOf(1) };
+
+        expect(footOn(stopped, 3)).toBe('pt-options: its 1-day result is not in yet');
+        expect(footOn(stopped, 2)).toBe('pt-options: no score this day');
+        expect(footOn(stopped, 1)).toBe('pt-options: no score this day');
+    });
+
+    it('says a stock model that stopped has no score on the days since, while the options model\'s results go on (#363)', () => {
+        const stopped = { 'pt-gnn': withTop10(trackOf(2)), 'pt-options': optionsTrackOf(4) };
+
+        expect(footOn(stopped, 3)).toBe('pt-gnn: no score this day');
+        expect(footOn(stopped, 2)).toBe('pt-gnn: no score this day');
+    });
+
+    it('names the hold of a list on one, as for a day with a row', () => {
+        const { container } = across({
+            picks: [{ model: named('pt-gnn'), slot: 0, hold: 1 }, { model: named('pt-options'), slot: 1, hold: 5 }],
+            records: { 'pt-gnn': withTop10(trackOf(4)), 'pt-options': optionsTrackOf(3) },
+        });
+
+        expect(container.querySelector('.model-tip-foot')).toHaveTextContent(/^pt-options: its 5-day result is not in yet$/);
+    });
+});
+
+describe('tradesLine, how the trades of the lists compared differ (#363)', () => {
+    const MINUTES = { id: 'next-5-minutes', name: '5-minute moves', scores: ['loss', 'top10_gain', 'top10_wins'] };
+    const STOCKS = { id: 'next-day-move', name: 'Stock moves', scores: ['loss', 'top10_gain', 'top10_wins'] };
+    const OPTIONS = { id: 'option-picks', name: 'Option picks', scores: ['loss', 'profit_auc', 'top10_gain', 'top10_wins'] };
+    const DIFFERENT = 'These trades last different lengths: ';
+    const SWING = 'Options also swing far more than stocks.';
+
+    it.each([
+        [
+            '5-minute moves and Option picks',
+            [[MINUTES, '5m'], [OPTIONS, 1]],
+            `${DIFFERENT}5 minutes for 5-minute moves, and 9:40 to 3:40 the next trading day for Option picks. ${SWING}`,
+        ],
+        [
+            'Stock moves and Option picks',
+            [[STOCKS, 1], [OPTIONS, 1]],
+            `${DIFFERENT}9:40 to 3:40 the same day for Stock moves, and 9:40 to 3:40 the next trading day for Option picks. ${SWING}`,
+        ],
+        [
+            'Stock moves on 5 days and Option picks',
+            [[STOCKS, 5], [OPTIONS, 1]],
+            `${DIFFERENT}5 trading days for Stock moves, and 9:40 to 3:40 the next trading day for Option picks. ${SWING}`,
+        ],
+        [
+            'both on 20 days',
+            [[STOCKS, 20], [OPTIONS, 20]],
+            'Options swing far more than stocks.',
+        ],
+        [
+            '5-minute moves on 30 minutes and Stock moves',
+            [[MINUTES, '30m'], [STOCKS, 1]],
+            `${DIFFERENT}30 minutes for 5-minute moves, and 9:40 to 3:40 the same day for Stock moves.`,
+        ],
+        [
+            'all three',
+            [[MINUTES, '15m'], [STOCKS, 20], [OPTIONS, 5]],
+            `${DIFFERENT}15 minutes for 5-minute moves, 20 trading days for Stock moves, and 5 trading days for Option picks. ${SWING}`,
+        ],
+    ])('says it of %s', (name, lists, line) => {
+        expect(tradesLine(lists.map(([task, hold]) => ({ task: task, hold: hold })))).toBe(line);
+    });
+
+    it('takes the first hold of a list with none, as a listing before format 5 gives', () => {
+        expect(tradesLine([{ task: MINUTES }, { task: STOCKS, hold: null }]))
+            .toBe(`${DIFFERENT}5 minutes for 5-minute moves, and 9:40 to 3:40 the same day for Stock moves.`);
+    });
+
+    it('says nothing of lists traded alike', () => {
+        expect(tradesLine([{ task: STOCKS, hold: 5 }, { task: { ...STOCKS, id: 'another', name: 'More moves' }, hold: 5 }])).toBe('');
+        expect(tradesLine([{ task: OPTIONS, hold: 1 }, { task: { ...OPTIONS, id: 'another', name: 'More picks' }, hold: 1 }])).toBe('');
     });
 });
 
@@ -502,7 +633,55 @@ describe('models on their lists\' holds, from format 5 on (#300)', () => {
 
         pointAt(container.querySelector('.recharts-wrapper'), 200);
 
-        expect(container.querySelector('.model-readout')).toHaveTextContent(/tables-gnn \(\d+ days\)/);
+        expect(container.querySelector('.model-readout')).toHaveTextContent('tables-gnn (9 days)');
+    });
+
+    //
+    // what the panel says of the day at `at`, counted from 0, of the thirty:
+    // its models' names, and the note under them
+    //
+    const said = (props, at) => {
+        const { container, unmount } = draw(props);
+
+        pointAt(container.querySelector('.recharts-wrapper'), 56 + (at * 532) / 29);
+
+        const foot = container.querySelector('.model-tip-foot');
+        const read = {
+            names: [...container.querySelectorAll('.model-tip-name')].map((name) => name.textContent).filter((name) => !name.includes('baseline')),
+            foot: foot ? foot.textContent : null,
+        };
+
+        unmount();
+
+        return read;
+    };
+
+    it('counts a hold\'s days from its first result, and says a day before it has no score, not that its result is on its way (#363)', () => {
+        const late = heldTrackOf(30, { five: 12 });
+        const onFive = {
+            picks: [{ model: tablesGnn, slot: 0, hold: 5 }, { model: { ...tablesGnn, name: 'pt-gnn' }, slot: 1, hold: 1 }],
+            records: { 'tables-gnn': late, 'pt-gnn': heldTrackOf(30) },
+        };
+
+        expect(said(onFive, 12).names).toEqual(expect.arrayContaining(['tables-gnn (1 day)', 'pt-gnn (13 days)']));
+        expect(said(onFive, 13).names).toEqual(expect.arrayContaining(['tables-gnn (2 days)']));
+        expect(said(onFive, 11)).toEqual({ names: ['pt-gnn (12 days)'], foot: 'tables-gnn: no score this day' });
+        expect(said(onFive, 24).foot).toBeNull();
+        expect(said(onFive, 25).foot).toBe('tables-gnn: its 5-day result is not in yet');
+        expect(said(onFive, 29).foot).toBe('tables-gnn: its 5-day result is not in yet');
+    });
+
+    it('counts a score added later from its own first day, and says none of the days before it are on their way (#363)', () => {
+        const late = heldTrackOf(30, { top: 6 });
+        const onGain = {
+            picks: [{ model: tablesGnn, slot: 0, hold: 1 }, { model: { ...tablesGnn, name: 'pt-gnn' }, slot: 1, hold: 1 }],
+            records: { 'tables-gnn': late, 'pt-gnn': heldTrackOf(30) },
+            score: 'top10_gain',
+        };
+
+        expect(said(onGain, 6).names).toEqual(expect.arrayContaining(['tables-gnn (1 day)', 'pt-gnn (7 days)']));
+        expect(said(onGain, 5)).toEqual({ names: ['pt-gnn (6 days)'], foot: 'tables-gnn: no score this day' });
+        expect(said(onGain, 29)).toEqual({ names: expect.arrayContaining(['tables-gnn', 'pt-gnn']), foot: null });
     });
 
     it('names no hold for the 1-day hold, as before format 5', () => {

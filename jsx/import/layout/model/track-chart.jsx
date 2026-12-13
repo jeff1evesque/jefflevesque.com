@@ -26,6 +26,11 @@
  * which way the axis runs. The holds of 5-minute moves are 5, 15 and 30 minutes
  * (#361), the first of them its record's own columns.
  *
+ * A day's popup says how many days each number in it averages (#363), which is
+ * fewer than the listing's where the hold's results, or the score, started late.
+ * Only a day under the band is not in yet: any other without a result will never
+ * have one, and has no score.
+ *
  * A home-values model's record goes by month (#350) -- see MonthTrackChart: a
  * line with a dot for each month's loss on the hold picked, beside a line for
  * each of the two simple guesses it is set against, a tick under the axis at
@@ -94,13 +99,13 @@ import {
     chartColors,
     checkWords,
     columnOf,
+    daysWaiting,
     firstMonthLine,
     formatGap,
     formatScore,
     formatSignedTick,
     formatTick,
     holdsOf,
-    isMinuteHold,
     isMonthHold,
     longDay,
     monthResultDay,
@@ -148,6 +153,14 @@ const OTHER_COLOR = COMPARE_COLORS[0];
 //
 function averageName(count) {
     return count === 1 ? 'Last day’s average' : `Last ${count} days’ average`;
+}
+
+//
+// another average's name (#363), the baseline's or the other model's: 'Baseline,
+// last 20 days', or of one day, 'Baseline, last day'
+//
+function averagedName(name, count) {
+    return `${name}, last ${count === 1 ? 'day' : `${count} days`}`;
 }
 
 /**
@@ -278,6 +291,26 @@ NotInBand.propTypes = {
     ink: PropTypes.string.isRequired,
 };
 
+//
+// a model's numbers on one day, from its record's `row`, in a score's `column`:
+// the day's own, `single`, and the averages ending at it, the model's and its
+// baseline's, each with how many days it takes in (#363). On a `hold`, a day
+// whose result is not in has no averages: they would be of the days before it
+// alone. None on a day the model was not scored on
+//
+function numbersOn(row, column, hold) {
+    const single = row ? scoreIn(row.score, column) : null;
+    const held = Boolean(row) && (!hold || single !== null);
+
+    return {
+        single: single,
+        average: held ? scoreIn(row.average, column) : null,
+        days: held ? scoreIn(row.average_counts, column) : null,
+        baseline: held ? scoreIn(row.baseline_average, column) : null,
+        baselineDays: held ? scoreIn(row.baseline_average_counts, column) : null,
+    };
+}
+
 /**
  * each day as the chart draws it: the model's score that day and its average,
  * the average of its own baseline, the other model's average where one is
@@ -286,14 +319,18 @@ NotInBand.propTypes = {
  * scored on has no dot and no line of this model's.
  *
  * With a `hold` (#279), each is the hold's column of the score, and a day whose
- * hold's result is not in yet has none of them: its average would be of the
- * days before it alone. The other model's is the hold's too, where its
- * record has the hold, and its score's own where it does not.
+ * hold's result is not in yet has none of them. The other model's is the hold's
+ * too, where its record has the hold, and its score's own where it does not, and
+ * its line ends at its own last result, as this model's does (#363).
+ *
+ * Beside each average is how many days it takes in, `days`, `baselineDays` and
+ * `otherDays`, and `waiting` says the day's result is still on its way (#363) --
+ * see scores.js's daysWaiting.
  */
 export function trackPoints(name, rows, other, otherRows, score, hold = null) {
     const records = { [name]: rows };
-    const column = columnOf(score, hold);
-    const theirs = hold && holdsOf(otherRows).some((each) => each.days === hold) ? column : score;
+    const theirHold = holdsOf(otherRows).some((each) => each.days === hold) ? hold : null;
+    const waiting = daysWaiting(rows, score, hold);
 
     if (other) {
         records[other] = otherRows || [];
@@ -301,17 +338,14 @@ export function trackPoints(name, rows, other, otherRows, score, hold = null) {
 
     return alignDays(records).map((entry) => {
         const own = entry[name];
-        const their = other ? entry[other] : null;
-        const single = own ? scoreIn(own.score, column) : null;
-        const held = !hold || single !== null;
+        const their = numbersOn(other ? entry[other] : null, columnOf(score, theirHold), theirHold);
 
         return {
             day: entry.day,
-            single: single,
-            average: own && held ? scoreIn(own.average, column) : null,
-            days: own ? own.days : null,
-            baseline: own && held ? scoreIn(own.baseline_average, column) : null,
-            other: their ? scoreIn(their.average, theirs) : null,
+            ...numbersOn(own, columnOf(score, hold), hold),
+            other: their.average,
+            otherDays: their.days,
+            waiting: waiting.includes(entry.day),
             down: own && Number.isFinite(own.down_days)
                 ? { days: own.down_days, in_a_row: own.down_in_a_row, hold: own.down_hold || null }
                 : null,
@@ -322,21 +356,15 @@ export function trackPoints(name, rows, other, otherRows, score, hold = null) {
 /**
  * the newest days a hold's result is not in for yet (#300): `steps`, the days
  * on the chart after the last one that has it, and `count`, how many of them
- * are this model's own -- a day only the other model has is no result of its
- * own to wait for. Nothing for no hold, or where every day's is in.
+ * are waiting for theirs -- a day only the other model has is no result of this
+ * model's own to wait for. Nothing where every day's is in, or none has one.
  */
-export function notIn(points, hold) {
+export function notIn(points) {
     const last = points.map((point) => point.single !== null).lastIndexOf(true);
+    const count = points.filter((point) => point.waiting).length;
 
-    if (!hold || last < 0 || last === points.length - 1) {
-        return null;
-    }
-
-    const after = points.slice(last + 1);
-    const count = after.filter((point) => point.days !== null).length;
-
-    return count
-        ? { from: points[last].day, to: points[points.length - 1].day, steps: after.length, count: count }
+    return last >= 0 && count
+        ? { from: points[last].day, to: points[points.length - 1].day, steps: points.length - 1 - last, count: count }
         : null;
 }
 
@@ -358,7 +386,8 @@ function TrackChart({ name, rows, score, others, other, otherRows, onOther, went
     // the newest days whose result on the hold is not in yet, under a light
     // band (#300)
     //
-    const waiting = notIn(points, hold);
+    const waiting = notIn(points);
+
     //
     // the nights a new version went live that are days on the chart: a night
     // the record has no day for has nowhere to stand
@@ -387,7 +416,8 @@ function TrackChart({ name, rows, score, others, other, otherRows, onOther, went
 
     //
     // what the popup says of a day (#300): the day, and each line or dot drawn on
-    // it, named as the legend names it, since a phone has no legend
+    // it, named as the legend names it, since a phone has no legend, but by the
+    // days its own number averages (#363)
     //
     const tipOf = (day) => {
         const point = points.find((each) => each.day === day);
@@ -404,26 +434,25 @@ function TrackChart({ name, rows, score, others, other, otherRows, onOther, went
                 {
                     key: 'average',
                     mark: <Mark kind='line' color={colors.better} />,
-                    name: averageName(point.days < days ? point.days : days),
+                    name: averageName(point.days),
                     value: formatScore(point.average, score),
                 },
             );
         }
 
         if (shown && point.other !== null) {
-            tipRows.push({ key: 'other', mark: <Mark kind='line' color={OTHER_COLOR} />, name: `${shown}, last ${days} days`, value: formatScore(point.other, score) });
+            tipRows.push({ key: 'other', mark: <Mark kind='line' color={OTHER_COLOR} />, name: averagedName(shown, point.otherDays), value: formatScore(point.other, score) });
         }
 
         if (point.baseline !== null) {
-            tipRows.push({ key: 'baseline', mark: <Mark kind='dashed' color={colors.baseline} />, name: `Baseline, last ${days} days`, value: formatScore(point.baseline, score) });
+            tipRows.push({ key: 'baseline', mark: <Mark kind='dashed' color={colors.baseline} />, name: averagedName('Baseline', point.baselineDays), value: formatScore(point.baseline, score) });
         }
 
         //
-        // why this model has nothing on the day: on a hold, that its result is
-        // not in yet (#279) -- but for 5-minute moves, whose holds all come in
-        // with the day, so a day without one was not scored (#361)
+        // why this model has nothing on the day: its result on the hold is not in
+        // yet (#279), where it is still on its way (#363), or it has no score
         //
-        const none = hold && !isMinuteHold(hold)
+        const none = point.waiting
             ? `${name}’s ${resultName(hold)} for this day is not in yet`
             : `${name} has no score this day`;
 
@@ -470,7 +499,7 @@ function TrackChart({ name, rows, score, others, other, otherRows, onOther, went
                                 { key: 'single', kind: 'faint', color: colors.better, label: 'Each day' },
                                 { key: 'average', kind: 'line', color: colors.better, label: averageName(days) },
                                 ...(shown ? [{ key: 'other', kind: 'line', color: OTHER_COLOR, label: <span className='model-legend-name'>{shown}</span> }] : []),
-                                { key: 'baseline', kind: 'dashed', color: colors.baseline, label: `Baseline, last ${days} days` },
+                                { key: 'baseline', kind: 'dashed', color: colors.baseline, label: averagedName('Baseline', days) },
                                 ...(ticks.length ? [{ key: 'went', kind: 'tick', color: colors.live, label: 'New version went live' }] : []),
                                 ...(downs.length ? [{ key: 'down', kind: 'tick', color: colors.worse, label: 'Live version taken down' }] : []),
                                 ...(waiting
@@ -515,9 +544,11 @@ function TrackChart({ name, rows, score, others, other, otherRows, onOther, went
                                                 shape={(props) => <NotInBand {...props} steps={waiting.steps} count={waiting.count} color={colors.muted} ink={colors.muted} />}
                                             />
                                         ) : null}
+                                    {/* a popup on a day with nothing drawn too, to say why (#363): recharts hides one whose lines all have no value */}
                                     <Tooltip
                                         content={popupOf(popup, 'track', tipOf)}
                                         cursor={{ stroke: colors.muted, strokeWidth: 1 }}
+                                        filterNull={false}
                                         isAnimationActive={false}
                                         wrapperStyle={{ zIndex: 10, pointerEvents: 'none' }}
                                         {...popup.tooltip('track')}
