@@ -23,7 +23,8 @@
  * light band lies over the newest days whose result on the hold is not in yet,
  * and the legend says how many there are. The title names the hold and the
  * score, the line under it says when each day is scored, and the legend says
- * which way the axis runs.
+ * which way the axis runs. The holds of 5-minute moves are 5, 15 and 30 minutes
+ * (#361), the first of them its record's own columns.
  *
  * A home-values model's record goes by month (#350) -- see MonthTrackChart: a
  * line with a dot for each month's loss on the hold picked, beside a line for
@@ -35,7 +36,8 @@
  * A rates model's page sets its record beside the model it adds the rates to
  * (#350) -- see AgainstCard: each one's average over the days both were scored,
  * and under them a bar for each day, the days predicted before the rates shaded
- * and left out of the count.
+ * and left out of the count. The page of tables-gnn-prices sets its record beside
+ * the model it starts from in the same card (#361), which counts every day.
  *
  * Note: the baseline is the model's own, its record's average (#263).
  *       Each model's track record carries the baseline's scores on its own
@@ -81,10 +83,10 @@ import {
 } from './parts.jsx';
 import { usePhone } from '../../general/phone.js';
 import {
-    COMBINED,
     COMPARE_COLORS,
     HOME_VALUES,
     MONTH_HOLDS,
+    NAMED_HOLDS,
     PAGE_DASH,
     WINDOW,
     alignDays,
@@ -98,6 +100,7 @@ import {
     formatSignedTick,
     formatTick,
     holdsOf,
+    isMinuteHold,
     isMonthHold,
     longDay,
     monthResultDay,
@@ -107,6 +110,7 @@ import {
     nightName,
     onThe,
     resultName,
+    roundAxis,
     scoreIn,
     scoreOf,
     shortDay,
@@ -126,7 +130,7 @@ export const TITLE = 'Track record';
 /**
  * the card's title once the track record is in, naming the hold it is drawn on
  * and the score (#300): 'Track record, 5-day hold: Loss', or for a model with no
- * holds, 'Track record: Loss'.
+ * holds, or one whose page names none (#361), 'Track record: Loss'.
  */
 export function trackTitle(score, hold = null) {
     return `${TITLE}${namedHold(hold)}: ${scoreOf(score).label}`;
@@ -416,9 +420,12 @@ function TrackChart({ name, rows, score, others, other, otherRows, onOther, went
 
         //
         // why this model has nothing on the day: on a hold, that its result is
-        // not in yet (#279)
+        // not in yet (#279) -- but for 5-minute moves, whose holds all come in
+        // with the day, so a day without one was not scored (#361)
         //
-        const none = hold ? `${name}’s ${resultName(hold)} for this day is not in yet` : `${name} has no score this day`;
+        const none = hold && !isMinuteHold(hold)
+            ? `${name}’s ${resultName(hold)} for this day is not in yet`
+            : `${name} has no score this day`;
 
         return {
             title: longDay(point.day),
@@ -426,7 +433,7 @@ function TrackChart({ name, rows, score, others, other, otherRows, onOther, went
             foot: [
                 point.single === null ? none : null,
                 ticks.includes(point.day) ? 'A new version went live this night' : null,
-                point.down ? `Live version taken down: ${checkWords(point.down)}` : null,
+                point.down ? `Live version taken down: ${checkWords(point.down, { name: name })}` : null,
             ].filter(Boolean).join(' · ') || null,
         };
     };
@@ -495,7 +502,7 @@ function TrackChart({ name, rows, score, others, other, otherRows, onOther, went
                                     <XAxis dataKey='day' tickFormatter={shortDay} minTickGap={tickGap(popup.phone)} {...axisStyle(colors)} />
                                     <YAxis
                                         {...valueAxis(popup.phone, colors)}
-                                        domain={['auto', 'auto']}
+                                        {...roundAxis(points, ['single', 'average', 'other', 'baseline'], score)}
                                         reversed={lower}
                                         tickFormatter={(value) => formatTick(value, score)}
                                     />
@@ -563,7 +570,7 @@ function TrackChart({ name, rows, score, others, other, otherRows, onOther, went
                             other: cell(point.other),
                             baseline: cell(point.baseline),
                             went: ticks.includes(point.day) ? 'went live' : '',
-                            down: point.down ? checkWords(point.down) : '',
+                            down: point.down ? checkWords(point.down, { name: name }) : '',
                         }))}
                     />
                 </>
@@ -625,9 +632,9 @@ TrackChart.propTypes = {
     //
     // the hold an options model's record is drawn on, in trading days, or none
     // for a model with no holds (#279), and from format 5 a stock model's, or
-    // Combined (#300)
+    // Combined (#300), or one of 5-minute moves' (#361)
     //
-    hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED])]),
+    hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)]),
     //
     // how many scored days each day's average takes in: the listing's
     // `average_days` (#293)
@@ -1397,8 +1404,11 @@ const BEFORE_NOTE = 'Predicted before the rates: left out of the count';
  * print it -- with its bar, `bar`, none where the two were level; and whether
  * the version that predicted it read the rates, `rates`, from its night in the
  * model's history, `history`.
+ *
+ * The days that read them are those the card counts. For a model set beside the
+ * one it starts from (#361) that is `every` day, whatever its history says.
  */
-export function againstPoints(rows, twinRows, history, score, hold = null, days = WINDOW, task = null) {
+export function againstPoints(rows, twinRows, history, score, hold = null, days = WINDOW, task = null, every = false) {
     const column = columnOf(score, hold);
     const reading = withRatesDays(rows, history);
     const theirs = {};
@@ -1429,7 +1439,7 @@ export function againstPoints(rows, twinRows, history, score, hold = null, days 
             gap: gap,
             stands: stands,
             bar: stands === 'level' ? null : gap,
-            rates: reading.includes(row.day),
+            rates: every || reading.includes(row.day),
         };
     });
 }
@@ -1441,8 +1451,12 @@ export function againstPoints(rows, twinRows, history, score, hold = null, days 
  * days, by 0.002 on average.' once there are `days` of them, and on how many of
  * all of them while there are fewer. Null where no day was predicted with the
  * rates.
+ *
+ * A model set beside the one it starts from (#361) is named, `name`:
+ * 'tables-gnn-prices beat tables-gnn on 16 of the last 20 scored days, and by
+ * 0.001 on average.', or 'on 2 of 3 scored days so far'.
  */
-export function againstVerdict(points, twin, score, days = WINDOW, task = null) {
+export function againstVerdict(points, twin, score, days = WINDOW, task = null, name = null) {
     const read = points.filter((point) => point.rates);
     const counted = read.slice(-days);
 
@@ -1455,14 +1469,14 @@ export function againstVerdict(points, twin, score, days = WINDOW, task = null) 
     const size = formatGap(average, score, task);
     const of = read.length >= days
         ? `the last ${days} scored days`
-        : `its ${counted.length} scored ${counted.length === 1 ? 'day' : 'days'} so far`;
+        : `${name ? '' : 'its '}${counted.length} scored ${counted.length === 1 ? 'day' : 'days'} so far`;
     const tail = {
-        better: `, by ${size} on average.`,
+        better: `, ${name ? 'and ' : ''}by ${size} on average.`,
         worse: `, but did ${size} worse on average.`,
         level: ', and the two were level on average.',
     }[standing(average, score, task)];
 
-    return `Beat ${twin} on ${wins} of ${of}${tail}`;
+    return `${name ? `${name} beat` : 'Beat'} ${twin} on ${wins} of ${of}${tail}`;
 }
 
 //
@@ -1487,6 +1501,18 @@ export function gapScale(points, score, task = null) {
     const tick = Math.max(unit, rounded([5, 2, 1].map((each) => each * power).find((each) => each <= rough)));
 
     return { reach: rounded(rough * 1.15), ticks: [-tick, 0, tick] };
+}
+
+//
+// the same axis in words (#361), as the attempts' bars have theirs: 'better' at
+// its top and 'worse' at its foot, and nothing at zero
+//
+function gapWord(value) {
+    if (value > 0) {
+        return 'better';
+    }
+
+    return value < 0 ? 'worse' : '';
 }
 
 //
@@ -1555,8 +1581,14 @@ WindowMark.propTypes = {
  * null where it could not be had, and the card says so in place of its charts,
  * in the track record's words. Where no day was predicted with the rates, the
  * card says so in place of its charts.
+ *
+ * A model set beside the one it starts from has the same card (#361), `rates`
+ * false: every day both were scored counts, so none is shaded, its verdict names
+ * it, and its bars' axis says 'better' and 'worse'. It has no card before its
+ * first scored day, nor where the two were never scored on the same day. `about`
+ * is the text under the title, in place of a rates model's.
  */
-export function AgainstCard({ name, twin, rows, twinRows, history, score, hold = null, days = WINDOW, task = null }) {
+export function AgainstCard({ name, twin, rows, twinRows, history, score, hold = null, days = WINDOW, task = null, about = '', rates = true }) {
     const { theme } = useContext(ThemeModeContext);
     const colors = chartColors(theme);
     const { label, lower } = scoreOf(score);
@@ -1568,6 +1600,8 @@ export function AgainstCard({ name, twin, rows, twinRows, history, score, hold =
     //
     const popup = usePopup();
     const [folds, toggle] = useFolds('model-page');
+
+    const text = about || (rates ? `${name} is ${twin} with the rates added. Both are scored on the same days.` : '');
 
     const card = (body) => (
         <section className='model-card model-against' aria-labelledby='model-against-title'>
@@ -1581,13 +1615,19 @@ export function AgainstCard({ name, twin, rows, twinRows, history, score, hold =
                         onFold={() => toggle('against')}
                     />
                 </div>
-                {folds.against
-                    ? null
-                    : <p className='model-card-sub'>{`${name} is ${twin} with the rates added. Both are scored on the same days.`}</p>}
+                {folds.against || !text ? null : <p className='model-card-sub'>{text}</p>}
             </div>
             {folds.against ? null : body}
         </section>
     );
+
+    //
+    // a model with no rates has no card before its first scored day (#361), not
+    // even to say the other's record is on its way
+    //
+    if (!rates && !rows.some((row) => scoreIn(row.score, columnOf(score, hold)) !== null)) {
+        return null;
+    }
 
     if (twinRows === undefined) {
         return card(<p className='model-note'>{`Loading ${twin}’s track record…`}</p>);
@@ -1597,17 +1637,17 @@ export function AgainstCard({ name, twin, rows, twinRows, history, score, hold =
         return card(<p className='model-note'>{`The track record of ${twin} could not be loaded.`}</p>);
     }
 
-    const points = againstPoints(rows, twinRows, history, score, hold, days, task);
-    const verdict = againstVerdict(points, twin, score, days, task);
+    const points = againstPoints(rows, twinRows, history, score, hold, days, task, !rates);
+    const verdict = againstVerdict(points, twin, score, days, task, rates ? null : name);
 
     if (!verdict) {
-        return card(<p className='model-track-none'>No scored day was predicted with the rates yet.</p>);
+        return rates ? card(<p className='model-track-none'>No scored day was predicted with the rates yet.</p>) : null;
     }
 
     //
-    // the last `days` days predicted with the rates tinted behind the bars only
-    // once some such day falls outside them: until then the days counted are
-    // every day not shaded as before the rates
+    // the last `days` days counted tinted behind the bars only once some counted
+    // day falls outside them: until then they are every day not shaded as before
+    // the rates
     //
     const read = points.filter((point) => point.rates);
     const windowed = read.length > days;
@@ -1710,7 +1750,7 @@ export function AgainstCard({ name, twin, rows, twinRows, history, score, hold =
                     { key: 'theirs', kind: 'line', color: colors.muted, label: <span className='model-legend-name'>{twin}</span> },
                     ...(before.length ? [{ key: 'before', kind: 'band', color: colors.muted, label: 'Before the rates' }] : []),
                 ]}
-                note={`Each line is the average of the last ${days} days both were scored. ${axisNote(score)}`}
+                note={`Each line is the ${rates ? `average of the last ${days} days both were scored` : `last ${days} days’ average`}. ${axisNote(score)}`}
             />
             <ClickAwayListener onClickAway={popup.away('against')}>
                 <div
@@ -1724,7 +1764,7 @@ export function AgainstCard({ name, twin, rows, twinRows, history, score, hold =
                             <XAxis dataKey='day' tickFormatter={shortDay} minTickGap={tickGap(popup.phone)} {...axisStyle(colors)} />
                             <YAxis
                                 {...valueAxis(popup.phone, colors)}
-                                domain={['auto', 'auto']}
+                                {...roundAxis(points, ['mineAverage', 'theirsAverage'], score)}
                                 reversed={lower}
                                 tickFormatter={(value) => formatTick(value, score, task)}
                             />
@@ -1774,9 +1814,9 @@ export function AgainstCard({ name, twin, rows, twinRows, history, score, hold =
                             <YAxis
                                 {...valueAxis(popup.phone, colors)}
                                 domain={[-scale.reach, scale.reach]}
-                                ticks={scale.ticks}
+                                ticks={rates ? scale.ticks : [-scale.reach, 0, scale.reach]}
                                 interval={0}
-                                tickFormatter={(value) => formatSignedTick(value, score, task)}
+                                tickFormatter={rates ? (value) => formatSignedTick(value, score, task) : gapWord}
                             />
                             {windowed
                                 ? (
@@ -1828,7 +1868,8 @@ AgainstCard.propTypes = {
     name: PropTypes.string.isRequired,
     //
     // the model it is set beside, named as it is without `-rates` -- see
-    // scores.js's withoutRates
+    // scores.js's withoutRates -- or the one it starts from (#361), see
+    // besideModel
     //
     twin: PropTypes.string.isRequired,
     //
@@ -1838,20 +1879,26 @@ AgainstCard.propTypes = {
     rows: PropTypes.array.isRequired,
     twinRows: PropTypes.array,
     //
-    // the model's history, whose nights say which versions read the rates
+    // a rates model's history, whose nights say which versions read the rates
     //
     history: PropTypes.array,
     score: PropTypes.string.isRequired,
     //
     // the hold the page is on, as the track record's, or none
     //
-    hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED])]),
+    hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)]),
     //
     // how many scored days each average takes in, and the count is over: the
     // listing's `average_days` (#293)
     //
     days: PropTypes.number,
     task: PropTypes.object,
+    //
+    // the text under the title, and whether it is a rates model's card, which
+    // counts only the days predicted with the rates (#361)
+    //
+    about: PropTypes.string,
+    rates: PropTypes.bool,
 };
 
 export default TrackChart;
