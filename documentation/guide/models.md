@@ -1,13 +1,14 @@
 # Models
 
-Each night the site's models predict how S&P 500 stocks and their options will do. Once a
-month, tables-housing predicts how each ZIP code's home value will change.
+Each night the site's models predict how S&P 500 stocks and their options will do. One of
+them, tables-minutes, predicts every 5 minutes of the trading day instead. Once a month,
+tables-housing predicts how each ZIP code's home value will change.
 [/model](https://www.jefflevesque.com/model) shows how well they do it.
 
 ## The stock models
 
-Each night, a stock model makes three predictions for each of the roughly 500 stocks in
-the S&P 500, for each of its holds:
+Each night, every stock model but [tables-gnn-prices](#the-prices-model) makes three
+predictions for each of the roughly 500 stocks in the S&P 500, for each of its holds:
 
 - **Up or down:** the chance its price is higher at the end of the hold than at 9:40 AM.
 - **Beats the average stock:** the chance it does better than the average of all S&P 500
@@ -44,11 +45,10 @@ the retrain on Saturday, Oct 31, 2026, and its first grades come in on Nov 11. T
 hold switches on with the retrain on Saturday, Nov 21, and its first grades, with the
 first Combined, come in on Dec 24. Until then, they have no grades to show.
 
-**Why a new version is judged on the 1-day hold:** each night the trainer tries a new
-version of every model, and it replaces the live one only if it beats the baseline on
-recent test days. Those days' 5 and 20-day holds haven't ended yet, so only their 1-day grades
-are known. The longer holds are judged later, on the days the model really predicted, by
-the checks below.
+**Why a new version is judged on the 1-day hold:** a new version replaces the live one
+only if it beats the baseline on recent test days. Those days' 5 and 20-day holds haven't
+ended yet, so only their 1-day grades are known. The longer holds are judged later, on the
+days the model really predicted, by the checks below.
 
 **Its baseline:** the numbers the model is compared against. Every stock gets the same
 ones:
@@ -87,6 +87,48 @@ include at least 5 days that have them. Until then it predicts without them.
 A rates model's page shows how it did against the model without the rates, how each
 night's new version scored with and without them, and the rates it reads.
 
+## The prices model
+
+tables-gnn-prices predicts one thing about each S&P 500 stock: how big its move will be
+from 9:40 AM to 3:40 PM on the next trading day. It doesn't say which way the stock goes,
+so it has no top 10. Its prediction is the average of two: tables-gnn's size of the move,
+and one worked out from each stock's daily prices.
+
+**Its hold:** 1 day. It has no 5 or 20-day hold, and no Combined.
+
+**Its loss** adds up the same three scores as the other stock models' does: up or down,
+beating the average stock, and the size of the move. It predicts only the last, so for the
+other two it uses the baseline's.
+
+**Its new versions:** one a week, after the week's last trading day, built from scratch.
+Each one trains on 400 days, validates on the 100 after them, and is tested on the newest
+3 with results. It isn't fine-tuned.
+
+Its page sets it beside tables-gnn, to show what the daily prices add.
+
+## The 5-minute model
+
+tables-minutes predicts all through the trading day: every 5 minutes, from 9:35 AM to
+3:55 PM. Each time, it makes two predictions for each S&P 500 stock, for each of its
+holds:
+
+- **Up or down:** the chance its price is higher at the end of the hold.
+- **Beats the average stock:** the chance it does better than the average of all S&P 500
+  stocks over the same hold.
+
+It doesn't predict how far a stock moves, as the stock models do, so its loss adds up two
+scores, not three.
+
+It also ranks its top 10 each time, for each hold: the 10 stocks it's surest will go up.
+Top 10 gain is what buying those 10 right then and selling them at the end of the hold
+made, after the gap between the buy and sell prices.
+
+**Its holds:** 5, 15 and 30 minutes. Each one has to end by 4 PM, when the market closes,
+so the last 15-minute prediction is made at 3:45 PM and the last 30-minute one at 3:30 PM.
+All three are graded together, once the day's prices are in. It has no Combined.
+
+Each night's new version is judged on the 5-minute hold alone.
+
 ## The home values model
 
 Once a month, tables-housing predicts how much each ZIP code's home value will change.
@@ -100,6 +142,9 @@ from Nov 20, 2026. A hold is graded once its last month counts.
 
 Each night they read the day's [knowledge graph](https://www.jefflevesque.com/graph),
 built from the [data this site collects](https://www.jefflevesque.com/stream).
+
+tables-gnn-prices also reads each stock's daily prices, going back about two years.
+tables-minutes also reads each stock's prices by the minute, all through the trading day.
 
 tables-housing reads the housing market's numbers and the rates from the data this site
 collects, not the knowledge graph the other models read.
@@ -141,17 +186,20 @@ carried forward.
 
 ## How a new version is trained
 
-Each night the trainer makes a new version of every model, and tests it on the newest 3
-days with results, which it never trains on. If it beats the baseline on them, it goes
-live and makes the next night's predictions. On a model's page, the panel under its
-attempts says how each night's version started.
+Each night the trainer makes a new version of every model but two:
+[tables-gnn-prices](#the-prices-model) gets one a week, and tables-housing one a month.
+Each version is tested on the newest 3 days with results, or the newest 3 months for
+tables-housing, and never trains on them. A version that beats the baseline on them goes
+live and makes the next predictions. On a model's page, the panel under its attempts says
+how each version started.
 
 **Nightly update** ("Started from the version that took over Thu Oct 29."): most nights.
 It starts with the live version's weights, the numbers that version learned, and keeps
-training them, for up to 50 epochs (passes over its days). It trains on the newest day
-before the test days, plus 15 to 20 older days picked at random from the latest 100 with
-results. Its validation days are 3 more older days picked at random. It's scored on them
-after each epoch, and stops once that score stops getting better.
+training them, for up to 50 epochs (passes over its days). Its validation days are the 3
+trading days right before the test days. It trains on the newest day before those, plus 15
+to 20 older days picked at random from the latest 100 with results. It's scored on its
+validation days after each epoch, and stops once that score stops getting better. Before
+Dec 4, 2026, its validation days were 3 older days picked at random.
 
 **Weekly full retrain** ("Built from scratch."): Saturdays. It starts over with new
 weights, for up to 500 epochs. It uses the latest 100 days with results, less the 3 test
@@ -192,7 +240,8 @@ Behind baseline.
 - The 20-day average: worse 5 days in a row.
 
 These checks run for every model, stock or options, on each of its holds. If any hold
-keeps doing worse than its baseline, the live version is taken down.
+keeps doing worse than its baseline, the live version is taken down. tables-minutes is
+checked on its 5-minute hold alone.
 
 A live version is also taken down if it went live without beating its baseline, or if its
 track record shows nothing better than the baseline. A model's page says which of these
