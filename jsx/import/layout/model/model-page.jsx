@@ -67,6 +67,8 @@
  *
  * Beside the name, its bell leads to its alarm page, and rings for a reader who
  * holds the alarm (#255); a retired model has none. See parts.jsx's AlarmBell.
+ * From format 13, its type's badge is between its status and its bell, in the
+ * words of /model's filters (#368) -- see parts.jsx's TypePill.
  *
  * A rates model, tables-gnn or tables-options with three interest rates added,
  * has three cards more once its history says which nights' versions read them
@@ -128,7 +130,7 @@ import InfoNote from '../../general/info-note.jsx';
 import AttemptsChart, { HEIGHT as ATTEMPTS_HEIGHT, TITLE as ATTEMPTS_TITLE, TookValue, WEEKLY_TITLE } from './attempts-chart.jsx';
 import TrackChart, { AgainstCard, HEIGHT as TRACK_HEIGHT, MonthTrackChart, TITLE as TRACK_TITLE, TrackNone, trackTitle } from './track-chart.jsx';
 import { AttemptsByMonth, MONTH_TITLE } from './night-panel.jsx';
-import { AlarmBell, FoldTitle, HoldPicker, ScorePicker, StatusPill, gapWords, modelsHeld, partGap, useFolds } from './parts.jsx';
+import { AlarmBell, FoldTitle, HoldPicker, ScorePicker, StatusPill, TypePill, gapWords, modelsHeld, partGap, useFolds } from './parts.jsx';
 import { loadListing, loadReport } from './source.js';
 import { gainWords } from './picks-page.jsx';
 import { PendingChart, PendingLines, PendingPicker, PendingSummary, STAGGER } from './pending.jsx';
@@ -186,6 +188,7 @@ import {
     liveKind,
     liveNight,
     lossParts,
+    modelTypeName,
     namedHold,
     newYorkToday,
     nextBusinessDay,
@@ -2470,6 +2473,7 @@ class ModelPage extends Component {
                     <div className='model-heading'>
                         <h4>{model.name}</h4>
                         <StatusPill model={model} />
+                        <TypePill name={modelTypeName(model, this.state.listing)} />
                         {listed ? <span className='model-pill model-pill-task'>{listed.name}</span> : null}
                         <AlarmBell model={model} held={this.state.held} />
                     </div>
@@ -2515,6 +2519,7 @@ class ModelPage extends Component {
                     <div className='model-heading'>
                         <h4>{model.name}</h4>
                         <StatusPill model={model} />
+                        <TypePill name={modelTypeName(model, this.state.listing)} />
                         <AlarmBell model={model} held={this.state.held} />
                     </div>
                     <span className='model-lede'>{ledeOf(listed, model)}</span>
@@ -2634,6 +2639,7 @@ class ModelPage extends Component {
                     <div className='model-heading'>
                         <h4>{model.name}</h4>
                         <StatusPill model={model} />
+                        <TypePill name={modelTypeName(model, this.state.listing)} />
                         <AlarmBell model={model} held={this.state.held} />
                     </div>
                     <span className='model-lede'>{ledeOf(task, model)}</span>
