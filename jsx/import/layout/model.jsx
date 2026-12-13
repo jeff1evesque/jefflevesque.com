@@ -42,6 +42,18 @@
  * list leaves it out, and the list's heading says '3 of 4 models'. The list of
  * 5-minute moves has holds of its own, 5, 15 and 30 minutes, and no Combined.
  *
+ * From format 13 the listing says what type of model each one is (#365), and the
+ * filters have a third set, Model type, between what a model predicts and its
+ * status: a row for each of the listing's `types`, in its order and by its names,
+ * so a new type needs no change here. A model with no type, or one the types
+ * don't name, is always shown. Before format 13 the column keeps its two sets.
+ * Format 13 also brings a task of Option pairs, listed between Stock moves and
+ * Option picks, as its id sorts: pairs of a call and a put on one stock, held 20
+ * or 30 days, with no Combined. Its list opens on Top 10 right, and lays its rows
+ * out as on any score other than Loss, even on Loss, as its loss has no parts --
+ * see scores.js's showsParts. Its models are compared with each other alone --
+ * see scores.js's sharedScores.
+ *
  * Ticking two or three models of one task draws their track records on one chart
  * over the lists, on the score its list shows; see model/compare-chart.jsx. A
  * model of another task can be ticked beside them only on a score of what each
@@ -227,6 +239,22 @@ function hintOf(chosen, compared, tasks) {
 //
 const NONE_LISTED = 'No model here has this score on this hold.';
 
+//
+// the format whose listing first says what type of model each one is (#365),
+// which the filters then offer as a set of their own
+//
+const TYPES_FORMAT = 13;
+
+//
+// the types of model the filters offer (#365): the listing's `types`, in its
+// order and by its names, from format 13 on -- the worker drops one without an
+// id and a name -- and none before then, or where it names none, so the column
+// keeps its two sets
+//
+function typesOf(listing) {
+    return listing.format_version >= TYPES_FORMAT && Array.isArray(listing.types) ? listing.types : [];
+}
+
 /**
  * the docs' page on the models (#296), as /stream links its api's docs: the page
  * icon in the docs links' gray, named in its tooltip and to a screen reader, and
@@ -321,15 +349,16 @@ class ModelLayout extends Component {
         //
         // the score shown for each task, by its id, and the way to choose
         // another for a task (#279): the store's, shared with each model's own
-        // page -- see redux/container/model.jsx. A task with none shows loss
+        // page -- see redux/container/model.jsx. A task with none shows loss,
+        // and Option pairs Top 10 right (#365)
         //
         scores: PropTypes.objectOf(PropTypes.string),
         onScore: PropTypes.func,
         //
         // the hold each task's list is on, by its id, and the way to choose
         // another (#300): the store's, kept apart from a model page's. A task
-        // with none is on 1 day, Home values on 1 month, '1m' (#350), and 5-minute
-        // moves on 5 minutes, '5m' (#361)
+        // with none is on 1 day, Home values on 1 month, '1m' (#350), 5-minute
+        // moves on 5 minutes, '5m' (#361), and Option pairs on 20 days (#365)
         //
         holds: PropTypes.objectOf(PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)])),
         onHold: PropTypes.func,
@@ -350,14 +379,17 @@ class ModelLayout extends Component {
 
         this.state = {
             // the listing: undefined while it is on its way, null where it
-            // could not be had, and { tasks, models, average_days } once it
-            // is in
+            // could not be had, and { tasks, models, average_days,
+            // format_version, types } once it is in, `types` the types of
+            // model it names from format 13 on, and none before then (#365)
             listing: undefined,
             // each model's track record by name, once it is in: its rows, or
             // null where it could not be had. A name not here is on its way
             records: {},
-            // the tasks and statuses unticked in the filters
+            // the tasks, the types of model (#365) and the statuses unticked
+            // in the filters
             hidden_tasks: [],
+            hidden_types: [],
             hidden_statuses: [],
             // the models ticked to compare, each with its color slot, in the
             // order of the slots
@@ -517,7 +549,8 @@ class ModelLayout extends Component {
 
     //
     // the score a task's list shows (#279): the one the reader picked for its
-    // task, and loss until they do -- and on Combined, loss in place of a top
+    // task, and loss until they do, or Top 10 right for Option pairs (#365) --
+    // see scores.js's chosenScore -- and on Combined, loss in place of a top
     // 10's, which Combined has none of (#300)
     //
     scoreFor(task) {
@@ -530,11 +563,11 @@ class ModelLayout extends Component {
     // own (#311): an options task's three, whose scores each row reads from its
     // model's track record, as the model's own page does (#279), and a stock
     // task's three and Combined -- or Home values' 1, 3 and 12 months (#350), or
-    // the 5, 15 and 30 minutes of 5-minute moves (#361). And the one it is on:
-    // the one picked for the task, where it is offered, and the first otherwise,
-    // 1 day, 1 month or 5 minutes. A hold none of its models has a result on yet,
-    // `empty`, is offered grayed out until one comes in -- see scores.js's
-    // emptyHolds
+    // the 5, 15 and 30 minutes of 5-minute moves (#361), or the 20 and 30 days
+    // of Option pairs (#365). And the one it is on: the one picked for the task,
+    // where it is offered, and the first otherwise, 1 day, 1 month, 5 minutes or
+    // 20 days. A hold none of its models has a result on yet, `empty`, is
+    // offered grayed out until one comes in -- see scores.js's emptyHolds
     //
     holdFor(task) {
         const models = this.state.listing.models.filter((model) => model.task === task.id);
@@ -638,12 +671,14 @@ class ModelLayout extends Component {
     }
 
     //
-    // the filters: what a model predicts, and its status, each a row that is
-    // pressed while its models are shown, with how many models it holds. In a
-    // column that folds to a rail as /graph's do, by its heading or the arrow
-    // on its edge, and a band over the lists on a phone. While the listing is
-    // on its way, the same column, open or folded as this browser kept it,
-    // with a bar where the band says how many models it shows (#274).
+    // the filters: what a model predicts, from format 13 what type of model it
+    // is (#365), and its status, each a row that is pressed while its models
+    // are shown, with how many models it holds. In a column that folds to a
+    // rail as /graph's do, by its heading or the arrow on its edge, and a band
+    // over the lists on a phone. While the listing is on its way, the same
+    // column, open or folded as this browser kept it, with a bar where the band
+    // says how many models it shows (#274) -- and no Model type, as the format
+    // that decides whether there is one isn't known until the listing is in.
     //
     // Note: the bar is sized by the stylesheet rather than by PendingBar's
     //       width, so it runs down a wide screen's folded rail as the count's
@@ -694,12 +729,16 @@ class ModelLayout extends Component {
     }
 
     //
-    // the two sets of filters the column holds once the listing is in, the
-    // tasks in the order of their lists, Home values last (#350)
+    // the sets of filters the column holds once the listing is in: the tasks,
+    // in the order of their lists, Home values last (#350), then from format 13
+    // the types of model, in the listing's order (#365), and the statuses. A
+    // type counts the models of that type, so one with no type, or of a type
+    // the listing doesn't name, is in no row's count, and no row hides it
     //
     filterSets() {
-        const { listing, hidden_tasks, hidden_statuses } = this.state;
+        const { listing, hidden_tasks, hidden_types, hidden_statuses } = this.state;
         const { models, tasks } = listing;
+        const types = typesOf(listing);
 
         //
         // Behind baseline is offered once the listing carries the trainer's
@@ -734,6 +773,21 @@ class ModelLayout extends Component {
                         ))}
                     </ul>
                 </section>
+                {types.length
+                    ? (
+                        <section className='model-filter-set' aria-label='Model type'>
+                            <h6>Model type</h6>
+                            <ul>
+                                {types.map((type) => row(
+                                    type.id,
+                                    type.name,
+                                    models.filter((model) => model.type === type.id).length,
+                                    !hidden_types.includes(type.id),
+                                    () => this.toggleFilter('hidden_types', type.id),
+                                ))}
+                            </ul>
+                        </section>
+                    ) : null}
                 <section className='model-filter-set' aria-label='Status'>
                     <h6>Status</h6>
                     <ul>
@@ -870,9 +924,11 @@ class ModelLayout extends Component {
             // loss's parts on Loss (#283), and never for a home-values model,
             // whose loss has none (#350): its list lays out a score's row, with
             // the room #350 gives its score for the two simple guesses' lines --
-            // see '.model-list-wide' in '_model.scss'
+            // see '.model-list-wide' in '_model.scss'. Nor for a model of Option
+            // pairs, whose loss has none either (#365): on Loss its list is laid
+            // out as on any other score -- see scores.js's showsParts
             //
-            const parts = showsParts(score) && !months;
+            const parts = showsParts(score, task) && !months;
             let list = 'model-list';
 
             if (parts) {
@@ -979,13 +1035,17 @@ class ModelLayout extends Component {
     }
 
     //
-    // the models the filters leave
+    // the models the filters leave: those that none of the three sets hides
+    // (#365). The types unticked are only ever those the set offers, so it never
+    // hides a model with no type, or one of a type the listing doesn't name
     //
     shown() {
-        const { listing, hidden_tasks, hidden_statuses } = this.state;
+        const { listing, hidden_tasks, hidden_types, hidden_statuses } = this.state;
 
         return listing.models.filter((model) => (
-            !hidden_tasks.includes(model.task) && !hidden_statuses.includes(statusOf(model))
+            !hidden_tasks.includes(model.task)
+            && !hidden_types.includes(model.type)
+            && !hidden_statuses.includes(statusOf(model))
         ));
     }
 

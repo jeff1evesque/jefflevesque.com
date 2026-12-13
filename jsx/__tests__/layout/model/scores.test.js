@@ -14,6 +14,13 @@
  * name no hold, the days its rank is taken over, and that every other model still
  * has all its task has. And the holds of 5-minute moves, which are minutes.
  *
+ * From #365, the option pairs: their task, told by its id, its scores and their
+ * notes, the score its pages open on, its 20 and 30-day holds and their lines,
+ * that their loss has no parts and their models are compared with no other
+ * task's, the formula and the two models beside it, and the NYSE's trading days
+ * their first results come in on -- and that every other task's holds, scores
+ * and sentences are as they were.
+ *
  * The rule every chart and figure leans on is betterBy's: a difference is
  * positive where it is better, whichever way the score runs. Loss is lower-is-
  * better and the other three higher-is-better, so a sign written the wrong way
@@ -45,6 +52,9 @@ import {
     OPTION_LOSS_PARTS,
     OWN_SCORES,
     PAGE_DASH,
+    PAIRS,
+    PAIR_HOLDS,
+    PAIR_SCORES,
     PREDICTS_ONLY,
     RATES_CREDIT,
     SCORES,
@@ -74,6 +84,9 @@ import {
     fineTuneWords,
     firstMonthLine,
     firstResult,
+    firstResultComes,
+    firstResultDay,
+    firstResultLine,
     firstTradingDay,
     formatDuration,
     formatGap,
@@ -81,6 +94,7 @@ import {
     formatSignedTick,
     formatStarted,
     formatTick,
+    formulaOf,
     hasScore,
     heldOut,
     holdKey,
@@ -94,6 +108,8 @@ import {
     holdsPredicted,
     inMinutes,
     inMonths,
+    inPairs,
+    isFormula,
     isHold,
     isMinuteHold,
     isMonthHold,
@@ -151,6 +167,7 @@ import {
     takenDown,
     trackLine,
     tradesOptions,
+    tradingDaysAfter,
     trainedDays,
     trainedOn,
     twoPasses,
@@ -165,10 +182,13 @@ import { colors_categorical, themeColors } from '../../../import/general/colors.
 import {
     OPTIONS_TASK,
     OPTION_GAIN_PINBALL,
+    PAIRS_TASK,
     STOCK_SCORES,
     TASKS,
     behindOf,
     downModelOf,
+    format12Of,
+    format13ListingOf,
     heldListingOf,
     heldModelOf,
     heldTrackOf,
@@ -180,6 +200,8 @@ import {
     olderTrackOf,
     optionsListingOf,
     optionsTrackOf,
+    pairsModelOf,
+    pairsTrackOf,
     pricesListingOf,
     pricesModelOf,
     pricesRecordsOf,
@@ -943,8 +965,8 @@ describe('each task\'s scores, from format 3 on (#279)', () => {
 
     it('know every score by its key, and fall back to loss for one they do not', () => {
         expect(KNOWN_SCORES.map((score) => score.key))
-            .toEqual([...SCORES.map((score) => score.key), 'profit_auc', 'top10_gain', 'top10_wins', 'move_pinball']);
-        expect(TRADE_SCORES.map((score) => score.label)).toEqual(['Profit AUC', 'Top 10 gain', 'Top 10 wins']);
+            .toEqual([...SCORES.map((score) => score.key), 'profit_auc', 'top10_gain', 'top10_wins', 'top10_right', 'move_pinball']);
+        expect(TRADE_SCORES.map((score) => score.label)).toEqual(['Profit AUC', 'Top 10 gain', 'Top 10 wins', 'Top 10 right']);
         expect(isScore('top10_gain')).toBe(true);
         expect(isScore('loss_5d')).toBe(false);
         expect(scoreOf('top10_wins').label).toBe('Top 10 wins');
@@ -2267,7 +2289,8 @@ describe('a model that predicts less than the rest of its task (#361)', () => {
 
         expect(words.about).toBe(
             'How big each S&P 500 stock’s move will be from 9:40 AM to 3:40 PM on the next trading day, scored once that day’s prices are in. '
-            + 'It doesn’t say which way a stock goes. It averages tables-gnn’s size of the move with one worked out from each stock’s daily prices.',
+            + 'It doesn’t say which way a stock goes. It guesses the size from each stock’s daily prices with a linear regression, then averages its '
+            + 'guess with tables-gnn’s.',
         );
         expect(words.row).toBe('Only predicts the size of the move. The loss’s other two parts are the baseline’s.');
         expect(words.against).toEqual({
@@ -2792,5 +2815,640 @@ describe('the scores of 5-minute moves (#361)', () => {
             expect(noteOf('top10_wins', MINUTES, hold)).toBe(`How many of its top 10 made money: ${picks}`);
         });
         ['auc_up', 'auc_beats', 'acc_up'].forEach((score) => expect(noteOf(score, MINUTES, '15m')).toBe(scoreOf(score).note));
+    });
+});
+
+//
+// the option pairs' task as a format 13 listing gives it (#365), its scores in
+// the listing's order, and the stock task beside it
+//
+const OPTION_PAIRS = {
+    id: 'option-pairs',
+    name: 'Option pairs',
+    description: 'Pairs of S&P 500 options, a call and a put on the same stock, picked to do better than the night’s other pairs: bought at the 9:40 AM '
+        + 'ask on the next trading day and sold at the 3:40 PM bid 20 or 30 trading days later, scored once the sell day’s prices are in.',
+    scores: ['loss', 'top10_right', 'top10_gain', 'top10_wins'],
+};
+const STOCKS = { id: 'next-day-move', scores: STOCK_SCORES };
+
+//
+// the type the listing gives each of the option pairs' three models (#365)
+//
+const PAIR_TYPES = { 'tables-pairs': 'formula', 'tables-pairs-trained': 'linear', 'tables-pairs-lstm': 'rnn' };
+
+//
+// one of the option pairs' models as the worker hands it from format 13 (#365):
+// live since the night of Mon, Dec 14, 2026 -- the formula on its first version,
+// a model that learns on its first weekly retrain -- with no result yet on either
+// hold, and a check on each that can't say yet
+//
+function pairsOf(name = 'tables-pairs', overrides = {}) {
+    const formula = PAIR_TYPES[name] === 'formula';
+
+    return {
+        name: name,
+        task: 'option-pairs',
+        type: PAIR_TYPES[name],
+        description: formula
+            ? 'Finds S&P 500 stocks whose options are priced for smaller moves than the stock usually makes, to buy a call and a put together'
+            : 'tables-pairs, with each stock’s usual move adjusted, learned from about two years of daily prices',
+        started: '2026-12-14',
+        retired: null,
+        scored_days: 0,
+        average_days: 20,
+        live: {
+            since: '2026-12-14',
+            kind: formula ? 'first' : 'weekly',
+            days: formula ? null : { training: 500, first: '2024-12-02', last: '2026-12-11' },
+            fine_tune: null,
+        },
+        attempts: { total: 1, went_live: 1 },
+        score: null,
+        baseline: null,
+        down: null,
+        behind: [20, 30].map((hold) => ({ days: 20, in_a_row: null, limit: 5, hold: hold })),
+        holds: {
+            '20d': { days: 0, score: null, baseline: null },
+            '30d': { days: 0, score: null, baseline: null },
+        },
+        ...overrides,
+    };
+}
+
+//
+// a format 13 listing's models (#365): a stock model, an options model and the
+// option pairs' three
+//
+function pairsListingOf() {
+    return [heldModelOf(), modelOf({ name: 'pt-options', task: 'option-picks' })].concat(Object.keys(PAIR_TYPES).map((name) => pairsOf(name)));
+}
+
+//
+// an option pairs model's track record (#365): a row for each of `count` trading
+// nights from Mon, Dec 14, 2026, each written once its 20-day result is in -- the
+// 20-day hold in the plain columns and again ending `_20d` -- and the 30-day
+// hold's columns, ending `_30d`, empty on the newest `waiting` nights. `thirty`
+// false gives a record with no 30-day columns at all
+//
+function pairsRecordOf(count = 15, { waiting = 10, thirty = true } = {}) {
+    const twenty = { loss: 0.68, top10_right: 7.3, top10_gain: 0.127, top10_wins: 6.1 };
+
+    return Array.from({ length: count }, (each, at) => {
+        const score = { ...twenty };
+
+        Object.keys(twenty).forEach((key) => {
+            score[`${key}_20d`] = twenty[key];
+
+            if (thirty) {
+                score[`${key}_30d`] = at < count - waiting ? twenty[key] + 0.01 : null;
+            }
+        });
+
+        return { day: tradingDaysAfter('2026-12-14', at), score: score };
+    });
+}
+
+describe('the option pairs, a task of their own (#365)', () => {
+    it('are told by the task\'s id, a task\'s or its model\'s, and no other task or model is', () => {
+        expect(PAIRS).toBe('option-pairs');
+        expect(inPairs(OPTION_PAIRS)).toBe(true);
+        Object.keys(PAIR_TYPES).forEach((name) => expect(inPairs(pairsOf(name))).toBe(true));
+        [STOCKS, OPTIONS_TASK, MINUTES, MINUTES_MODEL, HOUSING, housingOf(), heldModelOf(), pricesModelOf(), {}, null, undefined].forEach((source) => {
+            expect(inPairs(source)).toBe(false);
+        });
+        expect([OPTION_PAIRS, pairsOf()].some((source) => inMonths(source) || inMinutes(source))).toBe(false);
+    });
+
+    it('trade no options, as they name no score only an options model has', () => {
+        expect(tradesOptions(OPTION_PAIRS)).toBe(false);
+        expect(tradesOptions(pairsOf())).toBe(false);
+        expect(tradesOptions(OPTIONS_TASK)).toBe(true);
+    });
+});
+
+describe('Top 10 right, the option pairs\' own score (#365)', () => {
+    it('is how many of the 10 did better than the middle pair: a count, higher is better, compared across no tasks', () => {
+        const right = scoreOf('top10_right');
+
+        expect([right.key, right.label, right.lower, right.count]).toEqual(['top10_right', 'Top 10 right', false, true]);
+        expect(right.across).toBeUndefined();
+        expect(right.options).toBeUndefined();
+        expect(isScore('top10_right')).toBe(true);
+        expect(isScore('top10_right_30d')).toBe(false);
+        expect(TRADE_SCORES.map((score) => score.key)).toEqual(['profit_auc', 'top10_gain', 'top10_wins', 'top10_right']);
+    });
+
+    it('prints as Top 10 wins does, a count to one place', () => {
+        expect(formatScore(7.36, 'top10_right')).toBe('7.4');
+        expect(formatScore(5, 'top10_right')).toBe('5.0');
+        expect(formatGap(-2.14, 'top10_right')).toBe('2.1');
+        expect(formatTick(7, 'top10_right')).toBe('7');
+        expect(formatSignedTick(-0.5, 'top10_right')).toBe('−0.5');
+    });
+
+    it('is better the higher it is, beside a coin flip\'s 5, and level where the two print alike', () => {
+        expect(betterBy(7.4, 5, 'top10_right')).toBeCloseTo(2.4, 10);
+        expect(standing(betterBy(7.4, 5, 'top10_right'), 'top10_right')).toBe('better');
+        expect(standing(betterBy(4.2, 5, 'top10_right'), 'top10_right')).toBe('worse');
+        expect(standing(betterBy(5.01, 5, 'top10_right'), 'top10_right')).toBe('level');
+    });
+});
+
+describe('the option pairs\' scores (#365)', () => {
+    it('are offered Top 10 right first, then the top 10\'s gain and wins, and loss last, in whatever order the listing names them', () => {
+        expect(PAIR_SCORES).toEqual(['top10_right', 'top10_gain', 'top10_wins', 'loss']);
+        expect(scoresFor(OPTION_PAIRS)).toEqual(PAIR_SCORES);
+        expect(scoresFor({ ...OPTION_PAIRS, scores: ['top10_wins', 'loss', 'top10_gain', 'top10_right'] })).toEqual(PAIR_SCORES);
+        Object.keys(PAIR_TYPES).forEach((name) => expect(scoresBy(pairsOf(name), OPTION_PAIRS)).toEqual(PAIR_SCORES));
+    });
+
+    it('are only those the listing names, any other it names after them, and loss where it names none the pages know', () => {
+        expect(scoresFor({ ...OPTION_PAIRS, scores: ['loss', 'top10_gain'] })).toEqual(['top10_gain', 'loss']);
+        expect(scoresFor({ ...OPTION_PAIRS, scores: ['auc_up', 'loss', 'sharpe', 'top10_right'] })).toEqual(['top10_right', 'loss', 'auc_up']);
+        expect(scoresFor({ ...OPTION_PAIRS, scores: ['sharpe'] })).toEqual(['loss']);
+    });
+
+    it('open the list and each pairs model\'s page on Top 10 right, until another is picked for the task', () => {
+        expect(chosenScore({}, OPTION_PAIRS)).toBe('top10_right');
+        expect(chosenScore(undefined, OPTION_PAIRS)).toBe('top10_right');
+        expect(chosenScore({ 'next-day-move': 'loss' }, OPTION_PAIRS)).toBe('top10_right');
+        expect(chosenScore({ 'option-pairs': 'auc_up' }, OPTION_PAIRS)).toBe('top10_right');
+        Object.keys(PAIR_TYPES).forEach((name) => expect(chosenScore({}, OPTION_PAIRS, pairsOf(name))).toBe('top10_right'));
+        expect(chosenScore({ 'option-pairs': 'loss' }, OPTION_PAIRS)).toBe('loss');
+        expect(chosenScore({ 'option-pairs': 'top10_gain' }, OPTION_PAIRS, pairsOf('tables-pairs-lstm'))).toBe('top10_gain');
+        expect(scoreKeeper(pairsOf())).toBe('option-pairs');
+    });
+
+    it('open on loss where the listing names no Top 10 right, as every other task does, or on the first it names', () => {
+        expect(chosenScore({}, { ...OPTION_PAIRS, scores: ['top10_gain', 'loss'] })).toBe('loss');
+        expect(chosenScore({}, { ...OPTION_PAIRS, scores: ['top10_wins', 'top10_gain'] })).toBe('top10_gain');
+    });
+
+    it('say what each measures of the 10 best pairs, the same on either hold, for the task or for one of its models', () => {
+        const notes = {
+            top10_right: 'How many of each night’s 10 best pairs did better than the middle one of its 100 pairs. Higher is better, and a coin flip gets 5.',
+            top10_gain: 'The average gain of each night’s 10 best pairs, bought at the 9:40 AM ask and sold at the 3:40 PM bid on the sell day. '
+                + 'Higher is better, and the baseline is what all 100 of the night’s pairs made.',
+            top10_wins: 'How many of each night’s 10 best pairs made money. Higher is better, and the baseline is how many of any 10 of the night’s pairs did.',
+            loss: 'How far off the chances were. Lower is better, and a coin flip scores 0.693.',
+        };
+        const trained = pairsOf('tables-pairs-trained');
+
+        [null, 20, 30].forEach((hold) => {
+            PAIR_SCORES.forEach((key) => {
+                expect(noteOf(key, OPTION_PAIRS, hold)).toBe(notes[key]);
+                expect(noteOf(key, trained, hold, trained)).toBe(notes[key]);
+            });
+        });
+    });
+
+    it('leave the stock and options models\' notes as they were, on every hold', () => {
+        [null, 1, 5, 20].forEach((hold) => {
+            ['top10_gain', 'top10_wins'].forEach((key) => {
+                expect(noteOf(key, STOCKS, hold)).toBe(hold && hold !== 1 ? scoreOf(key).heldNote : scoreOf(key).note);
+                expect(noteOf(key, OPTIONS_TASK, hold)).toBe(scoreOf(key).optionsNote);
+            });
+            expect(noteOf('loss', STOCKS, hold)).toBe(scoreOf('loss').note);
+            expect(noteOf('loss', OPTIONS_TASK, hold)).toBe(scoreOf('loss').optionsNote);
+        });
+        expect(noteOf('loss', STOCKS, COMBINED)).toBe(scoreOf('loss').combinedNote);
+        expect(noteOf('top10_gain', STOCKS, 20)).toMatch(/^The average gain of each night’s top 10: the 10 stocks the model is surest will go up, bought at the 9:40 AM ask on the next trading day/);
+    });
+});
+
+describe('the option pairs\' holds, 20 and 30 days (#365)', () => {
+    it('are 20 and 30 days, the 20 days a stock model\'s own, with no Combined', () => {
+        expect(PAIR_HOLDS).toEqual([{ days: 20, label: '20 days' }, { days: 30, label: '30 days' }]);
+        expect(PAIR_HOLDS[0]).toBe(HOLDS[2]);
+        expect(holdsFor(OPTION_PAIRS)).toBe(PAIR_HOLDS);
+        expect(holdsFor(pairsOf())).toBe(PAIR_HOLDS);
+    });
+
+    it('make 30 days a hold the pages know, named as the others are, its columns ending _30d', () => {
+        expect(isHold(30)).toBe(true);
+        expect(holdKey(30)).toBe('30d');
+        expect(holdLabel(30)).toBe('30 days');
+        expect(holdName(30)).toBe('30-day hold');
+        expect(resultName(30)).toBe('30-day result');
+        expect(onThe(30)).toBe(' on the 30-day hold');
+        expect(namedHold(30, true)).toBe(', 30-day hold');
+        expect(columnOf('top10_right', 30)).toBe('top10_right_30d');
+        expect(columnOf('top10_right', 20)).toBe('top10_right_20d');
+        expect(isMinuteHold(30)).toBe(false);
+        expect(isMonthHold(30)).toBe(false);
+        expect(NAMED_HOLDS).not.toContain(30);
+        expect([10, 25, '30', '30d'].some(isHold)).toBe(false);
+    });
+
+    it('are a pairs model\'s from the listing, in their order, and its list\'s', () => {
+        const models = Object.keys(PAIR_TYPES).map((name) => pairsOf(name));
+        const listed = listedHolds(pairsOf());
+
+        expect(listed).toEqual(PAIR_HOLDS);
+        expect(listed.every((hold, at) => hold === PAIR_HOLDS[at])).toBe(true);
+        expect(holdsAmong(models)).toEqual(PAIR_HOLDS);
+        expect(holdsPredicted(pairsOf(), PAIR_HOLDS)).toBe(PAIR_HOLDS);
+        expect(oneHold(pairsOf())).toBe(false);
+    });
+
+    it('gray out the 30-day hold until its first result, and never the 20-day hold a page opens on', () => {
+        const scored = (days) => ({ days: days, score: { loss: 0.68, top10_right: 7.1 }, baseline: { loss: 0.69, top10_right: 5 } });
+        const twenty = pairsOf('tables-pairs', { holds: { '20d': scored(3), '30d': { days: 0, score: null, baseline: null } } });
+        const both = pairsOf('tables-pairs', { holds: { '20d': scored(13), '30d': scored(3) } });
+
+        expect(emptyHolds(pairsOf(), undefined, PAIR_HOLDS)).toEqual([30]);
+        expect(emptyHolds(twenty, undefined, PAIR_HOLDS)).toEqual([30]);
+        expect(emptyHolds(both, undefined, PAIR_HOLDS)).toEqual([]);
+    });
+
+    it('are the holds a pairs model\'s track record has columns for, told by its 30-day columns, filled in or not yet', () => {
+        expect(holdsOf(pairsRecordOf())).toEqual(PAIR_HOLDS);
+        expect(holdsOf(pairsRecordOf(5, { waiting: 5 }))).toEqual(PAIR_HOLDS);
+        expect(holdsOf(pairsRecordOf(5, { thirty: false })).map((hold) => hold.days)).toEqual([20]);
+    });
+
+    it('leave every other record\'s holds as they were', () => {
+        expect(holdsOf(heldTrackOf()).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
+        expect(holdsOf(optionsTrackOf(3)).map((hold) => hold.days)).toEqual([1, 5, 20]);
+        expect(holdsOf(trackOf(3))).toEqual([]);
+        expect(holdsOf(minutesTrackOf()).map((hold) => hold.days)).toEqual(MINUTE_KEYS);
+        expect(holdsOf(monthRowsOf()).map((hold) => hold.days)).toEqual(['1m', '3m', '12m']);
+    });
+});
+
+describe('the lines the option pairs\' holds are said in (#365)', () => {
+    it('say when the call and the put are bought and sold, under the pickers on the list and on a model\'s page alike', () => {
+        expect(holdLine(OPTION_PAIRS, 20)).toBe('20-day hold: the call and the put are bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later.');
+        expect(holdLine(OPTION_PAIRS, 30)).toBe('30-day hold: the call and the put are bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 30 trading days later.');
+        [20, 30].forEach((hold) => {
+            expect(listLine(OPTION_PAIRS, hold)).toBe(holdLine(OPTION_PAIRS, hold));
+            expect(holdLine(pairsOf(), hold)).toBe(holdLine(OPTION_PAIRS, hold));
+        });
+    });
+
+    it('leave the stock and options models\' lines as they were', () => {
+        expect(holdLine(STOCKS, 20)).toBe('20-day hold: bought at 9:40 AM on the next trading day and sold at 3:40 PM 20 trading days later. Each result comes in 21 trading days after its prediction, about a month.');
+        expect(listLine(STOCKS, 20)).toBe('20-day hold: bought at 9:40 AM on the next trading day and sold at 3:40 PM 20 trading days later. Each result comes in 21 trading days after its prediction.');
+        expect(listLine(OPTIONS_TASK, 20)).toBe('20-day hold: sold at the 3:40 PM bid 20 trading days after the buy day.');
+    });
+
+    it('note how long each pair is held, and why a hold is grayed out only while one is, with no Combined', () => {
+        expect(holdNote(OPTION_PAIRS)).toBe('How long each pair is held before it’s sold.');
+        expect(holdNote(OPTION_PAIRS, false)).toBe('How long each pair is held before it’s sold.');
+        expect(holdNote(OPTION_PAIRS, true)).toBe('How long each pair is held before it’s sold. A hold is grayed out until its first results come in.');
+        expect(holdNote(STOCKS)).toBe('How long each stock is held before it’s sold. Combined is the average of the three.');
+        expect(holdNote(OPTIONS_TASK, true)).toBe('How long each option is held before it’s sold. A hold is grayed out until its first results come in.');
+    });
+
+    it('say each result comes in the trading day after its sell day: 21 and 31 trading days after its night', () => {
+        expect(resultDays(OPTION_PAIRS, 20)).toBe(21);
+        expect(resultDays(OPTION_PAIRS, 30)).toBe(31);
+        expect(comesIn(OPTION_PAIRS, 30)).toBe('31 trading days after its prediction');
+        expect(comesInLine(OPTION_PAIRS, 20)).toBe('Comes in 21 trading days after the prediction');
+        expect(resultLag(OPTION_PAIRS, 30)).toBe('31 trading days later');
+    });
+});
+
+describe('the option pairs\' loss, which has no parts (#365)', () => {
+    it('adds up none, so their rows read on Loss as on any other score', () => {
+        expect(partsOf(OPTION_PAIRS)).toEqual([]);
+        expect(partsOf(pairsOf())).toEqual([]);
+        expect(showsParts('loss', OPTION_PAIRS)).toBe(false);
+        expect(showsParts('loss', pairsOf())).toBe(false);
+        PAIR_SCORES.forEach((key) => expect(showsParts(key, OPTION_PAIRS)).toBe(false));
+    });
+
+    it('gives no parts off a pairs record\'s day, even one with columns named as a stock model\'s parts are', () => {
+        const parts = { up_log_loss: 0.4, beats_log_loss: 0.2, move_pinball: 0.08 };
+        const row = { day: '2027-01-14', average: { loss: 0.68, loss_20d: 0.68, ...parts }, baseline_average: { loss: 0.69, loss_20d: 0.69, ...parts } };
+
+        expect(lossParts(row, 20, OPTION_PAIRS)).toEqual([]);
+        expect(lossParts(row, null, OPTION_PAIRS)).toEqual([]);
+        expect(lossParts(row, null, pairsOf(), pairsOf())).toEqual([]);
+        expect(lossParts(row, null, STOCKS).map((part) => part.key)).toEqual(['up_log_loss', 'beats_log_loss', 'move_pinball']);
+    });
+
+    it('leaves every other task\'s parts, and its list showing them on Loss, as they were', () => {
+        expect(partsOf(STOCKS)).toBe(LOSS_PARTS);
+        expect(partsOf(OPTIONS_TASK)).toBe(OPTION_LOSS_PARTS);
+        expect(partsOf(MINUTES)).toBe(MINUTE_LOSS_PARTS);
+        [STOCKS, OPTIONS_TASK, MINUTES, HOUSING, null, undefined].forEach((task) => {
+            expect(showsParts('loss', task)).toBe(true);
+            expect(showsParts('top10_gain', task)).toBe(false);
+        });
+        expect(showsParts('loss')).toBe(true);
+    });
+});
+
+describe('comparing a pairs model (#365)', () => {
+    it('shares no score between the option pairs and any other task, and the top 10\'s two among pairs models', () => {
+        expect(sharedScores([STOCKS, OPTION_PAIRS])).toEqual([]);
+        expect(sharedScores([OPTION_PAIRS, STOCKS])).toEqual([]);
+        expect(sharedScores([OPTION_PAIRS, OPTIONS_TASK])).toEqual([]);
+        expect(sharedScores([STOCKS, OPTIONS_TASK, OPTION_PAIRS])).toEqual([]);
+        expect(sharedScores([OPTION_PAIRS, undefined])).toEqual([]);
+        expect(sharedScores([OPTION_PAIRS])).toEqual(['top10_gain', 'top10_wins']);
+        expect(sharedScores([OPTION_PAIRS, OPTION_PAIRS])).toEqual(['top10_gain', 'top10_wins']);
+    });
+
+    it('leaves the stock and options tasks sharing the top 10\'s two, as they did', () => {
+        expect(sharedScores([STOCKS, OPTIONS_TASK])).toEqual(['top10_gain', 'top10_wins']);
+        expect(sharedScores([OPTIONS_TASK, STOCKS])).toEqual(['top10_gain', 'top10_wins']);
+    });
+
+    it('ticks a pairs model beside pairs models on any of their scores, and never beside another task\'s', () => {
+        const tasks = [STOCKS, OPTIONS_TASK, OPTION_PAIRS];
+        const formula = pairsOf();
+        const trained = pairsOf('tables-pairs-trained');
+        const stock = modelOf({ name: 'tables-gnn', task: 'next-day-move' });
+        const options = modelOf({ name: 'pt-options', task: 'option-picks' });
+        const other = 'Predicts something else, so it can’t be compared with the ticked models';
+
+        PAIR_SCORES.forEach((score) => expect(compareBlocked(trained, [formula], score, tasks)).toBeNull());
+        ['top10_gain', 'top10_wins'].forEach((score) => {
+            expect(compareBlocked(trained, [stock], score, tasks)).toBe(other);
+            expect(compareBlocked(stock, [formula], score, tasks)).toBe(other);
+            expect(compareBlocked(options, [trained], score, tasks)).toBe(other);
+            expect(compareBlocked(options, [stock], score, tasks)).toBeNull();
+        });
+    });
+});
+
+describe('the formula and the two models that learn (#365)', () => {
+    it('tell the formula by the type the listing gives it', () => {
+        expect(isFormula(pairsOf('tables-pairs'))).toBe(true);
+        expect(isFormula(pairsOf('tables-pairs-trained'))).toBe(false);
+        expect(isFormula(pairsOf('tables-pairs-lstm'))).toBe(false);
+        [{ type: 'gnn' }, { type: 'Formula' }, {}, heldModelOf(), null, undefined].forEach((model) => expect(isFormula(model)).toBe(false));
+    });
+
+    it('set each model that learns beside the formula, and the formula beside none', () => {
+        const models = pairsListingOf();
+        const formula = models.find((model) => model.name === 'tables-pairs');
+
+        expect(formulaOf(pairsOf('tables-pairs-trained'), models)).toBe(formula);
+        expect(formulaOf(pairsOf('tables-pairs-lstm'), models)).toBe(formula);
+        expect(formulaOf(formula, models)).toBeNull();
+        expect(formulaOf(pairsOf('tables-pairs-trained'), models.filter((model) => model !== formula))).toBeNull();
+        expect(formulaOf(pairsOf('tables-pairs-trained'), undefined)).toBeNull();
+        expect(formulaOf(pairsOf('tables-pairs-trained'), [null, formula])).toBe(formula);
+    });
+
+    it('set no model of another task beside a formula, even one of its type', () => {
+        const elsewhere = modelOf({ name: 'stock-formula', task: 'next-day-move', type: 'formula' });
+        const models = pairsListingOf().concat([elsewhere]);
+
+        expect(formulaOf(heldModelOf(), models)).toBeNull();
+        expect(formulaOf(pricesModelOf(), models)).toBeNull();
+        expect(formulaOf(null, models)).toBeNull();
+        expect(formulaOf(pairsOf('tables-pairs-trained'), [elsewhere])).toBeNull();
+    });
+
+    it('make an attempt a week for each model that learns, and none a week for the formula, leaving every other model as it was', () => {
+        expect(isWeekly(pairsOf('tables-pairs-trained'))).toBe(true);
+        expect(isWeekly(pairsOf('tables-pairs-lstm'))).toBe(true);
+        expect(isWeekly(pairsOf('tables-pairs'))).toBe(false);
+        expect(isWeekly(PRICES)).toBe(true);
+        WHOLE.concat([heldModelOf(), null]).forEach((model) => expect(isWeekly(model)).toBe(false));
+    });
+});
+
+describe('trading days, as the NYSE keeps them (#365)', () => {
+    it('count past weekends and the market\'s holidays: Christmas, New Year\'s Day and Martin Luther King, Jr. Day', () => {
+        expect(tradingDaysAfter('2026-12-18', 1)).toBe('2026-12-21');
+        expect(tradingDaysAfter('2026-12-19', 1)).toBe('2026-12-21');
+        expect(tradingDaysAfter('2026-12-24', 1)).toBe('2026-12-28');
+        expect(tradingDaysAfter('2026-12-31', 1)).toBe('2027-01-04');
+        expect(tradingDaysAfter('2027-01-15', 1)).toBe('2027-01-19');
+    });
+
+    it('give a pairs file\'s sell days: 20 and 30 trading days after a Mon, Dec 14 buy day', () => {
+        expect(tradingDaysAfter('2026-12-14', 20)).toBe('2027-01-13');
+        expect(tradingDaysAfter('2026-12-14', 30)).toBe('2027-01-28');
+    });
+
+    it('count the days the market opens, not the business days: Columbus Day and Veterans Day trade, and Good Friday doesn\'t', () => {
+        expect(tradingDaysAfter('2026-10-09', 1)).toBe('2026-10-12');
+        expect(nextBusinessDay('2026-10-09')).toBe('2026-10-13');
+        expect(tradingDaysAfter('2026-11-10', 1)).toBe('2026-11-11');
+        expect(nextBusinessDay('2026-11-10')).toBe('2026-11-12');
+        expect(tradingDaysAfter('2027-03-25', 1)).toBe('2027-03-29');
+        expect(nextBusinessDay('2027-03-25')).toBe('2027-03-26');
+    });
+
+    it('give the day itself for a count of none, or one that is no number, and nothing for no day', () => {
+        expect(tradingDaysAfter('2026-12-14', 0)).toBe('2026-12-14');
+        expect(tradingDaysAfter('2026-12-19', 0)).toBe('2026-12-19');
+        expect(tradingDaysAfter('2026-12-14', -3)).toBe('2026-12-14');
+        [undefined, null, NaN, Infinity, '21'].forEach((count) => expect(tradingDaysAfter('2026-12-14', count)).toBe('2026-12-14'));
+        expect(tradingDaysAfter(null, 21)).toBe('');
+        expect(tradingDaysAfter('', 21)).toBe('');
+    });
+});
+
+describe('when a pairs model\'s first results come in (#365)', () => {
+    it('are 21 trading days after the night it went live for the 20-day hold, and 31 for the 30-day hold, the holidays left out', () => {
+        Object.keys(PAIR_TYPES).forEach((name) => {
+            expect(firstResultDay(pairsOf(name), 20)).toBe('2027-01-14');
+            expect(firstResultDay(pairsOf(name), 30)).toBe('2027-01-29');
+        });
+    });
+
+    it('stay on the night the model went live after a weekly retrain takes over, as its first version\'s predictions are still the first scored', () => {
+        const retrained = pairsOf('tables-pairs-trained', { live: { since: '2026-12-21', kind: 'weekly', days: null, fine_tune: null } });
+
+        expect(retrained.started).toBe('2026-12-14');
+        expect(firstResultDay(retrained, 20)).toBe('2027-01-14');
+        expect(firstResultDay(retrained, 30)).toBe('2027-01-29');
+        expect(firstResultDay({ ...retrained, started: null }, 20)).toBe('2027-01-22');
+    });
+
+    it('are the day until it comes, and no day once it has gone by', () => {
+        const model = pairsOf();
+
+        expect(firstResultDay(model, 20, '2026-12-13')).toBe('2027-01-14');
+        expect(firstResultDay(model, 20, '2027-01-14')).toBe('2027-01-14');
+        expect(firstResultDay(model, 20, '2027-01-15')).toBeNull();
+        expect(firstResultDay(model, 30, '2027-01-15')).toBe('2027-01-29');
+        expect(firstResultDay(model, 30, '2027-02-01')).toBeNull();
+    });
+
+    it('are no day on another hold, for a model with no night live, or for any other model', () => {
+        [1, 5, COMBINED, '30m', '3m', null, undefined].forEach((hold) => expect(firstResultDay(pairsOf(), hold)).toBeNull());
+        expect(firstResultDay(pairsOf('tables-pairs', { live: { since: null, kind: 'first', days: null, fine_tune: null } }), 20)).toBeNull();
+        expect(firstResultDay(pairsOf('tables-pairs', { live: null }), 20)).toBeNull();
+        [heldModelOf(), modelOf({ name: 'pt-options', task: 'option-picks' }), MINUTES_MODEL, housingOf(), pricesModelOf(), null, undefined].forEach((model) => {
+            [20, 30].forEach((hold) => expect(firstResultDay(model, hold)).toBeNull());
+        });
+    });
+
+    it('are said in a row\'s line, a track record\'s and a score card\'s, each with the day\'s weekday', () => {
+        const model = pairsOf();
+        const twenty = firstResultDay(model, 20, '2026-12-13');
+        const thirty = firstResultDay(model, 30, '2026-12-13');
+
+        expect(firstResultLine(twenty)).toBe('First result on Thu, Jan 14');
+        expect(firstResultLine(thirty)).toBe('First result on Fri, Jan 29');
+        expect(firstResultComes(30, thirty)).toBe('Its first 30-day result comes in on Fri, Jan 29.');
+        expect(firstResultComes(20, twenty)).toBe('Its first 20-day result comes in on Thu, Jan 14.');
+        expect(noResultsYet(OPTION_PAIRS, 20, twenty)).toBe('No 20-day results yet: the first comes in on Thu, Jan 14.');
+        expect(noResultsYet(OPTION_PAIRS, 30, thirty)).toBe('No 30-day results yet: the first comes in on Fri, Jan 29.');
+    });
+
+    it('say no day where none is known, and a card when each result comes in, as before', () => {
+        const late = firstResultDay(pairsOf(), 20, '2027-01-15');
+
+        expect(firstResultLine(late)).toBe('');
+        expect(firstResultComes(20, late)).toBe('');
+        expect(firstResultLine('')).toBe('');
+        expect(noResultsYet(OPTION_PAIRS, 20, late)).toBe('No 20-day results yet: each one comes in 21 trading days after its prediction.');
+        expect(noResultsYet(OPTION_PAIRS, 30)).toBe('No 30-day results yet: each one comes in 31 trading days after its prediction.');
+        expect(noResultsYet(null, null, '2027-01-14')).toBe('No results yet: the first comes in on Thu, Jan 14.');
+        expect(noResultsYet(STOCKS, 5)).toBe('No 5-day results yet: each one comes in 6 trading days after its prediction.');
+        expect(noResultsYet(STOCKS)).toBe('No results yet: each one comes in the next trading day.');
+    });
+});
+
+describe('the places a model that trades no options was taken for a stock model (#365)', () => {
+    it('say a pairs model predicts its two holds, with no stock model\'s retrain to wait for', () => {
+        expect(predictsLine(pairsOf(), '2026-11-13')).toBe('20 and 30 days');
+        expect(predictsLine(modelOf({ holds: { '20d': { days: 0 } } }), '2026-11-13')).toBe('20 days from the Nov 21 retrain');
+    });
+
+    it('say nothing under its checks of a hold switching on, whether or not it is taken for a stock model', () => {
+        const note = 'A check says “not yet” until its hold has the scored days it needs. A hold that reaches its limit takes the version down.';
+
+        expect(checksNote(pairsOf(), '2026-11-13', true)).toBe(note);
+        expect(checksNote(pairsOf(), '2026-11-13', false)).toBe(note);
+    });
+
+    it('tell the day a hold\'s first result came in by the trading days, as a record has a night only once its 20-day result is in', () => {
+        const rows = pairsRecordOf(4, { waiting: 4 });
+
+        expect(rows.map((row) => row.day)).toEqual(['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17']);
+        expect(firstResult(rows, OPTION_PAIRS, 20)).toEqual({ day: '2027-01-14', predicted: '2026-12-14' });
+        expect(firstResult(rows, OPTION_PAIRS, 30)).toBeNull();
+        expect(firstResult(pairsRecordOf(15, { waiting: 10 }), OPTION_PAIRS, 30)).toEqual({ day: '2027-01-29', predicted: '2026-12-14' });
+        expect(firstResult(rows, STOCKS, 20)).toBeNull();
+    });
+
+    it('say in its When rows when a hold was first scored, and never a stock model\'s day due', () => {
+        const rows = pairsRecordOf(4, { waiting: 4 });
+        const scored = pairsOf('tables-pairs', {
+            scored_days: 4,
+            holds: { '20d': { days: 4, score: { loss: 0.68 }, baseline: { loss: 0.69 } }, '30d': { days: 0, score: null, baseline: null } },
+        });
+
+        expect(whenRows(OPTION_PAIRS, scored, rows, '2027-01-20')).toEqual([
+            { key: '20d', name: '20 days', when: 'Comes in 21 trading days after the prediction', first: 'First scored Jan 14' },
+            { key: '30d', name: '30 days', when: 'Comes in 31 trading days after the prediction', first: '' },
+        ]);
+        expect(whenRows(OPTION_PAIRS, pairsOf(), [], '2026-12-13').map((row) => row.first)).toEqual(['', '']);
+        expect(whenRows(STOCKS, heldModelOf(), heldTrackOf(), '2026-12-13')[2].first).toBe('First scored Dec 24');
+    });
+});
+
+describe('every other task, as before the option pairs (#365)', () => {
+    it('is offered the holds it was, and none of 30 days', () => {
+        expect(holdsFor(STOCKS).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
+        expect(holdsFor(OPTIONS_TASK).map((hold) => hold.days)).toEqual([1, 5, 20]);
+        expect(holdsFor(undefined).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
+        expect(holdsFor(HOUSING)).toBe(MONTH_HOLDS);
+        expect(holdsFor(MINUTES)).toBe(MINUTE_HOLDS);
+        expect(listedHolds(heldModelOf()).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
+        expect(holdsAmong(heldListingOf().models).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
+        expect(NAMED_HOLDS).toEqual([COMBINED, '1m', '3m', '12m', '5m', '15m', '30m']);
+        expect([1, 5, 20, COMBINED].map(holdLabel)).toEqual(['1 day', '5 days', '20 days', 'Combined']);
+    });
+
+    it('is offered and opens on the scores it was', () => {
+        expect(scoresFor(STOCKS)).toEqual(STOCK_SCORES);
+        expect(scoresFor(OPTIONS_TASK)).toEqual(['loss', 'profit_auc', 'top10_gain', 'top10_wins']);
+        expect(chosenScore({}, STOCKS)).toBe('loss');
+        expect(chosenScore({}, OPTIONS_TASK)).toBe('loss');
+        expect(chosenScore({}, MOVES, pricesModelOf())).toBe('move_pinball');
+    });
+});
+
+describe('a format 13 listing, as the worker hands it (#365)', () => {
+    const listing = format13ListingOf();
+    const older = format12Of(listing);
+    const pairs = listing.models.filter((model) => inPairs(model));
+    const others = listing.models.filter((model) => !inPairs(model));
+    const taskOf = (model, tasks) => tasks.find((task) => task.id === model.task);
+
+    it('lists the option pairs between Stock moves and Option picks, offered their own scores and holds', () => {
+        const task = listing.tasks.find((each) => inPairs(each));
+
+        expect(task).toEqual(PAIRS_TASK);
+        expect(orderTasks(listing.tasks).map((each) => each.id)).toEqual(['next-5-minutes', 'next-day-move', 'option-pairs', 'option-picks', 'home-values']);
+        expect(scoresFor(task)).toEqual(PAIR_SCORES);
+        expect(chosenScore({}, task)).toBe('top10_right');
+        expect(holdsFor(task)).toBe(PAIR_HOLDS);
+        expect(pairs.map((model) => model.name).sort()).toEqual(['tables-pairs', 'tables-pairs-lstm', 'tables-pairs-trained']);
+        pairs.forEach((model) => expect(listedHolds(model)).toEqual(PAIR_HOLDS));
+        expect(holdsAmong(pairs)).toEqual(PAIR_HOLDS);
+    });
+
+    it('sets the two that learn beside the formula, each making an attempt a week', () => {
+        const formula = pairs.find((model) => isFormula(model));
+
+        expect(formula.name).toBe('tables-pairs');
+        expect(isWeekly(formula)).toBe(false);
+        pairs.filter((model) => model !== formula).forEach((model) => {
+            expect(formulaOf(model, listing.models)).toBe(formula);
+            expect(isWeekly(model)).toBe(true);
+        });
+        others.forEach((model) => expect(formulaOf(model, listing.models)).toBeNull());
+    });
+
+    it('gives a model live since Dec 14 and with no result yet the days its first results come in', () => {
+        const fresh = pairsModelOf('tables-pairs', 'none');
+
+        expect(firstResultDay(fresh, 20)).toBe('2027-01-14');
+        expect(firstResultDay(fresh, 30)).toBe('2027-01-29');
+        expect(emptyHolds(fresh, undefined, PAIR_HOLDS)).toEqual([30]);
+        expect(emptyHolds(pairsModelOf('tables-pairs', 'both'), undefined, PAIR_HOLDS)).toEqual([]);
+    });
+
+    it('reads the holds off a pairs track record\'s columns, the 30-day hold\'s newest nights still on their way', () => {
+        const rows = pairsTrackOf();
+
+        expect(holdsOf(rows)).toEqual(PAIR_HOLDS);
+        expect(daysWaiting(rows, 'top10_right', 20)).toEqual([]);
+        expect(daysWaiting(rows, 'top10_right', 30).length).toBeGreaterThan(0);
+    });
+
+    it('leaves every other model as a format 12 listing gives it: its holds, scores, notes and lines', () => {
+        expect(others.map((model) => model.name)).toEqual(older.models.map((model) => model.name));
+        others.forEach((model, at) => {
+            const was = older.models[at];
+            const task = taskOf(model, listing.tasks);
+            const before = taskOf(was, older.tasks);
+
+            expect(listedHolds(model)).toEqual(listedHolds(was));
+            expect(scoresBy(model, task)).toEqual(scoresBy(was, before));
+            expect(chosenScore({}, task, model)).toBe(chosenScore({}, before, was));
+            expect(isWeekly(model)).toBe(isWeekly(was));
+            expect(partsOf(task)).toBe(partsOf(before));
+            expect(holdNote(task, true)).toBe(holdNote(before, true));
+            listedHolds(model).forEach((hold) => {
+                expect(holdLine(task, hold.days)).toBe(holdLine(before, hold.days));
+                expect(listLine(task, hold.days)).toBe(listLine(before, hold.days));
+                scoresBy(model, task).forEach((key) => expect(noteOf(key, task, hold.days, model)).toBe(noteOf(key, before, hold.days, was)));
+            });
+        });
+        expect(holdsAmong(others)).toEqual(holdsAmong(older.models));
+    });
+
+    it('compares the option pairs with no other task, and the other tasks as before', () => {
+        const stocks = listing.tasks.find((task) => task.id === 'next-day-move');
+        const options = listing.tasks.find((task) => task.id === 'option-picks');
+        const task = listing.tasks.find((each) => inPairs(each));
+
+        expect(sharedScores([stocks, options])).toEqual(['top10_gain', 'top10_wins']);
+        expect(sharedScores([stocks, task])).toEqual([]);
+        expect(sharedScores([task, options])).toEqual([]);
+        expect(sharedScores([task])).toEqual(['top10_gain', 'top10_wins']);
     });
 });

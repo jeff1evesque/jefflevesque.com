@@ -20,6 +20,7 @@ import StreamTriggerLayoutState from '../redux/container/stream/trigger/trigger.
 import StreamAlarm from '../layout/stream/alarm.jsx';
 import ModelLayoutState, { ModelPageState, ModelPicksState, ModelZipsState } from '../redux/container/model.jsx';
 import ModelAlarm from '../layout/model/model-alarm.jsx';
+import ModelPairs from '../layout/model/pairs-page.jsx';
 import GraphLayout, { RetrievalGraph } from '../layout/graph/graph.jsx';
 import HomePageState from '../redux/container/home-page.jsx';
 import ForgotPasswordState from '../redux/container/forgot-password.jsx';
@@ -53,7 +54,11 @@ import StreamItem from './stream-item.jsx';
 //       for signed-in readers (#290), which /model's rows and the menu under a
 //       reader's name link to, nor '/model/:model/zips', a home-values model's
 //       predictions for every ZIP code, for signed-in readers too (#350), which
-//       tables-housing's page links to.
+//       tables-housing's page links to, nor '/model/:model/pairs', an option
+//       pairs model's pairs, for signed-in readers as well (#365), which its row,
+//       its page and the menu under a reader's name link to. The pairs page has
+//       no hold picker, as its pairs are the same on both holds, so it keeps
+//       nothing in the store and is the page itself, as the alarm page is.
 //
 class MainRoute extends Component {
     render() {
@@ -82,6 +87,7 @@ class MainRoute extends Component {
                 <Route path='/model/:model/alarm' element={<ModelAlarm />}/>
                 <Route path='/model/:model/picks' element={<ModelPicksState />}/>
                 <Route path='/model/:model/zips' element={<ModelZipsState />}/>
+                <Route path='/model/:model/pairs' element={<ModelPairs />}/>
                 <Route path='/graph' element={<GraphLayout />}/>
                 <Route path='/graph/retrieval' element={<RetrievalGraph />}/>
                 <Route path='/graph/retrieval/:day' element={<RetrievalGraph />}/>

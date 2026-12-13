@@ -97,6 +97,7 @@ import {
     HELD_OUT,
     NAMED_HOLDS,
     PAGE_DASH,
+    PAIR_HOLDS,
     SCORING_OPACITY,
     attemptSeconds,
     betterBy,
@@ -367,9 +368,24 @@ function heldAbout(held) {
  * one of the model's holds, `held`, which one -- see heldAbout. For a model that
  * makes one attempt a week, `weekly` (#361), what each week's test is, and never
  * a hold, as it has only one.
+ *
+ * An option pairs model that learns, `pairs` (#365), makes one a week too, but
+ * its test is the newest nights with results on both its holds, and it takes
+ * over by beating a coin flip on both. Its history's scores are the 20-day
+ * hold's, so the line says the hold picker doesn't move them.
  */
-export function attemptsAbout(score, held = false, weekly = false) {
+export function attemptsAbout(score, held = false, weekly = false, pairs = false) {
     const better = `${scoreOf(score).lower ? 'Lower' : 'Higher'} is better.`;
+
+    if (pairs) {
+        return [
+            'Once a week, a new version takes a test: the newest nights whose results are in, which it never trained on.',
+            'It takes over if it beats a coin flip on both holds.',
+            'The version in charge takes the same test, so you can compare.',
+            better,
+            heldAbout(PAIR_HOLDS[0].days),
+        ].join(' ');
+    }
 
     if (weekly) {
         return [
@@ -394,11 +410,14 @@ export function attemptsAbout(score, held = false, weekly = false) {
  * what the attempts' chart's axis is, over it (#318): the score, on the test
  * days, and which way it is better and where its best numbers sit -- 'Loss on
  * the 3 test days · lower is better, so the smallest numbers are at the top'.
+ * An option pairs model's, `pairs` (#365), are on its test nights, as many as
+ * have results.
  */
-export function axisLabel(score) {
+export function axisLabel(score, pairs = false) {
     const note = axisNote(score);
+    const test = pairs ? 'test nights' : `${HELD_OUT} test days`;
 
-    return `${scoreOf(score).label} on the ${HELD_OUT} test days · ${note.charAt(0).toLowerCase()}${note.slice(1, -1)}`;
+    return `${scoreOf(score).label} on the ${test} · ${note.charAt(0).toLowerCase()}${note.slice(1, -1)}`;
 }
 
 /**
@@ -932,7 +951,7 @@ RatesTestCard.propTypes = {
     onPick: PropTypes.func.isRequired,
 };
 
-function AttemptsChart({ rows, score, held = false, weekly = false }) {
+function AttemptsChart({ rows, score, held = false, weekly = false, pairs = false }) {
     const { theme } = useContext(ThemeModeContext);
     const colors = chartColors(theme);
     const { lower, label } = scoreOf(score);
@@ -1157,7 +1176,11 @@ function AttemptsChart({ rows, score, held = false, weekly = false }) {
         ...(points.some((each) => each.live !== null)
             ? [{ key: 'live', kind: 'line', color: colors.live, label: 'Version in charge' }]
             : []),
-        { key: 'baseline', kind: 'dashed', color: colors.baseline, label: 'Simple guess from averages (the baseline)' },
+        //
+        // an option pairs model's simple guess is a coin flip, or what all the
+        // night's pairs made, and no average of the stocks' (#365)
+        //
+        { key: 'baseline', kind: 'dashed', color: colors.baseline, label: pairs ? 'Simple guess (the baseline)' : 'Simple guess from averages (the baseline)' },
     ];
 
     //
@@ -1191,10 +1214,10 @@ function AttemptsChart({ rows, score, held = false, weekly = false }) {
                     <FoldTitle as='h5' id='model-attempts-title' title={heading} folded={false} onFold={() => toggle('attempts')} />
                     {newest ? <p className='model-attempts-newest'>{`Newest test: ${newest}`}</p> : null}
                 </div>
-                <p className='model-card-sub'>{attemptsAbout(score, held, weekly)}</p>
+                <p className='model-card-sub'>{attemptsAbout(score, held, weekly, pairs)}</p>
                 <Legend items={legendItems} />
             </div>
-            <p className='model-axis-label'>{axisLabel(score)}</p>
+            <p className='model-axis-label'>{axisLabel(score, pairs)}</p>
             <div className='model-chart-frame'>
                 <ClickAwayListener onClickAway={popup.away('attempts')}>
                     <div
@@ -1442,6 +1465,11 @@ AttemptsChart.propTypes = {
     // night (#361) -- see scores.js's isWeekly
     //
     weekly: PropTypes.bool,
+    //
+    // whether the model is an option pairs model that learns (#365), whose
+    // weekly test is on its newest nights with results, on both its holds
+    //
+    pairs: PropTypes.bool,
 };
 
 export default AttemptsChart;

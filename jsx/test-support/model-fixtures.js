@@ -16,7 +16,14 @@
  * Note: what the pages get of tables-minutes and tables-gnn-prices (#361) is the
  *       real worker's reading of reports with the columns the api's have, so a
  *       test of a page sees what the page will.
+ *
+ * Note: the option-pairs models (#365) hold each pair 20 or 30 trading days, and
+ *       their nights and holds are counted on the market's calendar, every
+ *       weekday that isn't a market holiday -- see market-calendar.js. Their
+ *       reports, too, are the real worker's reading of the api's csv.
  */
+
+import { marketHoliday } from '../import/general/market-calendar.js';
 
 export const TASKS = [
     { id: 'direction', name: 'Next-day direction', description: 'Up or down, scored the next day.' },
@@ -2458,6 +2465,699 @@ export function zipPicksOf() {
  */
 export function zipPicksCsv() {
     return csvOf(['day', 'month', 'zip', 'city', 'county', 'metro', 'state', 'value', 'last_change', 'predicted_1m', 'predicted_3m', 'predicted_12m'], zipPickCells());
+}
+
+/**
+ * the task of option pairs as format 13's listing names it (#365): pairs of S&P
+ * 500 options, each a call and a put on the same stock, held 20 or 30 trading
+ * days and scored on its four. The listing sorts its tasks by id, so it comes
+ * between Stock moves and Option picks -- see format13ListingOf.
+ */
+export const PAIRS_TASK = {
+    id: 'option-pairs',
+    name: 'Option pairs',
+    description: 'Pairs of S&P 500 options, a call and a put on the same stock, picked to do better than the night’s other pairs: bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 or 30 trading days later, scored once the sell day’s prices are in.',
+    scores: ['loss', 'top10_right', 'top10_gain', 'top10_wins'],
+};
+
+/**
+ * the types of model format 13's listing names (#365), in its order: the id a
+ * model's `type` gives, and the name the list's filter shows.
+ */
+export const MODEL_TYPES = [
+    { id: 'gnn', name: 'Graph neural network' },
+    { id: 'rnn', name: 'Recurrent neural network' },
+    { id: 'linear', name: 'Linear regression' },
+    { id: 'formula', name: 'Formula' },
+];
+
+//
+// the formula the other two pairs models build on (#365), and the night all
+// three went live, Mon Dec 14, 2026
+//
+const FORMULA = 'tables-pairs';
+const PAIRS_LIVE = '2026-12-14';
+
+//
+// what the two trained pairs models' versions learn from (#365): 500 trading
+// days, Fri Oct 4, 2024 to Fri Oct 2, 2026, the trading day before the first
+// night with pairs. Neither has days that decide when it stops
+//
+const PAIRS_LEARNED = { training: 500, stopping: 0, first: '2024-10-04', last: '2026-10-02' };
+
+//
+// the three pairs models (#365), by name: each one's type and the description
+// the trainer gives it; its live version's kind and what it learned from, none
+// for the formula; its history's kind of night, how many of PAIRS_CHECKS it
+// made, the time in UTC each started -- the evening of its night in New York --
+// and how long each took in seconds, training and in all. `lift` is how its
+// nights differ from the formula's -- see pairsNight
+//
+const PAIRS_MODELS = {
+    [FORMULA]: {
+        type: 'formula',
+        description: 'Finds S&P 500 stocks whose options are priced for smaller moves than the stock usually makes, to buy a call and a put together',
+        kind: 'first',
+        days: null,
+        night: 'check',
+        checks: 1,
+        clock: '02:41:09',
+        seconds: [null, 41.6],
+        lift: { nights: [], gain: 0, loss: 0 },
+    },
+    'tables-pairs-trained': {
+        type: 'linear',
+        description: 'tables-pairs, with each stock’s usual move adjusted by a linear regression on 19 numbers about its past moves, learned from about two years of daily prices',
+        kind: 'weekly',
+        days: PAIRS_LEARNED,
+        night: 'weekly',
+        checks: 3,
+        clock: '02:47:33',
+        seconds: [38.4, 96.2],
+        lift: { nights: [1, 5, 8], gain: 0.032, loss: -0.0012 },
+    },
+    'tables-pairs-lstm': {
+        type: 'rnn',
+        description: 'tables-pairs, with each stock’s usual move adjusted by a recurrent neural network that reads its last 250 days of moves, learned from about two years of daily prices',
+        kind: 'weekly',
+        days: PAIRS_LEARNED,
+        night: 'weekly',
+        checks: 3,
+        clock: '03:28:51',
+        seconds: [1843.2, 1911.7],
+        lift: { nights: [2, 6], gain: 0.038, loss: -0.0008 },
+    },
+};
+
+//
+// whether the market opens on a 'YYYY-MM-DD' day (#365): a weekday that isn't a
+// market holiday, as a pairs model's nights and holds are counted
+//
+function marketOpens(day) {
+    const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+
+    return weekday !== 0 && weekday !== 6 && !marketHoliday(day);
+}
+
+//
+// the trading day `count` trading days after `day`, or before it for a `count`
+// below 0 (#365)
+//
+function tradingDayAfter(day, count) {
+    const at = new Date(`${day}T12:00:00Z`);
+    let left = Math.abs(count);
+
+    while (left > 0) {
+        at.setUTCDate(at.getUTCDate() + Math.sign(count));
+
+        if (marketOpens(at.toISOString().slice(0, 10))) {
+            left -= 1;
+        }
+    }
+
+    return at.toISOString().slice(0, 10);
+}
+
+//
+// every trading day from `first` to `last`, oldest first (#365)
+//
+function tradingDaysBetween(first, last) {
+    const days = [];
+    const at = new Date(`${first}T12:00:00Z`);
+
+    while (at.toISOString().slice(0, 10) <= last) {
+        const day = at.toISOString().slice(0, 10);
+
+        if (marketOpens(day)) {
+            days.push(day);
+        }
+
+        at.setUTCDate(at.getUTCDate() + 1);
+    }
+
+    return days;
+}
+
+//
+// `count` trading days from `first`, itself one, oldest first (#365)
+//
+function nightsFrom(first, count) {
+    const days = [];
+
+    while (days.length < count) {
+        days.push(days.length ? tradingDayAfter(days[days.length - 1], 1) : first);
+    }
+
+    return days;
+}
+
+//
+// the first night the pairs models' pairs were made, and the one night since
+// with none, both made up (#365)
+//
+const PAIRS_FIRST = '2026-10-05';
+const PAIRS_MISSED = '2026-10-20';
+
+//
+// the nights a go-live check on the night of `day` is tested on for the hold of
+// `hold` trading days (#365): the newest 20 whose result is in by the trading
+// day before -- each pair bought on the trading day after its night and sold
+// `hold` trading days later -- from PAIRS_FIRST on, PAIRS_MISSED left out. Mon
+// Dec 14's are the 20 from Oct 14 to Nov 11 on the 20-day hold, and on the
+// 30-day hold the 17 from Oct 5 to Oct 28
+//
+function checkedNights(day, hold) {
+    return tradingDaysBetween(PAIRS_FIRST, tradingDayAfter(day, -(hold + 2)))
+        .filter((night) => night !== PAIRS_MISSED)
+        .slice(-20);
+}
+
+//
+// the pairs models' go-live checks, made up (#365): on each hold, the 20-day
+// hold's and then the 30-day hold's, the four as [right, gain, wins, loss] --
+// how many of the night's 10 best pairs did better than the middle one of the
+// 100, what they gained, how many made money and how far off the chances were
+// -- of the new version, the version in charge and the baseline: a coin flip's
+// 5 right and 0.6931, what all 100 made, and how many of any 10 did. The first,
+// Mon Dec 14's, is each model's first version, which went live with none in
+// charge; the trained two's next two, a week apart, were kept back behind it
+//
+const PAIRS_CHECKS = [
+    {
+        day: '2026-12-14',
+        went_live: true,
+        attempt: [[7.3, 0.127, 6.1, 0.6874], [7.5, 0.386, 6.8, 0.6852]],
+        live: null,
+        baseline: [[5, -0.054, 3.6, 0.6931], [5, 0.03, 4.6, 0.6931]],
+    },
+    {
+        day: '2026-12-21',
+        went_live: false,
+        attempt: [[7.1, 0.104, 5.9, 0.6881], [7.3, 0.342, 6.6, 0.6863]],
+        live: [[7.2, 0.118, 6, 0.6877], [7.4, 0.361, 6.7, 0.6858]],
+        baseline: [[5, -0.047, 3.7, 0.6931], [5, 0.036, 4.7, 0.6931]],
+    },
+    {
+        day: '2026-12-28',
+        went_live: false,
+        attempt: [[7.2, 0.113, 6, 0.6879], [7.3, 0.329, 6.5, 0.6866]],
+        live: [[7.4, 0.131, 6.2, 0.6871], [7.5, 0.358, 6.7, 0.6857]],
+        baseline: [[5, -0.041, 3.8, 0.6931], [5, 0.041, 4.8, 0.6931]],
+    },
+];
+
+//
+// a hold's four scores from [right, gain, wins, loss], by the names the api
+// gives them (#365)
+//
+function pairScoresOf([right, gain, wins, loss]) {
+    return { loss: loss, top10_right: right, top10_gain: gain, top10_wins: wins };
+}
+
+//
+// a pairs model's history's columns (#365): every column the site reads of a
+// night, the 30-day hold's test nights, and each score the 20-day hold's, then
+// again ending `_30d`, the 30-day hold's
+//
+const PAIRS_HISTORY_COLUMNS = [
+    'day', 'kind', 'went_live', 'reason', 'attempt', 'held_out_days', 'held_out_days_30d', 'training_days',
+    'studied_days', 'stopping_days', 'skipped_days', 'pending_days', 'unpicked_days', 'trained_again_days',
+    'started', 'training_seconds', 'total_seconds', 'trained_again', 'trained_again_seconds',
+].concat(['', '_30d'].flatMap((end) => ['attempt_', 'live_', 'baseline_'].flatMap((set) => PAIRS_TASK.scores.map((score) => set + score + end))));
+
+//
+// a pairs model's go-live checks as its history's csv cells (#365) -- see
+// pairsHistoryOf
+//
+function pairsHistoryCells(name) {
+    const model = PAIRS_MODELS[name];
+
+    return PAIRS_CHECKS.slice(0, model.checks).map((check) => {
+        const cells = {
+            day: check.day,
+            kind: model.night,
+            went_live: String(check.went_live),
+            reason: check.went_live ? 'ahead_of_baseline' : 'behind_live',
+            attempt: attemptName(check.day, name),
+            held_out_days: checkedNights(check.day, 20).join(' '),
+            held_out_days_30d: checkedNights(check.day, 30).join(' '),
+            training_days: model.days ? String(model.days.training) : '',
+            studied_days: '',
+            stopping_days: '',
+            skipped_days: '',
+            pending_days: '',
+            unpicked_days: '',
+            trained_again_days: '',
+            started: `${dayAfter(check.day)}T${model.clock}+00:00`,
+            training_seconds: textIn(model.seconds[0]),
+            total_seconds: textIn(model.seconds[1]),
+            trained_again: model.days ? 'false' : '',
+            trained_again_seconds: '',
+        };
+
+        ['attempt', 'live', 'baseline'].forEach((set) => {
+            ['', '_30d'].forEach((end, longer) => {
+                const scores = check[set] ? pairScoresOf(check[set][longer]) : null;
+
+                PAIRS_TASK.scores.forEach((score) => {
+                    cells[`${set}_${score}${end}`] = scores ? textIn(scores[score]) : '';
+                });
+            });
+        });
+
+        return cells;
+    });
+}
+
+/**
+ * a pairs model's history (#365), as the page gets it: the real worker's reading
+ * of the api's csv. tables-pairs, the formula, has one go-live check, kind
+ * 'check', on the night of Mon Dec 14, 2026, which went live: a formula doesn't
+ * change, so it's checked again only after a take-down. tables-pairs-trained and
+ * tables-pairs-lstm, given as `name`, make a weekly attempt each Monday night,
+ * kind 'weekly', the same figures for both: Dec 14's, each one's first version,
+ * went live, and Dec 21's and Dec 28's were kept back behind it, 'behind_live',
+ * so their newest night isn't the newest that went live.
+ *
+ * Each check is tested on the newest 20 nights with each hold's result in,
+ * `held_out_days` for the 20-day hold and `held_out_days_30d` for the 30-day
+ * hold, and gives each score the 20-day hold's, then again ending `_30d`. Dec
+ * 14's, the newest that went live for all three, was tested on the 20 nights
+ * from Oct 14 to Nov 11 on the 20-day hold: 7.3 of its 10 best pairs were
+ * right, and they gained +12.7%, against −5.4% for all 100. On the 30-day hold,
+ * on the 17 from Oct 5, the first night with pairs, to Oct 28: 7.5, +38.6% and
+ * +3.0%. Tue Oct 20 had no pairs. Nothing was in charge before it, so its
+ * `live` scores are null. Each night ran on its own evening in New York, so its
+ * `tested` is its `day`.
+ */
+export function pairsHistoryOf(name = FORMULA) {
+    return workerAnswer({ kind: 'history', report: pairsHistoryCsv(name), name: name }).rows;
+}
+
+/**
+ * the csv a pairs model's history is read from (#365): pairsHistoryOf's, as the
+ * api answers it. tables-pairs' `training_days` and `studied_days` are empty,
+ * as the formula learns from nothing.
+ */
+export function pairsHistoryCsv(name = FORMULA) {
+    return csvOf(PAIRS_HISTORY_COLUMNS, pairsHistoryCells(name));
+}
+
+//
+// each night's results on each hold, made up (#365), by turns of 10 nights from
+// the first night live, Mon Dec 14, 2026: how many of tables-pairs' 10 best
+// pairs did better than the middle one of the night's 100, what they gained,
+// how many made money and how far off its chances were; then what all 100 made,
+// how many of any 10 of them made money, and how many pairs were graded -- a
+// pair with no 3:40 PM bid on its sell day isn't.
+//
+// Over any 10 nights in a row, or 20, on the 20-day hold: 7.1 right, gaining
+// +14.2% against −2.9% for all 100, 5.9 that made money against 3.7 of any 10,
+// and a loss of 0.6854. On the 30-day hold: 7.5 right, +33.6% against +2.0%, 6.9
+// against 4.7, and 0.6839
+//
+const PAIRS_NIGHTS = {
+    20: [
+        [7, 0.163, 6, 0.6862, -0.041, 3.5, 100],
+        [8, 0.229, 7, 0.6815, -0.012, 3.9, 100],
+        [6, 0.041, 5, 0.6898, -0.067, 2.9, 99],
+        [7, 0.137, 6, 0.6857, -0.028, 3.6, 100],
+        [9, 0.251, 8, 0.6779, 0.019, 4.6, 100],
+        [7, 0.183, 6, 0.6849, -0.035, 3.7, 100],
+        [6, -0.062, 3, 0.6921, -0.088, 2.8, 98],
+        [8, 0.208, 7, 0.6803, 0.006, 4.2, 100],
+        [7, 0.176, 6, 0.6866, -0.015, 3.9, 100],
+        [6, 0.094, 5, 0.689, -0.029, 3.9, 100],
+    ],
+    30: [
+        [8, 0.412, 8, 0.6812, 0.012, 4.6, 100],
+        [7, 0.299, 6, 0.6857, 0.031, 4.9, 99],
+        [7, 0.264, 6, 0.6871, -0.024, 3.8, 100],
+        [8, 0.377, 7, 0.6824, 0.044, 5.1, 100],
+        [9, 0.521, 9, 0.6768, 0.067, 5.6, 100],
+        [6, 0.103, 5, 0.6905, -0.051, 3.4, 100],
+        [7, 0.236, 6, 0.6863, 0.008, 4.4, 98],
+        [8, 0.389, 7, 0.6831, 0.039, 5, 100],
+        [8, 0.447, 8, 0.6806, 0.052, 5.3, 99],
+        [7, 0.313, 7, 0.6849, 0.022, 4.9, 100],
+    ],
+};
+
+//
+// a pairs model's results on the `at`th night from Mon Dec 14, 2026, oldest 0,
+// on the hold of `hold` trading days (#365), as its track record gives them:
+// its four scores and the baseline's, and how many pairs were graded and what
+// they all made -- see PAIRS_NIGHTS. A trained model's are the formula's, but
+// on the nights of each 10 its `lift` names one more of its 10 is right, one
+// more made money and they gained more, and every night its loss is a little
+// lower
+//
+function pairsNight(name, hold, at) {
+    const [right, gain, wins, loss, allGain, anyWins, pairs] = PAIRS_NIGHTS[hold][at % 10];
+    const { lift } = PAIRS_MODELS[name];
+    const up = lift.nights.includes(at % 10) ? 1 : 0;
+
+    return {
+        score: { loss: fixed(loss + lift.loss), top10_right: right + up, top10_gain: fixed(gain + up * lift.gain), top10_wins: wins + up },
+        baseline: { loss: 0.6931, top10_right: 5, top10_gain: allGain, top10_wins: anyWins },
+        pairs: pairs,
+        all_gain: allGain,
+    };
+}
+
+//
+// a pairs model's track record's columns (#365): its day and version, then for
+// each hold how many pairs were graded and what they all made, its four scores
+// and the baseline's -- the plain ones the 20-day hold's, and again ending
+// `_20d` and `_30d` -- and the checks that take a live version down
+//
+const PAIRS_TRACK_COLUMNS = ['day', 'version']
+    .concat(['', '_20d', '_30d'].flatMap((end) => ['pairs', 'all_gain'].concat(PAIRS_TASK.scores, PAIRS_TASK.scores.map((score) => `baseline_${score}`)).map((column) => column + end)))
+    .concat(['down_days', 'down_in_a_row', 'down_hold']);
+
+//
+// the nights a pairs model's track record's newest rows have no 30-day result
+// on (#365): a night's 30-day cells fill in 10 trading days after its row is
+// written, with its 20-day result
+//
+const THIRTY_LATER = 10;
+
+//
+// a pairs model's nights as its track record's csv cells (#365) -- see
+// pairsTrackOf
+//
+function pairsTrackCells(name, nights) {
+    const days = nightsFrom(PAIRS_LIVE, nights);
+
+    return days.map((day, at) => {
+        const cells = { day: day, version: attemptName(PAIRS_LIVE, name), down_days: '', down_in_a_row: '', down_hold: '' };
+
+        [['', 20], ['_20d', 20], ['_30d', 30]].forEach(([end, hold]) => {
+            const night = pairsNight(name, hold, at);
+            const isIn = hold === 20 || at < days.length - THIRTY_LATER;
+
+            cells[`pairs${end}`] = isIn ? textIn(night.pairs) : '';
+            cells[`all_gain${end}`] = isIn ? textIn(night.all_gain) : '';
+
+            PAIRS_TASK.scores.forEach((score) => {
+                cells[score + end] = isIn ? textIn(night.score[score]) : '';
+                cells[`baseline_${score}${end}`] = isIn ? textIn(night.baseline[score]) : '';
+            });
+        });
+
+        return cells;
+    });
+}
+
+/**
+ * a pairs model's track record (#365), as the page gets it: the real worker's
+ * reading of the api's csv, over 20 nights. A row for each of `nights` trading
+ * days from Mon Dec 14, 2026, the night the three went live, each written once
+ * its 20-day result is in and naming the version that went live then. Its plain
+ * scores are the 20-day hold's and come again ending `_20d` and `_30d`, as do
+ * `pairs`, how many pairs were graded, and `all_gain`, what they all made. A
+ * row's 30-day cells fill in 10 trading days after it's written, so the newest
+ * 10 rows have none: by default 24 nights, Dec 14 to Tue Jan 19, 2027, the
+ * 30-day hold's in for the oldest 14, to Mon Jan 4 -- see PAIRS_NIGHTS for what
+ * each night scored, and pairsNight for how the three models' differ. No night
+ * took the live version down.
+ */
+export function pairsTrackOf(name = FORMULA, nights = 24) {
+    return workerAnswer({ kind: 'track-record', report: pairsTrackCsv(name, nights), name: name, average_days: 20 }).rows;
+}
+
+/**
+ * the csv a pairs model's track record is read from (#365): pairsTrackOf's, from
+ * the same arguments, as the api answers it -- with no nights, its header alone.
+ */
+export function pairsTrackCsv(name = FORMULA, nights = 24) {
+    return csvOf(PAIRS_TRACK_COLUMNS, pairsTrackCells(name, nights));
+}
+
+//
+// how many nights of results a pairs model has by each of pairsModelOf's
+// `results` (#365): none; 10, each with its 20-day result alone; and 24, the
+// oldest 14 with their 30-day results too
+//
+const PAIRS_RESULTS = { none: 0, twenty: 10, both: 24 };
+
+//
+// a pairs model's scores on each hold as format 13's listing gives them, after
+// the worker (#365), from its first `nights` nights: each hold's scored nights,
+// and its four scores and the baseline's averaged over its latest 20 of them,
+// as pairsTrackOf's newest row averages them -- the stock scores and loss's
+// three parts null, as the worker reads a listing's. A hold with no night
+// scored has neither
+//
+function pairsHoldsOf(name, nights) {
+    const holds = {};
+
+    [20, 30].forEach((hold) => {
+        const scored = Array.from({ length: nights }, (unused, at) => at).filter((at) => hold === 20 || at < nights - THIRTY_LATER);
+        const latest = scored.slice(-20).map((at) => pairsNight(name, hold, at));
+        const mean = (field) => {
+            const scores = { ...NO_STOCK, ...NO_PARTS };
+
+            PAIRS_TASK.scores.forEach((score) => {
+                scores[score] = latest.reduce((sum, night) => sum + night[field][score], 0) / latest.length;
+            });
+
+            return scores;
+        };
+
+        holds[`${hold}d`] = {
+            days: scored.length,
+            score: scored.length ? mean('score') : null,
+            baseline: scored.length ? mean('baseline') : null,
+        };
+    });
+
+    return holds;
+}
+
+//
+// how close each of a pairs model's checks is to taking its live version down
+// (#365): each night, the 5-night average and the 20-night average, on each
+// hold, none in a row behind a coin flip, each 'not yet' until the hold has the
+// nights it needs
+//
+function pairsBehindOf(holds) {
+    return [20, 30].flatMap((hold) => [[1, 5], [5, 10], [20, 5]].map(([days, limit]) => ({
+        days: days,
+        in_a_row: holds[`${hold}d`].days >= days ? 0 : null,
+        limit: limit,
+        hold: hold,
+    })));
+}
+
+/**
+ * a pairs model as format 13's listing holds it, after the worker (#365):
+ * tables-pairs, a formula, or as `name` tables-pairs-trained, a linear
+ * regression, or tables-pairs-lstm, a recurrent neural network -- each of the
+ * task of option pairs, and live since the night of Mon Dec 14, 2026, its first
+ * version's. Its scores on its two holds, `20d` and `30d`, are its track
+ * record's, pairsTrackOf's, by `results`:
+ *
+ *     none      no result yet, so New: no scored night, and no scores, its own
+ *               or on either hold. Its first 20-day result comes in on Thu Jan
+ *               14, 2027, and its first 30-day one on Fri Jan 29
+ *     twenty    the 20-day hold's alone, of 10 nights, Dec 14 to Mon Dec 28,
+ *               so New, day 10 of 20; none of the 30-day hold's
+ *     both      24 nights, Dec 14 to Tue Jan 19, so Live, the 30-day hold's of
+ *               the oldest 14
+ *
+ * Its own scores are the 20-day hold's, as the listing's are, and on that hold
+ * tables-pairs gets 7.1 of its 10 best right and gains +14.2%, against a coin
+ * flip's 5 and −2.9% for all 100; tables-pairs-trained 7.4 and +15.2%, and
+ * tables-pairs-lstm 7.3 and +15.0%. On the 30-day hold's 14 nights, with both,
+ * tables-pairs gets 7.5 right and gains +33.7%, against +1.9% for all 100;
+ * tables-pairs-trained 7.8 and +34.6%, and tables-pairs-lstm 7.7 and +34.5%.
+ *
+ * Each check on each hold is 'not yet' until the hold has the nights it needs,
+ * and none has it behind. tables-pairs' live version learned from nothing, so
+ * it has no days, and its one attempt, a go-live check, went live; the trained
+ * two's are weekly retrains, of 500 days, and 1 of their 3 attempts went live
+ * -- see pairsHistoryOf. `overrides` take the place of any field.
+ */
+export function pairsModelOf(name = FORMULA, results = 'none', overrides = {}) {
+    const model = PAIRS_MODELS[name];
+    const holds = pairsHoldsOf(name, PAIRS_RESULTS[results]);
+    const checks = PAIRS_CHECKS.slice(0, model.checks);
+    const copy = (scores) => (scores ? { ...scores } : null);
+
+    return {
+        name: name,
+        task: PAIRS_TASK.id,
+        type: model.type,
+        description: model.description,
+        started: PAIRS_LIVE,
+        retired: null,
+        scored_days: holds['20d'].days,
+        average_days: 20,
+        live: { since: PAIRS_LIVE, kind: model.kind, days: model.days ? { ...model.days } : null, fine_tune: null },
+        attempts: { total: checks.length, went_live: checks.filter((check) => check.went_live).length },
+        score: copy(holds['20d'].score),
+        baseline: copy(holds['20d'].baseline),
+        down: null,
+        behind: pairsBehindOf(holds),
+        holds: holds,
+        ...overrides,
+    };
+}
+
+/**
+ * a format 13 listing as the worker hands it (#365): format12ListingOf's seven
+ * models, tables-gnn-prices and tables-minutes as #361's builders give them, and
+ * the three pairs models as pairsModelOf gives them with `results`, each model
+ * carrying its `type`, beside the listing's `types`, MODEL_TYPES.
+ * tables-gnn-prices and tables-pairs-trained are linear regressions,
+ * tables-pairs-lstm a recurrent neural network, tables-pairs a formula, and the
+ * other eight graph neural networks. The tasks are in the listing's order, by
+ * id: Home values, 5-minute moves, Stock moves, Option pairs, Option picks.
+ */
+export function format13ListingOf(results = 'both') {
+    const typed = (model, type) => ({ ...model, type: type });
+
+    return {
+        tasks: [HOUSING_TASK, MINUTES_TASK, STOCK_TASK, PAIRS_TASK, OPTIONS_TASK].map((task) => ({ ...task, scores: task.scores.slice() })),
+        models: format12ListingOf().models.map((model) => typed(model, 'gnn'))
+            .concat([typed(pricesModelOf(), 'linear'), typed(minutesListingOf().models[0], 'gnn')])
+            .concat(Object.keys(PAIRS_MODELS).map((name) => pairsModelOf(name, results))),
+        average_days: 20,
+        format_version: 13,
+        types: MODEL_TYPES.map((type) => ({ ...type })),
+    };
+}
+
+/**
+ * `listing`, a format 13 one, as the worker would hand it at format 12 (#365):
+ * no `types` -- an empty list, as the worker gives a listing before format 13 --
+ * no model's `type`, and neither the task of option pairs nor its models; the
+ * rest as they are. A page drawn from each can then differ only by what format
+ * 13 adds.
+ */
+export function format12Of(listing) {
+    return {
+        ...listing,
+        tasks: listing.tasks.filter((task) => task.id !== PAIRS_TASK.id),
+        models: listing.models
+            .filter((model) => model.task !== PAIRS_TASK.id)
+            .map(({ type, ...model }) => model),
+        format_version: 12,
+        types: [],
+    };
+}
+
+//
+// a pairs model's newest pairs (#365): made on the night of Fri Dec 11, 2026,
+// every pair expiring Fri Feb 19, 2027
+//
+const PAIRS_DAY = '2026-12-11';
+const PAIRS_EXPIRY = '2027-02-19';
+
+//
+// the stocks in it, made up (#365), MU's as #365 gives it: each one's rank
+// among the night's 100 pairs with the smallest gap between the buy and sell
+// prices, none outside them; its price; the strike of its call and its put;
+// their last bids and asks, each the two added together, in dollars a share;
+// the size of an average day's move its options are priced for and the one the
+// stock usually makes, each a share, 0.0343 for 3.43%; and the chance its pair
+// does better than the middle one of the 100, none outside them. The further
+// the usual move is above the priced one, the better the rank. XOM's gap
+// between its bid and its ask is the widest of them
+//
+const PAIR_STOCKS = [
+    ['MU', 1, 756.29, 760, 182.7, 189.5, 0.0343, 0.0424, 0.6502],
+    ['DELL', 2, 141.1, 140, 25.1, 25.9, 0.0251, 0.0322, 0.6431],
+    ['AMD', 3, 187.65, 190, 35, 36.1, 0.0263, 0.0333, 0.6377],
+    ['RCL', 4, 262.3, 260, 42.3, 43.7, 0.0228, 0.0292, 0.6352],
+    ['INTC', 5, 41.83, 42, 7.3, 7.55, 0.0247, 0.0309, 0.6298],
+    ['CMG', 6, 52.06, 52, 7.8, 8.05, 0.0211, 0.0266, 0.6264],
+    ['NVDA', 7, 171.18, 170, 27, 27.75, 0.0222, 0.0275, 0.6215],
+    ['SHW', 8, 344.75, 345, 43.6, 45.1, 0.0179, 0.022, 0.6187],
+    ['CBOE', 9, 238.9, 240, 27.2, 28.1, 0.0161, 0.0197, 0.6143],
+    ['MO', 10, 58.44, 57.5, 5.75, 5.95, 0.014, 0.0171, 0.6109],
+    ['AAPL', 37, 236.12, 235, 28.9, 29.65, 0.0172, 0.0168, 0.5231],
+    ['BRK.B', 61, 489.3, 490, 43.1, 44.3, 0.0124, 0.0118, 0.4886],
+    ['XOM', null, 112.27, 110, 11.9, 13.2, 0.0161, 0.0149, null],
+];
+
+//
+// the pairs file's columns (#365), as the api documents them
+//
+const PAIR_PICKS_COLUMNS = [
+    'day', 'rank', 'ticker', 'call', 'put', 'strike', 'expiry', 'buy_on', 'sell_on_20d', 'sell_on_30d',
+    'stock_price', 'last_bid', 'last_ask', 'priced_move', 'usual_move', 'chance',
+];
+
+//
+// an option's contract as the exchanges name it (#365): its stock's ticker,
+// without a share class's dot, padded to 6 places, its expiry as YYMMDD, C or
+// P, and its strike in thousandths of a dollar, to 8 digits:
+// 'MU    270219C00760000'
+//
+function contractOf(ticker, side, strike) {
+    return `${ticker.replace('.', '').padEnd(6)}${PAIRS_EXPIRY.slice(2).replace(/-/g, '')}${side}${String(Math.round(strike * 1000)).padStart(8, '0')}`;
+}
+
+//
+// a pairs model's newest pairs as their csv's cells, in ticker order (#365):
+// each bought on the trading day after its night and sold 20 or 30 trading
+// days after that, and each number written as the trainer writes it, a strike
+// of 760 as '760.0'
+//
+function pairPickCells() {
+    const buyOn = tradingDayAfter(PAIRS_DAY, 1);
+
+    return PAIR_STOCKS.slice()
+        .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+        .map(([ticker, rank, price, strike, bid, ask, priced, usual, chance]) => ({
+            day: PAIRS_DAY,
+            rank: textIn(rank),
+            ticker: ticker,
+            call: contractOf(ticker, 'C', strike),
+            put: contractOf(ticker, 'P', strike),
+            strike: Number.isInteger(strike) ? strike.toFixed(1) : String(strike),
+            expiry: PAIRS_EXPIRY,
+            buy_on: buyOn,
+            sell_on_20d: tradingDayAfter(buyOn, 20),
+            sell_on_30d: tradingDayAfter(buyOn, 30),
+            stock_price: textIn(price),
+            last_bid: textIn(bid),
+            last_ask: textIn(ask),
+            priced_move: textIn(priced),
+            usual_move: textIn(usual),
+            chance: textIn(chance),
+        }));
+}
+
+/**
+ * a pairs model's newest pairs (#365), as the page gets them: the real worker's
+ * reading of the api's csv, a row per stock, those ranked by rank and then the
+ * rest by ticker. Made on the night of Fri Dec 11, 2026 ('2026-12-11'), each
+ * bought on Mon Dec 14 and sold on Wed Jan 13, 2027 for the 20-day hold, or Thu
+ * Jan 28 for the 30-day hold, every one expiring Fri Feb 19.
+ *
+ * The 10 best run from MU to MO. MU, number 1, at $756.29: the $760 call and the
+ * $760 put, 'MU    270219C00760000' and 'MU    270219P00760000', bid $182.70
+ * and asked $189.50 a share for the two, priced for a move of 3.43% a day
+ * against the 4.24% it usually makes, and a chance of 0.6502 of doing better
+ * than the middle pair. AAPL is number 37 of the 100, and BRK.B number 61, its
+ * contracts' names without the dot. XOM costs too much to trade, its gap
+ * between the bid and the ask not among the night's 100 smallest, so its rank
+ * and chance are null, though it has its two moves: 1.61% priced, 1.49% usual.
+ */
+export function pairPicksOf() {
+    return workerAnswer({ kind: 'pair-picks', report: pairPicksCsv(), name: FORMULA }).rows;
+}
+
+/**
+ * the csv a pairs model's newest pairs are read from (#365): pairPicksOf's rows
+ * as the api answers them, here in ticker order. The line for MU reads
+ * `2026-12-11,1,MU,MU    270219C00760000,MU    270219P00760000,760.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,756.29,182.7,189.5,0.0343,0.0424,0.6502`.
+ */
+export function pairPicksCsv() {
+    return csvOf(PAIR_PICKS_COLUMNS, pairPickCells());
 }
 
 /**

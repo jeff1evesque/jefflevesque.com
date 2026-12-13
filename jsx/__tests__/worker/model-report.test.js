@@ -6,7 +6,9 @@
  * (#293). From format 12 it reads a home-values model's reports by month, and
  * its picks, whose csv quotes any cell that holds a comma (#350). The holds of
  * 5-minute moves are minutes, and tables-gnn-prices' reports have the columns of
- * scores it will never have, empty (#361).
+ * scores it will never have, empty (#361). From format 13 the listing names the
+ * types of model, and the pairs models have holds of 20 and 30 trading days, a
+ * formula's go-live checks, and a file of the night's pairs (#365).
  *
  * Most of the cases below drive the imported function in this process, the way
  * the stream workers' tests do: it assigns self.onmessage, and the handler is
@@ -25,7 +27,7 @@
 import path from 'path';
 import modelReport from '../../import/worker/model/report.js';
 import { builtText, runBuilt } from '../../test-support/built-worker.js';
-import { pricesHistoryOf } from '../../test-support/model-fixtures.js';
+import { pricesHistoryOf, weekdays as weekdaysFrom } from '../../test-support/model-fixtures.js';
 
 const SOURCE = path.join(__dirname, '../../import/worker/model/report.js');
 
@@ -211,16 +213,16 @@ describe('the listing', () => {
         expect(model.attempts).toEqual({ total: 0, went_live: 0 });
     });
 
-    it('answers no tasks, no models, no format_version and no average_days for a listing that is not one', () => {
+    it('answers no tasks, no models, no format_version, no average_days and no types for a listing that is not one', () => {
         [null, 'text', [], { models: 'none', format_version: 1, average_days: 30 }].forEach((report) => {
             expect(run({ kind: 'list', report: report }))
-                .toEqual({ kind: 'list', name: null, tasks: null, models: null, format_version: null, average_days: null });
+                .toEqual({ kind: 'list', name: null, tasks: null, models: null, format_version: null, average_days: null, types: null });
         });
     });
 
     it('lists no models for an empty listing, which is not a failure', () => {
         expect(run({ kind: 'list', report: { models: [] } }))
-            .toEqual({ kind: 'list', name: null, tasks: [], models: [], format_version: 0, average_days: 20 });
+            .toEqual({ kind: 'list', name: null, tasks: [], models: [], format_version: 0, average_days: 20, types: [] });
     });
 
     describe('average_days, how many scored days a model\'s scores average, from format 4 on (#293)', () => {
@@ -2730,6 +2732,561 @@ describe('tables-gnn-prices\' reports, where all it doesn\'t predict is empty (#
     });
 });
 
+//
+// the pairs task as a format 13 listing names it (#365), and the types of model
+// the listing names
+//
+const PAIRS_TASK = {
+    id: 'option-pairs',
+    name: 'Option pairs',
+    description: 'Pairs of S&P 500 options, a call and a put on the same stock, picked to do better than the night’s other pairs: bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 or 30 trading days later, scored once the sell day’s prices are in.',
+    scores: ['loss', 'top10_right', 'top10_gain', 'top10_wins'],
+};
+const MODEL_TYPES = [
+    { id: 'gnn', name: 'Graph neural network' },
+    { id: 'rnn', name: 'Recurrent neural network' },
+    { id: 'linear', name: 'Linear regression' },
+    { id: 'formula', name: 'Formula' },
+];
+
+//
+// a pairs model's scores, in the order the trainer writes them, and what a set
+// of them reads as beside them: the stock scores and loss's parts, which it
+// has none of, null, as an options model's are
+//
+const PAIR_SCORES = ['loss', 'top10_right', 'top10_gain', 'top10_wins'];
+const NO_STOCK = { auc_up: null, auc_beats: null, acc_up: null, ...NO_PARTS };
+
+//
+// tables-pairs as a format 13 listing gives it before its first result: its 20
+// and 30-day holds with no scored night, no scores, and a check on each hold
+//
+function pairsEntry(overrides = {}) {
+    return entry({
+        name: 'tables-pairs',
+        task: 'option-pairs',
+        type: 'formula',
+        description: 'Finds S&P 500 stocks whose options are priced for smaller moves than the stock usually makes, to buy a call and a put together',
+        started: '2026-12-14',
+        scored_days: 0,
+        live: { since: '2026-12-14', kind: 'first', days: null, fine_tune: null },
+        attempts: { total: 1, went_live: 1 },
+        score: null,
+        baseline: null,
+        down: null,
+        behind: [{ days: 20, in_a_row: null, limit: 5, hold: 20 }, { days: 20, in_a_row: null, limit: 5, hold: 30 }],
+        holds: { '20d': { days: 0, score: null, baseline: null }, '30d': { days: 0, score: null, baseline: null } },
+        ...overrides,
+    });
+}
+
+//
+// a format 13 listing of `models`: the task of stock moves and the pairs task,
+// and the types of model, each of `extra` in place of the listing's own
+//
+function thirteen(models, extra = {}) {
+    return run({
+        kind: 'list',
+        report: {
+            format_version: 13,
+            average_days: 20,
+            types: MODEL_TYPES,
+            ...listingOf(models, [{ id: 'next-day-move', name: 'Stock moves', description: '' }, PAIRS_TASK]),
+            ...extra,
+        },
+    });
+}
+
+//
+// the nights tables-pairs' go-live check tested each hold on: the newest 20
+// with a 20-day result, Oct 14 to Nov 11, and the 17 with a 30-day result, Oct
+// 5 to Oct 28 -- the issue's table. Oct 16 is in neither
+//
+const TWENTY_NIGHTS = weekdaysFrom(21, '2026-10-14').filter((day) => day !== '2026-10-16');
+const THIRTY_NIGHTS = weekdaysFrom(18, '2026-10-05').filter((day) => day !== '2026-10-16');
+
+//
+// tables-pairs' history as the trainer writes it, from format 13 (#365): a row
+// per go-live check, its scores the 20-day hold's and again, ending `_30d`, the
+// 30-day hold's. The check on the night of Fri Dec 11 went live: a formula
+// learns nothing, so it has no days to train on, and there was no live version
+// to test it against. Its top 10 got 7.3 of 10 right on the 20-day hold, and
+// gained +12.7% where all 100 pairs lost 5.4%, and on the 30-day hold 7.5 and
+// +38.6%, against +3.0%
+//
+const PAIRS_HISTORY = ['day', 'kind', 'went_live', 'reason', 'attempt', 'held_out_days', 'held_out_days_30d', 'training_days',
+    'studied_days', 'started', 'training_seconds', 'total_seconds',
+    ...['', '_30d'].flatMap((end) => ['attempt', 'live', 'baseline'].flatMap((set) => PAIR_SCORES.map((score) => `${set}_${score}${end}`)))];
+const PAIRS_NIGHTS = csv(PAIRS_HISTORY, [[
+    '2026-12-11', 'check', 'true', 'ahead_of_baseline', '20261211_tables-pairs', TWENTY_NIGHTS.join(' '), THIRTY_NIGHTS.join(' '), '',
+    '', '2026-12-12T09:41:07+00:00', '', '41.6',
+    0.6712, 7.3, 0.127, 6.8, '', '', '', '', 0.6931, 5, -0.054, 4.6,
+    0.6698, 7.5, 0.386, 7.1, '', '', '', '', 0.6931, 5, 0.03, 4.9,
+]]);
+
+//
+// a pairs model's track record as the trainer writes it, from format 13
+// (#365): each night's version and checks, then how many pairs each hold
+// graded, what all of them made, and its scores and the baseline's -- the
+// 20-day hold's in the plain columns, and again for each hold under its ending
+//
+const PAIR_HOLD = ['pairs', 'all_gain', ...withBaselines(PAIR_SCORES)];
+const PAIRS_TRACK = ['day', 'version', 'down_days', 'down_in_a_row', 'down_hold',
+    ...['', '_20d', '_30d'].flatMap((end) => PAIR_HOLD.map((name) => `${name}${end}`))];
+
+//
+// a hold's cells on a night its top 10 got `right` of 10 right and gained
+// `gain`, and its `pairs` pairs `all`: the top 10's loss and wins fixed, and
+// the baseline's a coin flip's loss and 5 right, the gain of all of them, and
+// 4.6 wins -- or empty cells, for a hold whose result is not in yet
+//
+const pairCells = (right, gain, all, pairs = 100) => [pairs, all, 0.6702, right, gain, 6, 0.6931, 5, all, 4.6];
+const NOT_IN = Array(PAIR_HOLD.length).fill('');
+
+function pairsNight(day, twenty, thirty = null) {
+    const plain = pairCells(...twenty);
+
+    return [day, '20261211_tables-pairs', '', '', '', ...plain, ...plain, ...(thirty ? pairCells(...thirty) : NOT_IN)];
+}
+
+//
+// 25 nights from 2026-10-01, a weekday each: on the 20-day hold the top 10 got
+// 5.0 right on, a tenth more each night, and gained 10% on, a point more each
+// night, where all 100 lost 3%; on the 30-day hold 6.0 on and 30% on, where all
+// 100 gained 2% -- in for the oldest 15 nights alone, as the newest 10's 30-day
+// results are not in yet
+//
+const PAIRS_RECORD = csv(PAIRS_TRACK, weekdaysFrom(25, '2026-10-01').map((day, at) => pairsNight(
+    day,
+    [5 + at / 10, 0.1 + at / 100, -0.03],
+    at < 15 ? [6 + at / 10, 0.3 + at / 100, 0.02] : null,
+)));
+
+//
+// tables-pairs' file of the night's pairs, as the api answers it (#365): a row
+// per stock, each contract's name holding spaces. MU is the night's best, the
+// issue's row, then DELL and AMD; AAPL and BRK.B are in the 100 but not the 10
+// best; and ABBV and XOM are outside the 100, with no rank and no chance
+//
+const PAIR_HEADER = 'day,rank,ticker,call,put,strike,expiry,buy_on,sell_on_20d,sell_on_30d,stock_price,last_bid,last_ask,priced_move,usual_move,chance';
+const PAIRS_FILE = [
+    PAIR_HEADER,
+    '2026-12-11,,XOM,XOM   270219C00110000,XOM   270219P00110000,110.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,112.27,8.71,8.95,0.0161,0.0149,',
+    '2026-12-11,37,AAPL,AAPL  270219C00235000,AAPL  270219P00235000,235.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,236.12,18.05,18.4,0.0172,0.0168,0.4901',
+    '2026-12-11,2,DELL,DELL  270219C00140000,DELL  270219P00140000,140.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,141.1,16.05,16.4,0.0251,0.0322,0.6488',
+    '2026-12-11,1,MU,MU    270219C00760000,MU    270219P00760000,760.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,756.29,182.7,189.5,0.0343,0.0424,0.6502',
+    '2026-12-11,61,BRK.B,BRKB  270219C00490000,BRKB  270219P00490000,490.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,489.3,29.1,29.6,0.0124,0.0118,0.4812',
+    '2026-12-11,,ABBV,ABBV  270219C00230000,ABBV  270219P00230000,230.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,228.4,17.2,17.65,0.0158,0.0139,',
+    '2026-12-11,3,AMD,AMD   270219C00190000,AMD   270219P00190000,190.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,187.65,21.4,21.95,0.0263,0.0333,0.6431',
+].join('\n');
+
+//
+// MU's pair as the pages get it
+//
+const MU = {
+    day: '2026-12-11',
+    rank: 1,
+    ticker: 'MU',
+    call: 'MU    270219C00760000',
+    put: 'MU    270219P00760000',
+    strike: 760,
+    expiry: '2027-02-19',
+    buy_on: '2026-12-14',
+    sell_on_20d: '2027-01-13',
+    sell_on_30d: '2027-01-28',
+    stock_price: 756.29,
+    last_bid: 182.7,
+    last_ask: 189.5,
+    priced_move: 0.0343,
+    usual_move: 0.0424,
+    chance: 0.6502,
+};
+
+describe('the option-pairs models, and the types of model, from format 13 on (#365)', () => {
+    describe('in the listing', () => {
+        it('passes the types of model the listing names on, in its order, and gives each model its own', () => {
+            const answer = thirteen([entry({ name: 'tables-gnn', task: 'next-day-move', type: 'gnn' }), pairsEntry()]);
+
+            expect(answer.types).toEqual(MODEL_TYPES);
+            expect(answer.models.map((model) => [model.name, model.type])).toEqual([['tables-gnn', 'gnn'], ['tables-pairs', 'formula']]);
+            expect(answer.tasks.map((task) => task.id)).toEqual(['next-day-move', 'option-pairs']);
+        });
+
+        it('reads a pairs model before its first result: its task, its 20 and 30-day holds with no scored night, and no scores', () => {
+            const answer = thirteen([pairsEntry()]);
+
+            expect(answer.tasks).toEqual([PAIRS_TASK]);
+            expect(answer.models).toEqual([{
+                name: 'tables-pairs',
+                task: 'option-pairs',
+                type: 'formula',
+                description: 'Finds S&P 500 stocks whose options are priced for smaller moves than the stock usually makes, to buy a call and a put together',
+                started: '2026-12-14',
+                retired: null,
+                scored_days: 0,
+                average_days: 20,
+                live: { since: '2026-12-14', kind: 'first', days: null, fine_tune: null },
+                attempts: { total: 1, went_live: 1 },
+                score: null,
+                baseline: null,
+                down: null,
+                behind: [{ days: 20, in_a_row: null, limit: 5, hold: 20 }, { days: 20, in_a_row: null, limit: 5, hold: 30 }],
+                holds: { '20d': { days: 0, score: null, baseline: null }, '30d': { days: 0, score: null, baseline: null } },
+            }]);
+        });
+
+        it('reads its scores on each hold once they are in, top10_right among them, and its own as the 20-day hold\'s', () => {
+            const twenty = { loss: 0.6702, top10_right: 7.1, top10_gain: 0.142, top10_wins: 6.4 };
+            const coin = { loss: 0.6931, top10_right: 5, top10_gain: -0.029, top10_wins: 4.6 };
+            const thirty = { loss: 0.6688, top10_right: 7.6, top10_gain: 0.361, top10_wins: 7.2 };
+            const [model] = thirteen([pairsEntry({
+                scored_days: 20,
+                score: twenty,
+                baseline: coin,
+                holds: { '20d': { days: 20, score: twenty, baseline: coin }, '30d': { days: 10, score: thirty, baseline: { ...coin, top10_gain: 0.031 } } },
+            })]).models;
+
+            expect(model.score).toEqual({ ...twenty, ...NO_STOCK });
+            expect(model.baseline).toEqual({ ...coin, ...NO_STOCK });
+            expect(model.holds).toEqual({
+                '20d': { days: 20, score: { ...twenty, ...NO_STOCK }, baseline: { ...coin, ...NO_STOCK } },
+                '30d': { days: 10, score: { ...thirty, ...NO_STOCK }, baseline: { ...coin, top10_gain: 0.031, ...NO_STOCK } },
+            });
+        });
+
+        it('reads a pairs model\'s holds in its 20 and 30 days alone, and a 30d on any other task\'s model as none of its holds', () => {
+            const held = { days: 5, score: null, baseline: null };
+            const all = { '1d': held, '5d': held, '20d': held, '30d': held, combined: held, '1m': held, '5m': held, '30m': held };
+            const models = thirteen([
+                pairsEntry({ holds: all }),
+                entry({ name: 'tables-gnn', task: 'next-day-move', holds: all }),
+                entry({ name: 'tables-options', task: 'option-picks', holds: all }),
+                entry({ name: 'tables-minutes', task: 'next-5-minutes', holds: all }),
+                entry({ name: 'tables-housing', task: 'home-values', holds: all }),
+            ]).models;
+
+            expect(models.map((model) => [model.name, Object.keys(model.holds)])).toEqual([
+                ['tables-pairs', ['20d', '30d']],
+                ['tables-gnn', ['1d', '5d', '20d', 'combined']],
+                ['tables-options', ['1d', '5d', '20d', 'combined']],
+                ['tables-minutes', ['5m', '30m']],
+                ['tables-housing', ['1m']],
+            ]);
+            expect(thirteen([pairsEntry({ holds: { '1d': held, combined: held } })]).models[0]).not.toHaveProperty('holds');
+        });
+
+        it('passes over a type with no id or no name, or that is not an object, and an id named twice, and trims the rest', () => {
+            const answer = thirteen([entry()], {
+                types: [
+                    { id: ' gnn ', name: ' Graph neural network ' },
+                    { id: 'rnn' },
+                    { name: 'Formula' },
+                    { id: '', name: 'Nothing' },
+                    { id: 'linear', name: ' ' },
+                    { id: 7, name: 'Seven' },
+                    { id: 'rnn', name: ['Recurrent neural network'] },
+                    'formula',
+                    null,
+                    [{ id: 'gnn', name: 'Graph neural network' }],
+                    { id: 'gnn', name: 'Again' },
+                    { id: 'formula', name: 'Formula', models: 1 },
+                ],
+            });
+
+            expect(answer.types).toEqual([{ id: 'gnn', name: 'Graph neural network' }, { id: 'formula', name: 'Formula' }]);
+        });
+
+        it.each([
+            ['names none, as one before format 13', undefined],
+            ['names them as null', null],
+            ['names them as text', 'gnn'],
+            ['names them as an object', { gnn: 'Graph neural network' }],
+        ])('gives no types for a listing that %s', (name, types) => {
+            const report = { format_version: 13, ...listingOf([entry()]) };
+
+            if (types !== undefined) {
+                report.types = types;
+            }
+
+            expect(run({ kind: 'list', report: report }).types).toEqual([]);
+        });
+
+        it('gives a model its type only where the listing gives one as text, trimmed, whether or not the listing names that type', () => {
+            const models = thirteen([
+                entry({ name: 'a', type: ' rnn ' }),
+                entry({ name: 'b', type: 'quantum' }),
+                entry({ name: 'c' }),
+                entry({ name: 'd', type: '' }),
+                entry({ name: 'e', type: ' ' }),
+                entry({ name: 'f', type: 7 }),
+                entry({ name: 'g', type: null }),
+                entry({ name: 'h', type: { id: 'gnn' } }),
+            ]).models;
+
+            expect(models.slice(0, 2).map((model) => model.type)).toEqual(['rnn', 'quantum']);
+            models.slice(2).forEach((model) => expect(model).not.toHaveProperty('type'));
+        });
+
+        it('reads a format 12 listing as it did, with no types and no model\'s type, and its models at format 13 the same but for their type', () => {
+            const held = { days: 30, score: { loss: 1.6 }, baseline: { loss: 1.66 } };
+            const models = [
+                entry({ name: 'tables-gnn', task: 'next-day-move', live: { since: '2026-11-30', kind: 'weekly' }, holds: { '1d': held, '5d': held, '20d': held, combined: held } }),
+                entry({ name: 'tables-options', task: 'option-picks', score: { loss: 0.84, profit_auc: 0.55, top10_gain: 0.031, top10_wins: 6.2 }, holds: { '1d': held, '5d': held, '20d': held } }),
+                entry({ name: 'tables-housing', task: 'home-values', holds: { '1m': held, '3m': held, '12m': held } }),
+                entry({ name: 'tables-minutes', task: 'next-5-minutes', holds: { '5m': held, '15m': held, '30m': held } }),
+                entry({ name: 'tables-gnn-rates', task: 'next-day-move', rates: RATES }),
+            ];
+            const twelve = run({ kind: 'list', report: { format_version: 12, average_days: 20, ...listingOf(models) } });
+            const typed = thirteen(models.map((model) => ({ ...model, type: 'gnn' })));
+
+            expect(twelve.types).toEqual([]);
+            twelve.models.forEach((model) => expect(model).not.toHaveProperty('type'));
+            expect(typed.models).toEqual(twelve.models.map((model) => ({ ...model, type: 'gnn' })));
+        });
+    });
+
+    describe('in the history', () => {
+        it('reads tables-pairs\' go-live check: its kind, the nights each hold was tested on, and each score again ending _30d', () => {
+            const [check] = run({ kind: 'history', name: 'tables-pairs', report: PAIRS_NIGHTS }).rows;
+
+            expect(check).toEqual({
+                day: '2026-12-11',
+                kind: 'check',
+                went_live: true,
+                reason: 'ahead_of_baseline',
+                version: '20261211_tables-pairs',
+                tested: '2026-12-12',
+                from: null,
+                from_tuned: false,
+                charge: null,
+                trained_again: null,
+                started: '2026-12-12T09:41:07+00:00',
+                training_seconds: null,
+                total_seconds: 41.6,
+                trained_again_seconds: null,
+                held_out_days: TWENTY_NIGHTS,
+                held_out_days_30d: THIRTY_NIGHTS,
+                training_days: null,
+                studied_days: [],
+                stopping_days: [],
+                skipped_days: [],
+                pending_days: [],
+                unpicked_days: [],
+                trained_again_days: [],
+                attempt: { loss: 0.6712, top10_right: 7.3, top10_gain: 0.127, top10_wins: 6.8, ...NO_STOCK, loss_30d: 0.6698, top10_right_30d: 7.5, top10_gain_30d: 0.386, top10_wins_30d: 7.1 },
+                live: { loss: null, top10_right: null, top10_gain: null, top10_wins: null, ...NO_STOCK, loss_30d: null, top10_right_30d: null, top10_gain_30d: null, top10_wins_30d: null },
+                baseline: { loss: 0.6931, top10_right: 5, top10_gain: -0.054, top10_wins: 4.6, ...NO_STOCK, loss_30d: 0.6931, top10_right_30d: 5, top10_gain_30d: 0.03, top10_wins_30d: 4.9 },
+            });
+            expect([check.held_out_days.length, check.held_out_days[0], check.held_out_days[19]]).toEqual([20, '2026-10-14', '2026-11-11']);
+            expect([check.held_out_days_30d.length, check.held_out_days_30d[0], check.held_out_days_30d[16]]).toEqual([17, '2026-10-05', '2026-10-28']);
+        });
+
+        it('reads a check as a check, in capitals or not, and never as a nightly update, so none starts from the version before it', () => {
+            const rows = run({
+                kind: 'history',
+                report: 'day,kind,went_live\n2026-12-04,check,true\n2026-12-07,CHECK,false\n2026-12-08,Weekly,true\n2026-12-09,checked,false',
+            }).rows;
+
+            expect(rows.map((row) => [row.kind, row.from, row.charge])).toEqual([
+                ['check', null, null],
+                ['check', null, '2026-12-05'],
+                ['weekly', null, '2026-12-05'],
+                ['nightly', '2026-12-09', '2026-12-09'],
+            ]);
+        });
+
+        it('gives a night held_out_days_30d only where the history has the column, so every other model\'s reads as it did', () => {
+            const [pairs] = run({ kind: 'history', report: 'day,kind,went_live,held_out_days,held_out_days_30d\n2026-12-11,check,false,2026-11-10 2026-11-11,' }).rows;
+            const [stock] = run({ kind: 'history', report: 'day,kind,went_live,held_out_days,attempt_loss\n2026-12-03,nightly,true,2026-11-30 2026-12-01 2026-12-02,1.6' }).rows;
+
+            expect(pairs).toMatchObject({ held_out_days: ['2026-11-10', '2026-11-11'], held_out_days_30d: [] });
+            expect(stock).not.toHaveProperty('held_out_days_30d');
+            expect(Object.keys(stock.attempt).sort()).toEqual([...SCORES, ...PARTS].sort());
+        });
+    });
+
+    describe('in the track record', () => {
+        const recordOf = (report) => run({ kind: 'track-record', name: 'tables-pairs', average_days: 20, report: report }).rows;
+
+        it('reads a night\'s scores on both holds, the plain ones the 20-day hold\'s, with how many pairs each graded and what all of them made', () => {
+            const [row] = recordOf(csv(PAIRS_TRACK, [pairsNight('2026-10-01', [7, 0.142, -0.029], [8, 0.386, 0.03, 98])]));
+
+            expect(row).toMatchObject({
+                day: '2026-10-01',
+                version: '20261211_tables-pairs',
+                pairs: 100,
+                pairs_20d: 100,
+                pairs_30d: 98,
+                all_gain: -0.029,
+                all_gain_20d: -0.029,
+                all_gain_30d: 0.03,
+                down_days: null,
+                down_in_a_row: null,
+                down_hold: null,
+            });
+            expect(row.score).toEqual({
+                loss: 0.6702, top10_right: 7, top10_gain: 0.142, top10_wins: 6, ...NO_STOCK,
+                loss_20d: 0.6702, top10_right_20d: 7, top10_gain_20d: 0.142, top10_wins_20d: 6,
+                loss_30d: 0.6702, top10_right_30d: 8, top10_gain_30d: 0.386, top10_wins_30d: 6,
+            });
+            expect(row.baseline).toEqual({
+                loss: 0.6931, top10_right: 5, top10_gain: -0.029, top10_wins: 4.6, ...NO_STOCK,
+                loss_20d: 0.6931, top10_right_20d: 5, top10_gain_20d: -0.029, top10_wins_20d: 4.6,
+                loss_30d: 0.6931, top10_right_30d: 5, top10_gain_30d: 0.03, top10_wins_30d: 4.6,
+            });
+            expect(row.average).toEqual(row.score);
+            expect(heldCounts(row)).toEqual({ '20d': 1, '30d': 1 });
+        });
+
+        it('averages each hold over its own nights: the 30-day hold\'s over the 15 it has a result on, as the newest 10 have none yet', () => {
+            const rows = recordOf(PAIRS_RECORD);
+            const last = rows[24];
+
+            expect(last.score).toMatchObject({ top10_right: 7.4, top10_right_20d: 7.4, loss_30d: null, top10_right_30d: null, top10_gain_30d: null });
+            expect(last).toMatchObject({ pairs_20d: 100, pairs_30d: null, all_gain_20d: -0.03, all_gain_30d: null });
+            expect(heldCounts(last)).toEqual({ '20d': 20, '30d': 15 });
+            expect(last.average_counts).toMatchObject({ top10_right: 20, top10_right_20d: 20, top10_right_30d: 15, top10_gain_30d: 15 });
+            expect(last.baseline_average_counts).toMatchObject({ top10_gain_20d: 20, top10_gain_30d: 15 });
+            expect(last.average.top10_right).toBeCloseTo(6.45, 10);
+            expect(last.average.top10_right_20d).toBeCloseTo(6.45, 10);
+            expect(last.average.top10_gain_20d).toBeCloseTo(0.245, 10);
+            expect(last.average.top10_right_30d).toBeCloseTo(6.7, 10);
+            expect(last.average.top10_gain_30d).toBeCloseTo(0.37, 10);
+            expect(last.baseline_average.top10_right_30d).toBe(5);
+            expect(last.baseline_average.top10_gain_30d).toBeCloseTo(0.02, 10);
+        });
+
+        it('counts each night\'s 30-day averages over the nights in so far, and holds them once the newest have none', () => {
+            const rows = recordOf(PAIRS_RECORD);
+            const upTo = (count, last) => [...Array(count).keys()].map((at) => at + 1).concat(Array(rows.length - count).fill(last));
+
+            expect(rows.map((row) => row.average_counts.loss_20d)).toEqual(upTo(20, 20));
+            expect(rows.map((row) => row.average_counts.loss_30d)).toEqual(upTo(15, 15));
+            expect(rows.map((row) => row.baseline_average_counts.top10_right_30d)).toEqual(upTo(15, 15));
+            expect(rows.slice(15).map((row) => row.score.top10_right_30d)).toEqual(Array(10).fill(null));
+        });
+
+        it.each([
+            ['100', 100, '-0.029', -0.029],
+            ['0', 0, '0', 0],
+            ['', null, '', null],
+            ['2.5', null, 'n/a', null],
+            ['-1', null, '0.031', 0.031],
+        ])('reads a count of pairs of %p as %p, and a gain of all of them of %p as %p', (pairs, count, gain, all) => {
+            const [row] = recordOf(`day,pairs,all_gain,loss\n2026-10-01,${pairs},${gain},0.6702`);
+
+            expect(row).toMatchObject({ pairs: count, all_gain: all });
+        });
+
+        it('reads the counts and the gains only where the record has their columns, and never a stock model\'s gain, which the pages do not read', () => {
+            const [pairs] = recordOf('day,pairs,loss,top10_right,loss_30d\n2026-10-01,100,0.6702,7,0.6688');
+            const [stock] = recordOf('day,stocks,all_gain,loss,stocks_20d,all_gain_20d,loss_20d\n2026-10-01,503,0.001,1.6,503,0.004,1.7');
+
+            expect(pairs.pairs).toBe(100);
+            ['pairs_20d', 'pairs_30d', 'all_gain', 'all_gain_20d', 'all_gain_30d'].forEach((key) => expect(pairs).not.toHaveProperty(key));
+            ['pairs', 'all_gain', 'all_gain_20d', 'stocks'].forEach((key) => expect(stock).not.toHaveProperty(key));
+        });
+
+        it.each([
+            [
+                'a stock model\'s',
+                'day,version,stocks,all_gain,loss,baseline_loss,stocks_1d,all_gain_1d,loss_1d,baseline_loss_1d,stocks_20d,all_gain_20d,loss_20d,baseline_loss_20d,loss_combined\n2026-12-04,20261203_tables-gnn,503,0.001,1.6,1.66,503,0.001,1.6,1.66,,,,,',
+                { '1d': 1, '20d': 0, combined: 0 },
+            ],
+            [
+                'an options model\'s',
+                'day,version,loss,profit_auc,top10_gain,top10_wins,loss_1d,loss_5d,loss_20d,baseline_loss\n2026-12-04,20261203_tables-options,0.84,0.55,0.031,6,0.84,,,0.9',
+                { '1d': 1, '5d': 0, '20d': 0 },
+            ],
+            [
+                'the 5-minute model\'s',
+                'day,version,marks,stocks,all_gain,loss,loss_15m,loss_30m,baseline_loss\n2026-12-04,20261203_tables-minutes,78,503,0.0001,1.385,1.387,1.388,1.386',
+                { '15m': 1, '30m': 1 },
+            ],
+        ])('reads %s track record as before, with no key and no hold it did not have', (name, report, holds) => {
+            const [row] = run({ kind: 'track-record', report: report }).rows;
+
+            expect(Object.keys(row).sort()).toEqual(['average', 'average_counts', 'baseline', 'baseline_average', 'baseline_average_counts', 'day', 'down_days', 'down_hold', 'down_in_a_row', 'score', 'version']);
+            expect(heldCounts(row)).toEqual(holds);
+        });
+
+        it('reads tables-housing\'s reports as before, by month, with no key and no hold they did not have', () => {
+            const [month] = run({ kind: 'track-record', report: HOUSING_MONTHS }).rows;
+            const [night] = run({ kind: 'history', report: HOUSING_NIGHTS }).rows;
+
+            expect(Object.keys(month).sort()).toEqual([
+                'average', 'average_counts', 'baseline', 'baseline_average', 'baseline_average_counts', 'carried', 'carried_average', 'day',
+                'down_days', 'down_hold', 'down_in_a_row', 'month', 'no_change', 'no_change_average', 'score', 'version', 'zips', 'zips_12m', 'zips_3m',
+            ]);
+            expect(heldCounts(month)).toEqual({ '3m': 1, '12m': 0 });
+            expect(night).not.toHaveProperty('held_out_days_30d');
+        });
+    });
+
+    describe('the night\'s pairs, the pair-picks kind', () => {
+        it('reads every stock\'s pair, the ranked first, best first, then the rest by ticker, each contract\'s name with its spaces', () => {
+            const answer = run({ kind: 'pair-picks', name: 'tables-pairs', report: PAIRS_FILE });
+
+            expect(answer.name).toBe('tables-pairs');
+            expect(answer.rows.map((row) => [row.rank, row.ticker])).toEqual([[1, 'MU'], [2, 'DELL'], [3, 'AMD'], [37, 'AAPL'], [61, 'BRK.B'], [null, 'ABBV'], [null, 'XOM']]);
+            expect(answer.rows[0]).toEqual(MU);
+        });
+
+        it('reads a stock outside the 100 with no rank and no chance, and the rest of its pair as any other\'s', () => {
+            const xom = run({ kind: 'pair-picks', report: PAIRS_FILE }).rows[6];
+
+            expect(xom).toEqual({
+                day: '2026-12-11',
+                rank: null,
+                ticker: 'XOM',
+                call: 'XOM   270219C00110000',
+                put: 'XOM   270219P00110000',
+                strike: 110,
+                expiry: '2027-02-19',
+                buy_on: '2026-12-14',
+                sell_on_20d: '2027-01-13',
+                sell_on_30d: '2027-01-28',
+                stock_price: 112.27,
+                last_bid: 8.71,
+                last_ask: 8.95,
+                priced_move: 0.0161,
+                usual_move: 0.0149,
+                chance: null,
+            });
+        });
+
+        it('passes over a row with no day or no stock, reads a rank that is not one as none, and a cell it cannot read as none', () => {
+            const rows = run({
+                kind: 'pair-picks',
+                report: [
+                    PAIR_HEADER,
+                    '2026-12-11,1,MU,MU    270219C00760000,MU    270219P00760000,760.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,756.29,,189.5,0.0343,0.0424,0.6502',
+                    'tonight,2,DELL,DELL  270219C00140000',
+                    ',3,AMD,AMD   270219C00190000',
+                    '2026-12-11,4, ,RCL   270219C00260000',
+                    '2026-12-11,0,CMG,CMG   270219C00052000',
+                    '2026-12-11,5.5,INTC,INTC  270219C00042000',
+                    '2026-12-11,ten,NVDA,NVDA  270219C00170000,,170,Feb 19',
+                ].join('\n'),
+            }).rows;
+
+            expect(rows.map((row) => [row.rank, row.ticker])).toEqual([[1, 'MU'], [null, 'CMG'], [null, 'INTC'], [null, 'NVDA']]);
+            expect(rows[0]).toEqual({ ...MU, last_bid: null });
+            expect(rows[3]).toMatchObject({ call: 'NVDA  270219C00170000', put: '', strike: 170, expiry: null, buy_on: null, stock_price: null, chance: null });
+        });
+
+        it.each([
+            ['answered with null', null],
+            ['empty', ''],
+            ['a header alone', PAIR_HEADER],
+            ['with no row that names a night and a stock', `${PAIR_HEADER}\n2026-12-11,1,,MU    270219C00760000\n,2,DELL`],
+            ['not text', { rows: [] }],
+        ])('gives none for a file %s', (name, report) => {
+            expect(run({ kind: 'pair-picks', report: report }).rows).toBeNull();
+        });
+    });
+});
+
 describe('a report with nothing in it, and one that is not a report', () => {
     it.each(['history', 'track-record'])('%s answered with null, or with no rows, has none yet', (kind) => {
         expect(run({ kind: kind, report: null }).rows).toEqual([]);
@@ -2957,5 +3514,44 @@ describe('the worker as the bundle builds it', () => {
         ]);
         expect(picks.rows.map((row) => row.zip)).toEqual(['00501', '02139', '10001', '79936', '99950']);
         expect(picks.rows[1]).toMatchObject({ metro: 'Boston-Cambridge-Newton, MA-NH', state: 'MA', predicted_12m: 0.035 });
+    });
+
+    it('reads format 13 from its text alone, as the imported function does: the types of model, the pairs models\' reports and the night\'s pairs (#365)', () => {
+        const messages = [
+            {
+                kind: 'list',
+                report: {
+                    format_version: 13,
+                    average_days: 20,
+                    types: [...MODEL_TYPES, { id: 'gnn', name: 'Again' }, { id: 'none' }, null],
+                    ...listingOf([
+                        pairsEntry({ holds: { '20d': { days: 20, score: { loss: 0.6702, top10_right: 7.1 }, baseline: { loss: 0.6931, top10_right: 5 } }, '30d': { days: 0 }, '1d': { days: 9 } } }),
+                        entry({ name: 'tables-gnn', task: 'next-day-move', type: ' gnn ', holds: { '1d': { days: 30 }, '30d': { days: 20 } } }),
+                        entry({ name: 'b', type: 7 }),
+                    ], [PAIRS_TASK]),
+                },
+            },
+            { kind: 'history', name: 'tables-pairs', report: PAIRS_NIGHTS },
+            { kind: 'history', report: 'day,kind,went_live\n2026-12-04,Check,true\n2026-12-07,checked,false' },
+            { kind: 'track-record', name: 'tables-pairs', average_days: 20, report: PAIRS_RECORD },
+            { kind: 'track-record', report: 'day,stocks,all_gain,loss,all_gain_20d,loss_20d\n2026-10-01,503,0.001,1.6,0.004,1.7' },
+            { kind: 'pair-picks', name: 'tables-pairs', report: PAIRS_FILE },
+            { kind: 'pair-picks', report: PAIR_HEADER },
+            { kind: 'pair-picks', report: 4 },
+        ];
+
+        messages.forEach((data) => {
+            expect(runBuilt(SOURCE, data)[0]).toEqual(run(data));
+        });
+
+        const [listed] = runBuilt(SOURCE, messages[0]);
+        const [record] = runBuilt(SOURCE, messages[3]);
+        const [pairs] = runBuilt(SOURCE, messages[5]);
+
+        expect(listed.types).toEqual(MODEL_TYPES);
+        expect(listed.models.map((model) => [model.type, Object.keys(model.holds || {})])).toEqual([['formula', ['20d', '30d']], ['gnn', ['1d']], [undefined, []]]);
+        expect(heldCounts(record.rows[24])).toEqual({ '20d': 20, '30d': 15 });
+        expect(pairs.rows.map((row) => row.ticker)).toEqual(['MU', 'DELL', 'AMD', 'AAPL', 'BRK.B', 'ABBV', 'XOM']);
+        expect(pairs.rows[0]).toEqual(MU);
     });
 });

@@ -5,7 +5,8 @@
  * under an "Option picks" heading (#290): one item for every options model the
  * model api's listing has that is still trained, by its name, so one added or
  * retired comes or goes on its own. The picks are for signed-in readers, and this
- * menu is drawn only for them.
+ * menu is drawn only for them. From format 13 each option-pairs model's pairs
+ * follow them under the same heading (#365), by the same rule.
  *
  * Note: this script implements jsx (reactjs) syntax.
  */
@@ -22,7 +23,7 @@ import ThemeToggle from './theme-toggle.jsx';
 import setLogoutState from '../redux/action/logout.jsx';
 import { breakpoints } from '../general/breakpoints.js';
 import { loadListing } from '../layout/model/source.js';
-import { statusOf, tradesOptions } from '../layout/model/scores.js';
+import { inPairs, statusOf, tradesOptions } from '../layout/model/scores.js';
 
 /**
  * the options models whose picks the menu links to (#290): every one the listing
@@ -38,6 +39,25 @@ export function pickModels(listing) {
     return listing.models
         .filter((model) => statusOf(model) !== 'retired' && statusOf(model) !== 'down'
             && tradesOptions(listing.tasks.find((task) => task.id === model.task) || { id: model.task }))
+        .map((model) => model.name)
+        .sort();
+}
+
+/**
+ * the option-pairs models whose pairs the menu links to (#365), after the options
+ * models' picks: every one the listing has that is still trained and not taken
+ * down, by name, as pickModels names those -- the formula, tables-pairs, among
+ * them, as it picks its pairs as the other two do. An option-pairs model is no
+ * options model to tradesOptions, so pickModels never names one. None where the
+ * listing could not be had.
+ */
+export function pairModels(listing) {
+    if (!listing) {
+        return [];
+    }
+
+    return listing.models
+        .filter((model) => statusOf(model) !== 'retired' && statusOf(model) !== 'down' && inPairs(model))
         .map((model) => model.name)
         .sort();
 }
@@ -71,6 +91,9 @@ class UserMenu extends Component {
             // the options models whose picks the menu links to (#290): none
             // until the listing names them
             pick_models: [],
+            // the option-pairs models whose pairs it links to after them
+            // (#365), the same
+            pair_models: [],
         };
 
       // bind allows 'this' object reference
@@ -82,12 +105,13 @@ class UserMenu extends Component {
         this.alive = true;
 
         //
-        // the options models, for the links to their picks (#290): asked once,
+        // the options models, for the links to their picks (#290), and the
+        // option-pairs models, for the links to their pairs (#365): asked once,
         // when the menu is first drawn
         //
         loadListing().then((listing) => {
             if (this.alive) {
-                this.setState({ pick_models: pickModels(listing) });
+                this.setState({ pick_models: pickModels(listing), pair_models: pairModels(listing) });
             }
         });
     }
@@ -97,14 +121,16 @@ class UserMenu extends Component {
     }
 
     //
-    // the links to each options model's picks (#290), under their heading and
-    // after a rule, and on a phone's menu, which has no rule before signing out,
-    // `closed` with one after them too. Nothing until the listing names one
+    // the links to each options model's picks (#290), then to each option-pairs
+    // model's pairs (#365), under their heading and after a rule, and on a
+    // phone's menu, which has no rule before signing out, `closed` with one after
+    // them too. Nothing until the listing names one
     //
     optionPicks(closed = false) {
         const names = this.state.pick_models;
+        const pairs = this.state.pair_models;
 
-        if (!names.length) {
+        if (!names.length && !pairs.length) {
             return null;
         }
 
@@ -114,6 +140,9 @@ class UserMenu extends Component {
         ].concat(
             names.map((name) => (
                 <NavDropdown.Item key={`picks-${name}`} href={`/model/${encodeURIComponent(name)}/picks`}>{name}</NavDropdown.Item>
+            )),
+            pairs.map((name) => (
+                <NavDropdown.Item key={`pairs-${name}`} href={`/model/${encodeURIComponent(name)}/pairs`}>{name}</NavDropdown.Item>
             )),
             closed ? [<NavDropdown.Divider key='picks-end' />] : [],
         );

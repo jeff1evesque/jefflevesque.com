@@ -2,7 +2,8 @@
  * source.js: where the model pages get what they draw (#243): the listing of
  * models, and a model's history and track record, from the model api, and an
  * options model's picks (#279), from its private path, for a signed-in reader
- * (#290), as a home-values model's predictions for every ZIP code are (#350).
+ * (#290), as a home-values model's predictions for every ZIP code are (#350),
+ * and a pairs model's pairs for every stock (#365).
  *
  *     GET <model>                                              -> { report: { tasks: [...], models: [...] } }
  *     GET <model>?Model=<name>&Report=history                  -> { report: '<csv>' }
@@ -10,13 +11,14 @@
  *     GET <private model>?Model=<name>&Report=picks[&Ticker=AAPL]
  *         with the reader's ID token                           -> { report: '<csv>' }
  *
- * A home-values model's picks are asked for with no Ticker: the api takes none
- * for one (#350).
+ * A home-values model's picks, and a pairs model's (#365), are asked for with
+ * no Ticker: the api takes none for them (#350).
  *
  * Each answer is read in a worker -- see worker/model/report.js -- which hands
- * back what the pages draw: the listing's tasks and models, and how many scored
- * days a model's scores average (#293), or a report's rows, with a track record's
- * averages worked out over that many days.
+ * back what the pages draw: the listing's tasks and models, how many scored
+ * days a model's scores average (#293), its format_version (#248) and from
+ * format 13 the types of model it names (#365), or a report's rows, with a
+ * track record's averages worked out over that many days.
  *
  * Note: the public answers' envelope is read by get-graph-schema.js's `report`,
  *       as the tables' is. Every api answers in it, and one reading of it means
@@ -42,7 +44,8 @@ const MODEL = ENDPOINTS.model;
 // what loadOptionPicks resolves to where it has no picks to hand back (#290): a
 // reader signed out, or whose session the api no longer takes; a model or a
 // stock with none; and picks that could not be read. loadZipPicks says the same
-// three of a home-values model's predictions (#350)
+// three of a home-values model's predictions (#350), and loadPairPicks of a
+// pairs model's pairs (#365)
 //
 export const PICKS_SIGNED_OUT = 'signed-out';
 export const NO_PICKS = 'none';
@@ -86,16 +89,25 @@ export function readInWorker(kind, value, name = null, averageDays = null) {
 }
 
 /**
- * the listing: { tasks, models, average_days }, or null where it cannot be had.
- * `average_days` is how many scored days a model's scores average, and how many
- * it has to have before it is no longer New (#293): the listing's from format 4,
- * and 20 before it.
+ * the listing: { tasks, models, average_days, format_version, types }, or null
+ * where it cannot be had. `average_days` is how many scored days a model's
+ * scores average, and how many it has to have before it is no longer New
+ * (#293): the listing's from format 4, and 20 before it. `format_version` is
+ * the layout its reports follow (#248), 0 for a listing that gives none, and
+ * `types` the types of model it names, each { id, name }, from format 13 (#365):
+ * none before it.
  */
 export function loadListing(base = MODEL) {
     return envelope(modelUrl(null, null, base))
         .then((value) => readInWorker('list', value))
         .then((read) => (read && Array.isArray(read.models)
-            ? { tasks: read.tasks, models: read.models, average_days: read.average_days }
+            ? {
+                tasks: read.tasks,
+                models: read.models,
+                average_days: read.average_days,
+                format_version: read.format_version,
+                types: read.types,
+            }
             : Promise.reject(read)))
         .catch((e) => logged(`${base} listing`, e));
 }
@@ -175,6 +187,29 @@ export function loadOptionPicks(name, ticker = null, base = MODEL_PICKS) {
         });
 }
 
+//
+// a model's whole file of picks, the private path's answer to Report=picks with
+// no Ticker, asked as the signed-in reader and read as `kind`, a home-values
+// model's (#350) or a pairs model's (#365): its rows, or what loadZipPicks says
+// in their place
+//
+function wholeFile(name, kind, base) {
+    const what = `${base} Model=${name} Report=picks`;
+
+    //
+    // the url built inside the chain, as the option picks' is, so a name that
+    // modelPicksUrl refuses is a failure rather than a throw
+    //
+    return Promise.resolve()
+        .then(() => readAsReader(modelPicksUrl(name, null, base)))
+        .then((answered) => picksIn(answered, kind, name, what))
+        .catch((e) => {
+            logged(what, e);
+
+            return e instanceof AccountError && e.status === 404 ? NO_PICKS : PICKS_FAILED;
+        });
+}
+
 /**
  * a home-values model's newest predictions (#350), tables-housing's: a row for
  * every ZIP code, in ZIP code order, as the worker's 'zip-picks' reads them. The
@@ -191,20 +226,20 @@ export function loadOptionPicks(name, ticker = null, base = MODEL_PICKS) {
  *                        or the worker could not read its answer
  */
 export function loadZipPicks(name, base = MODEL_PICKS) {
-    const what = `${base} Model=${name} Report=picks`;
+    return wholeFile(name, 'zip-picks', base);
+}
 
-    //
-    // the url built inside the chain, as the option picks' is, so a name that
-    // modelPicksUrl refuses is a failure rather than a throw
-    //
-    return Promise.resolve()
-        .then(() => readAsReader(modelPicksUrl(name, null, base)))
-        .then((answered) => picksIn(answered, 'zip-picks', name, what))
-        .catch((e) => {
-            logged(what, e);
-
-            return e instanceof AccountError && e.status === 404 ? NO_PICKS : PICKS_FAILED;
-        });
+/**
+ * a pairs model's newest pairs (#365): a row for every stock, the night's 100
+ * ranked first, best first, then the rest by ticker, as the worker's
+ * 'pair-picks' reads them. They are asked for as tables-housing's predictions
+ * are -- see loadZipPicks -- Report=picks with no Ticker, the whole of the
+ * night's file at once, and where there are none to hand back the answer is
+ * one of the same three: PICKS_SIGNED_OUT, and nothing asked, for no reader
+ * signed in; NO_PICKS for none yet; and PICKS_FAILED for anything else.
+ */
+export function loadPairPicks(name, base = MODEL_PICKS) {
+    return wholeFile(name, 'pair-picks', base);
 }
 
 export { MODEL };

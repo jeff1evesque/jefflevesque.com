@@ -801,7 +801,10 @@ describe('model.json, formats 11 and 12 (#350)', () => {
         const valid = ajv().compile(holds);
         const hold = { days: 0, score: null, baseline: null };
 
-        expect(holds.anyOf).toHaveLength(3);
+        //
+        // a fourth shape since the option-pairs models' (#365): 20 and 30 days
+        //
+        expect(holds.anyOf).toHaveLength(4);
         expect(months.required).toEqual(['1m', '3m', '12m']);
         expect(Object.keys(months.properties)).toEqual(['1m', '3m', '12m']);
         Object.values(months.properties).forEach((each) => expect(each.required).toEqual(['days', 'score', 'baseline']));
@@ -969,7 +972,7 @@ describe('model.json, formats 11 and 12 (#350)', () => {
     });
 
     it('documents a home-values model\'s predictions for signed-in readers: its columns, no Ticker, and a 404 before its first, among the answers it shares with the picks', () => {
-        const section = page.slice(page.indexOf('### A home-values model\'s predictions'), page.indexOf('### Answers'));
+        const section = page.slice(page.indexOf('### A home-values model\'s predictions'), page.indexOf('### An option-pairs model\'s pairs'));
         const answers = page.slice(page.indexOf('### Answers'), page.indexOf('## Errors'));
         const COLUMNS = ['day', 'month', 'zip', 'city', 'county', 'metro', 'state', 'value', 'last_change', 'predicted_1m', 'predicted_3m', 'predicted_12m'];
 
@@ -981,7 +984,7 @@ describe('model.json, formats 11 and 12 (#350)', () => {
         expect(flat(section)).toContain('with no `Ticker`: `Model=tables-housing&Report=picks`');
         expect(section).toContain('Home values: housing market');
         expect(section).not.toContain('| Status |');
-        expect(answers).toMatch(/^### Answers\n\nThe private path answers the picks and the predictions alike:\n\n\| Status \| When \|\n/);
+        expect(answers).toMatch(/^### Answers\n\nThe private path answers the picks, the predictions and the pairs alike:\n\n\| Status \| When \|\n/);
         expect(answers).toMatch(/\| 404 \| .*; or a home-values model before its first prediction \|/);
         expect(flat(page)).toContain('answers `Report=picks` with a 403: an options model\'s picks, and a home-values model\'s predictions, are for signed-in readers');
         expect(operation.parameters.find((each) => each.name === 'Report').schema.enum).toEqual(['summary', 'history', 'track-record']);
@@ -1070,6 +1073,279 @@ describe('model.json, the 5-minute model\'s holds, and what tables-gnn-prices pr
         expect(page).toContain('tables-gnn-prices has a stock model\'s four, but predicts the 1-day hold alone, so only its `1d` ever has scores');
         expect(said).toContain('its up_log_loss and beats_log_loss are the baseline\'s');
         expect(page).toContain('Its `up_log_loss` and `beats_log_loss` are the baseline\'s');
+    });
+});
+
+//
+// the option-pairs models, whose 10 best pairs each night are a call and a put
+// on the same stock held 20 or 30 trading days, and each model's type (#365).
+// Their examples are made up, around the night the three went live, Mon Dec
+// 14, 2026: the listing that night, tables-pairs' go-live check, and its track
+// record on the night of Fri Jan 29, 2027, its first 30-day result's
+//
+describe('model.json, format 13: the option-pairs models, and each model\'s type (#365)', () => {
+    const document = documentOf('model');
+    const operation = document.paths['/model'].get;
+    const media = operation.responses['200'].content['application/json'];
+    const said = operation.responses['200'].description;
+    const listing = media.schema.properties.report.anyOf[0];
+    const model = listing.properties.models.items;
+    const holds = model.properties.holds;
+    const report = media.examples['list-format-13'].value.report;
+    const named = (name) => report.models.find((each) => each.name === name);
+    const text = fs.readFileSync(path.join(OPENAPI, '..', 'model.md'), 'utf8');
+    const page = text.replace(/\s+/g, ' ');
+    const PAIRS = ['tables-pairs', 'tables-pairs-trained', 'tables-pairs-lstm'];
+    const SCORES = ['loss', 'top10_right', 'top10_gain', 'top10_wins'];
+    const TYPES = ['gnn', 'rnn', 'linear', 'formula'];
+    const HOLDS = ['20d', '30d'];
+
+    //
+    // the weekdays from `first` to `last`, both 'YYYY-MM-DD': each a trading day
+    // over the weeks of 2026 these examples check, which hold no market holiday
+    //
+    function weekdaysOf(first, last) {
+        const days = [];
+
+        for (let at = new Date(`${first}T12:00:00Z`); at <= new Date(`${last}T12:00:00Z`); at.setUTCDate(at.getUTCDate() + 1)) {
+            if (at.getUTCDay() % 6 !== 0) {
+                days.push(at.toISOString().slice(0, 10));
+            }
+        }
+
+        return days;
+    }
+
+    //
+    // a share as the page writes a gain: 0.127 is +12.7%
+    //
+    function percent(value) {
+        return `${Number(value) > 0 ? '+' : ''}${(Number(value) * 100).toFixed(1)}%`;
+    }
+
+    it('names format 13, and what it added', () => {
+        const listed = listing.properties.format_version.description;
+
+        expect(listed).toMatch(/13: each model's type, and the listing's types; the option-pairs task, option-pairs: its models' holds 20d and 30d, its score top10_right/);
+        expect(listed).toMatch(/and an option-pairs model's pairs, for signed-in readers\. It goes up/);
+        expect(text).toMatch(/\| 13 \| each model's `type`, and the listing's `types`; the option-pairs task, `option-pairs`/);
+    });
+
+    it('documents the listing\'s types and each model\'s type, one of their ids, which a listing before format 13 has neither of', () => {
+        const types = listing.properties.types;
+        const type = model.properties.type;
+        const keys = Object.keys(listing.properties);
+
+        expect(keys.indexOf('types')).toBe(keys.indexOf('tasks') + 1);
+        expect(listing.required).not.toContain('types');
+        expect(model.required).not.toContain('type');
+        expect(types.items.required).toEqual(['id', 'name']);
+        expect(types.items.properties.id.enum).toEqual(TYPES);
+        expect(type.enum).toEqual(TYPES);
+        [types, type].forEach((each) => expect(each.description).toMatch(/^From format 13/));
+        expect(page).toContain('"types": [{"id": "gnn", "name": "Graph neural network"}, {"id": "rnn", "name": "Recurrent neural network"}, {"id": "linear", "name": "Linear regression"}, {"id": "formula", "name": "Formula"}]');
+        expect(page).toContain('| `type` | from format 13, what type of model it is: one of the `id`s in `types`');
+    });
+
+    it('documents top10_right beside the other scores, and an option-pairs model\'s holds, 20 and 30 days, refusing a set that is not whole', () => {
+        const [, , , pairs] = holds.anyOf;
+        const valid = ajv().compile(holds);
+        const hold = { days: 0, score: null, baseline: null };
+
+        ['score', 'baseline'].forEach((side) => {
+            const scores = model.properties[side];
+
+            expect({ side, type: scores.properties.top10_right.type }).toEqual({ side, type: ['number', 'null'] });
+            expect(scores.required).not.toContain('top10_right');
+        });
+        expect(pairs.title).toBe('An option-pairs model\'s holds, from format 13');
+        expect(pairs.required).toEqual(HOLDS);
+        expect(Object.keys(pairs.properties)).toEqual(HOLDS);
+        Object.values(pairs.properties).forEach((each) => expect(each.required).toEqual(['days', 'score', 'baseline']));
+        //
+        // a model's first result counted from its started, the first night it
+        // predicted, which a weekly retrain taking over doesn't move, as it
+        // moves live.since
+        //
+        expect(pairs.properties['20d'].description).toMatch(/A night's result comes in 21 trading days after it, so a model's first comes in 21 trading days after the night it went live, its started: Jan 14, 2027 for one that started on Dec 14, 2026\./);
+        expect(pairs.properties['30d'].description).toMatch(/A night's result comes in 31 trading days after it, 10 after its 20-day result, so a model's first comes in 31 trading days after its started: Jan 29, 2027/);
+        expect(page).toContain('until its first result: 21 trading days after the night the model went live, its `started`, for the 20-day hold, and 31 for the 30-day hold');
+        expect(page).not.toMatch(/first result[^.]*`live\.since`/);
+        expect(valid({ '20d': hold, '30d': hold })).toBe(true);
+        expect(valid({ '20d': hold })).toBe(false);
+        expect(holds.description).toMatch(/From format 13, an option-pairs model has 20d and 30d instead, held 20 and 30 trading days; its own score and baseline are its 20d's/);
+        expect(page).toContain('| `20d` | 3:40 PM 20 trading days later | 21 trading days after the night |');
+        expect(page).toContain('| `30d` | 3:40 PM 30 trading days later | 31 trading days after the night |');
+    });
+
+    it('says an option-pairs model\'s take-down and each of its checks name their hold, 20 or 30', () => {
+        const down = model.properties.down.properties.hold.description;
+        const check = model.properties.behind.items.properties.hold.description;
+
+        [down, check].forEach((each) => expect(each).toMatch(/and from format 5 for a stock model too, and from format 13 for an option-pairs model, 20 or 30\./));
+        expect(model.properties.behind.description).toMatch(/as does an option-pairs model from format 13, on its 20 and 30-day holds/);
+        expect(page).toContain('and from format 13 an option-pairs model, on its 20 and 30-day holds');
+    });
+
+    it('shows a format 13 listing, held to the listing\'s own schema: its types, and the option-pairs task\'s four scores', () => {
+        const validate = ajv().compile(listing);
+        const valid = validate(report);
+        const ids = report.tasks.map((task) => task.id);
+        const task = report.tasks.find((each) => each.id === 'option-pairs');
+
+        expect({ errors: valid ? null : validate.errors }).toEqual({ errors: null });
+        expect(validate({ ...report, types: [{ id: 'gnn' }] })).toBe(false);
+        expect(validate({ ...report, types: [{ id: 'forest', name: 'Random forest' }] })).toBe(false);
+        expect(report.format_version).toBe(13);
+        expect(report.types.map((type) => type.id)).toEqual(TYPES);
+        expect(report.types.map((type) => type.name)).toEqual(['Graph neural network', 'Recurrent neural network', 'Linear regression', 'Formula']);
+        expect(ids).toEqual(['next-day-move', 'option-pairs']);
+        expect(task).toMatchObject({ name: 'Option pairs', scores: SCORES });
+        expect(task.description).toMatch(/bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 or 30 trading days later/);
+        expect(page).toContain('From format 13, Option pairs, `option-pairs`, comes between Stock moves, `next-day-move`, and Option picks, `option-picks`');
+        expect(page).toContain('names them `loss`, `top10_right`, `top10_gain` and `top10_wins`, and `/model` offers `top10_right` first, and opens on it');
+    });
+
+    it('gives every model in it a type among the listing\'s, the first model the first type, and each option-pairs model its own', () => {
+        const ids = report.types.map((type) => type.id);
+
+        report.models.forEach((each) => expect({ name: each.name, typed: ids.includes(each.type) }).toEqual({ name: each.name, typed: true }));
+        expect(report.models[0].type).toBe(model.properties.type.enum[0]);
+        expect(PAIRS.map((name) => named(name).type)).toEqual(['formula', 'linear', 'rnn']);
+        expect(page).toContain('tables-pairs uses a formula, its `type` `formula`; tables-pairs-trained adds a linear regression, `linear`; and tables-pairs-lstm a recurrent neural network, `rnn`');
+        expect(page).toContain('tables-gnn-prices\' `type` is `linear`, and every other one\'s `gnn`');
+    });
+
+    it('shows each option-pairs model the night it went live: no result yet on either hold, checks on both, and nothing learned for the formula', () => {
+        PAIRS.forEach((name) => {
+            const pairs = named(name);
+
+            expect(pairs).toMatchObject({ task: 'option-pairs', started: '2026-12-14', retired: null, scored_days: 0, score: null, baseline: null, down: null });
+            expect(pairs.live).toMatchObject({ since: '2026-12-14', kind: 'first', fine_tune: null });
+            expect(pairs.attempts).toEqual({ total: 1, went_live: 1 });
+            expect(Object.keys(pairs.holds)).toEqual(HOLDS);
+            HOLDS.forEach((hold) => expect(pairs.holds[hold]).toEqual({ days: 0, score: null, baseline: null }));
+            expect([...new Set(pairs.behind.map((check) => check.hold))]).toEqual([20, 30]);
+            expect(pairs.behind.every((check) => check.in_a_row === null)).toBe(true);
+        });
+        expect(named('tables-pairs').live.days).toBeNull();
+        expect(named('tables-pairs-trained').live.days).toEqual(named('tables-pairs-lstm').live.days);
+        expect(page).toContain('`live.days` is always `null` for tables-pairs: a formula learns from nothing');
+    });
+
+    it('shows tables-pairs\' go-live check: 20 nights checked for the 20-day hold and 17 for the 30-day hold, each score again ending _30d, and none of a version in charge', () => {
+        const csv = media.examples['pairs-history'].value.report;
+        const header = csv.split('\n')[0].split(',');
+        const rows = csvRowsOf(csv);
+        const [check] = rows;
+        const twenty = check.held_out_days.split(' ');
+        const thirty = check.held_out_days_30d.split(' ');
+        const whole = (value, nights) => Math.abs(Number(value) * nights - Math.round(Number(value) * nights)) < 0.005;
+
+        expect(rows).toHaveLength(1);
+        expect(check).toMatchObject({ day: '2026-12-14', kind: 'check', went_live: 'true', reason: 'ahead_of_baseline', attempt: '20261214_tables-pairs', training_days: '', studied_days: '' });
+        expect(header.indexOf('held_out_days_30d')).toBe(header.indexOf('held_out_days') + 1);
+        ['attempt_', 'live_', 'baseline_'].forEach((prefix) => SCORES.forEach((score) => {
+            expect(header).toEqual(expect.arrayContaining([`${prefix}${score}`, `${prefix}${score}_30d`]));
+        }));
+        header.filter((column) => column.startsWith('live_')).forEach((column) => expect({ column, cell: check[column] }).toEqual({ column, cell: '' }));
+
+        //
+        // the nights the Before it went live card names: 20, Oct 14 to Nov 11,
+        // and 17, Oct 5 to Oct 28, Tue Oct 20 with no pairs in neither
+        //
+        expect(twenty).toEqual(weekdaysOf('2026-10-14', '2026-11-11').filter((night) => night !== '2026-10-20'));
+        expect(thirty).toEqual(weekdaysOf('2026-10-05', '2026-10-28').filter((night) => night !== '2026-10-20'));
+        expect([twenty.length, thirty.length]).toEqual([20, 17]);
+
+        //
+        // and its figures: 7.3 right, +12.7% against -5.4% for all 100 on the
+        // 20-day hold, and 7.5, +38.6% against +3.0% on the 30-day hold. Each
+        // night's count of 10 is whole, so each average is of whole counts
+        //
+        expect([Number(check.attempt_top10_right).toFixed(1), percent(check.attempt_top10_gain), percent(check.baseline_top10_gain)]).toEqual(['7.3', '+12.7%', '-5.4%']);
+        expect([Number(check.attempt_top10_right_30d).toFixed(1), percent(check.attempt_top10_gain_30d), percent(check.baseline_top10_gain_30d)]).toEqual(['7.5', '+38.6%', '+3.0%']);
+        [['', twenty], ['_30d', thirty]].forEach(([end, nights]) => {
+            ['top10_right', 'top10_wins'].forEach((score) => expect({ end, score, whole: whole(check[`attempt_${score}${end}`], nights.length) }).toEqual({ end, score, whole: true }));
+            expect([check[`baseline_top10_right${end}`], check[`baseline_loss${end}`]]).toEqual(['5.0', '0.6931']);
+            expect(Number(check[`attempt_loss${end}`])).toBeLessThan(0.6931);
+        });
+        expect(named('tables-pairs').live.since).toBe(check.day);
+        expect(named('tables-pairs').attempts).toEqual({ total: rows.length, went_live: 1 });
+    });
+
+    it('shows tables-pairs\' track record on the night of Fri Jan 29, 2027: a row for each night with its 20-day result in, the plain columns the 20-day hold\'s, and the 30-day hold\'s in for the oldest alone', () => {
+        const csv = media.examples['pairs-track-record'].value.report;
+        const header = csv.split('\n')[0].split(',');
+        const rows = csvRowsOf(csv);
+        const ONCE = ['day', 'version', 'down_days', 'down_in_a_row', 'down_hold'];
+        const plain = header.filter((name) => !/_[23]0d$/.test(name) && !ONCE.includes(name));
+        const [check] = csvRowsOf(media.examples['pairs-history'].value.report);
+        const NIGHTS = [
+            '2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18',
+            '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-28', '2026-12-29',
+        ];
+
+        expect(plain).toEqual(['pairs', 'all_gain', ...SCORES, ...SCORES.map((score) => `baseline_${score}`)]);
+        expect(header).toEqual(expect.arrayContaining(['_20d', '_30d'].flatMap((end) => plain.map((name) => `${name}${end}`))));
+        expect(header).toHaveLength(ONCE.length + plain.length * 3);
+        expect(header.filter((name) => /^tested_|_combined$|_1d$|_5d$/.test(name))).toEqual([]);
+        expect(rows.map((row) => row.day)).toEqual(NIGHTS);
+        expect(rows[0].day).toBe(named('tables-pairs').started);
+        rows.forEach((row, at) => {
+            expect({ day: row.day, version: row.version }).toEqual({ day: row.day, version: check.attempt });
+            plain.forEach((name) => {
+                expect({ day: row.day, name, cell: row[name] }).toEqual({ day: row.day, name, cell: row[`${name}_20d`] });
+                expect({ day: row.day, name, filled: row[`${name}_30d`] !== '' }).toEqual({ day: row.day, name, filled: at < rows.length - 10 });
+            });
+            ['', '_30d'].filter((end) => row[`pairs${end}`]).forEach((end) => {
+                expect({ day: row.day, end, gain: row[`all_gain${end}`] }).toEqual({ day: row.day, end, gain: row[`baseline_top10_gain${end}`] });
+                expect([row[`baseline_top10_right${end}`], row[`baseline_loss${end}`]]).toEqual(['5.0', '0.6931']);
+            });
+        });
+        expect(page).toContain('A night\'s `_30d` cells fill in 10 trading days after its row is written');
+    });
+
+    it('says what an option-pairs model picks and how it is scored, and what its history and its track record hold', () => {
+        expect(said).toMatch(/From format 13, an option-pairs model, of the task option-pairs, picks each night's 10 best pairs of S&P 500 options/);
+        expect(said).toContain('top10_right, how many of each night\'s 10 best pairs did better than the middle one of its 100, 0 to 10, beside a coin flip\'s 5');
+        expect(said).toContain('Its loss has no parts.');
+        expect(said).toContain('so a model\'s first results come 21 and 31 trading days after its started, the first night it predicted.');
+        expect(said).toContain('Each version is tested on both holds, each on its newest 20 nights whose results are in, not on the newest 3 days as a stock model\'s is.');
+        expect(said).toContain('It goes live when it beats a coin flip on both holds, over the newest 20 nights with results, and is taken down when it stays behind on either.');
+        expect(page).toContain('An option-pairs model\'s version is tested on both its holds, each on its newest 20 nights whose results are in, and goes live when it beats a coin flip on both.');
+        expect(said).toMatch(/kind is check for tables-pairs, a formula, which learns nothing, and weekly for the weekly retrains of tables-pairs-trained and tables-pairs-lstm/);
+        expect(said).toContain('held_out_days are the nights its 20-day hold was checked on, and held_out_days_30d its 30-day hold\'s');
+        expect(said).toMatch(/Each comes again ending _20d and _30d, and so do pairs, how many pairs were graded, and all_gain, what they all made/);
+        expect(page).toContain('or from format 13, `check`, a formula\'s go-live check');
+        expect(page).toContain('This `loss` has no parts');
+    });
+
+    it('documents an option-pairs model\'s pairs for signed-in readers: no Ticker, its columns, and a 404 before its first, among the answers it shares with the picks', () => {
+        const section = text.slice(text.indexOf('### An option-pairs model\'s pairs'), text.indexOf('### Answers'));
+        const answers = text.slice(text.indexOf('### Answers'), text.indexOf('## Errors'));
+        const COLUMNS = [
+            'day', 'rank', 'ticker', 'call', 'put', 'strike', 'expiry', 'buy_on', 'sell_on_20d', 'sell_on_30d',
+            'stock_price', 'last_bid', 'last_ask', 'priced_move', 'usual_move', 'chance',
+        ];
+
+        expect(section).toMatch(/^### An option-pairs model's pairs\n/);
+        COLUMNS.forEach((column) => expect(section).toContain(`\`${column}\``));
+        expect(section).toContain(`\n${COLUMNS.join(',')}\n`);
+        expect(section).toContain('\n2026-12-11,1,MU,MU    270219C00760000,MU    270219P00760000,760.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,756.29,182.7,189.5,0.0343,0.0424,0.6502\n');
+        expect(section.replace(/\s+/g, ' ')).toContain('with no `Ticker`, as for a home-values model: `Model=tables-pairs&Report=picks`');
+        expect(section).not.toContain('| Status |');
+        expect(answers).toMatch(/\| 404 \| .*; an option-pairs model before its first pairs; or a home-values model before its first prediction \|/);
+        expect(page).toContain('`/model/<name>/pairs` the pairs');
+        expect(operation.parameters.find((each) => each.name === 'Report').schema.enum).not.toContain('picks');
+        expect(operation.description).toContain('and so are a home-values model\'s predictions and an option-pairs model\'s pairs.');
+        expect(document.info.description).toContain('a home-values model\'s newest predictions for each ZIP code and an option-pairs model\'s newest pairs, as the Model API page says.');
+    });
+
+    it('starts each of its examples\' summaries with what sets it apart', () => {
+        expect(media.examples['list-format-13'].summary).toMatch(/^Format 13 listing: /);
+        expect(media.examples['pairs-history'].summary).toMatch(/^tables-pairs history: /);
+        expect(media.examples['pairs-track-record'].summary).toMatch(/^tables-pairs track record: /);
     });
 });
 

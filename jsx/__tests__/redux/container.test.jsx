@@ -35,9 +35,9 @@
  * The model container is the exception to both (#243). It maps what the model
  * pages share, the score they show for each task, or for tables-gnn-prices' own
  * page (#361), and a model page's hold (#279), which the picks page and the ZIP
- * page share too (#290, #350), and each of /model's lists' holds (#300), and
- * binds its creators properly, so what a page hands onScore or onHold is the
- * action's.
+ * page share too (#290, #350), an option pairs model's 30 days among them (#365),
+ * and each of /model's lists' holds (#300), and binds its creators properly, so
+ * what a page hands onScore or onHold is the action's.
  */
 
 import React from 'react';
@@ -387,6 +387,10 @@ describe('the model container\'s hold, for a model\'s page (#279)', () => {
     it('hands the page Combined, which a stock model\'s page has from format 5 on (#300)', () => {
         expect(propsOf(ModelPageState, { model: { scores: {}, hold: 'combined' } }, 'model-page').props.hold).toBe('combined');
     });
+
+    it('hands the page an option pairs model\'s 30 days as the store keeps them, which a page with no 30 days shows as its first (#365)', () => {
+        expect(propsOf(ModelPageState, { model: { scores: {}, hold: 30 } }, 'model-page').props.hold).toBe(30);
+    });
 });
 
 describe('the model container\'s hold, for an options model\'s picks page (#290)', () => {
@@ -420,6 +424,27 @@ describe('the model container\'s hold, for an options model\'s picks page (#290)
 
     it.each(['5m', '15m', '30m'])('hands it 1 day while the store keeps tables-minutes\' %s hold, which an options model has none of (#361)', (hold) => {
         expect(propsOf(ModelPicksState, { model: { scores: {}, hold: hold } }, 'picks-page').props.hold).toBe(1);
+    });
+
+    it('hands it 1 day while the store keeps an option pairs model\'s 30 days, which an options model has none of (#365)', () => {
+        expect(propsOf(ModelPicksState, { model: { scores: {}, hold: 30 } }, 'picks-page').props.hold).toBe(1);
+    });
+
+    it.each([1, 5, 20])('hands it the %s days an options model has, whichever page kept them (#365)', (hold) => {
+        expect(propsOf(ModelPicksState, { model: { scores: {}, hold: hold } }, 'picks-page').props.hold).toBe(hold);
+    });
+
+    it('and 30 days picked on an option pairs model\'s page are that page\'s, beside the picks page\'s 1 day, while 20 are both pages\' (#365)', () => {
+        render(<Provider store={realStore()}><ModelPageState /><ModelPicksState /></Provider>);
+        act(() => mockSeen['model-page'].onHold(30));
+
+        expect(mockSeen['model-page'].hold).toBe(30);
+        expect(mockSeen['picks-page'].hold).toBe(1);
+
+        act(() => mockSeen['model-page'].onHold(20));
+
+        expect(mockSeen['model-page'].hold).toBe(20);
+        expect(mockSeen['picks-page'].hold).toBe(20);
     });
 
     it('and a minute hold picked on a model\'s page is that page\'s, beside the picks page\'s 1 day, until one is picked here (#361)', () => {
@@ -465,6 +490,10 @@ describe('the model container\'s hold, for a home-values model\'s ZIP page (#350
 
     it('hands it 1 month for tables-minutes\' 5m, which is minutes and no hold of months', () => {
         expect(propsOf(ModelZipsState, { model: { scores: {}, hold: '5m' } }, 'zips-page').props.hold).toBe('1m');
+    });
+
+    it('hands it 1 month while the store keeps an option pairs model\'s 30 days, a hold of days (#365)', () => {
+        expect(propsOf(ModelZipsState, { model: { scores: {}, hold: 30 } }, 'zips-page').props.hold).toBe('1m');
     });
 
     it('dispatches the month hold onHold is handed, the same action as a model\'s page\'s', () => {

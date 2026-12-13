@@ -387,6 +387,16 @@ describe('attemptsAbout (#300, #318)', () => {
         expect(attemptsAbout('loss', false, true)).toBe(WEEKLY_ABOUT);
         expect(attemptsAbout('loss', true, true)).toBe(WEEKLY_ABOUT);
     });
+
+    it('says an option pairs model\'s week is tested on its newest nights with results, on both holds, and names the 20-day hold (#365)', () => {
+        const PAIRS_ABOUT = 'Once a week, a new version takes a test: the newest nights whose results are in, which it never trained on. '
+            + 'It takes over if it beats a coin flip on both holds. The version in charge takes the same test, so you can compare. Higher is better. '
+            + 'These are the 20-day hold’s scores, so the hold picker doesn’t move this card.';
+
+        expect(attemptsAbout('top10_right', false, true, true)).toBe(PAIRS_ABOUT);
+        expect(attemptsAbout('loss', false, true, true)).toBe(PAIRS_ABOUT.replace('Higher is better.', 'Lower is better.'));
+        expect(attemptsAbout('top10_right', false, true, true)).not.toMatch(/3 newest days/);
+    });
 });
 
 describe('axisLabel (#318)', () => {
@@ -394,6 +404,11 @@ describe('axisLabel (#318)', () => {
         expect(axisLabel('loss')).toBe('Loss on the 3 test days · lower is better, so the smallest numbers are at the top');
         expect(axisLabel('auc_up')).toBe('Up/down AUC on the 3 test days · higher is better');
         expect(axisLabel('move_pinball')).toBe('Size of the move on the 3 test days · lower is better, so the smallest numbers are at the top');
+    });
+
+    it('says an option pairs model\'s are on its test nights, as many as have results (#365)', () => {
+        expect(axisLabel('top10_right', true)).toBe('Top 10 right on the test nights · higher is better');
+        expect(axisLabel('loss', true)).toBe('Loss on the test nights · lower is better, so the smallest numbers are at the top');
     });
 });
 

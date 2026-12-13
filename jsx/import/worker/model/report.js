@@ -1,7 +1,7 @@
 /**
  * report.js: web-worker for the model api's answers (#243): the listing of models,
- * a model's two reports, an options model's picks (#279), and a home-values
- * model's predictions (#350).
+ * a model's two reports, an options model's picks (#279), a home-values model's
+ * predictions (#350), and a pairs model's pairs (#365).
  *
  *     list            the listing, as the api's json: every task, every model
  *                     with its latest scores, and which layout every model report
@@ -13,7 +13,10 @@
  *                     learned from (#295). From format 5, each model's scores on
  *                     each of its holds (#300). From format 12, a home-values
  *                     model's on its holds of 1, 3 and 12 months, and the rates a
- *                     rates model's newest predictions read (#350)
+ *                     rates model's newest predictions read (#350). From format
+ *                     13, the types of model it names, each model's type, and a
+ *                     pairs model's scores on its holds of 20 and 30 trading
+ *                     days (#365)
  *     history         a model's csv, one row per nightly training attempt: the
  *                     attempt's scores, the live version's and the know-nothing
  *                     baseline's, on the same held-out days, and from 2026-10-15
@@ -22,14 +25,19 @@
  *                     and how long a second pass trained from format 6 (#318).
  *                     From format 12, whether a rates model's attempt reads the
  *                     rates, and its scores with them hidden, and a home-values
- *                     model's monthly retrains (#350)
+ *                     model's monthly retrains (#350). From format 13, a
+ *                     formula's go-live checks, and the test days and scores of
+ *                     a pairs model's 30-day hold (#365)
  *     track-record    a model's csv, one row per day it predicted, written once
  *                     that day is scored: its scores and the baseline's, with each
  *                     day's averages worked out here, over the days it is sent
  *                     with. From format 2 on, the check that took the live version
  *                     down, on the day whose score set it off (#263), and the hold
  *                     it ran on where the model has holds (#300). From format 12,
- *                     a home-values model's, one row per month (#350)
+ *                     a home-values model's, one row per month (#350). From
+ *                     format 13, a pairs model's, with its 30-day hold's scores,
+ *                     how many pairs each hold graded and what all of them made
+ *                     (#365)
  *
  *     option-picks    an options model's csv of its nightly picks (#279): each
  *                     hold's top 10, or one stock's options best first, up to
@@ -37,15 +45,18 @@
  *     zip-picks       a home-values model's csv of its newest predictions (#350):
  *                     a row per ZIP code, with the change in its home value the
  *                     model predicts over the next 1, 3 and 12 months
+ *     pair-picks      a pairs model's csv of its newest pairs (#365): a row per
+ *                     stock, a call and a put on it bought together, the night's
+ *                     100 ranked first, best first, and the rest after them
  *
  * It is handed { kind, report, name, average_days } -- `report` as the api's
  * envelope held it, and `average_days` the listing's, for a track record -- and
  * answers the same kind and name with what the pages draw: `tasks`, `models`,
- * `format_version` and `average_days` for the listing, `rows` for a report. Each
- * is null where the report is not the shape the api documents, which the page
- * shows as a report it could not load. A report with no rows yet answers none,
- * which is not a failure: a model is listed before its first day is scored. Picks
- * with no rows are, as there is nothing to show of them.
+ * `format_version`, `average_days` and `types` for the listing, `rows` for a
+ * report. Each is null where the report is not the shape the api documents,
+ * which the page shows as a report it could not load. A report with no rows yet
+ * answers none, which is not a failure: a model is listed before its first day
+ * is scored. Picks with no rows are, as there is nothing to show of them.
  *
  * Every set of scores carries the three loss adds up beside the four (#265) --
  * see PARTS. A history and a track record give them; the listing does not, and
@@ -87,6 +98,14 @@
  * `_30m`. The same `m` is months for a home-values model, whose holds are `1m`,
  * `3m` and `12m`.
  *
+ * The pairs models' holds are 20 and 30 trading days (#365) -- see PAIRS: the
+ * listing gives them as `20d` and `30d`, and a track record has the 20-day
+ * hold's in its plain columns and again in those ending `_20d`, and the 30-day
+ * hold's in those ending `_30d`. A night's row is written once its 20-day
+ * result is in, and its `_30d` cells fill in 10 trading days later, so the
+ * newest nights' are empty, and the 30-day hold's averages are over its own
+ * nights, as any hold's are.
+ *
  * Note: everything this needs is written inside the exported function. A worker
  *       is built from the function's TEXT -- see web-worker.js -- so a helper
  *       outside it, or one the build adds, is not there when it runs. That rules
@@ -124,9 +143,10 @@ export default () => {
 
     //
     // the endings of a hold's columns (#279): its picks held 1, 5 or 20 trading
-    // days, and from format 5 a stock model's three holds averaged (#300)
+    // days, or from format 13 a pairs model's held 30 (#365), and from format 5
+    // a stock model's three holds averaged (#300)
     //
-    const HOLDS = ['_1d', '_5d', '_20d'];
+    const HOLDS = ['_1d', '_5d', '_20d', '_30d'];
     const COMBINED = '_combined';
 
     //
@@ -160,9 +180,14 @@ export default () => {
     // From format 12 a home-values model gives its loss again for its 3 and
     // 12-month holds, as `loss_3m` and `loss_12m`, and so does each set of
     // scores beside it (#350). And the model of 5-minute moves gives every one of
-    // its scores again for 15 and 30 minutes, as `<score>_15m` and `_30m` (#361)
+    // its scores again for 15 and 30 minutes, as `<score>_15m` and `_30m` (#361).
     //
-    const TRADES = ['profit_auc', 'top10_gain', 'top10_wins'];
+    // From format 13 a pairs model's top 10 also says how many of them did
+    // better than the middle one of the night's 100 pairs, `top10_right`, and it
+    // gives every one of its scores again for its 20 and 30-day holds, as
+    // `<score>_20d` and `_30d` (#365)
+    //
+    const TRADES = ['profit_auc', 'top10_gain', 'top10_wins', 'top10_right'];
     const MORE = TRADES.slice();
 
     //
@@ -214,6 +239,16 @@ export default () => {
     //
     const MINUTE_MOVES = 'next-5-minutes';
     const MINUTE_KEYS = ['5m', '15m', '30m'];
+
+    //
+    // the task of the models that pick, each night, pairs of options -- a call
+    // and a put on the same stock, bought together -- and the keys the listing
+    // gives their holds under, from format 13 (#365): 20 and 30 trading days.
+    // They are read for that task alone: a `30d` on any other task's model is
+    // none of its holds, and a `1d` on a pairs model none of its
+    //
+    const PAIRS = 'option-pairs';
+    const PAIR_KEYS = ['20d', '30d'];
 
     //
     // the two simple guesses a home-values model is scored against, from format
@@ -539,6 +574,28 @@ export default () => {
     }
 
     //
+    // the types of model the listing names, from format 13 on (#365): each an
+    // `id` and a `name`, as text, in the listing's order, and each id once. One
+    // without both is passed over, and a listing before format 13 names none
+    //
+    function typesOf(value) {
+        const types = [];
+        const named = {};
+
+        (Array.isArray(value) ? value : []).forEach(function (entry) {
+            const id = isRecord(entry) ? textOf(entry.id) : '';
+            const name = isRecord(entry) ? textOf(entry.name) : '';
+
+            if (id && name && !named[id]) {
+                named[id] = true;
+                types.push({ id: id, name: name });
+            }
+        });
+
+        return types;
+    }
+
+    //
     // the four scores and loss's three parts, read off a csv row's columns named
     // `prefix` and the score, or off an object of them, and each of MORE that it
     // has a column or a key for (#279)
@@ -591,11 +648,16 @@ export default () => {
 
     //
     // the keys a task's models have their holds under: days and Combined, or a
-    // home-values model's months (#350), or the minutes of 5-minute moves (#361)
+    // home-values model's months (#350), the minutes of 5-minute moves (#361),
+    // or a pairs model's 20 and 30 days (#365)
     //
     function keysOf(task) {
         if (task === HOME_VALUES) {
             return MONTH_KEYS;
+        }
+
+        if (task === PAIRS) {
+            return PAIR_KEYS;
         }
 
         return task === MINUTE_MOVES ? MINUTE_KEYS : HOLD_KEYS;
@@ -797,7 +859,12 @@ export default () => {
     // MONTHS scored months, so it carries that number instead, and its holds
     // are read in months alone -- see MONTH_KEYS -- as those of 5-minute moves
     // are in minutes (#361). A rates model carries the rates its newest
-    // predictions read, where the listing gives them -- see ratesOf
+    // predictions read, where the listing gives them -- see ratesOf.
+    //
+    // From format 13 (#365) the listing names the types of model there are --
+    // see typesOf -- and each model its own, `type`, which a model carries only
+    // where it is given as text, so one before format 13 reads as it did. A
+    // pairs model's holds are read in its 20 and 30 days alone -- see PAIR_KEYS
     //
     function listing(report) {
         if (!isRecord(report) || !Array.isArray(report.models)) {
@@ -825,6 +892,7 @@ export default () => {
             const attempts = isRecord(entry.attempts) ? entry.attempts : {};
             const holds = holdScoresOf(entry.holds, keysOf(task));
             const rates = ratesOf(entry.rates);
+            const type = textOf(entry.type);
 
             seen[name] = true;
 
@@ -858,6 +926,10 @@ export default () => {
 
             if (rates) {
                 model.rates = rates;
+            }
+
+            if (type) {
+                model.type = type;
             }
 
             models.push(model);
@@ -896,6 +968,7 @@ export default () => {
             models: models,
             format_version: formatOf(report.format_version),
             average_days: averageDays,
+            types: typesOf(report.types),
         };
     }
 
@@ -952,7 +1025,14 @@ export default () => {
     // `zips_3m` and `zips_12m`, the 1-month hold's counted once for each test
     // month, and the two simple guesses' scores beside the
     // baseline's, `no_change` and `carried`. Each is there only where the
-    // history has its column, so one written before it reads as it did
+    // history has its column, so one written before it reads as it did.
+    //
+    // From format 13 (#365) a pairs model's night is a weekly retrain, or
+    // tables-pairs', a formula's, a go-live check: a formula never changes, so
+    // a check, like a weekly retrain, starts from no version before it, and has
+    // no `from`. Its `held_out_days` are the nights its 20-day hold was tested
+    // on, and `held_out_days_30d` its 30-day hold's, and each of its scores is
+    // the 20-day hold's, and again, ending `_30d`, the 30-day hold's -- see HOLDS
     //
     function history(csv) {
         const rows = byDay(rowsOf(csv), function (row, day) {
@@ -995,6 +1075,7 @@ export default () => {
                 zips: countCellOf,
                 zips_3m: countCellOf,
                 zips_12m: countCellOf,
+                held_out_days_30d: daysIn,
             });
 
             return withScores(night, row, ['no_rates'].concat(GUESSES));
@@ -1018,13 +1099,16 @@ export default () => {
 
     //
     // what a night's attempt was: a weekly retrain, or from format 12 a
-    // home-values model's monthly retrain (#350), only where it says so, in
-    // capitals or not, and a nightly update otherwise
+    // home-values model's monthly retrain (#350), or from format 13 a formula's
+    // go-live check (#365), only where it says so, in capitals or not, and a
+    // nightly update otherwise
     //
+    const NIGHT_KINDS = ['weekly', 'monthly', 'check'];
+
     function kindOf(value) {
         const kind = String(value).toLowerCase();
 
-        return kind === 'weekly' || kind === 'monthly' ? kind : 'nightly';
+        return NIGHT_KINDS.indexOf(kind) >= 0 ? kind : 'nightly';
     }
 
     //
@@ -1162,6 +1246,22 @@ export default () => {
     }
 
     //
+    // what a pairs model's track record says of each night beside its scores,
+    // from format 13 (#365), each column by its reader: how many pairs each
+    // hold graded, a count, and the average gain of all of them, a share,
+    // 0.031 for +3.1% -- the plain columns the 20-day hold's, as its scores'
+    // are. The newest nights' `_30d` cells are empty, so null
+    //
+    const PAIR_COUNTS = {
+        pairs: countCellOf,
+        pairs_20d: countCellOf,
+        pairs_30d: countCellOf,
+        all_gain: numberOf,
+        all_gain_20d: numberOf,
+        all_gain_30d: numberOf,
+    };
+
+    //
     // the track record: every scored day, with the averages ending at it, the
     // model's and the baseline's, over `averageDays` days -- the listing's
     // `average_days` (#293). A hold's columns are averaged over its own latest
@@ -1188,7 +1288,15 @@ export default () => {
     // `no_change` and `carried`, each averaged as the baseline's are, as
     // `no_change_average` and `carried_average`. Its averages take in its latest
     // MONTHS rows, and each hold's its latest MONTHS scored months, whatever
-    // `averageDays` says
+    // `averageDays` says.
+    //
+    // From format 13 a pairs model's row is a night's (#365), its plain scores
+    // the 20-day hold's, with how many pairs each hold graded, `pairs`,
+    // `pairs_20d` and `pairs_30d`, and what all of them made, `all_gain`,
+    // `all_gain_20d` and `all_gain_30d` -- see PAIR_COUNTS. Each is there only
+    // where the record has its column, and the gains only in a record that
+    // counts pairs: a stock model's has an `all_gain` too, which the pages do
+    // not read
     //
     function trackRecord(csv, averageDays) {
         const written = rowsOf(csv);
@@ -1211,6 +1319,10 @@ export default () => {
                 zips_3m: countCellOf,
                 zips_12m: countCellOf,
             });
+
+            if (has(row, 'pairs')) {
+                withColumns(scored, row, PAIR_COUNTS);
+            }
 
             return withScores(scored, row, GUESSES);
         }, monthly ? 'month' : 'day');
@@ -1349,6 +1461,63 @@ export default () => {
         return rows.length ? rows : null;
     }
 
+    //
+    // a pairs model's newest pairs (#365): a row per stock, each a call and a
+    // put on it, with the same strike and expiry, bought together. A row names
+    // the night they were made from, `day`, and the stock, `ticker`; one
+    // without them is passed over. Its `rank` among the night's 100 pairs with
+    // the smallest gap between the buy and sell prices, 1 to 10 for its 10
+    // best, and the model's `chance` it does better than the middle one of
+    // them, are null for a stock outside the 100. The rest are each as the csv
+    // has them, or null: the two contracts, `call` and `put`, their `strike` and
+    // `expiry`, the day both are bought, `buy_on`, and sold on each hold,
+    // `sell_on_20d` and `sell_on_30d`, the stock's price, the call's and the
+    // put's last bid and ask added together, in dollars a share, and the size of
+    // an average day's move, up or down, that the options are priced for and
+    // that the stock usually makes, `priced_move` and `usual_move`, each a
+    // share: 0.0343 for 3.43%.
+    //
+    // The ranked come first, best first, then the rest by ticker.
+    //
+    // Note: a contract's name holds spaces, never a comma, as an option pick's
+    //       does -- see optionPicks
+    //
+    function pairPicks(csv) {
+        const read = rowsOf(csv)
+            .map(function (row) {
+                return {
+                    day: dayOf(row.day),
+                    rank: wholeCellOf(row.rank),
+                    ticker: textOf(row.ticker),
+                    call: textOf(row.call),
+                    put: textOf(row.put),
+                    strike: numberOf(row.strike),
+                    expiry: dayOf(row.expiry),
+                    buy_on: dayOf(row.buy_on),
+                    sell_on_20d: dayOf(row.sell_on_20d),
+                    sell_on_30d: dayOf(row.sell_on_30d),
+                    stock_price: numberOf(row.stock_price),
+                    last_bid: numberOf(row.last_bid),
+                    last_ask: numberOf(row.last_ask),
+                    priced_move: numberOf(row.priced_move),
+                    usual_move: numberOf(row.usual_move),
+                    chance: numberOf(row.chance),
+                };
+            })
+            .filter(function (row) {
+                return row.day && row.ticker;
+            });
+        const ranked = read
+            .filter(function (row) { return row.rank !== null; })
+            .sort(function (a, b) { return a.rank - b.rank; });
+        const unranked = read
+            .filter(function (row) { return row.rank === null; })
+            .sort(function (a, b) { return a.ticker < b.ticker ? -1 : Number(a.ticker > b.ticker); });
+        const rows = ranked.concat(unranked);
+
+        return rows.length ? rows : null;
+    }
+
     self.onmessage = (event) => {
         const asked = isRecord(event.data) ? event.data : {};
         const answer = { kind: asked.kind, name: asked.name || null };
@@ -1366,6 +1535,7 @@ export default () => {
             answer.models = read ? read.models : null;
             answer.format_version = read ? read.format_version : null;
             answer.average_days = read ? read.average_days : null;
+            answer.types = read ? read.types : null;
         } else if (asked.kind === 'history') {
             answer.rows = typeof csv === 'string' ? history(csv) : null;
         } else if (asked.kind === 'track-record') {
@@ -1374,6 +1544,8 @@ export default () => {
             answer.rows = typeof csv === 'string' ? optionPicks(csv) : null;
         } else if (asked.kind === 'zip-picks') {
             answer.rows = typeof csv === 'string' ? zipPicks(csv) : null;
+        } else if (asked.kind === 'pair-picks') {
+            answer.rows = typeof csv === 'string' ? pairPicks(csv) : null;
         } else {
             answer.rows = null;
         }

@@ -34,18 +34,20 @@ jest.mock('@aws-amplify/auth', () => ({
 
 //
 // the model api's listing, which names the options models whose picks the menu
-// links to (#290): never in by default, so a case that does not ask about the
-// picks draws the menu as it always has
+// links to (#290), and the option-pairs models whose pairs it links to (#365):
+// never in by default, so a case that does not ask about the picks draws the menu
+// as it always has
 //
 jest.mock('../../import/layout/model/source.js', () => ({
     loadListing: jest.fn(),
 }));
 
 import Auth from '@aws-amplify/auth';
-import UserMenu, { pickModels } from '../../import/navigation/user-menu.jsx';
+import UserMenu, { pairModels, pickModels } from '../../import/navigation/user-menu.jsx';
 import { colors, toRGB } from '../../import/general/colors.js';
 import { loadListing } from '../../import/layout/model/source.js';
 import { listingOf, optionsListingOf, optionsModelOf } from '../../test-support/model-fixtures.js';
+import { PAIRS_TASK, format12Of, format13ListingOf, pairsModelOf } from '../../test-support/model-fixtures.js';
 
 const DESKTOP = 1024;
 const MOBILE = 375;
@@ -411,6 +413,114 @@ describe('the links to each options model\'s picks (#290)', () => {
         await act(async () => land(twoOptions()));
 
         expect(screen.queryByText('Option picks')).toBeNull();
+    });
+});
+
+describe('the links to each option-pairs model\'s pairs (#365)', () => {
+    //
+    // format 13's options models, by name, whose picks the menu links to, and
+    // its three option-pairs models
+    //
+    const OPTIONS = ['pt-options', 'tables-options', 'tables-options-rates'];
+    const PAIRS = ['tables-pairs', 'tables-pairs-lstm', 'tables-pairs-trained'];
+
+    async function withListing(listing, options = {}) {
+        loadListing.mockResolvedValue(listing);
+
+        await act(async () => {
+            renderMenu({ user: { name: 'jeff' }, ...options });
+        });
+        await openUserDropdown();
+    }
+
+    //
+    // format 13's listing with one of its option-pairs models changed
+    //
+    function withPairs(name, overrides) {
+        const listing = format13ListingOf();
+
+        return { ...listing, models: listing.models.map((model) => (model.name === name ? { ...model, ...overrides } : model)) };
+    }
+
+    const linksShown = () => [...document.querySelectorAll('.dropdown-menu.show a.dropdown-item')].map((link) => link.textContent);
+
+    it('follows the options models\' picks under the same heading, by name, each leading to its pairs page', async () => {
+        await withListing(format13ListingOf());
+
+        const menu = document.querySelector('.dropdown-menu.show');
+
+        expect(linksShown()).toEqual(['My Profile', 'Account Settings', ...OPTIONS, ...PAIRS, 'Sign out']);
+        expect(within(menu).getAllByText('Option picks')).toHaveLength(1);
+        PAIRS.forEach((name) => {
+            expect(within(menu).getByRole('link', { name: name })).toHaveAttribute('href', `/model/${name}/pairs`);
+        });
+        expect(loadListing).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the options models\' links as a format 12 listing draws them', async () => {
+        await withListing(format12Of(format13ListingOf()));
+
+        const before = [...document.querySelectorAll('.dropdown-menu.show a.dropdown-item')].map((link) => link.outerHTML);
+
+        document.body.innerHTML = '';
+        await withListing(format13ListingOf());
+
+        const after = [...document.querySelectorAll('.dropdown-menu.show a.dropdown-item')].map((link) => link.outerHTML);
+
+        expect(after.filter((link) => !link.includes('/pairs'))).toEqual(before);
+        expect(linksShown()).toEqual(['My Profile', 'Account Settings', ...OPTIONS, ...PAIRS, 'Sign out']);
+        OPTIONS.forEach((name) => {
+            expect(screen.getByRole('link', { name: name })).toHaveAttribute('href', `/model/${name}/picks`);
+        });
+    });
+
+    it('lists them on a phone\'s menu too, the last ruled off from signing out', async () => {
+        await withListing(format13ListingOf(), { width: MOBILE });
+
+        expect(linksShown()).toEqual(['My Profile', 'Account Settings', ...OPTIONS, ...PAIRS, 'Sign out']);
+        expect(screen.getByRole('link', { name: 'tables-pairs-trained' }).nextElementSibling).toHaveClass('dropdown-divider');
+        expect(screen.getByRole('link', { name: 'tables-options-rates' }).nextElementSibling).toHaveTextContent(/^tables-pairs$/);
+    });
+
+    it.each([
+        ['retired', { retired: '2027-02-01' }],
+        ['taken down', { down: { since: '2027-02-01', reason: 'worse', days: 1, in_a_row: 5, hold: 20 } }],
+    ])('leaves out one %s, whose pairs are not this night\'s', async (_, overrides) => {
+        await withListing(withPairs('tables-pairs-lstm', overrides));
+
+        expect(linksShown()).toEqual(['My Profile', 'Account Settings', ...OPTIONS, 'tables-pairs', 'tables-pairs-trained', 'Sign out']);
+    });
+
+    it('draws the heading for option-pairs models where the listing has no options model', async () => {
+        await withListing({ tasks: [PAIRS_TASK], models: [pairsModelOf('tables-pairs', 'none')] });
+
+        expect(screen.getByText('Option picks')).toHaveClass('dropdown-header');
+        expect(linksShown()).toEqual(['My Profile', 'Account Settings', 'tables-pairs', 'Sign out']);
+        expect(screen.getByRole('link', { name: 'tables-pairs' })).toHaveAttribute('href', '/model/tables-pairs/pairs');
+    });
+});
+
+describe('pairModels (#365)', () => {
+    it('names every option-pairs model still trained, by name, the formula among them, and no options model', () => {
+        expect(pairModels(format13ListingOf())).toEqual(['tables-pairs', 'tables-pairs-lstm', 'tables-pairs-trained']);
+        expect(pickModels(format13ListingOf())).toEqual(['pt-options', 'tables-options', 'tables-options-rates']);
+    });
+
+    it('names none retired or taken down', () => {
+        expect(pairModels({
+            tasks: [PAIRS_TASK],
+            models: [
+                pairsModelOf('tables-pairs', 'both'),
+                pairsModelOf('tables-pairs-trained', 'both', { retired: '2027-02-01' }),
+                pairsModelOf('tables-pairs-lstm', 'both', { down: { since: '2027-02-01', reason: 'worse', days: 1, in_a_row: 5, hold: 30 } }),
+            ],
+        })).toEqual(['tables-pairs']);
+    });
+
+    it('names none for a listing that could not be had, or one with no option-pairs model', () => {
+        expect(pairModels(null)).toEqual([]);
+        expect(pairModels(optionsListingOf())).toEqual([]);
+        expect(pairModels(format12Of(format13ListingOf()))).toEqual([]);
     });
 });
 

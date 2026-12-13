@@ -1,8 +1,9 @@
 /**
  * source.test.js: where the model pages get what they draw (#243): the model
  * api's listing and a model's two reports, each read in a worker, an options
- * model's picks, asked as the signed-in reader on its private path (#290), and a
- * home-values model's predictions for every ZIP code, asked the same way (#350).
+ * model's picks, asked as the signed-in reader on its private path (#290), a
+ * home-values model's predictions for every ZIP code, asked the same way (#350),
+ * and a pairs model's pairs for every stock, asked as those are (#365).
  *
  * fetch is replaced, so each case says what the api answers. The worker is the
  * real one, run in this process: WorkerBuilder is replaced by a stand-in that
@@ -64,6 +65,7 @@ import {
     PICKS_SIGNED_OUT,
     loadListing,
     loadOptionPicks,
+    loadPairPicks,
     loadReport,
     loadZipPicks,
     readInWorker,
@@ -166,6 +168,33 @@ describe('the listing', () => {
 
         expect(listing.average_days).toBe(20);
         expect(listing.models.map((model) => model.average_days)).toEqual([20, 20, 20, 20]);
+    });
+
+    it('resolves to its format_version, and from format 13 the types of model it names, and each model\'s type (#365)', async () => {
+        const report = listingOf(null, 13);
+
+        report.types = [{ id: 'gnn', name: 'Graph neural network' }, { id: 'formula', name: 'Formula' }];
+        report.models = report.models.map((model, at) => ({ ...model, type: at < 3 ? 'gnn' : 'formula' }));
+        answers({ report: report });
+
+        const listing = await loadListing();
+
+        expect(listing.format_version).toBe(13);
+        expect(listing.types).toEqual([{ id: 'gnn', name: 'Graph neural network' }, { id: 'formula', name: 'Formula' }]);
+        expect(listing.models.map((model) => model.type)).toEqual(['gnn', 'gnn', 'gnn', 'formula']);
+    });
+
+    it('resolves to no types for a listing before format 13, which names none, and its models with no type (#365)', async () => {
+        answers({ report: listingOf(null, 12) });
+
+        const listing = await loadListing();
+
+        expect(Object.keys(listing).sort()).toEqual(['average_days', 'format_version', 'models', 'tasks', 'types']);
+        expect(listing).toMatchObject({ format_version: 12, types: [] });
+        listing.models.forEach((model) => expect(model).not.toHaveProperty('type'));
+
+        answers({ report: listingOf() });
+        expect(await loadListing()).toMatchObject({ format_version: 0, types: [] });
     });
 });
 
@@ -422,6 +451,113 @@ describe('a home-values model\'s predictions for every ZIP code, for a signed-in
         await loadZipPicks('tables-housing', 'https://example.test/model');
 
         expect(asked()).toEqual(['https://example.test/model?Model=tables-housing&Report=picks']);
+    });
+});
+
+describe('a pairs model\'s pairs for every stock, for a signed-in reader (#365)', () => {
+    //
+    // the issue's row, MU the night's best, after a stock outside the 100, with
+    // no rank and no chance, and before DELL, the second best, the file being in
+    // no order of its own
+    //
+    const CSV = [
+        'day,rank,ticker,call,put,strike,expiry,buy_on,sell_on_20d,sell_on_30d,stock_price,last_bid,last_ask,priced_move,usual_move,chance',
+        '2026-12-11,,XOM,XOM   270219C00110000,XOM   270219P00110000,110.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,112.27,8.71,8.95,0.0161,0.0149,',
+        '2026-12-11,1,MU,MU    270219C00760000,MU    270219P00760000,760.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,756.29,182.7,189.5,0.0343,0.0424,0.6502',
+        '2026-12-11,2,DELL,DELL  270219C00140000,DELL  270219P00140000,140.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,141.1,16.05,16.4,0.0251,0.0322,0.6488',
+    ].join('\n');
+
+    it('are asked of the model api\'s private path by the model\'s name, with no Ticker, as tables-housing\'s predictions are', async () => {
+        answers({ report: CSV });
+
+        await loadPairPicks('tables-pairs');
+
+        expect(asked()).toEqual([`${MODEL_PICKS}?Model=tables-pairs&Report=picks`]);
+        expect(global.fetch.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    });
+
+    it('resolve to their rows, read as pair-picks: the ranked first, best first, then the rest, each contract\'s name with its spaces', async () => {
+        answers({ report: CSV });
+
+        const rows = await loadPairPicks('tables-pairs');
+
+        expect(rows.map((row) => [row.rank, row.ticker])).toEqual([[1, 'MU'], [2, 'DELL'], [null, 'XOM']]);
+        expect(rows[0]).toEqual({
+            day: '2026-12-11',
+            rank: 1,
+            ticker: 'MU',
+            call: 'MU    270219C00760000',
+            put: 'MU    270219P00760000',
+            strike: 760,
+            expiry: '2027-02-19',
+            buy_on: '2026-12-14',
+            sell_on_20d: '2027-01-13',
+            sell_on_30d: '2027-01-28',
+            stock_price: 756.29,
+            last_bid: 182.7,
+            last_ask: 189.5,
+            priced_move: 0.0343,
+            usual_move: 0.0424,
+            chance: 0.6502,
+        });
+        expect(rows[2]).toMatchObject({ rank: null, chance: null, priced_move: 0.0161, usual_move: 0.0149 });
+    });
+
+    it('are not asked for at all signed out, and are signed out where the api no longer takes the session', async () => {
+        amplifyCurrentUser.mockResolvedValue(null);
+        answers({ report: CSV });
+
+        expect(await loadPairPicks('tables-pairs')).toBe(PICKS_SIGNED_OUT);
+        expect(global.fetch).not.toHaveBeenCalled();
+
+        amplifyCurrentUser.mockResolvedValue(TOKEN);
+        answers({ message: 'Unauthorized' }, false, 401);
+
+        expect(await loadPairPicks('tables-pairs')).toBe(PICKS_SIGNED_OUT);
+    });
+
+    it('are none, and say why, while the api answers a 404, as it does until the model\'s first pairs', async () => {
+        answers({ report: { error: 'No pairs for tables-pairs yet.' } }, false, 404);
+
+        expect(await loadPairPicks('tables-pairs')).toBe(NO_PICKS);
+        expect(logged).toHaveBeenCalledWith(`Error: ${MODEL_PICKS} Model=tables-pairs Report=picks returned status 404`);
+    });
+
+    it('are none where the answer holds none, or no row with a night and a stock', async () => {
+        answers({ report: null });
+        expect(await loadPairPicks('tables-pairs')).toBe(NO_PICKS);
+
+        answers({ report: 'day,rank,ticker\n2026-12-11,1,\n,2,DELL' });
+        expect(await loadPairPicks('tables-pairs')).toBe(NO_PICKS);
+    });
+
+    it('failed where the request never lands, the api fails, or the worker cannot read what it answered', async () => {
+        global.fetch = jest.fn(() => Promise.reject(new TypeError('offline')));
+        expect(await loadPairPicks('tables-pairs')).toBe(PICKS_FAILED);
+
+        answers({ report: { error: 'The pairs of tables-pairs could not be read.' } }, false, 502);
+        expect(await loadPairPicks('tables-pairs')).toBe(PICKS_FAILED);
+
+        answers({ report: CSV });
+        global.__model_worker_fails = true;
+        expect(await loadPairPicks('tables-pairs')).toBe(PICKS_FAILED);
+        expect(logged).toHaveBeenCalledWith(`Error: ${MODEL_PICKS} Model=tables-pairs Report=picks returned what the worker could not read`);
+    });
+
+    it('failed, and nothing is asked, for no model at all, which the url refuses', async () => {
+        answers({ report: CSV });
+
+        expect(await loadPairPicks('')).toBe(PICKS_FAILED);
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(logged.mock.calls[0][0]).toMatch(/Report=picks returned Error: modelPicksUrl/);
+    });
+
+    it('can be asked of another base', async () => {
+        answers({ report: CSV });
+
+        await loadPairPicks('tables-pairs', 'https://example.test/model');
+
+        expect(asked()).toEqual(['https://example.test/model?Model=tables-pairs&Report=picks']);
     });
 });
 

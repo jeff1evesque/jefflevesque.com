@@ -26,8 +26,8 @@ has none yet.
 
 ## What a model's alarm is
 
-Each model on [Model](https://www.jefflevesque.com/model) has one alarm, its live alarm,
-until it retires.
+Each model on [Model](https://www.jefflevesque.com/model) but a formula has one alarm,
+its live alarm, until it retires.
 
 - **What sets it off:** a new version goes live, and on the days it was tested on, which
   it was not trained on, its loss is lower than both the version it replaced and the
@@ -40,6 +40,8 @@ until it retires.
   listed, and so can only be subscribed to, once its first version is live.
 - **A retired model** is no longer trained, so it can't go live again, and has no alarm
   to subscribe to.
+- **A formula,** such as tables-pairs, never gets a new version, so it would never set
+  its alarm off. It has no bell, and its alarm page has nothing to subscribe to.
 
 A model's alarm says how one version scored on the days it was tested on. It is not
 investment advice, and nothing on this site is a recommendation to buy or sell anything.
@@ -68,7 +70,8 @@ model's on the Model page and on the model's own page.
   it started, each with an Unsubscribe button. Once you are signed in, it is in the menu
   behind the person icon in the header.
 - **The switch on an alarm page** turns its alarm off too. A retired model's alarm page
-  has no switch, and offers an Unsubscribe instead, while you still hold its alarm.
+  has no switch, and nor does a formula's: each offers an Unsubscribe instead, while you
+  still hold its alarm.
 
 ## What arrives
 

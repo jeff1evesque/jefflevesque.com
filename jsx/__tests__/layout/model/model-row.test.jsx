@@ -1,6 +1,7 @@
 /**
  * model-row.test.jsx: one model in /model's list (#243), and its trend line, as
- * #300 lays a row out.
+ * #300 lays a row out. From #365, an option-pairs model's row, and every other
+ * model's as it was with a format 13 listing.
  *
  * Note: the trend line is as wide as the room its row gives it, measured in the
  *       browser; under jsdom nothing measures, so it is drawn at its 132px, and
@@ -29,6 +30,9 @@ import ModelRow, { PartCells, TrendLine, monthSpan, trendSpan } from '../../../i
 import { ThemeModeContext } from '../../../import/general/theme-mode.jsx';
 import { COMPARE_COLORS, SCORES, chartColors, formatScore, noteOf, recentDays, shortDay } from '../../../import/layout/model/scores.js';
 import { HOME_LOSS_NOTE, TREND_MONTHS, compareBlocked } from '../../../import/layout/model/scores.js';
+import { PAIR_SCORES, hasScore, inMonths, inPairs, listedHolds, scoresFor, showsParts } from '../../../import/layout/model/scores.js';
+import { holdClockOn } from '../../../test-support/pinned-clock.js';
+import { PAIRS_TASK, format12Of, format13ListingOf, pairsModelOf, pairsTrackOf } from '../../../test-support/model-fixtures.js';
 import { STOCK_SCORES, heldModelOf, heldTrackOf, tapAt } from '../../../test-support/model-fixtures.js';
 import { OPTIONS_TASK, downModelOf, modelOf, olderTrackOf, optionsModelOf, optionsTrackOf, pointAt, trackOf } from '../../../test-support/model-fixtures.js';
 import { HOUSING_TASK, housingModelOf, housingTrackOf } from '../../../test-support/model-fixtures.js';
@@ -1613,5 +1617,339 @@ describe('tables-minutes\' row on each of its holds (#361)', () => {
             `${named}${formatScore(newest.average[column], 'loss')}`,
             `Baseline${formatScore(newest.baseline_average[column], 'loss')}`,
         ]);
+    });
+});
+
+//
+// a row of the list of Option pairs (#365), as /model's list draws it, on Top 10
+// right and the 20-day hold unless a case says otherwise. On Loss it is handed
+// `parts`, as a list of any other task hands its rows there, so the row is seen
+// to lay out its own figures
+//
+function pairsRow(model, props = {}) {
+    const score = props.score || 'top10_right';
+
+    return draw({ model: model, task: PAIRS_TASK, score: score, hold: 20, rows: [], parts: score === 'loss', ...props });
+}
+
+//
+// each option-pairs score as the picker over the list names it
+//
+const PAIR_LABELS = { top10_right: 'Top 10 right', top10_gain: 'Top 10 gain', top10_wins: 'Top 10 wins', loss: 'Loss' };
+
+//
+// a row's line of how its score stands, which ends with the baseline's figure,
+// printed as `key` prints
+//
+const endsWithBaseline = (container, value, key) => {
+    const printed = formatScore(value, key).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    expect(container.querySelector('.model-cell-score .model-gap')).toHaveTextContent(new RegExp(`, ${printed}$`));
+};
+
+describe('an option-pairs model\'s row, from format 13 (#365)', () => {
+    //
+    // tables-pairs-trained with 24 nights scored on the 20-day hold and the
+    // oldest 14 on the 30-day hold: Thu Feb 18, 2027, the day the 24th night's
+    // 20-day result and the 14th's 30-day one come in -- see pairsModelOf
+    //
+    describe('once both its holds are scored', () => {
+        holdClockOn(new Date(2027, 1, 18, 12));
+
+        const model = pairsModelOf('tables-pairs-trained', 'both');
+        const daysIn = (held) => (held.days < 20 ? `${held.days} ${held.days === 1 ? 'day' : 'days'} so far` : 'last 20 days');
+
+        it('prints Top 10 right to one place over its latest 20 nights, against a coin flip\'s 5', () => {
+            const { container } = pairsRow(model);
+
+            expect(container.querySelector('.model-score-value')).toHaveTextContent(/^7\.4$/);
+            expect(container.querySelector('.model-cell-score .model-gap')).toHaveTextContent(/^▲ 2\.4 better than baseline, 5\.0$/);
+            expect(container.querySelector('.model-cell-score .model-gap')).toHaveClass('model-gap-better');
+            expect(daysOf(container)).toHaveTextContent(/^last 20 days$/);
+            expect(container.querySelector('.model-pill')).toHaveTextContent(/^Live$/);
+        });
+
+        it('prints it on the 30-day hold over the 14 nights scored on it', () => {
+            const { container } = pairsRow(model, { hold: 30 });
+
+            expect(container.querySelector('.model-score-value')).toHaveTextContent(/^7\.8$/);
+            expect(container.querySelector('.model-cell-score .model-gap')).toHaveTextContent(/^▲ 2\.8 better than baseline, 5\.0$/);
+            expect(daysOf(container)).toHaveTextContent(/^14 days so far$/);
+        });
+
+        it('links to its pairs page under its description, and to no picks', () => {
+            const { container } = pairsRow(model);
+            const link = screen.getByRole('link', { name: 'See its pairs ›' });
+
+            expect(link).toHaveAttribute('href', '/model/tables-pairs-trained/pairs');
+            expect(link).toHaveClass('model-picks-link');
+            expect(link.previousElementSibling).toHaveClass('model-description');
+            expect(container.querySelector('.model-cell-model').lastElementChild).toBe(link);
+            expect(screen.queryByRole('link', { name: 'See its picks ›' })).toBeNull();
+        });
+
+        it('escapes a name the address would read otherwise', () => {
+            pairsRow(pairsModelOf('tables-pairs-trained', 'both', { name: 'a b/c' }));
+
+            expect(screen.getByRole('link', { name: 'See its pairs ›' })).toHaveAttribute('href', '/model/a%20b%2Fc/pairs');
+        });
+
+        it.each([
+            ['retired', { retired: '2027-02-01' }],
+            ['taken down', { down: { since: '2027-02-01', reason: 'worse', days: 1, in_a_row: 5, hold: 20 } }],
+        ])('has no link to its pairs once %s, as they are not this night\'s', (_, overrides) => {
+            pairsRow(pairsModelOf('tables-pairs-trained', 'both', overrides));
+
+            expect(screen.queryByRole('link', { name: 'See its pairs ›' })).toBeNull();
+        });
+
+        it('lays Loss out as any other score: its loss in the score\'s place, beside the baseline\'s, and no parts', () => {
+            const { container } = pairsRow(model, { score: 'loss' });
+            const held = model.holds['20d'];
+
+            expect(cellsOf(container)).toEqual(['model-cell-compare', 'model-cell-model', 'model-cell-score', 'model-cell-trend', 'model-cell-since']);
+            expect(container.querySelector('.model-cell-parts')).toBeNull();
+            expect(screen.queryByRole('list', { name: 'Loss, part by part' })).toBeNull();
+            expect(container.querySelector('.model-row')).not.toHaveClass('model-row-centered');
+            expect(nameOf(container)).toHaveTextContent(/^Loss, 20-day hold:$/);
+            expect(container.querySelector('.model-score-value')).toHaveTextContent(formatScore(held.score.loss, 'loss'));
+            endsWithBaseline(container, held.baseline.loss, 'loss');
+            expect(daysOf(container)).toHaveTextContent(daysIn(held));
+            expect(daysOf(container)).toHaveAccessibleDescription(noteOf('loss', PAIRS_TASK, 20));
+        });
+
+        it.each(PAIR_SCORES)('prints %s on the 20-day hold, beside the baseline\'s, its days carrying the task\'s note', (score) => {
+            const { container } = pairsRow(model, { score: score });
+            const held = model.holds['20d'];
+
+            expect(nameOf(container)).toHaveTextContent(new RegExp(`^${PAIR_LABELS[score]}, 20-day hold:$`));
+            expect(container.querySelector('.model-score-value')).toHaveTextContent(formatScore(held.score[score], score));
+            endsWithBaseline(container, held.baseline[score], score);
+            expect(daysOf(container)).toHaveTextContent(daysIn(held));
+            expect(daysOf(container)).toHaveAccessibleDescription(noteOf(score, PAIRS_TASK, 20));
+            expect(container.querySelector('.model-cell-parts')).toBeNull();
+        });
+
+        it('reads its score, how it stands and its days off the 30-day hold once that is picked', () => {
+            const { container } = pairsRow(model, { hold: 30 });
+            const held = model.holds['30d'];
+
+            expect(nameOf(container)).toHaveTextContent(/^Top 10 right, 30-day hold:$/);
+            expect(container.querySelector('.model-score-value')).toHaveTextContent(formatScore(held.score.top10_right, 'top10_right'));
+            endsWithBaseline(container, held.baseline.top10_right, 'top10_right');
+            expect(daysOf(container)).toHaveTextContent(daysIn(held));
+            expect(daysOf(container)).toHaveAccessibleDescription(noteOf('top10_right', PAIRS_TASK, 30));
+        });
+
+        it('draws its trend line on the hold picked, named with it, and the day under the pointer on that hold', () => {
+            const rows = pairsTrackOf('tables-pairs-trained');
+            const { container } = pairsRow(model, { rows: rows, axis: recentDays({ a: rows }) });
+            const newest = rows[rows.length - 1];
+
+            expect(screen.getByRole('img', { name: /^tables-pairs-trained's Top 10 right, 20-day hold, 20-day average, \w{3} \d+ – \w{3} \d+$/ })).toBeInTheDocument();
+
+            pointAt(container.querySelector('.recharts-wrapper'), 128, 18);
+
+            const tip = container.querySelector('.model-trend-tip');
+
+            expect(tip.querySelector('.model-tip-title')).toHaveTextContent(shortDay(newest.day));
+            expect([...tip.querySelectorAll('.model-tip-row')].map((row) => row.textContent)).toEqual([
+                `Top 10 right, 20-day hold${formatScore(newest.average.top10_right_20d, 'top10_right')}`,
+                `Baseline${formatScore(newest.baseline_average.top10_right_20d, 'top10_right')}`,
+            ]);
+        });
+
+        it('shows no box over its newest nights on the 30-day hold, whose results are not in yet', () => {
+            const rows = pairsTrackOf('tables-pairs-trained');
+            const { container } = pairsRow(model, { hold: 30, rows: rows, axis: recentDays({ a: rows }) });
+
+            expect(screen.getByRole('img', { name: /^tables-pairs-trained's Top 10 right, 30-day hold, 20-day average, / })).toBeInTheDocument();
+
+            pointAt(container.querySelector('.recharts-wrapper'), 128, 18);
+
+            expect(container.querySelector('.model-trend-tip')).toBeNull();
+        });
+
+        it('says at its foot when its weekly retrain went live, and how many of its attempts did, as any trained model\'s row does', () => {
+            expect(sinceOf(pairsRow(model).container)).toEqual(['Live since Tue Dec 15, weekly retrain', '1 of 3 attempts went live']);
+        });
+    });
+
+    describe('the formula, tables-pairs', () => {
+        holdClockOn(new Date(2026, 11, 14, 12));
+
+        const formula = pairsModelOf('tables-pairs', 'none');
+
+        it('counts at its foot the go-live checks it passed, in place of attempts, under when it went live', () => {
+            expect(sinceOf(pairsRow(formula).container)).toEqual(['Live since Tue Dec 15, first version', '1 of 1 go-live checks passed']);
+        });
+
+        it('has no bell, even for a reader who holds its alarm', () => {
+            const { container } = pairsRow(formula, { held: true });
+
+            expect(container.querySelector('.model-bell')).toBeNull();
+            expect(screen.queryByRole('link', { name: /^Alarm for/ })).toBeNull();
+            expect([...container.querySelector('.model-name-line').children].map((each) => each.classList[0])).toEqual(['model-name', 'model-pill']);
+        });
+
+        it('still links to its pairs page, as the trained two do', () => {
+            pairsRow(formula);
+
+            expect(screen.getByRole('link', { name: 'See its pairs ›' })).toHaveAttribute('href', '/model/tables-pairs/pairs');
+        });
+
+        it.each(['tables-pairs-trained', 'tables-pairs-lstm'])('leaves %s its bell, after its name and status, as it gets new versions', (name) => {
+            const { container } = pairsRow(pairsModelOf(name, 'none'), { held: true });
+
+            expect(screen.getByRole('link', { name: `Alarm for ${name}: subscribed` })).toHaveAttribute('href', `/model/${name}/alarm`);
+            expect([...container.querySelector('.model-name-line').children].map((each) => each.classList[0])).toEqual(['model-name', 'model-pill', 'control-tray']);
+        });
+    });
+
+    describe('before a hold\'s first result, on the night it went live', () => {
+        holdClockOn(new Date(2026, 11, 14, 12));
+
+        const model = pairsModelOf('tables-pairs', 'none');
+
+        it.each([
+            [20, 'First result on Thu, Jan 14'],
+            [30, 'First result on Fri, Jan 29'],
+        ])('says on the %i-day hold when its first result comes in, in place of its days, with the score\'s note', (hold, line) => {
+            const { container } = pairsRow(model, { hold: hold });
+
+            expect(daysOf(container)).toHaveTextContent(new RegExp(`^${line}$`));
+            expect(daysOf(container)).toHaveAccessibleDescription(noteOf('top10_right', PAIRS_TASK, hold));
+            expect(container.querySelector('.model-score-value')).toHaveTextContent('–');
+            expect(container.querySelector('.model-cell-score .model-gap')).toHaveTextContent(/^$/);
+            expect(container.querySelector('.model-pill')).toHaveTextContent(/^New$/);
+        });
+
+        it('says so on Loss too, in the score\'s place, with no parts', () => {
+            const { container } = pairsRow(model, { score: 'loss' });
+
+            expect(container.querySelector('.model-cell-parts')).toBeNull();
+            expect(daysOf(container)).toHaveTextContent(/^First result on Thu, Jan 14$/);
+        });
+
+        it('draws a dash for its trend line, as any row with no scored day does', () => {
+            const { container } = pairsRow(model);
+
+            expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'Not scored in the last 60 days');
+        });
+    });
+
+    describe('on the day its first 20-day result is due, Thu Jan 14', () => {
+        holdClockOn(new Date(2027, 0, 14, 12));
+
+        it('still says it comes in that day', () => {
+            expect(daysOf(pairsRow(pairsModelOf('tables-pairs', 'none')).container)).toHaveTextContent(/^First result on Thu, Jan 14$/);
+        });
+    });
+
+    describe('once the day its first result was due has gone by, Fri Jan 15', () => {
+        holdClockOn(new Date(2027, 0, 15, 12));
+
+        const model = pairsModelOf('tables-pairs', 'none');
+
+        it('says it has no scored days yet on that hold, as any row does, rather than a day gone by', () => {
+            const { container } = pairsRow(model);
+
+            expect(daysOf(container)).toHaveTextContent(/^no scored days yet$/);
+            expect(container).not.toHaveTextContent('First result');
+        });
+
+        it('still says when the 30-day hold\'s first comes in', () => {
+            expect(daysOf(pairsRow(model, { hold: 30 }).container)).toHaveTextContent(/^First result on Fri, Jan 29$/);
+        });
+    });
+
+    //
+    // tables-pairs-lstm with 10 nights scored on the 20-day hold, Dec 14 to Dec
+    // 28: Thu Jan 28, 2027, the day the 10th night's 20-day result comes in, and
+    // the day before its first 30-day result
+    //
+    describe('on the 30-day hold, with 20-day results only', () => {
+        holdClockOn(new Date(2027, 0, 28, 12));
+
+        const model = pairsModelOf('tables-pairs-lstm', 'twenty');
+
+        it('says when its first 30-day result comes in, in place of its days, with a dash for its score', () => {
+            const { container } = pairsRow(model, { hold: 30 });
+
+            expect(daysOf(container)).toHaveTextContent(/^First result on Fri, Jan 29$/);
+            expect(container.querySelector('.model-score-value')).toHaveTextContent('–');
+            expect(container.querySelector('.model-cell-score .model-gap')).toHaveTextContent(/^$/);
+        });
+
+        it('says its days on the 20-day hold, which has results, as any row does', () => {
+            const { container } = pairsRow(model);
+
+            expect(daysOf(container)).toHaveTextContent(/^10 days so far$/);
+            expect(container.querySelector('.model-score-value')).toHaveTextContent(formatScore(model.holds['20d'].score.top10_right, 'top10_right'));
+            expect(container.querySelector('.model-pill')).toHaveTextContent(/^New · day 10 of 20$/);
+        });
+    });
+});
+
+describe('every other model\'s row with a format 13 listing (#365)', () => {
+    holdClockOn(new Date(2027, 1, 18, 12));
+
+    //
+    // format 13's models that are no option-pairs model's, and format 12's
+    // reading of the same listing, without the models' types
+    //
+    const listing = format13ListingOf();
+    const older = format12Of(listing);
+    const others = listing.models.filter((model) => !inPairs(model));
+
+    //
+    // the row of `model`, of a listing whose tasks are `tasks`, on `score` and
+    // `hold`, as /model's list draws it there -- its parts on Loss but for a
+    // home-values model's
+    //
+    function rowOf(tasks, model, score, hold) {
+        const task = tasks.find((each) => each.id === model.task);
+        const { container, unmount } = draw({
+            model: model,
+            task: task,
+            score: score,
+            hold: hold,
+            rows: [],
+            parts: showsParts(score, task) && !inMonths(task),
+        });
+        const drawn = container.innerHTML;
+
+        unmount();
+
+        return drawn;
+    }
+
+    it('are today\'s nine', () => {
+        expect(others.map((model) => model.name).sort()).toEqual([
+            'pt-gnn',
+            'pt-options',
+            'tables-gnn',
+            'tables-gnn-prices',
+            'tables-gnn-rates',
+            'tables-housing',
+            'tables-minutes',
+            'tables-options',
+            'tables-options-rates',
+        ]);
+    });
+
+    it.each(others.map((model) => [model.name, model]))('draws %s on each of its task\'s scores and holds as with a format 12 listing', (name, model) => {
+        const before = older.models.find((each) => each.name === name);
+        const task = listing.tasks.find((each) => each.id === model.task);
+        const holds = listedHolds(model).map((each) => each.days);
+
+        (holds.length ? holds : [null]).forEach((hold) => {
+            scoresFor(task).filter((score) => hasScore(model, score, hold)).forEach((score) => {
+                expect(rowOf(listing.tasks, model, score, hold)).toBe(rowOf(older.tasks, before, score, hold));
+            });
+        });
+
+        expect(rowOf(listing.tasks, model, 'loss', holds.length ? holds[0] : null)).not.toContain('go-live checks');
+        expect(rowOf(listing.tasks, model, 'loss', holds.length ? holds[0] : null)).not.toContain('See its pairs');
     });
 });

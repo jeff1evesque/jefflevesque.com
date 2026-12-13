@@ -39,6 +39,16 @@
  * month, on an axis of months the list hands it. It has no loss parts, and no
  * other model predicts home values, so its box is never ticked.
  *
+ * From format 13 an option-pairs model's row (#365) is on its 20 or 30-day hold,
+ * and laid out as on any score other than Loss, even on Loss, as its loss has no
+ * parts. One still trained, and not taken down, has a link to its pairs page
+ * under its description, as an options model's has to its picks. Before a hold's
+ * first result, the days under its figure say when that comes, 'First result on
+ * Thu, Jan 14' -- see scores.js's firstResultDay. A formula, which is checked
+ * rather than trained, says at its foot how many of its go-live checks it passed,
+ * '1 of 1 go-live checks passed', and has no bell, as it never gets a new version
+ * -- see parts.jsx's AlarmBell.
+ *
  * Note: the trend line is drawn on the axis the list hands every row: the last
  *       60 days any model was scored on. A model that started a fortnight ago
  *       draws a fortnight at the right of it, and one retired before them draws
@@ -74,15 +84,20 @@ import {
     chartColors,
     checkWords,
     columnOf,
+    firstResultDay,
+    firstResultLine,
     formatScore,
     holdsOf,
     inMonths,
+    inPairs,
+    isFormula,
     isOwnPart,
     liveKind,
     liveNight,
     lossParts,
     monthName,
     namedHold,
+    newYorkToday,
     nightName,
     noteOf,
     onlyWords,
@@ -92,6 +107,7 @@ import {
     scoresAt,
     shortDay,
     shortMonth,
+    showsParts,
     standing,
     statusOf,
     takenDown,
@@ -468,14 +484,21 @@ TrendLine.propTypes = {
 // how many days the score's figure takes in, as #300 says it under
 // the figure: 'last 20 days', '9 days so far', 'no scored days yet' on a hold
 // that has none, and 'last 20 days before retiring' for a retired model -- the
-// listing's `average_days` (#293), or on a hold, the hold's own days
+// listing's `average_days` (#293), or on a hold, the hold's own days.
+//
+// An option-pairs model's hold with none says when its first result comes in
+// (#365), 'First result on Thu, Jan 14', until today in New York is past that
+// day, when it says it has none as any other row does -- see scores.js's
+// firstResultDay
 //
 function daysLabel(model, hold, rows) {
     const on = scoresAt(model, hold, rows);
     const days = averageDays(model);
 
     if (on.hold && !on.days) {
-        return 'no scored days yet';
+        const first = firstResultDay(model, on.hold, newYorkToday());
+
+        return first ? firstResultLine(first) : 'no scored days yet';
     }
 
     if (statusOf(model) === 'retired') {
@@ -495,10 +518,15 @@ function daysLabel(model, hold, rows) {
 // When is the morning the version ran, as its page names it (#320). The list has
 // no history, so it is the day after the trainer's own -- see scores.js's
 // liveNight -- which differs from the page's only for a night the trainer ran
-// more than a day late
+// more than a day late.
+//
+// A formula makes no attempts (#365): it is checked, not trained, so its line
+// counts the go-live checks it passed, '1 of 1 go-live checks passed'
 //
 function sinceOf(model, status) {
-    const went = `${model.attempts.went_live} of ${model.attempts.total} attempts went live`;
+    const went = isFormula(model)
+        ? `${model.attempts.went_live} of ${model.attempts.total} go-live checks passed`
+        : `${model.attempts.went_live} of ${model.attempts.total} attempts went live`;
 
     if (status === 'retired') {
         return { since: `Retired ${shortDay(model.retired)}`, went: went };
@@ -743,11 +771,18 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     const months = inMonths(model);
 
     //
+    // loss's parts, where the list shows them -- but never on an option-pairs
+    // model's row, whose loss has none (#365): it is laid out as on any other
+    // score, its loss in the score's place
+    //
+    const split = parts && showsParts(score, task || model);
+
+    //
     // an options model's parts stand centered in their room (#322), and when its
     // live version went live lines up with the first of them wherever it stands
     // under them -- see '_model.scss'
     //
-    const centered = parts && tradesOptions(task);
+    const centered = split && tradesOptions(task);
 
     //
     // the box, in a span so its tooltip still shows while it is disabled -- a
@@ -775,7 +810,7 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
 
     if (months) {
         figures = <MonthScore model={model} score={score} rows={rows} hold={hold} />;
-    } else if (parts) {
+    } else if (split) {
         figures = <PartCells model={model} rows={rows} task={task} hold={hold} />;
     } else {
         figures = (
@@ -816,6 +851,9 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
                 {model.description ? <p className='model-description'>{model.description}</p> : null}
                 {tradesOptions(task) && status !== 'retired' && status !== 'down'
                     ? <Link className='model-picks-link' to={`${address}/picks`}>See its picks &rsaquo;</Link>
+                    : null}
+                {inPairs(model) && status !== 'retired' && status !== 'down'
+                    ? <Link className='model-picks-link' to={`${address}/pairs`}>See its pairs &rsaquo;</Link>
                     : null}
                 {months ? <MonthLines model={model} rows={rows} hold={hold} /> : null}
             </div>
@@ -867,6 +905,11 @@ ModelRow.propTypes = {
             days: PropTypes.number,
             in_a_row: PropTypes.number,
         }),
+        //
+        // what type of model it is, from format 13 (#365): a formula, as
+        // tables-pairs is, counts go-live checks at its foot, and has no bell
+        //
+        type: PropTypes.string,
     }).isRequired,
     score: PropTypes.string.isRequired,
     //
@@ -899,7 +942,8 @@ ModelRow.propTypes = {
     }),
     //
     // whether the list shows loss's three parts in place of its sum (#283) --
-    // see scores.js's showsParts. A home-values model's row never does (#350)
+    // see scores.js's showsParts. A home-values model's row never does (#350),
+    // nor an option-pairs model's, whatever the list says (#365)
     //
     parts: PropTypes.bool,
     //

@@ -23,6 +23,13 @@
  * minutes: its holds are 5, 15 and 30 of them -- see MINUTE_HOLDS -- and its loss
  * adds up two scores, as it doesn't predict the size of the move.
  *
+ * From format 13 the option pairs are a task of their own (#365): each night's 10
+ * best pairs of a call and a put on the same stock, held 20 or 30 trading days --
+ * see PAIR_HOLDS -- and scored first on how many of the 10 did better than the
+ * night's middle pair, Top 10 right. Their loss adds up no parts, their first
+ * results are counted in the NYSE's trading days -- see tradingDaysAfter -- and a
+ * pairs model is compared only with pairs models.
+ *
  * The api scores the stock models four ways, which a listing before format 3
  * gives every task:
  *
@@ -47,16 +54,19 @@
  * difference here is signed the same way: positive is better, whichever way the
  * score runs. See betterBy.
  *
- * Note: but for what ONLY_WORDS says of one model (#361), nothing here says how a
- *       model is built. The api serves scores, and an options model's picks, and
- *       so do the pages.
+ * Note: but for what ONLY_WORDS says of one model (#361), and the type the listing
+ *       gives each model from format 13 (#365) -- see isFormula -- nothing here
+ *       says how a model is built. The api serves scores, and an options model's
+ *       picks, and so do the pages.
  *
- * Note: two tasks are named here, by their ids: home values (#350), whose models
- *       count months -- see inMonths -- and 5-minute moves (#361), whose model
- *       counts minutes -- see inMinutes. The scores each names could be a stock
- *       task's, so they cannot tell it apart. A task that trades options is told
- *       apart by the scores it names -- see tradesOptions -- so a new task of
- *       days is drawn from the listing alone.
+ * Note: three tasks are named here, by their ids: home values (#350), whose models
+ *       count months -- see inMonths -- 5-minute moves (#361), whose model counts
+ *       minutes -- see inMinutes -- and the option pairs (#365), whose models hold
+ *       a call and a put together -- see inPairs. The scores the first two name
+ *       could be a stock task's, so they cannot tell it apart, and the pairs'
+ *       Top 10 right could one day be another task's. A task that trades options
+ *       is told apart by the scores it names -- see tradesOptions -- so a new task
+ *       of days is drawn from the listing alone.
  *
  * Note: and one model is, in PREDICTS_ONLY, as the listing cannot say what a model
  *       predicts: a hold that will never come looks there like one on its way.
@@ -64,6 +74,7 @@
 
 import { colors_categorical, themeColors } from '../../general/colors.js';
 import { federalHoliday } from '../../general/federal-holidays.js';
+import { marketHoliday } from '../../general/market-calendar.js';
 
 //
 // each with the note its name carries wherever a page names it (#265): what it
@@ -71,8 +82,8 @@ import { federalHoliday } from '../../general/federal-holidays.js';
 // loss, and a log loss of 1.7 would be poor on most tasks. A score whose note
 // is another for a task that trades options has that one as `optionsNote`
 // (#279), one whose note is another on Combined has it as `combinedNote` (#300),
-// and one whose note is another for 5-minute moves as `minutesNote` (#361) -- see
-// noteOf
+// one whose note is another for 5-minute moves as `minutesNote` (#361), and one
+// whose note is another for the option pairs as `pairsNote` (#365) -- see noteOf
 //
 export const SCORES = [
     {
@@ -83,6 +94,7 @@ export const SCORES = [
         optionsNote: 'Loss adds two scores: whether the option makes money, and the size of its gain. Lower is better. The baseline is what knowing nothing scored on the same days.',
         combinedNote: 'On Combined, loss is the average of the day’s 1, 5 and 20-day losses. Each adds three scores: up or down, beating the average stock, and the size of the move. Lower is better. The baseline is what knowing nothing scored on the same days.',
         minutesNote: 'Loss adds two scores: up or down, and beating the average stock. Lower is better. A coin flip scores 0.693 on each. The baseline is what knowing nothing scored on the same days.',
+        pairsNote: 'How far off the chances were. Lower is better, and a coin flip scores 0.693.',
     },
     {
         key: 'auc_up',
@@ -142,11 +154,17 @@ const AT_RANDOM = 'Higher is better, and the baseline is the average of everythi
 //                  they cost: a fraction of a percent for a day's stock, so to two
 //                  places of a percent
 //     top10_wins   how many of each night's top 10 made money, a count of 10
+//     top10_right  the option pairs' (#365): how many of each night's 10 best
+//                  pairs did better than the middle one of its 100, a count of
+//                  10 where a coin flip gets 5. Only their task names it, so its
+//                  note is theirs, and no other task's picks can be compared on
+//                  it
 //
 // The top 10's two are every task's, each of its own picks, so models of tasks
-// that both name one can be compared on it, `across` -- see compareBlocked. A
-// stock's on its 5 and 20-day holds is bought and sold on other days, which its
-// `heldNote` says (#300)
+// that both name one can be compared on it, `across` -- see compareBlocked --
+// but for the option pairs', whose 10 are pairs: a pairs model is compared with
+// no other task's (#365), see sharedScores. A stock's on its 5 and 20-day holds
+// is bought and sold on other days, which its `heldNote` says (#300)
 //
 export const TRADE_SCORES = [
     {
@@ -167,6 +185,7 @@ export const TRADE_SCORES = [
         optionsNote: `The average gain of each night’s top 10: ${TOP_OPTIONS}. ${AT_RANDOM}`,
         heldNote: `The average gain of each night’s top 10: ${TOP_HELD}. ${AT_RANDOM}`,
         minutesNote: `The average gain of its top 10: ${TOP_MINUTES}. ${AT_RANDOM}`,
+        pairsNote: 'The average gain of each night’s 10 best pairs, bought at the 9:40 AM ask and sold at the 3:40 PM bid on the sell day. Higher is better, and the baseline is what all 100 of the night’s pairs made.',
     },
     {
         key: 'top10_wins',
@@ -178,6 +197,14 @@ export const TRADE_SCORES = [
         optionsNote: `How many of each night’s top 10 made money: ${TOP_OPTIONS}. ${AT_RANDOM}`,
         heldNote: `How many of each night’s top 10 made money: ${TOP_HELD}. ${AT_RANDOM}`,
         minutesNote: `How many of its top 10 made money: ${TOP_MINUTES}. ${AT_RANDOM}`,
+        pairsNote: 'How many of each night’s 10 best pairs made money. Higher is better, and the baseline is how many of any 10 of the night’s pairs did.',
+    },
+    {
+        key: 'top10_right',
+        label: 'Top 10 right',
+        lower: false,
+        count: true,
+        note: 'How many of each night’s 10 best pairs did better than the middle one of its 100 pairs. Higher is better, and a coin flip gets 5.',
     },
 ];
 
@@ -239,9 +266,14 @@ export const MINUTE_LOSS_PARTS = LOSS_PARTS.filter((part) => part.key !== 'move_
 
 /**
  * the parts loss adds up for the models of `task` (#322): an options model's
- * two, a stock model's three, or the two of 5-minute moves (#361).
+ * two, a stock model's three, or the two of 5-minute moves (#361) -- and none for
+ * the option pairs' (#365), whose loss is of their chances alone.
  */
 export function partsOf(task) {
+    if (inPairs(task)) {
+        return [];
+    }
+
     if (tradesOptions(task)) {
         return OPTION_LOSS_PARTS;
     }
@@ -274,6 +306,20 @@ export const HOME_VALUES = 'home-values';
 // is known by its id -- see inMinutes
 //
 export const MINUTE_MOVES = 'next-5-minutes';
+
+//
+// the task of the option pairs (#365): each night's 10 best pairs of a call and a
+// put on the same stock, bought together and held 20 or 30 trading days. It is
+// known by its id too -- see inPairs
+//
+export const PAIRS = 'option-pairs';
+
+//
+// the option pairs' scores in the order their pickers offer them (#365), the first
+// the one their list and pages open on: Top 10 right reads at a glance, 7.4 of 10
+// where a coin flip gets 5 -- see scoresFor and chosenScore
+//
+export const PAIR_SCORES = ['top10_right', 'top10_gain', 'top10_wins', 'loss'];
 
 //
 // how many of a home-values model's scored months its scores average, and how
@@ -389,17 +435,31 @@ export const MINUTE_HOLDS = [
 const FIVE_MINUTES = MINUTE_HOLDS[0].days;
 
 //
+// the option pairs' holds (#365): each pair, a call and a put, bought at the 9:40
+// AM ask on the next trading day and sold at the 3:40 PM bid 20 or 30 trading days
+// later, with no Combined. The 20-day hold is the stock models' own, and its
+// scores are the listing's and a track record's plain ones, as the 1-day hold's
+// are a stock model's. The 30-day hold is no other task's, its columns ending
+// `_30d`
+//
+export const PAIR_HOLDS = HOLDS.filter((hold) => hold.days === 20).concat([{ days: 30, label: '30 days' }]);
+
+//
 // the hold each kind of task opens on, whose scores are the listing's own: 1 day,
-// 1 month (#350) or 5 minutes (#361)
+// 1 month (#350) or 5 minutes (#361). The option pairs open on 20 days (#365),
+// whose scores are their listing's own too, but a stock model's 20 days are not,
+// so a hold of 20 days is always named
 //
 const FIRST_HOLDS = [DEFAULT_HOLD, ONE_MONTH, FIVE_MINUTES];
 
 //
-// every hold a daily task's picker can offer, in its order -- never a month
-// hold (#350) or a minute hold (#361) -- and every hold the pages know
+// every hold a stock task's picker can offer, in its order -- never a month hold
+// (#350), a minute hold (#361) or the option pairs' 30 days (#365) -- and every
+// hold the pages know, the pairs' 30 days after 20
 //
 const DAY_HOLDS = HOLDS.concat([COMBINED_HOLD]);
-const ALL_HOLDS = DAY_HOLDS.concat(MONTH_HOLDS, MINUTE_HOLDS);
+const PAIRS_OWN = PAIR_HOLDS.filter((hold) => !HOLDS.includes(hold));
+const ALL_HOLDS = HOLDS.concat(PAIRS_OWN, [COMBINED_HOLD], MONTH_HOLDS, MINUTE_HOLDS);
 
 //
 // the holds kept by a name rather than a number of days (#361): Combined, the
@@ -437,7 +497,7 @@ export const PREDICTS_ONLY = {
 //
 const ONLY_WORDS = {
     'tables-gnn-prices': {
-        about: 'How big each S&P 500 stock’s move will be from 9:40 AM to 3:40 PM on the next trading day, scored once that day’s prices are in. It doesn’t say which way a stock goes. It averages tables-gnn’s size of the move with one worked out from each stock’s daily prices.',
+        about: 'How big each S&P 500 stock’s move will be from 9:40 AM to 3:40 PM on the next trading day, scored once that day’s prices are in. It doesn’t say which way a stock goes. It guesses the size from each stock’s daily prices with a linear regression, then averages its guess with tables-gnn’s.',
         loss: 'Loss adds three scores: up or down, beating the average stock, and the size of the move. This model only predicts the size of the move. For the other two it uses the baseline’s. Lower is better. The baseline is what knowing nothing scored on the same days.',
         row: 'Only predicts the size of the move. The loss’s other two parts are the baseline’s.',
         against: {
@@ -524,9 +584,15 @@ export function isOwnPart(model, key) {
 
 /**
  * whether a model makes one attempt a week, where the others make one a night
- * (#361).
+ * (#361): tables-gnn-prices, and the option pairs' models that learn (#365) --
+ * but never their formula, which is checked only when it goes live, see
+ * isFormula.
  */
 export function isWeekly(model) {
+    if (inPairs(model)) {
+        return !isFormula(model);
+    }
+
     const only = predictsOnly(model);
 
     return Boolean(only) && only.weekly === true;
@@ -543,10 +609,40 @@ export function besideModel(model, models) {
     return only && only.beside && Array.isArray(models) ? models.find((each) => each.name === only.beside) || null : null;
 }
 
+//
+// the type of a model that is a formula (#365), as the listing names it: one that
+// learns from nothing, so it never gets a new version
+//
+const FORMULA = 'formula';
+
+/**
+ * whether a model is a formula, by the `type` the listing gives it from format 13
+ * on (#365): tables-pairs. False for a model of any other type, one the listing
+ * gives no type, and nothing.
+ */
+export function isFormula(model) {
+    return Boolean(model) && model.type === FORMULA;
+}
+
+/**
+ * the formula an option pairs model is set beside on its page (#365): the one of
+ * `models`, the listing's, of the same task whose type is a formula -- tables-pairs
+ * for tables-pairs-trained and tables-pairs-lstm -- so the gap between the two is
+ * what the learning adds. Null for a formula itself, a model of any other task,
+ * and where none is listed.
+ */
+export function formulaOf(model, models) {
+    if (!inPairs(model) || isFormula(model) || !Array.isArray(models)) {
+        return null;
+    }
+
+    return models.find((each) => Boolean(each) && each.task === model.task && isFormula(each)) || null;
+}
+
 /**
  * whether a value is a hold the pages know: 1, 5 or 20 days, Combined, a
- * home-values model's 1, 3 or 12 months, '3m' (#350), or 5, 15 or 30 minutes,
- * '15m' (#361).
+ * home-values model's 1, 3 or 12 months, '3m' (#350), 5, 15 or 30 minutes,
+ * '15m' (#361), or the option pairs' 30 days (#365).
  */
 export function isHold(hold) {
     return ALL_HOLDS.some((each) => each.days === hold);
@@ -575,6 +671,15 @@ export function minutesIn(hold) {
  */
 export function inMinutes(source) {
     return Boolean(source) && (source.id === MINUTE_MOVES || source.task === MINUTE_MOVES);
+}
+
+/**
+ * whether a task, or a model by its task, is of the option pairs (#365): `{ id:
+ * 'option-pairs' }`, and its models, `{ task: 'option-pairs' }`. False for
+ * nothing.
+ */
+export function inPairs(source) {
+    return Boolean(source) && (source.id === PAIRS || source.task === PAIRS);
 }
 
 /**
@@ -636,6 +741,11 @@ export function columnOf(key, hold = null) {
  * The record of 5-minute moves (#361) has its 5-minute hold in its own columns,
  * and is told by the columns of its 15 and 30-minute holds, which no other
  * record has.
+ *
+ * An option pairs model's record (#365) has its 20-day hold in its own columns
+ * and again ending `_20d`, and is told by the columns of its 30-day hold, which
+ * no other record has: its holds are the pairs' it has columns for, never a stock
+ * model's 1 or 5 days or Combined.
  */
 export function holdsOf(rows) {
     const first = Array.isArray(rows) && rows.length ? rows[0] : null;
@@ -648,7 +758,11 @@ export function holdsOf(rows) {
 
     const minutes = MINUTE_HOLDS.filter((hold) => hold.days === FIVE_MINUTES || has(hold));
 
-    return minutes.length > 1 ? minutes : DAY_HOLDS.filter(has);
+    if (minutes.length > 1) {
+        return minutes;
+    }
+
+    return (PAIRS_OWN.some(has) ? PAIR_HOLDS : DAY_HOLDS).filter(has);
 }
 
 /**
@@ -677,7 +791,9 @@ export function holdsAmong(models) {
  * (#311): an options task's three, and a stock task's three and Combined, each
  * grayed out until its first result comes in -- see emptyHolds. Home values'
  * are its 1, 3 and 12 months (#350), and 5-minute moves' its 5, 15 and 30
- * minutes (#361), which no task of days is offered.
+ * minutes (#361), which no task of days is offered. The option pairs' are their
+ * 20 and 30 days (#365), with no Combined: they trade no options, and are no
+ * stocks either.
  */
 export function holdsFor(task) {
     if (inMonths(task)) {
@@ -686,6 +802,10 @@ export function holdsFor(task) {
 
     if (inMinutes(task)) {
         return MINUTE_HOLDS;
+    }
+
+    if (inPairs(task)) {
+        return PAIR_HOLDS;
     }
 
     return tradesOptions(task) ? HOLDS : DAY_HOLDS;
@@ -850,8 +970,16 @@ export function resultName(hold) {
  * one whose first month is known. For no hold, as on the page of a model that
  * predicts one and names none (#361), 'No results yet: each one comes in the next
  * trading day.'
+ *
+ * Where the day the first comes in is known, `first`, as an option pairs model's
+ * is from the night it went live (#365) -- see firstResultDay -- it says that day
+ * instead: 'No 20-day results yet: the first comes in on Thu, Jan 14.'
  */
-export function noResultsYet(task, hold = null) {
+export function noResultsYet(task, hold = null, first = null) {
+    if (first) {
+        return `No ${hold ? resultName(hold) : 'result'}s yet: the first comes in on ${weekDay(first)}.`;
+    }
+
     if (!hold) {
         return `No results yet: each one comes in ${comesIn(task, DEFAULT_HOLD)}.`;
     }
@@ -883,9 +1011,15 @@ export function onThe(hold) {
  * A home-values model's month hold says what it predicts and when each result
  * comes in (#350): '3-month hold: how much each ZIP code’s home value changes
  * over the next 3 months. Each result comes in 3 months later.' One of 5-minute
- * moves' says which minutes of the day it runs over -- see minuteLine (#361).
+ * moves' says which minutes of the day it runs over -- see minuteLine (#361) --
+ * and one of the option pairs' when the call and the put are bought and sold --
+ * see pairLine (#365).
  */
 export function holdLine(task, hold) {
+    if (inPairs(task)) {
+        return pairLine(hold);
+    }
+
     if (isMinuteHold(hold)) {
         return minuteLine(hold);
     }
@@ -922,6 +1056,16 @@ function minuteLine(hold) {
     return `${holdName(hold)}: from each 5-minute mark to ${minutesIn(hold)} minutes later, 9:35 AM to ${until}.`;
 }
 
+//
+// what an option pairs model's hold is (#365), as the line under its pickers says
+// it on the model's page and on /model's list alike: '20-day hold: the call and
+// the put are bought at the 9:40 AM ask on the next trading day and sold at the
+// 3:40 PM bid 20 trading days later.'
+//
+function pairLine(hold) {
+    return `${holdName(hold)}: the call and the put are bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid ${hold} trading days later.`;
+}
+
 /**
  * what the hold a list of /model is on is, as the line under its pickers says
  * it (#300): a task of stocks' and a task of options' in their own words,
@@ -929,9 +1073,13 @@ function minuteLine(hold) {
  * values' month holds in theirs (#350): '3-month hold: from a month’s home
  * values to those 3 months later. Each result comes in once that month’s values
  * are in, about the 20th of the month after it.' And the minute holds of 5-minute
- * moves as their model's page does (#361).
+ * moves as their model's page does (#361), as are the option pairs' (#365).
  */
 export function listLine(task, hold) {
+    if (inPairs(task)) {
+        return pairLine(hold);
+    }
+
     if (isMinuteHold(hold)) {
         return minuteLine(hold);
     }
@@ -964,24 +1112,28 @@ export function listLine(task, hold) {
  * stocks are held, and while any of its holds is grayed out, `grayed`, why --
  * see emptyHolds. A task of stocks' says what Combined is too. Home values'
  * says how far ahead each prediction looks, and has no Combined (#350), as
- * 5-minute moves' does (#361).
+ * 5-minute moves' does (#361). The option pairs' says how long each pair is
+ * held, and has no Combined either (#365).
  */
 export function holdNote(task, grayed = false) {
     const options = tradesOptions(task);
     const months = inMonths(task);
     const minutes = inMinutes(task);
+    const pairs = inPairs(task);
     let held = `How long each ${options ? 'option' : 'stock'} is held before it’s sold.`;
 
     if (months) {
         held = 'How far ahead each prediction looks: 1, 3 or 12 months.';
     } else if (minutes) {
         held = 'How far ahead each prediction looks.';
+    } else if (pairs) {
+        held = 'How long each pair is held before it’s sold.';
     }
 
     return [
         held,
         grayed ? 'A hold is grayed out until its first results come in.' : '',
-        options || months || minutes ? '' : 'Combined is the average of the three.',
+        options || months || minutes || pairs ? '' : 'Combined is the average of the three.',
     ].filter(Boolean).join(' ');
 }
 
@@ -1102,11 +1254,19 @@ function listDays(holds) {
 }
 
 //
+// a hold's entry in HOLD_SCHEDULE, which is the stock models': none for an option
+// pairs model (#365), whose 20 days are on from its first night
+//
+function planOf(model, hold) {
+    return inPairs(model) ? null : HOLD_SCHEDULE[hold];
+}
+
+//
 // a stock model's hold that has yet to switch on, on `today`, by HOLD_SCHEDULE:
 // never one with a day scored, which its model's results say is on
 //
 function notOnYet(model, hold, today) {
-    const plan = HOLD_SCHEDULE[hold];
+    const plan = planOf(model, hold);
 
     return Boolean(plan && plan.on && today < plan.on && !scoresOn(model, hold).days);
 }
@@ -1144,6 +1304,11 @@ export function predictsLine(model, today) {
  * A home-values model's record has a row a month, not a row for each night a
  * result comes in (#350), so its first result on a month hold came in on the
  * morning monthResultDay gives for its first month scored on it.
+ *
+ * An option pairs model's record has a night's row only once its 20-day result
+ * is in (#365), so the row of the night its first result came in is written
+ * weeks after: that day is as many trading days after its first night scored on
+ * the hold as its results take -- see tradingDaysAfter.
  */
 export function firstResult(rows, task, hold) {
     const column = hold === DEFAULT_HOLD ? DEFAULT_SCORE : columnOf(DEFAULT_SCORE, hold);
@@ -1151,6 +1316,10 @@ export function firstResult(rows, task, hold) {
 
     if (first >= 0 && isMonthHold(hold)) {
         return { day: monthResultDay(rows[first].day, hold), predicted: rows[first].day };
+    }
+
+    if (first >= 0 && inPairs(task)) {
+        return { day: tradingDaysAfter(rows[first].day, resultDays(task, hold)), predicted: rows[first].day };
     }
 
     const came = first < 0 ? null : rows[first + resultDays(task, hold)];
@@ -1213,7 +1382,7 @@ function daysAfter(day, count) {
 // when a stock model's hold was first scored, or will be (#300) -- see whenRows
 //
 function firstLine(task, model, rows, hold, today) {
-    const plan = HOLD_SCHEDULE[hold];
+    const plan = planOf(model, hold);
 
     if (scoresOn(model, hold).days) {
         const first = firstResult(rows, task, hold);
@@ -1369,6 +1538,9 @@ export function isScore(key) {
  * listing gives, for one that names only scores the pages do not know. Never the
  * size of the move on its own, which only a model that lists it in PREDICTS_ONLY
  * offers (#361) -- see scoresBy.
+ *
+ * The option pairs' come in an order of their own, PAIR_SCORES's (#365), Top 10
+ * right first, and after them any other they name.
  */
 export function scoresFor(task) {
     if (!task || !Array.isArray(task.scores)) {
@@ -1376,8 +1548,11 @@ export function scoresFor(task) {
     }
 
     const known = task.scores.filter((key) => TASK_SCORES.some((score) => score.key === key));
+    const ordered = inPairs(task)
+        ? PAIR_SCORES.filter((key) => known.includes(key)).concat(known.filter((key) => !PAIR_SCORES.includes(key)))
+        : known;
 
-    return known.length ? known : [DEFAULT_SCORE];
+    return ordered.length ? ordered : [DEFAULT_SCORE];
 }
 
 /**
@@ -1392,7 +1567,9 @@ export function scoresBy(model, task) {
 
 /**
  * whether a task's models trade options (#279): it names a score only an
- * options model has.
+ * options model has. Not the option pairs (#365), which name none: a pair is a
+ * call and a put bought together, and no options model's pick. Nor are they
+ * stocks, so a place that asks this asks inPairs too.
  */
 export function tradesOptions(task) {
     return scoresFor(task).some((key) => scoreOf(key).options);
@@ -1415,8 +1592,9 @@ export function orderTasks(tasks) {
  * (#300), loss on Combined is an average of its holds' losses, and the top 10 on
  * its 5 and 20-day holds is sold days after it is bought. A home-values task's
  * loss, or its model's, has a note of its own (#350) -- see HOME_LOSS_NOTE -- and
- * so do the loss and the top 10's of 5-minute moves (#361). On its own page, a
- * `model` whose loss is partly the baseline's says so.
+ * so do the loss and the top 10's of 5-minute moves (#361), and the option pairs'
+ * scores, of pairs, on every hold (#365). On its own page, a `model` whose loss is
+ * partly the baseline's says so.
  */
 export function noteOf(key, task, hold = null, model = null) {
     const score = scoreOf(key);
@@ -1432,6 +1610,10 @@ export function noteOf(key, task, hold = null, model = null) {
 
     if (inMonths(task) && score.key === DEFAULT_SCORE) {
         return HOME_LOSS_NOTE;
+    }
+
+    if (inPairs(task)) {
+        return score.pairsNote || score.note;
     }
 
     if (tradesOptions(task)) {
@@ -1454,6 +1636,9 @@ export function noteOf(key, task, hold = null, model = null) {
  * no other model has leaves the list and the other pages on theirs. Until there
  * is one, it is on the score picked for its task, where that is one it has, and
  * otherwise on the first of its own.
+ *
+ * The option pairs' list and their models' pages open on Top 10 right (#365),
+ * where the task has it -- see PAIR_SCORES.
  */
 export function chosenScore(scores, task, model = null) {
     const only = predictsOnly(model);
@@ -1464,6 +1649,10 @@ export function chosenScore(scores, task, model = null) {
 
     if (picked) {
         return picked;
+    }
+
+    if (inPairs(task) && offered.includes(PAIR_SCORES[0])) {
+        return PAIR_SCORES[0];
     }
 
     return !only && offered.includes(DEFAULT_SCORE) ? DEFAULT_SCORE : offered[0];
@@ -1482,8 +1671,16 @@ export function scoreKeeper(model) {
  * the scores models of every task in `tasks` can be compared on (#279): those
  * of what each one's picks would have made that every one of them names. None
  * for tasks before format 3, which name none of them.
+ *
+ * None either where the option pairs are among them with any other task (#365):
+ * their top 10 is of pairs, a call and a put each, so a pairs model is compared
+ * only with pairs models.
  */
 export function sharedScores(tasks) {
+    if (tasks.some((task) => inPairs(task)) && !tasks.every((task) => inPairs(task))) {
+        return [];
+    }
+
     return scoresFor(tasks[0]).filter((key) => scoreOf(key).across && tasks.every((task) => scoresFor(task).includes(key)));
 }
 
@@ -1674,7 +1871,8 @@ export function standing(gap, key, task = null) {
  * none, the 1-day hold's, which its plain columns repeat.
  *
  * Where some of a `model`'s parts are the baseline's (#361), each says whether it
- * is the model's `own`, and its own come first.
+ * is the model's `own`, and its own come first. None for the option pairs'
+ * (#365), whose loss has no parts -- see partsOf.
  *
  * Note: compared as the two are printed, since the page prints the word beside
  *       them. tables-gnn's size of the move was 0.26018 against the baseline's
@@ -1765,10 +1963,12 @@ export function daysWaiting(rows, score, hold) {
  * whether /model's list shows loss's parts in place of its sum (#283): while
  * Loss is picked. A total of three things read as nothing a reader could name,
  * and hid which of them a model beat the baseline on. An options model's list
- * showed its sum, until it showed its two parts too (#322).
+ * showed its sum, until it showed its two parts too (#322). Never for the option
+ * pairs, `task` (#365): their loss has no parts, so their rows read on Loss as on
+ * any other score.
  */
-export function showsParts(score) {
-    return score === DEFAULT_SCORE;
+export function showsParts(score, task = null) {
+    return score === DEFAULT_SCORE && !inPairs(task);
 }
 
 /**
@@ -2281,6 +2481,92 @@ export function firstMonthLine(hold, firstMonth = null) {
     const ends = monthsAfter(firstMonth, months);
 
     return `No ${resultName(hold)}s yet. The first, made with ${monthName(firstMonth)}’s values, comes in once ${monthName(ends)}’s values count, from ${yearDay(countsFrom(ends))}.`;
+}
+
+//
+// whether the NYSE opens on a day (#365): a weekday that is no market holiday --
+// see general/market-calendar.js. Not a business day: the market trades on
+// Columbus Day and Veterans Day, and closes on Good Friday
+//
+function marketOpens(day) {
+    const weekday = noonOf(day).getUTCDay();
+
+    return weekday !== 0 && weekday !== 6 && !marketHoliday(day);
+}
+
+/**
+ * the day `count` trading days after `day`, each 'YYYY-MM-DD' (#365), counting
+ * only the days the NYSE opens on -- see general/market-calendar.js's
+ * marketHoliday: 21 trading days after Mon, Dec 14, 2026 is Thu, Jan 14, 2027,
+ * with Christmas and New Year's Day passed over. `day` itself for a count of
+ * none, or one that is no number, and nothing for no day.
+ *
+ * Note: the calendar runs to the end of 2027, so a count past it takes every
+ *       weekday as a trading day, as the stock tickers stream's schedule does.
+ */
+export function tradingDaysAfter(day, count) {
+    if (!day) {
+        return '';
+    }
+
+    let next = day;
+    let left = finite(count) ? count : 0;
+
+    while (left > 0) {
+        next = daysAfter(next, 1);
+
+        if (marketOpens(next)) {
+            left -= 1;
+        }
+    }
+
+    return next;
+}
+
+/**
+ * the day an option pairs model's first result on `hold` comes in (#365),
+ * 'YYYY-MM-DD': as many trading days after the night the model went live as its
+ * results take -- 21 for the 20-day hold and 31 for the 30-day hold, see
+ * resultDays. Live since Mon, Dec 14, 2026, its first 20-day result comes in on
+ * Thu, Jan 14, 2027, and its first 30-day result on Fri, Jan 29, with Christmas,
+ * New Year's Day and Martin Luther King, Jr. Day passed over.
+ *
+ * The night the model went live is the first it predicted, `started`, which
+ * stays put when a weekly retrain takes over and moves `live.since` on: the
+ * first version's predictions are still the first scored. `live.since` stands
+ * in for it where the listing gives no start.
+ *
+ * Null for any other model, any other hold, and a model with no `live.since` --
+ * and, given `today`, New York's 'YYYY-MM-DD', for a day before it: a first
+ * result that comes in late says no day, rather than one gone by.
+ */
+export function firstResultDay(model, hold, today = null) {
+    const since = inPairs(model) && model.live ? model.live.since : null;
+
+    if (!since || !PAIR_HOLDS.some((each) => each.days === hold)) {
+        return null;
+    }
+
+    const day = tradingDaysAfter(model.started || since, resultDays(model, hold));
+
+    return today && day < today ? null : day;
+}
+
+/**
+ * the day a hold's first result comes in, as an option pairs model's row on
+ * /model and its pairs page's record say it until then (#365) -- see
+ * firstResultDay: 'First result on Thu, Jan 14'. Nothing for no day.
+ */
+export function firstResultLine(day) {
+    return day ? `First result on ${weekDay(day)}` : '';
+}
+
+/**
+ * the same as a track record says it in place of its chart (#365): 'Its first
+ * 30-day result comes in on Fri, Jan 29.' Nothing for no day.
+ */
+export function firstResultComes(hold, day) {
+    return day ? `Its first ${resultName(hold)} comes in on ${weekDay(day)}.` : '';
 }
 
 /**
