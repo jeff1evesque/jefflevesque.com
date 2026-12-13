@@ -369,6 +369,52 @@ describe('the bell (#255)', () => {
     });
 });
 
+describe('the type badge (#368)', () => {
+    const lineOf = (container) => container.querySelector('.model-name-line');
+    const partsOf = (container) => [...lineOf(container).children].map((each) => each.className);
+
+    it('comes between the status and the bell, saying the type it is given', () => {
+        const { container } = draw({ type: 'GNN' });
+
+        expect(partsOf(container)).toEqual(['model-name', 'model-pill model-pill-live', 'model-pill model-pill-type', 'control-tray model-bell']);
+        expect(lineOf(container).querySelector('.model-pill-type')).toHaveTextContent(/^GNN$/);
+    });
+
+    it('leaves the status pill as it was, with its dot', () => {
+        const { container } = draw({ type: 'RNN' });
+        const status = lineOf(container).querySelector('.model-pill-live');
+
+        expect(status).toHaveTextContent(/^Live$/);
+        expect(status.querySelector('.model-pill-dot')).not.toBeNull();
+        expect(lineOf(container).querySelector('.model-pill-type .model-pill-dot')).toBeNull();
+    });
+
+    it.each([
+        ['retired', modelOf({ retired: '2026-10-02' }), ['model-name', 'model-pill model-pill-retired', 'model-pill model-pill-type']],
+        ['behind its baseline', downModelOf(), ['model-name', 'model-pill model-pill-down', 'model-pill model-pill-type', 'control-tray model-bell']],
+    ])('is on a model %s too', (which, model, parts) => {
+        const { container } = draw({ model: model, type: 'Linear regression' });
+
+        expect(partsOf(container)).toEqual(parts);
+        expect(lineOf(container).querySelector('.model-pill-type')).toHaveTextContent(/^Linear regression$/);
+    });
+
+    it('ends the line of a formula, which has no bell', () => {
+        const { container } = pairsRow(pairsModelOf('tables-pairs', 'both'), { type: 'Formula' });
+
+        expect(partsOf(container)).toEqual(['model-name', 'model-pill model-pill-live', 'model-pill model-pill-type']);
+    });
+
+    it.each([
+        ['none', {}],
+        ['null', { type: null }],
+    ])('isn\'t there for a type of %s, and the line is as it was', (which, props) => {
+        const { container } = draw(props);
+
+        expect(partsOf(container)).toEqual(['model-name', 'model-pill model-pill-live', 'control-tray model-bell']);
+    });
+});
+
 describe('loss\'s three parts, in place of its sum (#283)', () => {
     //
     // the newest day of trackOf(10): up or down 0.720 against the baseline's
