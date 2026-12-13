@@ -88,6 +88,17 @@
  * doesn't apply to it isn't drawn: loss's parts, the fine-tune and take-down
  * checks, Scores by hold, and when results come in.
  *
+ * A page shows only what its model predicts (#361). tables-gnn-prices predicts
+ * the size of the next trading day's move and nothing else -- see scores.js's
+ * PREDICTS_ONLY -- so its page offers that score and Loss, and no hold, and has
+ * no Scores by hold and nothing on when results come in. Its attempts are by the
+ * week. Its score card takes its averages, its place among its task's models and
+ * tables-gnn's average beside its own from the models' track records, all over
+ * the same days, as the listing has no average of the size of the move; and under
+ * its track record is how it did against tables-gnn, the model it starts from.
+ * tables-minutes' page counts minutes: its holds are 5, 15 and 30 of them, and
+ * its attempts are judged on the first.
+ *
  * Note: the model api is built after this page (#243). Until it answers, the
  *       page says it has no models to show, as /model does.
  */
@@ -99,7 +110,7 @@ import { ErrorBoundary } from 'react-error-boundary';
 import ErrorFallback from '../../formatter/boundary-error.jsx';
 import FigureBoxes from '../../general/figure-boxes.jsx';
 import InfoNote from '../../general/info-note.jsx';
-import AttemptsChart, { HEIGHT as ATTEMPTS_HEIGHT, TITLE as ATTEMPTS_TITLE, TookValue } from './attempts-chart.jsx';
+import AttemptsChart, { HEIGHT as ATTEMPTS_HEIGHT, TITLE as ATTEMPTS_TITLE, TookValue, WEEKLY_TITLE } from './attempts-chart.jsx';
 import TrackChart, { AgainstCard, HEIGHT as TRACK_HEIGHT, MonthTrackChart, TITLE as TRACK_TITLE, TrackNone, trackTitle } from './track-chart.jsx';
 import { AttemptsByMonth, MONTH_TITLE } from './night-panel.jsx';
 import { AlarmBell, FoldTitle, HoldPicker, ScorePicker, StatusPill, gapWords, modelsHeld, partGap, useFolds } from './parts.jsx';
@@ -113,10 +124,14 @@ import {
     DEFAULT_SCORE,
     HELD_OUT,
     HOUSING_CREDIT,
+    MINUTE_HOLDS,
     MONTH_HOLDS,
+    NAMED_HOLDS,
     RATES_CREDIT,
     attemptSeconds,
     averageDays,
+    averageOver,
+    besideModel,
     betterBy,
     checkWords,
     checksNote,
@@ -124,11 +139,13 @@ import {
     chosenScore,
     columnOf,
     comesInLine,
+    daysAveraged,
     emptyHolds,
     fineTuneWords,
     firstMonthLine,
     formatScore,
     formatStarted,
+    hasScore,
     heldOut,
     holdLabel,
     holdLine,
@@ -136,8 +153,11 @@ import {
     holdNote,
     holdsFor,
     holdsOf,
+    holdsPredicted,
+    inMinutes,
     inMonths,
     isMonthHold,
+    isWeekly,
     listedHolds,
     liveKind,
     liveNight,
@@ -148,13 +168,18 @@ import {
     nightName,
     noResultsYet,
     noteOf,
+    oneHold,
+    onlyWords,
     predictsLine,
+    predictsOnly,
     readsRates,
     resultLag,
     scoreIn,
+    scoreKeeper,
     scoreOf,
     scoreOnHold,
     scoredSpan,
+    scoresBy,
     scoresFor,
     scoresOn,
     shortDay,
@@ -165,6 +190,7 @@ import {
     takenDown,
     trackLine,
     tradesOptions,
+    trainedDays,
     trainedOn,
     twoPasses,
     whenRows,
@@ -203,6 +229,12 @@ const ATTEMPTS_CARD = { title: ATTEMPTS_TITLE, height: ATTEMPTS_HEIGHT };
 const TRACK_CARD = { title: TRACK_TITLE, height: TRACK_HEIGHT };
 
 //
+// the attempts' card of a model that makes one attempt a week, the same way
+// (#361)
+//
+const WEEKLY_ATTEMPTS_CARD = { title: WEEKLY_TITLE, height: ATTEMPTS_HEIGHT };
+
+//
 // a home-values model's attempts' card, as its placeholder draws it while its
 // history is on its way (#350) -- see night-panel.jsx's AttemptsByMonth
 //
@@ -222,11 +254,13 @@ export function ordinal(place) {
  * where `model` stands among the models of its task on `score`, best first, in
  * two parts: { rank: '2nd of 3', among: 'Next-day direction models' }, or null
  * where it is the only one, or has no score to stand by. On a `hold` (#300), on
- * each model's scores on it -- see scores.js's scoresOn.
+ * each model's scores on it -- see scores.js's scoresOn -- and never among a
+ * model that doesn't have the score on it (#361), as tables-gnn-prices doesn't
+ * have Up/down AUC, the listing's being the baseline's.
  */
 export function rankAmong(model, models, task, score, hold = null) {
     const scored = models.filter((each) => (
-        each.task === model.task && scoreIn(scoresOn(each, hold).score, score) !== null
+        each.task === model.task && hasScore(each, score, hold) && scoreIn(scoresOn(each, hold).score, score) !== null
     ));
 
     if (scored.length < 2 || !scored.includes(model)) {
@@ -236,6 +270,35 @@ export function rankAmong(model, models, task, score, hold = null) {
     const place = sortModels(scored, 'score', score, hold).indexOf(model) + 1;
 
     return { rank: `${ordinal(place)} of ${scored.length}`, among: `${task ? task.name : model.task} models` };
+}
+
+/**
+ * the same from the models' track records (#361), `records` by name, for a model
+ * whose score the listing has no average of: where `model` stands on the days its
+ * own average takes in, among those of its task scored on every one of them. Null
+ * while one of their records is on its way, undefined, and where one could not be
+ * had, null, as the count would be short of it.
+ */
+export function rankOverDays(model, models, task, score, records) {
+    const peers = models.filter((each) => each.task === model.task);
+
+    if (!peers.every((each) => Array.isArray(records[each.name]))) {
+        return null;
+    }
+
+    const days = daysAveraged(records[model.name], score, averageDays(model));
+    const averages = peers
+        .map((each) => ({ name: each.name, average: averageOver(records[each.name], score, days) }))
+        .filter((each) => each.average !== null);
+    const mine = averages.find((each) => each.name === model.name);
+
+    if (averages.length < 2 || !mine) {
+        return null;
+    }
+
+    const place = averages.filter((each) => betterBy(each.average, mine.average, score) > 0).length + 1;
+
+    return { rank: `${ordinal(place)} of ${averages.length}`, among: `${task ? task.name : model.task} models` };
 }
 
 /**
@@ -275,7 +338,7 @@ export function liveFigure(model, history = null) {
     if (status === 'down') {
         return {
             value: takenDown(model.down.since),
-            detail: checkWords(model.down),
+            detail: checkWords(model.down, model),
         };
     }
 
@@ -310,7 +373,7 @@ export function sentence(line) {
  */
 export function liveLine(model, history = null) {
     if (statusOf(model) === 'down') {
-        return sentence(checkWords(model.down));
+        return sentence(checkWords(model.down, model));
     }
 
     return liveFigure(model, history).detail;
@@ -337,6 +400,11 @@ export function liveLine(model, history = null) {
  * check, as before format 6. The checks come after the rows, as a table (#300)
  * -- see ChecksTable.
  *
+ * A model that makes one attempt a week trains on every day of a long run of them
+ * (#361), so its Trained on is how many, '400 days' -- see scores.js's
+ * trainedDays -- and a last row, New version, says how often it gets one, 'once a
+ * week', until it is retired.
+ *
  * Note: #315 took out two rows. 'Beat the version it replaced by', a gap in
  *       loss over 3 held-out days too small to mean anything; and 'First
  *       predicted', the model's first day, which beside the live version's read
@@ -344,7 +412,8 @@ export function liveLine(model, history = null) {
  */
 export function liveRows(model, predicts = '') {
     const rows = [];
-    const trained = trainedOn(model.live);
+    const weekly = isWeekly(model);
+    const trained = weekly ? trainedDays(model.live) : trainedOn(model.live);
     const checked = fineTuneWords(model.live && model.live.fine_tune);
 
     if (predicts) {
@@ -357,6 +426,10 @@ export function liveRows(model, predicts = '') {
 
     if (checked) {
         rows.push({ key: 'fine-tune', name: FINE_TUNE, value: checked });
+    }
+
+    if (weekly && statusOf(model) !== 'retired') {
+        rows.push({ key: 'often', name: 'New version', value: 'once a week' });
     }
 
     return rows;
@@ -393,10 +466,11 @@ export function monthLiveRows(model, history = null) {
 /**
  * the take-down checks of a model still trained, as a table (#300) -- see
  * scores.js's checksTable -- or null for a retired one, or a listing that gives
- * none, as before format 2.
+ * none, as before format 2. One that predicts a single hold has one row, naming
+ * none (#361).
  */
 export function checksOf(model) {
-    return statusOf(model) === 'retired' ? null : checksTable(model.behind);
+    return statusOf(model) === 'retired' ? null : checksTable(model.behind, model);
 }
 
 //
@@ -411,6 +485,14 @@ export const ATTEMPTS_LINE = 'of every nightly update and weekly retrain';
 //
 export const MONTH_ATTEMPTS_LINE = 'one a month, each built from scratch';
 export const MONTH_WENT_NOTE = 'Of every monthly retrain, how many went live and replaced the version in charge.';
+
+//
+// and for a model that makes one attempt a week (#361): the line, the note at the
+// card's foot, and a phone's note on its box, which has both
+//
+export const WEEKLY_ATTEMPTS_LINE = 'one attempt a week';
+export const WEEKLY_ATTEMPTS_NOTE = `Each one is trained from scratch, then tested on the ${HELD_OUT} newest days whose results are in.`;
+export const WEEKLY_WENT_NOTE = `Of every weekly attempt, how many went live and replaced the version in charge. ${WEEKLY_ATTEMPTS_NOTE}`;
 
 //
 // the line under the score card's figure, and under a phone's score line
@@ -432,6 +514,11 @@ export const ATTEMPTS_NOTE = `Each night’s attempt is tested on the newest ${H
 //
 export const MONTH_ATTEMPTS_NOTE = 'Attempts are judged on the 1-month hold, so the hold picker doesn’t change this card.';
 
+//
+// and for 5-minute moves (#361), judged on the 5-minute hold
+//
+export const MINUTE_ATTEMPTS_NOTE = 'Attempts are judged on the 5-minute hold, so the hold picker doesn’t change this card.';
+
 /**
  * the Attempts card's rows on a wide screen (#267), as liveRows gives them: how
  * many nightly updates and weekly retrains went live, of how many, '3 of 7 went
@@ -441,7 +528,10 @@ export const MONTH_ATTEMPTS_NOTE = 'Attempts are judged on the 1-month hold, so 
  * its day before its time (#327), 'Wed Oct 28, 4:43 AM ET', and how long it
  * took, where the history has its times. Last, for a model with holds, `held`,
  * that attempts are judged on the 1-day hold -- or on the hold `held` names, a
- * home-values model's 1-month hold (#350). None where there is no history.
+ * home-values model's 1-month hold (#350) or 5-minute moves' 5-minute hold
+ * (#361). None where there is no history. `weekly`, for a model whose every
+ * attempt is a weekly retrain, has no row counting them, which the card's figure
+ * does (#361).
  *
  * Its time is the whole attempt (#318): from format 6 the new version's
  * fine-tuning counts too, and the info icon after it says what the time is made
@@ -453,14 +543,15 @@ export const MONTH_ATTEMPTS_NOTE = 'Attempts are judged on the 1-month hold, so 
  *       answer to the same question. The attempts' card has the test's scores,
  *       under a title and a line that say what the test is.
  */
-export function attemptRows(history, held = false) {
+export function attemptRows(history, held = false, weekly = false) {
     if (!Array.isArray(history) || !history.length) {
         return [];
     }
 
     const rows = [];
+    const kinds = weekly ? [] : [['nightly', 'Nightly updates'], ['weekly', 'Weekly retrains'], ['monthly', 'Monthly retrains']];
 
-    [['nightly', 'Nightly updates'], ['weekly', 'Weekly retrains'], ['monthly', 'Monthly retrains']].forEach(([kind, name]) => {
+    kinds.forEach(([kind, name]) => {
         const nights = history.filter((row) => row.kind === kind);
 
         if (nights.length) {
@@ -522,6 +613,38 @@ CardRows.propTypes = {
     children: PropTypes.node,
 };
 
+//
+// a row of a card as a phone has it, a line under the boxes: its name at the left
+// and its value at the right
+//
+function PhoneLine({ name, value, className = '' }) {
+    return (
+        <p className={`model-trained-line${className ? ` ${className}` : ''}`}>
+            <span className='model-trained-name'>{name}</span>
+            <span className='model-trained-value'>{value}</span>
+        </p>
+    );
+}
+
+PhoneLine.propTypes = {
+    name: PropTypes.string.isRequired,
+    value: PropTypes.node.isRequired,
+    className: PropTypes.string,
+};
+
+//
+// how a part of loss stands against the baseline's, '▼ 0.010 worse', or for one
+// the model doesn't predict (#361), that it is the baseline's. Nothing where the
+// baseline has none
+//
+function partStands(part) {
+    if (part.own === false) {
+        return <span className='model-part-gap model-part-theirs'>the baseline’s</span>;
+    }
+
+    return part.stands ? <span className={`model-part-gap model-gap-${part.stands}`}>{partGap(part)}</span> : null;
+}
+
 /**
  * the scores loss adds up, a stock model's three (#265) or an options model's
  * two (#322), under the score's figure while Loss is picked: each part's
@@ -529,7 +652,8 @@ CardRows.propTypes = {
  * (#300) -- 'Up or down 0.723 ▼ 0.010 worse'.
  *
  * `parts` are lossParts' of the track record's newest day, over the same days as
- * the figure, so they add up to it.
+ * the figure, so they add up to it. One that isn't the model's `own` (#361) says
+ * 'the baseline’s' in place of how it stands.
  */
 export function LossParts({ parts }) {
     return (
@@ -539,7 +663,7 @@ export function LossParts({ parts }) {
                     <span className='model-part-name'>{part.label}</span>
                     <span className='model-part-figures'>
                         <span className='model-part-value'>{formatScore(part.value, 'loss')}</span>
-                        {part.stands ? <span className={`model-part-gap model-gap-${part.stands}`}>{partGap(part)}</span> : null}
+                        {partStands(part)}
                     </span>
                 </li>
             ))}
@@ -554,6 +678,7 @@ LossParts.propTypes = {
         value: PropTypes.number.isRequired,
         baseline: PropTypes.number,
         stands: PropTypes.oneOf(['better', 'worse', 'level']),
+        own: PropTypes.bool,
     })).isRequired,
 };
 
@@ -566,13 +691,15 @@ LossParts.propTypes = {
  * names alone. In the Live version card on a wide screen, and under the boxes on
  * a phone, which it fits.
  *
- * `table` is checksOf's.
+ * `table` is checksOf's. `alone`, for a model that predicts one hold (#361), has
+ * the one row's counts and the checks' names over them at the left of their
+ * columns, as there is no hold's name before them.
  */
-export function ChecksTable({ table }) {
+export function ChecksTable({ table, alone = false }) {
     const holds = table.rows.some((row) => row.hold);
 
     return (
-        <table className='model-checks'>
+        <table className={alone ? 'model-checks model-checks-alone' : 'model-checks'}>
             <caption>Days in a row worse than the baseline</caption>
             <thead>
                 <tr>
@@ -607,16 +734,17 @@ ChecksTable.propTypes = {
             counts: PropTypes.arrayOf(PropTypes.string).isRequired,
         })).isRequired,
     }).isRequired,
+    alone: PropTypes.bool,
 };
 
 /**
  * the checks' table and the note under it (#300): what 'not yet' means, and what
  * a check that reaches its limit does -- see scores.js's checksNote.
  */
-export function Checks({ table, note }) {
+export function Checks({ table, note, alone = false }) {
     return (
         <div className='model-checks-block'>
-            <ChecksTable table={table} />
+            <ChecksTable table={table} alone={alone} />
             <p className='model-checks-note'>{note}</p>
         </div>
     );
@@ -625,6 +753,7 @@ export function Checks({ table, note }) {
 Checks.propTypes = {
     table: ChecksTable.propTypes.table,
     note: PropTypes.string.isRequired,
+    alone: PropTypes.bool,
 };
 
 //
@@ -825,7 +954,7 @@ HoldsTable.propTypes = {
         scores: PropTypes.arrayOf(PropTypes.string),
     }),
     score: PropTypes.string.isRequired,
-    hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED])]),
+    hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)]),
     rows: PropTypes.arrayOf(PropTypes.shape({
         day: PropTypes.string.isRequired,
         score: PropTypes.object,
@@ -1092,9 +1221,16 @@ function firstMonthOf(track, history) {
 
 //
 // the line under a model's name: what its task predicts, in its task's own
-// sentence or from its name (#251), then what the model is
+// sentence or from its name (#251), then what the model is -- or in words of its
+// own for one that predicts less than its task does (#361)
 //
 function ledeOf(task, model) {
+    const words = onlyWords(model);
+
+    if (words) {
+        return words.about;
+    }
+
     return [
         task ? task.description || `Predicts ${task.name.charAt(0).toLowerCase()}${task.name.slice(1)}.` : '',
         model.description,
@@ -1114,11 +1250,14 @@ class ModelPage extends Component {
         // which a page without it reads as 1 day -- the store's, see
         // redux/container/model.jsx. Or a home-values model's 1, 3 or 12
         // months, '3m' (#350), which a daily model's page reads as its first
-        // hold, as a home-values model's page reads a hold of days as 1 month
+        // hold, as a home-values model's page reads a hold of days as 1 month,
+        // and 5-minute moves' 5, 15 or 30 minutes, '15m' (#361), the same way.
+        // A model that predicts less than its task does has a score of its own,
+        // under its name -- see scores.js's scoreKeeper
         //
         scores: PropTypes.objectOf(PropTypes.string),
         onScore: PropTypes.func,
-        hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf([COMBINED].concat(MONTH_HOLDS.map((each) => each.days)))]),
+        hold: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)]),
         onHold: PropTypes.func,
     }
 
@@ -1144,9 +1283,11 @@ class ModelPage extends Component {
             // record, as the others are
             other: null,
             other_rows: undefined,
-            // a rates model's twin's record, the model without the rates, for
-            // the Against card (#350), as the others are
-            twin_rows: undefined,
+            // the records of the models this one is set beside, by name, each
+            // as the others are: a rates model's twin's, the model without the
+            // rates, for the Against card (#350), and for a model that predicts
+            // less than its task does, the task's others' (#361)
+            beside: {},
             // whether the reader holds the model's alarm, which rings its bell:
             // not until their subscriptions arrive, and never signed out
             held: false,
@@ -1167,7 +1308,6 @@ class ModelPage extends Component {
 
             if (listing && this.model(listing)) {
                 const days = averageDays(this.model(listing));
-                const twin = withoutRates(this.model(listing), listing.models);
 
                 ['history', 'track'].forEach((field) => {
                     loadReport(this.props.name, field === 'track' ? 'track-record' : field, days).then((rows) => {
@@ -1178,17 +1318,17 @@ class ModelPage extends Component {
                 });
 
                 //
-                // a rates model's twin's track record, for the Against card
-                // (#350): asked for beside the model's own reports, as the
-                // track record's menu asks for another model's
+                // the track records of the models it is set beside: asked for
+                // beside the model's own reports, as the track record's menu
+                // asks for another model's
                 //
-                if (twin) {
-                    this.loadTrack(twin.name, listing).then((rows) => {
+                this.setBeside(listing).forEach((each) => {
+                    this.loadTrack(each.name, listing).then((rows) => {
                         if (this.alive) {
-                            this.setState({ twin_rows: rows });
+                            this.setState((state) => ({ beside: { ...state.beside, [each.name]: rows } }));
                         }
                     });
-                }
+                });
             }
         });
 
@@ -1216,9 +1356,26 @@ class ModelPage extends Component {
     }
 
     //
+    // the models whose track records this one's page needs beside its own: a rates
+    // model's twin, for the Against card (#350), and for a model that predicts
+    // less than its task does (#361), every other of its task, as its place among
+    // them is worked out from their records -- the model it starts from, which its
+    // Against card needs, is one
+    //
+    setBeside(listing) {
+        const model = this.model(listing);
+
+        if (predictsOnly(model)) {
+            return listing.models.filter((each) => each.task === model.task && each.name !== model.name);
+        }
+
+        return [withoutRates(model, listing.models)].filter(Boolean);
+    }
+
+    //
     // another model's track record, over the listing's average days: one picked
-    // from the track record's menu, and a rates model's twin's, for the Against
-    // card (#350), which is asked for as the menu asks
+    // from the track record's menu, and those of the models it is set beside,
+    // which are asked for as the menu asks
     //
     loadTrack(name, listing = this.state.listing) {
         return loadReport(name, 'track-record', averageDays(listing));
@@ -1244,11 +1401,37 @@ class ModelPage extends Component {
     }
 
     //
-    // the three figures over the charts, on `score` and `hold`
+    // where a model that predicts less than its task does stands on `score`
+    // (#361), as the score card's rows: its place among its task's models, and
+    // the average of the one it starts from, both from the models' track records
+    // over the days its own average takes in -- see rankOverDays. A bar each while
+    // the records are on their way, and a row with nothing to say is left out, as
+    // both are before its first scored day
+    //
+    standsRows(model, task, score, days) {
+        const { beside, listing, track } = this.state;
+        const records = { ...beside, [model.name]: track };
+        const start = besideModel(model, listing.models);
+        const loading = days > 0 && [model].concat(this.setBeside(listing)).some((each) => records[each.name] === undefined);
+        const rank = rankOverDays(model, listing.models, task, score, records);
+        const average = start ? averageOver(records[start.name], score, daysAveraged(track, score, averageDays(model))) : null;
+        const bar = loading ? <PendingBar width='3rem' /> : null;
+
+        return [
+            { key: 'place', name: `Among ${task ? task.name : model.task} models`, value: rank ? rank.rank : bar },
+            { key: 'start', name: `${start ? start.name : ''}, same days`, value: average === null ? bar : formatScore(average, score, task) },
+        ].filter((row) => row.value && (row.key !== 'start' || start));
+    }
+
+    //
+    // the three figures over the charts, on `score` and `hold`. A model that
+    // predicts one hold names none (#361)
     //
     summary(model, task, score, hold) {
         const { history, listing, track } = this.state;
         const status = statusOf(model);
+        const only = oneHold(model);
+        const weekly = isWeekly(model);
         const live = liveFigure(model, history);
         const line = liveLine(model, history);
 
@@ -1258,17 +1441,24 @@ class ModelPage extends Component {
         // listing's own -- see scores.js's scoresOn. A hold with no day scored
         // yet has none, and says when its first result comes in
         //
+        // The listing has no average of the size of the move on its own (#361),
+        // so it is the track record's newest day's, as loss's parts are, and a bar
+        // while the record is on its way
+        //
         const on = scoresOn(model, hold);
-        const value = scoreIn(on.score, score);
-        const baseline = scoreIn(on.baseline, score);
+        const newest = Array.isArray(track) && track.length ? track[track.length - 1] : null;
+        const recorded = Boolean(predictsOnly(model)) && scoreIn(on.score, score) === null;
+        const value = scoreIn(recorded && newest ? newest.average : on.score, score);
+        const baseline = scoreIn(recorded && newest ? newest.baseline_average : on.baseline, score);
         const gap = betterBy(value, baseline, score);
         const stands = standing(gap, score);
         const waiting = Boolean(on.hold) && !on.days;
-        const weekly = Array.isArray(history) ? history.filter((row) => row.kind === 'weekly') : [];
-        const retrains = weekly.length ? `weekly retrains: ${weekly.filter((row) => row.went_live).length} of ${weekly.length}` : '';
+        const loading = recorded && !waiting && track === undefined;
+        const retrained = Array.isArray(history) ? history.filter((row) => row.kind === 'weekly') : [];
+        const retrains = retrained.length ? `weekly retrains: ${retrained.filter((row) => row.went_live).length} of ${retrained.length}` : '';
         const went = `${model.attempts.went_live} of ${model.attempts.total}`;
-        const rank = rankAmong(model, listing.models, task, score, on.hold);
-        const place = placeAmong(model, listing.models, task, score, on.hold);
+        const rank = only ? null : rankAmong(model, listing.models, task, score, on.hold);
+        const place = only ? '' : placeAmong(model, listing.models, task, score, on.hold);
 
         //
         // so far, for a model with fewer scored days than its scores average
@@ -1278,7 +1468,7 @@ class ModelPage extends Component {
         // listing's own
         //
         const days = averageDays(model);
-        const named = `${scoreOf(score).label}${namedHold(on.hold)}`;
+        const named = `${scoreOf(score).label}${only ? '' : namedHold(on.hold)}`;
         let scoreName = `${named}, last ${days} days`;
 
         if (waiting) {
@@ -1311,7 +1501,9 @@ class ModelPage extends Component {
         let against = '';
 
         if (waiting) {
-            against = noResultsYet(task, on.hold);
+            against = noResultsYet(task, only ? null : on.hold);
+        } else if (loading) {
+            against = <PendingBar width='10rem' />;
         } else if (gap !== null) {
             against = <>{gapWords(gap, score)}{`, ${formatScore(baseline, score)}`}</>;
         }
@@ -1322,7 +1514,7 @@ class ModelPage extends Component {
         // track record is on its way, where it could not be had, and where it has
         // no columns for them
         //
-        const parts = score === 'loss' && Array.isArray(track) && track.length ? lossParts(track[track.length - 1], on.hold, task) : [];
+        const parts = score === 'loss' && newest ? lossParts(newest, only ? null : on.hold, task, model) : [];
         const lossBy = parts.length ? <LossParts parts={parts} /> : null;
 
         //
@@ -1330,24 +1522,41 @@ class ModelPage extends Component {
         // models, and on a hold, how many days the hold has scored and when each
         // of its results comes in (#300). The parts of loss go at the card's
         // foot under a heading of their own, as the other cards head theirs
-        // (#272) -- the place ran straight into them
+        // (#272) -- the place ran straight into them. Those of a model that
+        // predicts one hold are over the same days as the one it starts from
+        // (#361) -- see standsRows
         //
-        const scoreRows = (rank ? [{ key: 'place', name: `Among ${rank.among}`, value: rank.rank }] : [])
-            .concat(on.hold
-                ? [
-                    { key: 'days', name: 'Scored days on this hold', value: on.days ? String(on.days) : 'none yet' },
-                    { key: 'in', name: 'Each result comes in', value: resultLag(task, on.hold) },
-                ] : []);
+        const scoredOn = on.days ? String(on.days) : 'none yet';
+        const scoreRows = only
+            ? this.standsRows(model, task, score, on.days).concat([{ key: 'days', name: 'Scored days', value: scoredOn }])
+            : (rank ? [{ key: 'place', name: `Among ${rank.among}`, value: rank.rank }] : [])
+                .concat(on.hold
+                    ? [
+                        { key: 'days', name: 'Scored days on this hold', value: scoredOn },
+                        { key: 'in', name: 'Each result comes in', value: resultLag(task, on.hold) },
+                    ] : []);
 
         //
         // whether attempts are said to be judged on the 1-day hold, and why --
         // see held -- and for a stock model the listing gives holds, which it
-        // predicts, and when one yet to switch on does (#300)
+        // predicts, and when one yet to switch on does (#300). The Attempts
+        // card's note is there once the history is, saying that, or how each
+        // weekly attempt is made (#361)
         //
         const held = this.held(model, task);
+        const asked = Array.isArray(history) && history.length > 0;
+        let attemptsNote = held ? ATTEMPTS_NOTE : '';
+
+        if (weekly) {
+            attemptsNote = WEEKLY_ATTEMPTS_NOTE;
+        } else if (inMinutes(model)) {
+            attemptsNote = MINUTE_ATTEMPTS_NOTE;
+        }
         const stock = !tradesOptions(task) && listedHolds(model).length > 0;
         const today = newYorkToday();
         const note = checksNote(model, today, stock);
+        const liveList = liveRows(model, stock ? predictsLine(model, today) : '');
+        const attemptList = attemptRows(history, held, weekly);
 
         //
         // a taken-down model's live box on a phone: 'Taken down' its name and the
@@ -1387,7 +1596,9 @@ class ModelPage extends Component {
         //
         // On a phone, under the boxes, in this order (#300): the score's line,
         // the parts (#265), why the live version was taken down, the checks, and
-        // what it trained on
+        // what it trained on. A model that predicts one hold has the cards' other
+        // rows there too, a line each (#361): the score's under its line, and the
+        // live version's and the attempts' at the foot
         //
         return (
             <section className='model-summary' aria-label='Summary'>
@@ -1400,24 +1611,24 @@ class ModelPage extends Component {
                             {line ? <span className='model-stat-detail'>{line}</span> : null}
                             {down ? <span className='model-stat-down'>{down}</span> : null}
                         </div>
-                        <CardRows rows={liveRows(model, stock ? predictsLine(model, today) : '')}>
-                            {checks ? <Checks table={checks} note={note} /> : null}
+                        <CardRows rows={liveList}>
+                            {checks ? <Checks table={checks} note={note} alone={only} /> : null}
                         </CardRows>
                     </div>
                     <div className='model-stat'>
                         <div className='model-stat-head'>
                             <span className='model-stat-label'>Attempts that went live</span>
                             <span className='model-stat-value'>{went}</span>
-                            <span className='model-stat-detail'>{ATTEMPTS_LINE}</span>
+                            <span className='model-stat-detail'>{weekly ? WEEKLY_ATTEMPTS_LINE : ATTEMPTS_LINE}</span>
                         </div>
-                        <CardRows rows={attemptRows(history, held)}>
-                            {held && Array.isArray(history) && history.length ? <p className='model-stat-note'>{ATTEMPTS_NOTE}</p> : null}
+                        <CardRows rows={attemptList}>
+                            {attemptsNote && asked ? <p className='model-stat-note'>{attemptsNote}</p> : null}
                         </CardRows>
                     </div>
                     <div className='model-stat'>
                         <div className='model-stat-head'>
-                            <InfoNote note={noteOf(score, task, on.hold)} className='model-stat-label model-noted'>{scoreName}</InfoNote>
-                            <span className='model-stat-value'>{formatScore(value, score)}</span>
+                            <InfoNote note={noteOf(score, task, on.hold, model)} className='model-stat-label model-noted'>{scoreName}</InfoNote>
+                            <span className='model-stat-value'>{loading ? <PendingBar width='5rem' /> : formatScore(value, score)}</span>
                             <span className={`model-stat-detail model-gap-${stands}`}>{against}</span>
                             <span className='model-stat-scored'>{SCORED_LINE}</span>
                         </div>
@@ -1447,19 +1658,25 @@ class ModelPage extends Component {
                                 key: 'went',
                                 label: 'Attempts that went live',
                                 short: 'Went live',
-                                note: [
-                                    'Of every nightly attempt, how many went live and replaced the version in charge.',
-                                    sentence(retrains),
-                                ].filter(Boolean).join(' '),
+                                note: weekly
+                                    ? WEEKLY_WENT_NOTE
+                                    : [
+                                        'Of every nightly attempt, how many went live and replaced the version in charge.',
+                                        sentence(retrains),
+                                    ].filter(Boolean).join(' '),
                                 value: went,
                                 tone: 'total',
                             },
                             {
                                 key: 'score',
                                 label: scoreName,
-                                short: on.hold ? `${scoreOf(score).label}, ${holdLabel(on.hold).toLowerCase()}` : scoreOf(score).label,
-                                note: [noteOf(score, task, on.hold), sentence(place)].filter(Boolean).join(' '),
-                                value: formatScore(value, score),
+                                // a box too narrow for both breaks before the hold,
+                                // never inside it: 'Loss,' over '5 minutes' (#361)
+                                short: on.hold && !only
+                                    ? `${scoreOf(score).label}, ${holdLabel(on.hold).toLowerCase().replace(' ', '\u00a0')}`
+                                    : scoreOf(score).label,
+                                note: [noteOf(score, task, on.hold, model), sentence(place)].filter(Boolean).join(' '),
+                                value: loading ? <PendingBar width='3.5rem' /> : formatScore(value, score),
                                 tone: { better: 'good', worse: 'bad' }[stands],
                             },
                         ]}
@@ -1469,23 +1686,18 @@ class ModelPage extends Component {
                             {waiting ? against : <>{`${scoreName}: `}{against || formatScore(value, score)}</>}
                         </p>
                         <p className='model-score-scored'>{SCORED_LINE}</p>
+                        {only ? scoreRows.map((row) => <PhoneLine key={row.key} name={row.name} value={row.value} />) : null}
                         {lossBy}
-                        {status === 'down' ? <p className='model-down-line'>{`${sentence(checkWords(model.down))} ${down}`}</p> : null}
-                        {checks ? <Checks table={checks} note={note} /> : null}
-                        {trained
-                            ? (
-                                <p className='model-trained-line'>
-                                    <span className='model-trained-name'>Trained on</span>
-                                    <span className='model-trained-value'>{trained}</span>
-                                </p>
-                            ) : null}
-                        {checked
-                            ? (
-                                <p className='model-trained-line model-fine-tune-line'>
-                                    <span className='model-trained-name'>{FINE_TUNE}</span>
-                                    <span className='model-trained-value'>{checked}</span>
-                                </p>
-                            ) : null}
+                        {status === 'down' ? <p className='model-down-line'>{`${sentence(checkWords(model.down, model))} ${down}`}</p> : null}
+                        {checks ? <Checks table={checks} note={note} alone={only} /> : null}
+                        {only
+                            ? liveList.concat(attemptList).map((row) => <PhoneLine key={row.key} name={row.name} value={row.value} />)
+                            : (
+                                <>
+                                    {trained ? <PhoneLine name='Trained on' value={trained} /> : null}
+                                    {checked ? <PhoneLine name={FINE_TUNE} value={checked} className='model-fine-tune-line' /> : null}
+                                </>
+                            )}
                     </div>
                 </div>
             </section>
@@ -1518,9 +1730,18 @@ class ModelPage extends Component {
     // whether a model's attempts are said to be judged on the 1-day hold: a
     // stock model with holds (#300), whose held-out days have no longer results
     // yet. An options model's are judged on its loss, which adds up every hold
-    // that is on
+    // that is on. 5-minute moves' are judged on its 5-minute hold, '5m', and a
+    // model that predicts one hold names none (#361)
     //
     held(model, task) {
+        if (oneHold(model)) {
+            return false;
+        }
+
+        if (inMinutes(model)) {
+            return MINUTE_HOLDS[0].days;
+        }
+
         return !tradesOptions(task) && Boolean(listedHolds(model).length || holdsOf(this.state.track).length);
     }
 
@@ -1538,7 +1759,9 @@ class ModelPage extends Component {
     // after the page has.
     //
     // A hold with no result yet, `empty`, is offered grayed out until one comes
-    // in, and the page stays on the first (#300) -- see scores.js's emptyHolds
+    // in, and the page stays on the first (#300) -- see scores.js's emptyHolds. A
+    // hold the model doesn't predict is none of them, as no result of it ever
+    // will (#361)
     //
     holds(model, task) {
         const { track } = this.state;
@@ -1548,7 +1771,7 @@ class ModelPage extends Component {
         if (!listed.length) {
             const columns = holdsOf(track);
 
-            holds = columns.length ? columns : holdsFor(task);
+            holds = holdsPredicted(model, columns.length ? columns : holdsFor(task));
         }
 
         const empty = emptyHolds(model, track, holds);
@@ -1560,11 +1783,12 @@ class ModelPage extends Component {
     //
     // the models the track record's menu offers, by name: the others of its
     // task, and on a score of what each one's picks would have made, the models
-    // of other tasks that name it, after them (#279)
+    // of other tasks that name it, after them (#279). Never one that doesn't have
+    // the score on the hold (#361)
     //
-    others(model, score) {
+    others(model, score, hold) {
         const { listing } = this.state;
-        const named = (models) => models.map((each) => each.name).sort();
+        const named = (models) => models.filter((each) => hasScore(each, score, hold)).map((each) => each.name).sort();
 
         return named(listing.models.filter((each) => each.task === model.task && each.name !== model.name))
             .concat(scoreOf(score).across
@@ -1588,11 +1812,13 @@ class ModelPage extends Component {
     // scored yet, or none on the hold picked (#279) -- an options model's
     // results are in a trading day after its sell day, and a stock model's on
     // it (#300), said in the card in place of its chart. The chart is on the
-    // hold where the record has its columns
+    // hold where the record has its columns, but for a model that predicts one
+    // hold, whose record is drawn on its plain columns and names none (#361)
     //
     trackRecord(model, task, score, holds) {
         const { history, track, other, other_rows } = this.state;
-        const hold = this.trackHold(holds);
+        const only = oneHold(model);
+        const hold = only ? null : this.trackHold(holds);
 
         if (!track.length) {
             return <p className='model-status model-status-empty'>No days scored yet.</p>;
@@ -1606,7 +1832,7 @@ class ModelPage extends Component {
         // the other model picked, while the menu still offers it: on another
         // score, another task's no longer is
         //
-        const others = this.others(model, score);
+        const others = this.others(model, score, holds.hold);
         const offered = others.includes(other) ? other : null;
 
         return (
@@ -1616,7 +1842,7 @@ class ModelPage extends Component {
                 score={score}
                 days={averageDays(model)}
                 hold={hold}
-                about={trackLine(task, hold)}
+                about={trackLine(task, only ? holds.hold : hold)}
                 others={others}
                 other={offered}
                 otherRows={offered ? other_rows : undefined}
@@ -1634,7 +1860,7 @@ class ModelPage extends Component {
     // that says nothing of the rates, as every other model's doesn't
     //
     ratesCards(model, task, score, holds) {
-        const { history, listing, track, twin_rows } = this.state;
+        const { beside, history, listing, track } = this.state;
         const twin = withoutRates(model, listing.models);
 
         if (!readsRates(history)) {
@@ -1649,7 +1875,7 @@ class ModelPage extends Component {
                             name={model.name}
                             twin={twin.name}
                             rows={track}
-                            twinRows={twin_rows}
+                            twinRows={beside[twin.name]}
                             history={history}
                             score={score}
                             hold={this.trackHold(holds)}
@@ -1659,6 +1885,35 @@ class ModelPage extends Component {
                     ) : null}
                 <RatesCard rates={model.rates} />
             </>
+        );
+    }
+
+    //
+    // under the track record of a model that predicts less than its task does
+    // (#361), how it did against the model it starts from, on every day both were
+    // scored -- see scores.js's besideModel. None for any other model, where the
+    // listing doesn't hold that one, and until the track record is in
+    //
+    againstStart(model, task, score) {
+        const { beside, listing, track } = this.state;
+        const start = besideModel(model, listing.models);
+
+        if (!start || !Array.isArray(track)) {
+            return null;
+        }
+
+        return (
+            <AgainstCard
+                name={model.name}
+                twin={start.name}
+                rows={track}
+                twinRows={beside[start.name]}
+                score={score}
+                days={averageDays(model)}
+                task={task}
+                about={onlyWords(model).against[score]}
+                rates={false}
+            />
         );
     }
 
@@ -1820,13 +2075,7 @@ class ModelPage extends Component {
                             </p>
                         ))}
                         <p className='model-score-scored'>{SCORED_LINE}</p>
-                        {trained
-                            ? (
-                                <p className='model-trained-line'>
-                                    <span className='model-trained-name'>Trained on</span>
-                                    <span className='model-trained-value'>{trained}</span>
-                                </p>
-                            ) : null}
+                        {trained ? <PhoneLine name='Trained on' value={trained} /> : null}
                     </div>
                 </div>
             </section>
@@ -1899,7 +2148,9 @@ class ModelPage extends Component {
         // while the listing is on its way, the page's own shape (#274): the
         // model's name, which the address holds, the score picker's name over
         // bars, as which scores it offers is its task's (#279), and bars where
-        // its figures and its line will be -- see pending.jsx
+        // its figures and its line will be -- see pending.jsx. A model that
+        // predicts less than its task does is known by its name, so its own score
+        // and its weekly attempts are named from the start (#361)
         //
         if (listing === undefined) {
             return (
@@ -1917,8 +2168,8 @@ class ModelPage extends Component {
                     <div className='model-controls'>
                         <PendingPicker />
                     </div>
-                    <PendingSummary score={DEFAULT_SCORE} />
-                    <PendingChart {...ATTEMPTS_CARD} />
+                    <PendingSummary score={chosenScore(scores, null, { name: name })} />
+                    <PendingChart {...(isWeekly({ name: name }) ? WEEKLY_ATTEMPTS_CARD : ATTEMPTS_CARD)} />
                     <PendingChart {...TRACK_CARD} />
                 </>
             );
@@ -1951,17 +2202,23 @@ class ModelPage extends Component {
         // the score picked for the task, shown as loss on Combined where it is
         // one of the top 10's, which Combined has none of, and kept for another
         // hold (#300). A stock model says what its hold is under the pickers,
-        // and shows its scores on each under the cards
+        // and shows its scores on each under the cards. A model that predicts
+        // one hold offers none and says nothing of it, and has a score of its own
+        // (#361) -- see scores.js's chosenScore
         //
-        const score = scoreOnHold(chosenScore(scores, task || { id: model.task }), holds.hold);
-        const stock = !tradesOptions(task);
+        const score = scoreOnHold(chosenScore(scores, task || { id: model.task }, model), holds.hold);
+        const only = oneHold(model);
+        const stock = !tradesOptions(task) && !only;
 
         //
         // a model the listing gives holds: its scores on each (#300), an options
         // model's too (#315), and last, for a stock model, when each one's
-        // results come in
+        // results come in -- but for 5-minute moves, whose three all come in
+        // together (#361)
         //
-        const listed = listedHolds(model).length > 0;
+        const listed = listedHolds(model).length > 0 && !only;
+        const weekly = isWeekly(model);
+        const attempts = weekly ? 'weekly attempts' : 'nightly attempts';
 
         return (
             <>
@@ -1976,21 +2233,24 @@ class ModelPage extends Component {
                 <div className='model-controls'>
                     <ScorePicker
                         score={score}
-                        onScore={(key) => onScore(model.task, key)}
-                        offered={scoresFor(task)}
+                        onScore={(key) => onScore(scoreKeeper(model), key)}
+                        offered={scoresBy(model, task)}
                         disabled={heldOut(task, holds.hold)}
                     />
-                    <HoldPicker hold={holds.hold} onHold={onHold} holds={holds.holds} disabled={holds.empty} note={holdNote(task, holds.empty.length > 0)} />
+                    {only
+                        ? null
+                        : <HoldPicker hold={holds.hold} onHold={onHold} holds={holds.holds} disabled={holds.empty} note={holdNote(task, holds.empty.length > 0)} />}
                 </div>
                 {stock ? <p className='model-hold-line'>{holdLine(task, holds.hold)}</p> : null}
                 {this.summary(model, task, score, holds.hold)}
                 {listed ? <HoldsTable model={model} task={task} score={score} hold={holds.hold} rows={track} /> : null}
-                {this.report(history, 'nightly attempts', ATTEMPTS_CARD, () => (history.length
-                    ? <AttemptsChart rows={history} score={score} held={this.held(model, task)} />
-                    : <p className='model-status model-status-empty'>No nightly attempts yet.</p>))}
+                {this.report(history, attempts, weekly ? WEEKLY_ATTEMPTS_CARD : ATTEMPTS_CARD, () => (history.length
+                    ? <AttemptsChart rows={history} score={score} held={this.held(model, task)} weekly={weekly} />
+                    : <p className='model-status model-status-empty'>{`No ${attempts} yet.`}</p>))}
                 {this.report(track, 'track record', TRACK_CARD, () => this.trackRecord(model, task, score, holds))}
                 {this.ratesCards(model, task, score, holds)}
-                {stock && listed ? <WhenCard rows={whenRows(task, model, track, newYorkToday())} /> : null}
+                {this.againstStart(model, task, score)}
+                {stock && listed && !inMinutes(model) ? <WhenCard rows={whenRows(task, model, track, newYorkToday())} /> : null}
             </>
         );
     }
