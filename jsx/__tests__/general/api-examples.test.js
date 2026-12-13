@@ -722,7 +722,7 @@ describe('model, as /model and /model/:model read it (#243)', () => {
                 const rows = track(averageDays);
                 const newest = rows[rows.length - 1];
 
-                expect(rows.map((row) => row.days)).toEqual([1, 2, 3, 4, 5]);
+                expect(rows.map((row) => row.average_counts.loss)).toEqual([1, 2, 3, 4, 5]);
                 expect(newest.average.loss).toBeCloseTo(0.0042, 6);
                 expect(newest.baseline_average.loss).toBeCloseTo(0.0044, 6);
                 expect(newest.no_change_average.loss).toBeCloseTo(0.0051, 6);
@@ -733,7 +733,7 @@ describe('model, as /model and /model/:model read it (#243)', () => {
         it('averages each longer hold over its own scored months: the 3-month hold\'s three, and none yet of the 12-month hold\'s', () => {
             const newest = track(20).pop();
 
-            expect(newest.hold_days).toEqual({ '3m': 3, '12m': 0 });
+            expect(newest.average_counts).toMatchObject({ loss_3m: 3, loss_12m: 0 });
             expect(newest.average.loss_3m).toBeCloseTo((0.0098 + 0.0105 + 0.0101) / 3, 6);
             expect(newest.no_change_average.loss_3m).toBeCloseTo((0.0141 + 0.0148 + 0.0144) / 3, 6);
             expect(newest.average.loss_12m).toBeNull();
