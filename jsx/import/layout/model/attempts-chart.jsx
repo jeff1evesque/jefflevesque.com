@@ -44,7 +44,14 @@
  *
  * A stock model with holds is still judged on its 1-day hold alone (#300), so
  * its attempts are the 1-day hold's scores, and the line under the title says the
- * hold picker does not move them.
+ * hold picker does not move them. The model of 5-minute moves is judged on its
+ * 5-minute hold (#361), and its line says that one.
+ *
+ * A model that makes one attempt a week (#361), `weekly`, as tables-gnn-prices
+ * does, has the same first two charts, and says 'week' wherever the others say
+ * 'night'. Each attempt is a full retrain, so its marks are all diamonds, and the
+ * legend names them by what came of them alone. The third chart is left out: each
+ * attempt takes about 2 seconds, and the panel says so.
  *
  * A model whose history says which nights' new versions read the rates (#350)
  * has a second card under this one, "With and without the rates" -- see
@@ -57,6 +64,10 @@
  *       version kept back can still be better than the simple guess, and the
  *       chart says so under its second title rather than leaving it to look
  *       wrong. The panel says what came of a night on loss whatever is picked.
+ *       Neither goes for a week's (#361): the rest of its loss is the
+ *       baseline's, so it beats the simple guess by as much on the size of the
+ *       move as on loss. Its chart has no such line, and its panel names the
+ *       score picked.
  */
 
 import React, { useContext, useRef, useState } from 'react';
@@ -84,6 +95,7 @@ import { FoldTitle, Legend, Mark, Numbers, axisNote, axisStyle, popupOf, tickGap
 import { usePhone } from '../../general/phone.js';
 import {
     HELD_OUT,
+    NAMED_HOLDS,
     PAGE_DASH,
     SCORING_OPACITY,
     attemptSeconds,
@@ -95,9 +107,11 @@ import {
     formatSignedTick,
     formatStarted,
     formatTick,
+    holdName,
     newestTest,
     nightName,
     readsRates,
+    roundAxis,
     scoreIn,
     scoreOf,
     standing,
@@ -118,10 +132,12 @@ const AXIS_HEIGHT = 40;
 const TOOK_AXIS_HEIGHT = 24;
 
 //
-// the card's title. It and the first chart's height are its placeholder's as
-// well, while the history is on its way (#274) -- see pending.jsx
+// the card's title, and that of a model that makes one attempt a week (#361),
+// which asks what decides. It and the first chart's height are its placeholder's
+// as well, while the history is on its way (#274) -- see pending.jsx
 //
 export const TITLE = 'Did each night’s new version beat the one in charge?';
+export const WEEKLY_TITLE = 'Did each week’s new version beat the simple guess?';
 
 //
 // what the charts are tied by: pointing at a night on one points at it on the
@@ -333,23 +349,45 @@ export function attemptKind(point) {
     return point.went_live ? 'dot' : 'ring';
 }
 
+//
+// which of a model's holds its attempts are judged on, and that the hold picker
+// does not move them: `held` true for a stock model's 1-day hold (#300), whose
+// test days have no result on the longer ones yet, or the hold itself, '5m' for
+// 5-minute moves (#361), whose holds' results all come in together
+//
+function heldAbout(held) {
+    return held === true
+        ? 'These are the 1-day hold’s scores, since the test days have no 5 or 20-day results yet, so the hold picker doesn’t move this card.'
+        : `These are the ${holdName(held)}’s scores, so the hold picker doesn’t move this card.`;
+}
+
 /**
  * what the card says under its title (#318): what each night's test is, which
- * way `score` is better, and what decides; and for a stock model with holds,
- * `held` (#300), that these are its 1-day hold's scores, which the hold picker
- * does not move.
+ * way `score` is better, and what decides; and where its attempts are judged on
+ * one of the model's holds, `held`, which one -- see heldAbout. For a model that
+ * makes one attempt a week, `weekly` (#361), what each week's test is, and never
+ * a hold, as it has only one.
  */
-export function attemptsAbout(score, held = false) {
+export function attemptsAbout(score, held = false, weekly = false) {
+    const better = `${scoreOf(score).lower ? 'Lower' : 'Higher'} is better.`;
+
+    if (weekly) {
+        return [
+            `Once a week, after its last trading day, a new version takes a test: the ${HELD_OUT} newest days whose results are in, which it never trained on.`,
+            'It takes over if it beats the simple guess.',
+            'The version in charge takes the same test, so you can compare.',
+            better,
+        ].join(' ');
+    }
+
     const test = [
         `Every night a new version takes a test: the ${HELD_OUT} newest days whose results are known, which it never trained on.`,
         'The version in charge takes the same test, so you can compare.',
-        `${scoreOf(score).lower ? 'Lower' : 'Higher'} is better.`,
+        better,
         'The new version takes over if it beats the simple guess.',
     ].join(' ');
 
-    return held
-        ? `${test} These are the 1-day hold’s scores, since the test days have no 5 or 20-day results yet, so the hold picker doesn’t move this card.`
-        : test;
+    return held ? `${test} ${heldAbout(held)}` : test;
 }
 
 /**
@@ -477,7 +515,7 @@ function kindName(point) {
  *
  * The same nights under the chart of their scores with and without the rates
  * (#350) are a group of their own, `label` naming it, so a screen reader can
- * tell the two apart.
+ * tell the two apart. A model that makes one attempt a week has 'Weeks' (#361).
  */
 export function NightAxis({ points, picked, onPick, label = 'Nights' }) {
     const buttons = useRef([]);
@@ -894,7 +932,7 @@ RatesTestCard.propTypes = {
     onPick: PropTypes.func.isRequired,
 };
 
-function AttemptsChart({ rows, score, held = false }) {
+function AttemptsChart({ rows, score, held = false, weekly = false }) {
     const { theme } = useContext(ThemeModeContext);
     const colors = chartColors(theme);
     const { lower, label } = scoreOf(score);
@@ -906,7 +944,14 @@ function AttemptsChart({ rows, score, held = false }) {
     const again = points.some((point) => point.again !== null);
     const unit = durationUnit(points);
     const inUnit = (seconds) => (seconds === null ? null : seconds / unit.seconds);
-    const newest = newestTest(rows);
+
+    //
+    // what the card calls an attempt: a night, or for a model that makes one a
+    // week, a week (#361), whose newest test is named by its morning alone
+    //
+    const word = weekly ? 'week' : 'night';
+    const heading = weekly ? WEEKLY_TITLE : TITLE;
+    const newest = weekly ? nightName(points[points.length - 1].tested) : newestTest(rows);
 
     points.forEach((point) => {
         nights[point.day] = point;
@@ -1098,13 +1143,15 @@ function AttemptsChart({ rows, score, held = false }) {
     //
     // the legend's marks: each one the chart draws, in the better color, filled
     // or hollow, and a diamond for a weekly retrain either way (#300), then the
-    // version in charge and the simple guess, each named in words (#318)
+    // version in charge and the simple guess, each named in words (#318). Where
+    // every attempt is a weekly one (#361), the filled and the hollow are the
+    // diamonds themselves, and no third mark says what a diamond is
     //
     const drawn = (...kinds) => points.some((each) => each.attempt !== null && kinds.includes(attemptKind(each)));
     const legendItems = [
-        ...(drawn('dot', 'diamond') ? [{ key: 'went', kind: 'dot', color: colors.better, label: 'New version, took over' }] : []),
-        ...(drawn('ring', 'hollow') ? [{ key: 'kept', kind: 'ring', color: colors.better, label: 'New version, kept back' }] : []),
-        ...(drawn('diamond', 'hollow') ? [{ key: 'weekly', kind: 'diamond', color: colors.better, label: 'Weekly full retrain' }] : []),
+        ...(drawn('dot', 'diamond') ? [{ key: 'went', kind: weekly ? 'diamond' : 'dot', color: colors.better, label: 'New version, took over' }] : []),
+        ...(drawn('ring', 'hollow') ? [{ key: 'kept', kind: weekly ? 'hollow' : 'ring', color: colors.better, label: 'New version, kept back' }] : []),
+        ...(!weekly && drawn('diamond', 'hollow') ? [{ key: 'weekly', kind: 'diamond', color: colors.better, label: 'Weekly full retrain' }] : []),
         ...(points.some((each) => each.live !== null)
             ? [{ key: 'live', kind: 'line', color: colors.live, label: 'Version in charge' }]
             : []),
@@ -1129,7 +1176,7 @@ function AttemptsChart({ rows, score, held = false }) {
         return withRates(
             <section className='model-card model-attempts' aria-labelledby='model-attempts-title'>
                 <div className='model-card-head'>
-                    <FoldTitle as='h5' id='model-attempts-title' title={TITLE} folded onFold={() => toggle('attempts')} />
+                    <FoldTitle as='h5' id='model-attempts-title' title={heading} folded onFold={() => toggle('attempts')} />
                 </div>
             </section>
         );
@@ -1139,10 +1186,10 @@ function AttemptsChart({ rows, score, held = false }) {
         <section className='model-card model-attempts' aria-labelledby='model-attempts-title'>
             <div className='model-card-head'>
                 <div className='model-attempts-top'>
-                    <FoldTitle as='h5' id='model-attempts-title' title={TITLE} folded={false} onFold={() => toggle('attempts')} />
+                    <FoldTitle as='h5' id='model-attempts-title' title={heading} folded={false} onFold={() => toggle('attempts')} />
                     {newest ? <p className='model-attempts-newest'>{`Newest test: ${newest}`}</p> : null}
                 </div>
-                <p className='model-card-sub'>{attemptsAbout(score, held)}</p>
+                <p className='model-card-sub'>{attemptsAbout(score, held, weekly)}</p>
                 <Legend items={legendItems} />
             </div>
             <p className='model-axis-label'>{axisLabel(score)}</p>
@@ -1151,7 +1198,7 @@ function AttemptsChart({ rows, score, held = false }) {
                     <div
                         className='model-chart'
                         role='img'
-                        aria-label={`${label} of each night’s new version, the version in charge and the simple guess, on ${rows.length} ${rows.length === 1 ? 'night' : 'nights'}. ${went} took over. The numbers are in the table below.`}
+                        aria-label={`${label} of each ${word}’s new version, the version in charge and the simple guess, on ${rows.length} ${rows.length === 1 ? word : `${word}s`}. ${went} took over. The numbers are in the table below.`}
                     >
                         <ResponsiveContainer width='100%' height={HEIGHT + AXIS_HEIGHT}>
                             <ComposedChart data={points} syncId={SYNC} margin={{ top: 12, right: 12, bottom: 4, left: 0 }} {...eventsOf('attempts')}>
@@ -1159,7 +1206,7 @@ function AttemptsChart({ rows, score, held = false }) {
                                 <XAxis dataKey='day' {...nameAxis(false)} />
                                 <YAxis
                                     {...valueAxis(popup.phone, colors)}
-                                    domain={['auto', 'auto']}
+                                    {...roundAxis(points, ['attempt', 'live', 'baseline'], score)}
                                     reversed={lower}
                                     tickFormatter={(value) => formatTick(value, score)}
                                 />
@@ -1190,10 +1237,10 @@ function AttemptsChart({ rows, score, held = false }) {
                         </ResponsiveContainer>
                     </div>
                 </ClickAwayListener>
-                <NightAxis points={points} picked={picked.day} onPick={pick} />
+                <NightAxis points={points} picked={picked.day} onPick={pick} label={weekly ? 'Weeks' : 'Nights'} />
             </div>
             <h6 className='model-card-minor'>How far each new version beat or missed the simple guess</h6>
-            {score === 'loss'
+            {score === 'loss' || weekly
                 ? null
                 : (
                     <p className='model-card-sub'>
@@ -1233,7 +1280,7 @@ function AttemptsChart({ rows, score, held = false }) {
                     </ResponsiveContainer>
                 </div>
             </ClickAwayListener>
-            {timed.length
+            {timed.length && !weekly
                 ? (
                     <>
                         <h6 className='model-card-minor'>How long each attempt took</h6>
@@ -1309,14 +1356,14 @@ function AttemptsChart({ rows, score, held = false }) {
                 ) : null}
             <p className='model-attempts-hint'>
                 {popup.phone
-                    ? 'Tap a night in any of the charts to see which days it used and how long it took.'
-                    : 'Point at a night in any of the charts, or tab to it, to see which days it used and how long it took.'}
+                    ? `Tap a ${word} in any of the charts to see which days it used and how long it took.`
+                    : `Point at a ${word} in any of the charts, or tab to it, to see which days it used and how long it took.`}
             </p>
-            <NightPanel point={picked} score={score} marks={marksOf(picked)} />
+            <NightPanel point={picked} score={score} marks={marksOf(picked)} weekly={weekly} />
             <Numbers
-                label={`${label}, each night’s test`}
+                label={`${label}, each ${word}’s test`}
                 columns={[
-                    { key: 'night', label: 'Night', text: true },
+                    { key: 'night', label: weekly ? 'Week' : 'Night', text: true },
                     { key: 'kind', label: 'Kind', text: true },
                     { key: 'attempt', label: 'New version' },
                     { key: 'live', label: 'Version in charge' },
@@ -1383,10 +1430,16 @@ AttemptsChart.propTypes = {
     })).isRequired,
     score: PropTypes.string.isRequired,
     //
-    // whether the model is a stock model with holds, whose attempts are its
-    // 1-day hold's (#300)
+    // which of the model's holds its attempts are judged on: true for a stock
+    // model's 1-day hold (#300), or the hold itself, '5m' for 5-minute moves
+    // (#361), and false where the card says none
     //
-    held: PropTypes.bool,
+    held: PropTypes.oneOfType([PropTypes.bool, PropTypes.oneOf(NAMED_HOLDS)]),
+    //
+    // whether the model makes one attempt a week, where the others make one a
+    // night (#361) -- see scores.js's isWeekly
+    //
+    weekly: PropTypes.bool,
 };
 
 export default AttemptsChart;
