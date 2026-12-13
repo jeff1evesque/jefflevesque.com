@@ -75,6 +75,16 @@ function trackRow(day, loss, base = 1.7) {
     return [day, loss, 0.55, 0.52, 0.53, base, 0.5, 0.5, 0.5];
 }
 
+//
+// how many days a row's average of loss takes in on each hold its record has
+// (#363), by the hold's key: { '1d': 20, '5d': 3 }
+//
+function heldCounts(row) {
+    return Object.fromEntries(Object.entries(row.average_counts)
+        .filter(([name]) => name.startsWith('loss_'))
+        .map(([name, count]) => [name.slice('loss_'.length), count]));
+}
+
 function listingOf(models, tasks = [{ id: 'direction', name: 'Next-day direction', description: 'Up or down' }]) {
     return { tasks: tasks, models: models };
 }
@@ -924,8 +934,8 @@ describe('the track record', () => {
             report: csv(TRACK_HEADER, [trackRow('2026-10-12', 1.6, 1.7), trackRow('2026-10-13', 1.8, 1.6)]),
         }).rows;
 
-        expect(rows[0]).toMatchObject({ day: '2026-10-12', days: 1, average: { loss: 1.6 }, baseline_average: { loss: 1.7 } });
-        expect(rows[1].days).toBe(2);
+        expect(rows[0]).toMatchObject({ day: '2026-10-12', average: { loss: 1.6 }, average_counts: { loss: 1 }, baseline_average: { loss: 1.7 }, baseline_average_counts: { loss: 1 } });
+        expect(rows[1].average_counts.loss).toBe(2);
         expect(rows[1].average.loss).toBeCloseTo(1.7);
         expect(rows[1].baseline_average.loss).toBeCloseTo(1.65);
         expect(rows[1].score).toEqual({ loss: 1.8, auc_up: 0.55, auc_beats: 0.52, acc_up: 0.53, ...NO_PARTS });
@@ -942,7 +952,7 @@ describe('the track record', () => {
         //
         // rows 6 to 25 hold losses 6 to 25, whose mean is 15.5
         //
-        expect(rows[24].days).toBe(20);
+        expect(rows[24].average_counts.loss).toBe(20);
         expect(rows[24].average.loss).toBeCloseTo(15.5);
         expect(rows[19].average.loss).toBeCloseTo(10.5);
     });
@@ -961,7 +971,7 @@ describe('the track record', () => {
         }).rows;
 
         expect(rows).toHaveLength(20);
-        expect(rows[19].days).toBe(20);
+        expect(rows[19].average_counts.loss).toBe(20);
         expect(rows[19].average.loss).toBeCloseTo(2);
     });
 
@@ -974,7 +984,7 @@ describe('the track record', () => {
         expect(rows[1].score.loss).toBeNull();
         expect(rows[1].average.loss).toBeCloseTo(1.6);
         expect(rows[2].average.loss).toBeCloseTo(1.7);
-        expect(rows[2].days).toBe(3);
+        expect(rows[2].average_counts.loss).toBe(2);
     });
 
     it('averages to nothing where no day so far has the score', () => {
@@ -1005,16 +1015,16 @@ describe('the track record', () => {
             // the last three hold losses 23 to 25, and the three ending at the
             // eleventh 9 to 11
             //
-            expect(rows[24].days).toBe(3);
+            expect(rows[24].average_counts.loss).toBe(3);
             expect(rows[24].average.loss).toBeCloseTo(24);
             expect(rows[10].average.loss).toBeCloseTo(10);
-            expect(rows[1].days).toBe(2);
+            expect(rows[1].average_counts.loss).toBe(2);
         });
 
         it('averages over every row so far while there are fewer than it says', () => {
             const rows = averagedOver(30);
 
-            expect(rows[24].days).toBe(25);
+            expect(rows[24].average_counts.loss).toBe(25);
             expect(rows[24].average.loss).toBeCloseTo(13);
         });
 
@@ -1027,7 +1037,7 @@ describe('the track record', () => {
         ])('averages over 20, %s', (name, days) => {
             const rows = averagedOver(days);
 
-            expect(rows[24].days).toBe(20);
+            expect(rows[24].average_counts.loss).toBe(20);
             expect(rows[24].average.loss).toBeCloseTo(15.5);
         });
     });
@@ -1114,7 +1124,7 @@ describe('loss\'s three parts, beside the four scores (#265)', () => {
         PARTS.forEach((part, which) => {
             expect(last.average[part]).toBeCloseTo(mean([...Array(20).keys()].map((at) => parts(at + 5)[which])), 10);
         });
-        expect(last.days).toBe(20);
+        expect(last.average_counts.loss).toBe(20);
         expect(sum(PARTS.map((part) => last.average[part]))).toBeCloseTo(last.average.loss, 10);
         expect(sum(PARTS.map((part) => last.baseline_average[part]))).toBeCloseTo(last.baseline_average.loss, 10);
     });
@@ -1260,7 +1270,7 @@ describe('an options model, and every model\'s top 10, from format 3 on (#279)',
         //
         expect(rows[2].average.loss).toBeCloseTo(0.8);
         expect(rows[2].average.loss_5d).toBeCloseTo(0.85);
-        expect(rows[2].hold_days).toEqual({ '1d': 2, '5d': 2, '20d': 0 });
+        expect(heldCounts(rows[2])).toEqual({ '1d': 2, '5d': 2, '20d': 0 });
     });
 
     //
@@ -1568,21 +1578,70 @@ describe('a stock model\'s holds and Combined, from format 5 on (#300)', () => {
         const rows = recordOf(25, (at) => at < 20, (at) => at < 5);
         const last = rows[24];
 
-        expect(last.days).toBe(20);
+        expect(last.average_counts.loss).toBe(20);
         expect(last.average.loss).toBeCloseTo(mean(from(6, 25)));
         expect(last.average.loss_1d).toBeCloseTo(mean(from(6, 25)));
         expect(last.average.loss_5d).toBeCloseTo(mean(from(101, 120)));
         expect(last.average.loss_20d).toBeCloseTo(mean(from(201, 205)));
-        expect(last.hold_days).toEqual({ '1d': 20, '5d': 20, '20d': 5, combined: 5 });
+        expect(heldCounts(last)).toEqual({ '1d': 20, '5d': 20, '20d': 5, combined: 5 });
+    });
+
+    it('counts the days each average takes in, not the days it looks back over, on a hold that started late (#363)', () => {
+        //
+        // the 5-day hold's first result is the 16th day's, as tables-gnn's was on
+        // 2026-11-02: that day's average is of it alone, where the 1-day hold's is
+        // of all 16
+        //
+        const rows = recordOf(40, (at) => at >= 15, () => false);
+        const countsOn = (at, name) => [rows[at].average_counts[name], rows[at].baseline_average_counts[name]];
+
+        expect(countsOn(14, 'loss_5d')).toEqual([0, 0]);
+        expect(countsOn(15, 'loss_5d')).toEqual([1, 1]);
+        expect(countsOn(15, 'loss_1d')).toEqual([16, 16]);
+        expect(rows[15].average.loss_5d).toBe(rows[15].score.loss_5d);
+        expect(countsOn(17, 'loss_5d')).toEqual([3, 3]);
+        expect(countsOn(33, 'loss_5d')).toEqual([19, 19]);
+        expect(countsOn(34, 'loss_5d')).toEqual([20, 20]);
+        expect(countsOn(39, 'auc_up_5d')).toEqual([20, 20]);
+        expect(countsOn(39, 'loss_20d')).toEqual([0, 0]);
+    });
+
+    it('counts the days a score added later has, on a hold every day has a result on (#363)', () => {
+        //
+        // the top 10's in from the 7th day, as tables-gnn's were on 2026-10-20
+        //
+        const days = weekdays(10).map((day, index) => {
+            const row = heldDay(day, { _1d: 1.6, _5d: null, _20d: null });
+
+            return row.map((cell, column) => (index < 6 && header[column].includes('top10') ? '' : cell));
+        });
+        const rows = run({ kind: 'track-record', report: csv(header, days) }).rows;
+
+        expect(rows.map((row) => row.average_counts.loss_1d)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        ['top10_gain', 'top10_gain_1d', 'top10_wins_1d'].forEach((name) => {
+            expect(rows.map((row) => row.average_counts[name])).toEqual([0, 0, 0, 0, 0, 0, 1, 2, 3, 4]);
+            expect(rows.map((row) => row.baseline_average_counts[name])).toEqual([0, 0, 0, 0, 0, 0, 1, 2, 3, 4]);
+        });
+        expect(rows[5].average.top10_gain_1d).toBeNull();
+    });
+
+    it('counts the model\'s days and the baseline\'s apart, where one has a score the other has not (#363)', () => {
+        const rows = run({
+            kind: 'track-record',
+            report: 'day,loss,baseline_loss\n2026-10-12,1.6,\n2026-10-13,1.7,1.66\n2026-10-14,1.8,1.68',
+        }).rows;
+
+        expect(rows.map((row) => [row.average_counts.loss, row.baseline_average_counts.loss])).toEqual([[1, 0], [2, 1], [3, 2]]);
+        expect(rows[0].baseline_average.loss).toBeNull();
     });
 
     it('averages each hold over every day with a result so far, while it has fewer, as of each day', () => {
         const rows = recordOf(10, (at) => at < 6, (at) => at < 2);
 
         expect(rows[3].average.loss_5d).toBeCloseTo(mean(from(101, 104)));
-        expect(rows[3].hold_days).toEqual({ '1d': 4, '5d': 4, '20d': 2, combined: 2 });
+        expect(heldCounts(rows[3])).toEqual({ '1d': 4, '5d': 4, '20d': 2, combined: 2 });
         expect(rows[9].average.loss_5d).toBeCloseTo(mean(from(101, 106)));
-        expect(rows[9].hold_days['5d']).toBe(6);
+        expect(rows[9].average_counts.loss_5d).toBe(6);
     });
 
     it('averages each hold over the days the listing says, from format 4 on (#293)', () => {
@@ -1590,7 +1649,7 @@ describe('a stock model\'s holds and Combined, from format 5 on (#300)', () => {
 
         expect(rows[24].average.loss).toBeCloseTo(24);
         expect(rows[24].average.loss_5d).toBeCloseTo(119);
-        expect(rows[24].hold_days).toEqual({ '1d': 3, '5d': 3, '20d': 3, combined: 3 });
+        expect(heldCounts(rows[24])).toEqual({ '1d': 3, '5d': 3, '20d': 3, combined: 3 });
     });
 
     it('averages a hold no day has a result for yet to nothing, over no days', () => {
@@ -1601,7 +1660,7 @@ describe('a stock model\'s holds and Combined, from format 5 on (#300)', () => {
         expect(last.average.top10_gain_20d).toBeNull();
         expect(last.average.loss_combined).toBeNull();
         expect(last.baseline_average.loss_combined).toBeNull();
-        expect(last.hold_days).toEqual({ '1d': 8, '5d': 3, '20d': 0, combined: 0 });
+        expect(heldCounts(last)).toEqual({ '1d': 8, '5d': 3, '20d': 0, combined: 0 });
     });
 
     it('averages a hold\'s parts and its baseline over the same days as its loss, so the parts add up to it', () => {
@@ -1629,13 +1688,13 @@ describe('a stock model\'s holds and Combined, from format 5 on (#300)', () => {
         expect(rows[1]).toMatchObject({ down_days: 1, down_in_a_row: 5, down_hold: 5 });
     });
 
-    it('reads a record before format 5 as it did: no hold, no hold_days and no down_hold', () => {
+    it('reads a record before format 5 as it did: no hold and no down_hold', () => {
         const [row] = run({
             kind: 'track-record',
             report: csv([...TRACK_HEADER, 'down_days', 'down_in_a_row'], [[...trackRow('2026-10-15', 1.8), 1, 5]]),
         }).rows;
 
-        expect(row).not.toHaveProperty('hold_days');
+        expect(heldCounts(row)).toEqual({});
         expect(row.down_hold).toBeNull();
         expect(Object.keys(row.score).sort()).toEqual([...SCORES, ...PARTS].sort());
     });
@@ -1757,10 +1816,12 @@ const HOUSING_MONTHS = csv(HOUSING_TRACK, [
 //
 // a set of scores that gives loss alone, as the listing gives a home-values
 // model's: the stock scores and loss's parts null. And a home-values model's
-// set from a report: its loss on each hold
+// set from a report: its loss on each hold, and how many months its averages take
+// in (#363)
 //
 const lossAlone = (loss) => ({ loss: loss, auc_up: null, auc_beats: null, acc_up: null, ...NO_PARTS });
 const lossOf = (one, three, twelve) => ({ ...lossAlone(one), loss_3m: three, loss_12m: twelve });
+const lossCounts = (one, three, twelve) => Object.fromEntries(Object.entries(lossOf(one, three, twelve)).map(([name, count]) => [name, count || 0]));
 
 //
 // tables-housing's history as the trainer writes it, from format 12 (#350): a
@@ -1899,20 +1960,20 @@ describe('a home-values model, by month, from format 12 on (#350)', () => {
                 down_days: null,
                 down_in_a_row: null,
                 down_hold: null,
-                days: 1,
                 average: lossOf(0.004, 0.011, null),
+                average_counts: lossCounts(1, 1, 0),
                 baseline_average: lossOf(0.0042, 0.013, null),
+                baseline_average_counts: lossCounts(1, 1, 0),
                 no_change_average: lossOf(0.0049, 0.015, null),
                 carried_average: lossOf(0.0042, 0.013, null),
-                hold_days: { '3m': 1, '12m': 0 },
             });
         });
 
         it('averages both simple guesses over the same months as the model, and each longer hold over its own scored months', () => {
             const february = run({ kind: 'track-record', average_days: 20, report: HOUSING_MONTHS }).rows[4];
 
-            expect(february).toMatchObject({ day: '2027-02-01', month: '2027-02-01', zips: 26418, zips_3m: null, days: 5 });
-            expect(february.hold_days).toEqual({ '3m': 3, '12m': 0 });
+            expect(february).toMatchObject({ day: '2027-02-01', month: '2027-02-01', zips: 26418, zips_3m: null, average_counts: { loss: 5 } });
+            expect(heldCounts(february)).toEqual({ '3m': 3, '12m': 0 });
             expect(february.average.loss).toBeCloseTo(0.0042, 10);
             expect(february.baseline_average.loss).toBeCloseTo(0.0044, 10);
             expect(february.no_change_average.loss).toBeCloseTo(0.0051, 10);
@@ -1933,7 +1994,7 @@ describe('a home-values model, by month, from format 12 on (#350)', () => {
             const rows = fifteen(averageDays);
             const last = rows[14];
 
-            expect(rows.map((row) => row.days)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 12, 12]);
+            expect(rows.map((row) => row.average_counts.loss)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 12, 12]);
             expect(rows[11].average.loss).toBeCloseTo(mean(from(1, 12)));
             expect(last.average.loss).toBeCloseTo(mean(from(4, 15)));
             expect(last.baseline_average.loss).toBeCloseTo(mean(from(14, 25)));
@@ -1954,7 +2015,7 @@ describe('a home-values model, by month, from format 12 on (#350)', () => {
             expect(last.carried_average.loss_3m).toBeCloseTo(mean(from(117, 128)));
             expect(last.average.loss_12m).toBeCloseTo(mean(from(201, 203)));
             expect(last.no_change_average.loss_12m).toBeCloseTo(mean(from(231, 233)));
-            expect(last.hold_days).toEqual({ '3m': 12, '12m': 3 });
+            expect(heldCounts(last)).toEqual({ '3m': 12, '12m': 3 });
         });
 
         it('keeps the later row of a month written twice, passes over a row with no month or one not on the calendar, and puts them oldest first', () => {
@@ -1988,7 +2049,7 @@ describe('a home-values model, by month, from format 12 on (#350)', () => {
             }).rows;
 
             expect(rows.map((row) => row.day)).toEqual(['2026-10-12', '2026-10-13', '2026-10-14']);
-            expect(rows[2]).toMatchObject({ month: '2026-10-01', days: 2, average: { loss: 2.5 } });
+            expect(rows[2]).toMatchObject({ month: '2026-10-01', average: { loss: 2.5 }, average_counts: { loss: 2 } });
         });
 
         it('never reads a column of minutes as months: the minutes model\'s 15 and 30-minute ones are its holds, and its plain ones its 5-minute hold (#361)', () => {
@@ -2002,9 +2063,9 @@ describe('a home-values model, by month, from format 12 on (#350)', () => {
 
             expect(Object.keys(last.score).sort()).toEqual([...SCORES, ...PARTS, 'auc_up_15m', 'loss_15m', 'loss_30m'].sort());
             expect(Object.keys(last.baseline).sort()).toEqual([...SCORES, ...PARTS, 'loss_15m', 'loss_30m'].sort());
-            expect(last.hold_days).toEqual({ '15m': 20, '30m': 20 });
+            expect(heldCounts(last)).toEqual({ '15m': 20, '30m': 20 });
             expect(last).not.toHaveProperty('month');
-            expect(last.days).toBe(20);
+            expect(last.average_counts.loss).toBe(20);
             expect(last.average.loss).toBeCloseTo(mean(from(3, 22)));
         });
     });
@@ -2426,7 +2487,7 @@ describe('a format 11 report, which reads as before (#350)', () => {
         const [day] = run({ kind: 'track-record', report: csv(['day', 'version', ...TRACK_HEADER.slice(1)], [['2026-12-04', '20261203_tables-gnn', ...trackRow('', 1.6).slice(1)]]) }).rows;
         const [night] = run({ kind: 'history', report: 'day,kind,went_live,reason,attempt,attempt_loss\n2026-12-03,nightly,true,ahead_of_live,20261203_tables-gnn,1.6' }).rows;
 
-        expect(Object.keys(day).sort()).toEqual(['average', 'baseline', 'baseline_average', 'day', 'days', 'down_days', 'down_hold', 'down_in_a_row', 'score', 'version']);
+        expect(Object.keys(day).sort()).toEqual(['average', 'average_counts', 'baseline', 'baseline_average', 'baseline_average_counts', 'day', 'down_days', 'down_hold', 'down_in_a_row', 'score', 'version']);
         expect(Object.keys(night).filter((key) => ['version', 'reason', 'rates', 'no_rates', 'month', 'zips', 'no_change', 'carried'].includes(key)))
             .toEqual(['version', 'reason']);
         expect(day.average).toEqual({ loss: 1.6, auc_up: 0.55, auc_beats: 0.52, acc_up: 0.53, ...NO_PARTS });
@@ -2532,8 +2593,8 @@ describe('the model of 5-minute moves, whose holds are minutes (#361)', () => {
         it('averages each hold over its latest 20 days, and says over how many each longer one is', () => {
             const last = recordOf(linesOf(25))[24];
 
-            expect(last.days).toBe(20);
-            expect(last.hold_days).toEqual({ '15m': 20, '30m': 20 });
+            expect(last.average_counts.loss).toBe(20);
+            expect(heldCounts(last)).toEqual({ '15m': 20, '30m': 20 });
             expect(last.average.loss).toBeCloseTo(mean(from(6, 25)));
             expect(last.average.loss_15m).toBeCloseTo(mean(from(106, 125)));
             expect(last.average.loss_30m).toBeCloseTo(mean(from(206, 225)));
@@ -2544,9 +2605,9 @@ describe('the model of 5-minute moves, whose holds are minutes (#361)', () => {
             const some = recordOf(linesOf(10, 4))[9];
             const none = recordOf(linesOf(3, 0))[2];
 
-            expect(some.hold_days).toEqual({ '15m': 10, '30m': 4 });
+            expect(heldCounts(some)).toEqual({ '15m': 10, '30m': 4 });
             expect(some.average.loss_30m).toBeCloseTo(mean(from(201, 204)));
-            expect(none.hold_days).toEqual({ '15m': 3, '30m': 0 });
+            expect(heldCounts(none)).toEqual({ '15m': 3, '30m': 0 });
             expect([none.score.loss_30m, none.average.loss_30m, none.baseline_average.loss_30m]).toEqual([null, null, null]);
         });
 
@@ -2597,7 +2658,7 @@ describe('tables-gnn-prices\' reports, where all it doesn\'t predict is empty (#
         const [, , last] = read([dayOf('2026-12-11', 0.26, 0.264), dayOf('2026-12-14', 0.262, 0.266), dayOf('2026-12-15', 0.258, 0.262)]);
 
         it('averages its size of the move and its loss over the days scored, beside the baseline\'s, alike on the 1-day hold', () => {
-            expect(last.days).toBe(3);
+            expect(last.average_counts.loss).toBe(3);
             expect(last.average.move_pinball).toBeCloseTo(0.26, 10);
             expect(last.baseline_average.move_pinball).toBeCloseTo(0.264, 10);
             expect(last.average.loss).toBeCloseTo(1.6462, 10);
@@ -2606,7 +2667,7 @@ describe('tables-gnn-prices\' reports, where all it doesn\'t predict is empty (#
         });
 
         it('reads the holds and the top 10 it has no score on as none, over no days', () => {
-            expect(last.hold_days).toEqual({ '1d': 3, '5d': 0, '20d': 0, combined: 0 });
+            expect(heldCounts(last)).toEqual({ '1d': 3, '5d': 0, '20d': 0, combined: 0 });
             ['loss_5d', 'move_pinball_20d', 'loss_combined', 'top10_gain', 'top10_wins_1d'].forEach((key) => {
                 expect([key, last.score[key], last.average[key], last.baseline_average[key]]).toEqual([key, null, null, null]);
             });
@@ -2886,7 +2947,7 @@ describe('the worker as the bundle builds it', () => {
         const [nights] = runBuilt(SOURCE, { kind: 'history', report: RATES_NIGHTS });
         const [picks] = runBuilt(SOURCE, { kind: 'zip-picks', report: ZIP_PICKS });
 
-        expect(track.rows[4]).toMatchObject({ day: '2027-02-01', month: '2027-02-01', zips: 26418, days: 5, hold_days: { '3m': 3, '12m': 0 } });
+        expect(track.rows[4]).toMatchObject({ day: '2027-02-01', month: '2027-02-01', zips: 26418, average_counts: { loss: 5, loss_3m: 3, loss_12m: 0 } });
         expect(track.rows[4].carried_average.loss).toBeCloseTo(0.0044, 10);
         expect(nights.rows.map((row) => [row.version, row.rates, row.no_rates.loss])).toEqual([
             ['20261201_tables-gnn-rates', false, null],
