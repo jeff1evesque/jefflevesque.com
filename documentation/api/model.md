@@ -429,6 +429,9 @@ linear-flood-alerts, a linear regression, its `type` `linear` and its `category`
 `weather`:
 
 - `scored_days` counts its scored weeks.
+- `started` is a fixed date from the trainer's settings, `2026-12-17`, not its first
+  prediction. Its first run, early Saturday, Dec 19, 2026, UTC, builds the night of Friday,
+  Dec 18: its history's first `day` and its first version's `live.since` are `2026-12-18`.
 - `score` and `baseline` are its `2w` hold's: `loss` alone, the other three `null`,
   averaged over its latest 13 scored weeks, whatever `average_days` says, or all of them
   while it has fewer. `baseline` is the better simple guess's loss each week, the lower
@@ -497,7 +500,7 @@ A weather model's summary counts weeks:
 |---|---|
 | `status` | `new` until it has 13 scored weeks, then `live` |
 | `average_days` | 13: how many of its latest scored weeks its averages take in, and how many it needs before it is no longer New |
-| `averages` | its averages over its latest 13 scored weeks, or all of them while it has fewer: `days` and `2w_days`, how many weeks they take in; `model`, the model's `loss` and `loss_2w`, and `alerts`, the flood alerts the 48 states had in an average one of those weeks; `baseline`, the baseline's `loss` and `loss_2w`, the better guess each week; and `usual` and `last_week`, each simple guess's `loss` and `loss_2w` |
+| `averages` | its averages over its latest 13 scored weeks, or all of them while it has fewer: `days` and `2w_days`, how many weeks they take in; `model`, the model's `loss` and `loss_2w`, and `alerts`, the average over those same weeks of each week's total flood alerts in the 48 states together, the track record's `alerts`: 900 for weeks of 900, 1,200 and 600, and `null` before the first scored week; `baseline`, the baseline's `loss` and `loss_2w`, the better guess each week; and `usual` and `last_week`, each simple guess's `loss` and `loss_2w` |
 | `trend` | one entry per scored week, up to 52: `day`, that week's Monday, as a track record's `week` names it; `score`, the model's `loss`; and `baseline`, the baseline's `loss`. Each is averaged over up to 13 scored weeks, ending with that week |
 
 Its one hold is `2w`, so `2w_days` is the same as `days`, and each `loss_2w` the same as
@@ -673,9 +676,9 @@ Monday night, and its first, whatever night that was. Its columns, in order:
 | `baseline_usual_loss`, `baseline_last_week_loss` | each simple guess's |
 
 Only a history's `week` is the newest finished week. A track record's `week`, and the
-predictions', is the week predicted. A run on another night works the same way: a run on
-the night of Saturday, Dec 19, 2026 has `day` `2026-12-19` and `week` `2026-12-07`, and
-predicts the week of Dec 21.
+predictions', is the week predicted. The first run works the same way: the run early
+Saturday, Dec 19, 2026, UTC, builds the night of Friday, Dec 18, so it has `day`
+`2026-12-18` and `week` `2026-12-07`, and predicts the week of Dec 21.
 
 It has no `live_loss`. Its `reason` is `ahead_of_baseline` where its loss on its held-out
 weeks beat the baseline's, and it went live, or `behind_baseline` where it didn't, and it
@@ -770,7 +773,7 @@ Monday night, Nov 23. Its columns:
 |---|---|
 | `week` | the week predicted and scored, as its Monday, `YYYY-MM-DD` |
 | `version` | the version that predicted it, as the history names it in `attempt` |
-| `alerts` | how many flood alerts the 48 states had that week |
+| `alerts` | how many flood alerts the 48 states had that week, all together: one for each event in each county or forecast zone |
 | `loss` | how far its predicted counts were from the real ones, over the 48 states |
 | `baseline_loss` | the lower of the two simple guesses' losses |
 | `baseline_usual_loss`, `baseline_last_week_loss` | each simple guess's loss |
