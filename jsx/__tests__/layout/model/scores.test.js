@@ -21,6 +21,14 @@
  * their first results come in on -- and that every other task's holds, scores
  * and sentences are as they were.
  *
+ * From #370, a weather model, which counts weeks: the period each task counts in,
+ * its one hold, the week after next, and the lines and results of it, its pill,
+ * the listing's number of weeks it averages, the order of the lists, its loss to
+ * 3 places beside a note of its own, that it is compared with no other model,
+ * the days of its weeks, NOAA's outlook beside it, in words and in a color of
+ * its own, and NOAA's risks -- and the categories of model a format 14 listing
+ * names, of which a format 13 listing names none.
+ *
  * The rule every chart and figure leans on is betterBy's: a difference is
  * positive where it is better, whichever way the score runs. Loss is lower-is-
  * better and the other three higher-is-better, so a sign written the wrong way
@@ -29,6 +37,7 @@
 
 import {
     BASELINE_DASH,
+    CATEGORIES_FORMAT,
     COMBINED,
     COMBINED_HOLD,
     COMPARE_COLORS,
@@ -49,6 +58,8 @@ import {
     MONTHS,
     MONTH_HOLDS,
     NAMED_HOLDS,
+    NOAA_NAME,
+    NOAA_NOTE,
     OPTION_LOSS_PARTS,
     OWN_SCORES,
     PAGE_DASH,
@@ -57,11 +68,18 @@ import {
     PAIR_SCORES,
     PREDICTS_ONLY,
     RATES_CREDIT,
+    RISKS,
     SCORES,
     SCORING_OPACITY,
     STATUSES,
     TRADE_SCORES,
     TREND_MONTHS,
+    TREND_WEEKS,
+    WEATHER_ALERTS,
+    WEATHER_LOSS_NOTE,
+    WEEK_GUESSES,
+    WEEK_HOLDS,
+    WEEK_LINE,
     WINDOW,
     alignDays,
     attemptSeconds,
@@ -69,6 +87,8 @@ import {
     averageOver,
     besideModel,
     betterBy,
+    categoriesOf,
+    categoryOf,
     chartColors,
     checkWords,
     checksNote,
@@ -109,6 +129,7 @@ import {
     inMinutes,
     inMonths,
     inPairs,
+    inWeeks,
     isFormula,
     modelTypeName,
     isHold,
@@ -116,6 +137,7 @@ import {
     isMonthHold,
     isOwnPart,
     isScore,
+    isWeekHold,
     isWeekly,
     listLine,
     listedHolds,
@@ -133,12 +155,15 @@ import {
     nextBusinessDay,
     nightName,
     noResultsYet,
+    noaaOf,
+    noaaWords,
     noteOf,
     onThe,
     oneHold,
     onlyWords,
     orderTasks,
     partsOf,
+    periodOf,
     predictsLine,
     predictsOnly,
     readsRates,
@@ -146,6 +171,7 @@ import {
     resultDays,
     resultLag,
     resultName,
+    riskWords,
     roundAxis,
     scoreIn,
     scoreKeeper,
@@ -176,6 +202,12 @@ import {
     twoPasses,
     newYorkToday,
     weekDay,
+    weekEnd,
+    weekMade,
+    weekScored,
+    weekSpan,
+    weeksAfter,
+    weeksSpan,
     whenRows,
     withRatesDays,
     withoutRates,
@@ -183,15 +215,19 @@ import {
 } from '../../../import/layout/model/scores.js';
 import { colors_categorical, themeColors } from '../../../import/general/colors.js';
 import {
+    MODEL_CATEGORIES,
     OPTIONS_TASK,
     OPTION_GAIN_PINBALL,
     PAIRS_TASK,
     STOCK_SCORES,
     TASKS,
+    WEATHER_TASK,
     behindOf,
     downModelOf,
     format12Of,
     format13ListingOf,
+    format13Of,
+    format14ListingOf,
     heldListingOf,
     heldModelOf,
     heldTrackOf,
@@ -211,6 +247,8 @@ import {
     ptGnnHistory,
     ptOptionsHistory,
     trackOf,
+    weatherModelOf,
+    weatherTrackOf,
 } from '../../../test-support/model-fixtures.js';
 
 describe('the scores', () => {
@@ -2663,7 +2701,7 @@ describe('the holds of 5-minute moves, of minutes (#361)', () => {
     });
 
     it('are kept by a name, as Combined and the month holds are, where the holds of days are numbers', () => {
-        expect(NAMED_HOLDS).toEqual([COMBINED, '1m', '3m', '12m', '5m', '15m', '30m']);
+        expect(NAMED_HOLDS).toEqual([COMBINED, '1m', '3m', '12m', '5m', '15m', '30m', '1w']);
     });
 
     it('are keyed by themselves, the 5-minute hold\'s scores in the plain columns and the others\' ending _15m and _30m', () => {
@@ -3406,7 +3444,7 @@ describe('every other task, as before the option pairs (#365)', () => {
         expect(holdsFor(MINUTES)).toBe(MINUTE_HOLDS);
         expect(listedHolds(heldModelOf()).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
         expect(holdsAmong(heldListingOf().models).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
-        expect(NAMED_HOLDS).toEqual([COMBINED, '1m', '3m', '12m', '5m', '15m', '30m']);
+        expect(NAMED_HOLDS).toEqual([COMBINED, '1m', '3m', '12m', '5m', '15m', '30m', '1w']);
         expect([1, 5, 20, COMBINED].map(holdLabel)).toEqual(['1 day', '5 days', '20 days', 'Combined']);
     });
 
@@ -3499,5 +3537,522 @@ describe('a format 13 listing, as the worker hands it (#365)', () => {
         expect(sharedScores([stocks, task])).toEqual([]);
         expect(sharedScores([task, options])).toEqual([]);
         expect(sharedScores([task])).toEqual(['top10_gain', 'top10_wins']);
+    });
+});
+
+//
+// Weather alerts, the task of a model that counts weeks (#370), as a format 14
+// listing gives it, its description shortened
+//
+const WEATHER = { id: 'weather-alerts', name: 'Weather alerts', description: 'Each contiguous state’s alerts in the week after next.', scores: ['loss'] };
+
+//
+// linear-flood-alerts as the worker hands it from format 14 (#370): 4 scored
+// weeks of the 13 the listing's `average_weeks` asks for, which it carries as its
+// `average_days`, set beside NOAA's outlook on 3 of them, its second version
+// live, a weekly retrain, and no holds
+//
+function weatherOf(overrides = {}) {
+    return modelOf({
+        name: 'linear-flood-alerts',
+        task: 'weather-alerts',
+        type: 'linear',
+        category: 'weather',
+        started: '2026-11-02',
+        scored_days: 4,
+        average_days: 13,
+        live: { since: '2026-11-30', kind: 'weekly', days: { training: 564, stopping: 13, first: '2016-01-04', last: '2026-10-12' }, fine_tune: null },
+        attempts: { total: 7, went_live: 2 },
+        score: { loss: 0.912 },
+        baseline: { loss: 1.016 },
+        noaa: { weeks: 3, loss: 1.036, model_loss: 0.9247 },
+        ...overrides,
+    });
+}
+
+//
+// its track record by week as the worker hands it (#370): `day` and `week` the
+// Monday each scored week starts, its loss in the plain columns
+//
+const WEEKS_SCORED = ['2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07'];
+
+function weekRowsOf() {
+    return WEEKS_SCORED.map((week, at) => ({
+        day: week,
+        week: week,
+        version: '20261102_linear-flood-alerts',
+        states: 48,
+        score: { loss: [0.981, 0.874, 0.937, 0.856][at] },
+    }));
+}
+
+describe('a weather model, which counts weeks (#370)', () => {
+    it('is known by its task\'s id, a task\'s or its model\'s, and a task naming loss alone is not one', () => {
+        expect(WEATHER_ALERTS).toBe('weather-alerts');
+        expect(inWeeks(WEATHER)).toBe(true);
+        expect(inWeeks(weatherOf())).toBe(true);
+        expect(inMonths(WEATHER)).toBe(false);
+        expect(inMonths(weatherOf())).toBe(false);
+        [HOUSING, housingOf(), TASKS[0], OPTIONS_TASK, PAIRS_TASK, modelOf(), { id: 'x', scores: ['loss'] }, null, undefined].forEach((source) => {
+            expect(inWeeks(source)).toBe(false);
+        });
+    });
+
+    it('counts in its task\'s period, from one table: weeks, months for Home values, and days for every other task', () => {
+        expect(periodOf(WEATHER)).toBe('week');
+        expect(periodOf(weatherOf())).toBe('week');
+        expect(periodOf(HOUSING)).toBe('month');
+        expect(periodOf(housingOf())).toBe('month');
+        [TASKS[0], OPTIONS_TASK, PAIRS_TASK, { id: MINUTE_MOVES }, modelOf(), { id: 'x', scores: ['loss'] }, null, undefined].forEach((source) => {
+            expect(periodOf(source)).toBe('day');
+        });
+    });
+
+    it('reads a task by its id and a model by its task, and no id that every object has', () => {
+        expect(periodOf({ id: 'x', task: 'weather-alerts' })).toBe('week');
+        expect(periodOf({ id: 'home-values', task: 'weather-alerts' })).toBe('month');
+        ['constructor', 'toString', '__proto__', 'hasOwnProperty'].forEach((id) => {
+            expect(periodOf({ id: id })).toBe('day');
+            expect(periodOf({ task: id })).toBe('day');
+        });
+        expect(periodOf({ id: 7 })).toBe('day');
+        expect(periodOf('weather-alerts')).toBe('day');
+    });
+
+    it('averages the newest weeks the listing asks for, its own `average_days`, and draws its trend line over 52', () => {
+        expect(averageDays(weatherOf())).toBe(13);
+        expect(averageDays(weatherOf({ average_days: 26 }))).toBe(26);
+        expect(averageDays(weatherOf({ average_days: undefined }))).toBe(WINDOW);
+        expect(TREND_WEEKS).toBe(52);
+    });
+
+    it('is New week by week until it has the listing\'s number of scored weeks, and Live from then', () => {
+        expect(statusOf(weatherOf())).toBe('new');
+        expect(statusLabel(weatherOf())).toBe('New · week 4 of 13');
+        expect(statusLabel(weatherOf({ scored_days: 0 }))).toBe('New');
+        expect(statusLabel(weatherOf({ scored_days: 1 }))).toBe('New · week 1 of 13');
+        expect(statusLabel(weatherOf({ scored_days: 12 }))).toBe('New · week 12 of 13');
+        expect(statusLabel(weatherOf({ scored_days: 13, average_days: 26 }))).toBe('New · week 13 of 26');
+        expect(statusOf(weatherOf({ scored_days: 13 }))).toBe('live');
+        expect(statusLabel(weatherOf({ scored_days: 13 }))).toBe('Live');
+        expect(statusLabel(weatherOf({ scored_days: 14 }))).toBe('Live');
+    });
+
+    it('has a note of its own on loss, on its task or the model, set beside NOAA\'s outlook and the two simple guesses', () => {
+        expect(noteOf('loss', WEATHER)).toBe(WEATHER_LOSS_NOTE);
+        expect(noteOf('loss', weatherOf())).toBe(WEATHER_LOSS_NOTE);
+        expect(noteOf('loss', WEATHER, '1w', weatherOf())).toBe(WEATHER_LOSS_NOTE);
+        expect(WEATHER_LOSS_NOTE).toBe('Loss is how far its predicted counts were from the real ones, over the 48 states. Lower is better. It’s set beside NOAA’s outlook, scored the same way, and two simple guesses: the usual count for that week of the year, and last week’s count carried forward.');
+        expect(noteOf('auc_up', WEATHER)).toBe(scoreOf('auc_up').note);
+        expect(noteOf('loss', HOUSING)).toBe(HOME_LOSS_NOTE);
+        expect(noteOf('loss', TASKS[0])).toBe(scoreOf('loss').note);
+    });
+
+    it('prints its loss to 3 places, and judges two losses level as they print', () => {
+        expect(formatScore(0.912, 'loss', WEATHER)).toBe('0.912');
+        expect(formatScore(0.9247, 'loss', weatherOf())).toBe('0.925');
+        expect(formatScore(1.016, 'loss', WEATHER)).toBe('1.016');
+        expect(formatGap(0.104, 'loss', WEATHER)).toBe('0.104');
+        expect(formatGap(-0.233, 'loss', weatherOf())).toBe('0.233');
+        expect(standing(betterBy(0.912, 1.016, 'loss'), 'loss', WEATHER)).toBe('better');
+        expect(standing(betterBy(1.145, 0.912, 'loss'), 'loss', WEATHER)).toBe('worse');
+        expect(standing(0.0004, 'loss', WEATHER)).toBe('level');
+        expect(standing(0.0004, 'loss', HOUSING)).toBe('better');
+    });
+
+    it('is compared with no other model, its task named as the listing names it', () => {
+        const model = weatherOf();
+        const sentence = 'No other model predicts weather alerts, so there’s nothing to compare it with.';
+
+        expect(compareBlocked(model, [], 'loss', [WEATHER])).toBe(sentence);
+        expect(compareBlocked(model, [], 'loss', [])).toBe(sentence);
+        expect(compareBlocked(model, [modelOf()], 'loss', [TASKS[0], WEATHER])).toBe(sentence);
+        expect(compareBlocked(model, [model], 'loss', [WEATHER])).toBe(sentence);
+        expect(compareBlocked(model, [], 'loss', [{ ...WEATHER, name: 'Storm warnings' }])).toBe('No other model predicts storm warnings, so there’s nothing to compare it with.');
+        expect(compareBlocked(housingOf(), [], 'loss', [])).toBe('No other model predicts home values, so there’s nothing to compare it with.');
+    });
+
+    it('names what its live version trained on by month, as a home-values model\'s', () => {
+        expect(trainedOn(weatherOf().live, true)).toBe('Jan 2016 – Oct 2026');
+        expect(liveKind(weatherOf().live.kind)).toBe('weekly retrain');
+    });
+});
+
+describe('orderTasks, with Weather alerts after Home values (#370)', () => {
+    const [stocks, , options] = optionsListingOf().tasks;
+
+    it('lists the tasks of days in the listing\'s order, then Home values, then Weather alerts', () => {
+        const listed = [WEATHER, stocks, HOUSING, options];
+        const ordered = orderTasks(listed);
+
+        expect(ordered.map((task) => task.id)).toEqual([stocks.id, options.id, 'home-values', 'weather-alerts']);
+        expect(ordered[3]).toBe(WEATHER);
+        expect(listed.map((task) => task.id)).toEqual(['weather-alerts', stocks.id, 'home-values', options.id]);
+        expect(orderTasks([WEATHER, HOUSING]).map((task) => task.id)).toEqual(['home-values', 'weather-alerts']);
+        expect(orderTasks([WEATHER, stocks]).map((task) => task.id)).toEqual([stocks.id, 'weather-alerts']);
+        expect(orderTasks([WEATHER])).toEqual([WEATHER]);
+    });
+});
+
+describe('the week after next, the weather task\'s one hold (#370)', () => {
+    it('is a hold the pages know, kept by its name, and no hold of days, months or minutes', () => {
+        expect(WEEK_HOLDS).toEqual([{ days: '1w', label: 'Week after next' }]);
+        expect(isHold('1w')).toBe(true);
+        expect(isWeekHold('1w')).toBe(true);
+        expect(NAMED_HOLDS).toContain('1w');
+        expect(isMonthHold('1w')).toBe(false);
+        expect(isMinuteHold('1w')).toBe(false);
+        expect(monthsIn('1w')).toBeNull();
+        expect(minutesIn('1w')).toBeNull();
+        [1, 5, 7, 20, 30, COMBINED, '1m', '5m', '1W', 'w', '7d', '2w', null, undefined].forEach((hold) => {
+            expect(isWeekHold(hold)).toBe(false);
+        });
+    });
+
+    it('is the one hold its task offers, or its model by its task, with no picker and so no note for one', () => {
+        expect(holdsFor(WEATHER)).toBe(WEEK_HOLDS);
+        expect(holdsFor(weatherOf())).toBe(WEEK_HOLDS);
+        expect(holdNote(WEATHER)).toBeNull();
+        expect(holdNote(WEATHER, true)).toBeNull();
+        expect(holdsFor(HOUSING)).toBe(MONTH_HOLDS);
+    });
+
+    it('is keyed by itself, its scores the plain columns, and named as its label is, never as a number of days', () => {
+        expect(holdKey('1w')).toBe('1w');
+        expect(columnOf('loss', '1w')).toBe('loss');
+        expect(columnOf('usual', '1w')).toBe('usual');
+        expect(holdLabel('1w')).toBe('Week after next');
+        expect(holdName('1w')).toBe('week after next');
+        expect(namedHold('1w', true)).toBe('');
+        expect(namedHold('1w')).toBe(', week after next');
+        expect(onThe('1w')).toBe(' on the week after next');
+        expect(resultName('1w')).toBe('weekly result');
+        expect(heldOut(WEATHER, '1w')).toEqual([]);
+        expect(scoreOnHold('loss', '1w')).toBe('loss');
+    });
+
+    it('gives a weather model its own scores on it, as the listing gives it no `holds`', () => {
+        const model = weatherOf();
+        const own = { score: model.score, baseline: model.baseline, days: 4, hold: null };
+
+        expect(model.holds).toBeUndefined();
+        expect(listedHolds(model)).toEqual([]);
+        expect(holdsAmong([model])).toEqual([]);
+        expect(emptyHolds(model, undefined, WEEK_HOLDS)).toEqual([]);
+        expect(scoresOn(model, '1w')).toEqual(own);
+        expect(scoresAt(model, '1w', undefined)).toEqual(own);
+        expect(scoresAt(model, '1w', null)).toEqual(own);
+        expect(scoresAt(model, '1w', weekRowsOf())).toEqual(own);
+        expect(hasScore(model, 'loss', '1w')).toBe(true);
+        expect(hasScore(model, 'loss')).toBe(true);
+    });
+
+    it('ranks weather models on it by their own scores, as /model\'s list does', () => {
+        const ahead = weatherOf({ name: 'b-alerts', score: { loss: 0.9 } });
+        const behind = weatherOf({ name: 'a-alerts', score: { loss: 1.1 } });
+
+        expect(sortModels([behind, ahead], 'score', 'loss', '1w', {}).map((model) => model.name)).toEqual(['b-alerts', 'a-alerts']);
+        expect(sortModels([behind, ahead], 'score', 'loss', '1w').map((model) => model.name)).toEqual(['b-alerts', 'a-alerts']);
+    });
+
+    it('is said in one line on its page and on its list, for its task or no hold', () => {
+        expect(WEEK_LINE).toBe('Week after next: predicted each Monday night for the Monday-to-Sunday week that starts 14 days later. Each result comes in the Monday after that week ends, 3 weeks after the prediction.');
+        expect(holdLine(WEATHER, '1w')).toBe(WEEK_LINE);
+        expect(listLine(WEATHER, '1w')).toBe(WEEK_LINE);
+        expect(holdLine(WEATHER, null)).toBe(WEEK_LINE);
+        expect(listLine(weatherOf(), undefined)).toBe(WEEK_LINE);
+        expect(holdLine(TASKS[0], '1w')).toBe(WEEK_LINE);
+        expect(listLine(TASKS[0], '1w')).toBe(WEEK_LINE);
+    });
+
+    it('has its results come in by week, 3 weeks after each prediction', () => {
+        expect(resultDays(WEATHER, '1w')).toBe(3);
+        expect(comesIn(WEATHER, '1w')).toBe('3 weeks after its prediction');
+        expect(comesInLine(WEATHER, '1w')).toBe('Comes in 3 weeks after the prediction');
+        expect(resultLag(WEATHER, '1w')).toBe('3 weeks after it’s made');
+        expect(noResultsYet(WEATHER, '1w')).toBe('No weekly results yet: each one comes in 3 weeks after its prediction.');
+        expect(trackLine(WEATHER, '1w')).toBe('Each Monday’s prediction, scored once its week is over, beside NOAA’s outlook and the two simple guesses.');
+        expect(trackLine(weatherOf(), null)).toBe(trackLine(WEATHER, '1w'));
+    });
+
+    it('reads its first result off a record by week, the Monday after its first week scored', () => {
+        const rows = weekRowsOf();
+
+        expect(firstResult(rows, WEATHER, '1w')).toEqual({ day: '2026-11-23', predicted: '2026-11-16' });
+        expect(firstResult(rows.map((row) => ({ ...row, score: { loss: null } })), WEATHER, '1w')).toBeNull();
+        expect(firstResult([], WEATHER, '1w')).toBeNull();
+        expect(firstResult(undefined, WEATHER, '1w')).toBeNull();
+        expect(daysWaiting(rows, 'loss', '1w')).toEqual([]);
+        expect(scoredSpan(rows, '1w', 13)).toBe('Nov 16 to Dec 7');
+    });
+
+    it('offers no hold off a record by week, so a weather model\'s page draws no Hold picker', () => {
+        expect(holdsOf(weekRowsOf())).toEqual([]);
+    });
+});
+
+describe('weeks, Monday to Sunday (#370)', () => {
+    it('steps a week\'s Monday on or back by whole weeks, across a year\'s end and a change of the clocks', () => {
+        expect(weeksAfter('2026-11-16', 2)).toBe('2026-11-30');
+        expect(weeksAfter('2026-11-16', -2)).toBe('2026-11-02');
+        expect(weeksAfter('2026-12-28', 1)).toBe('2027-01-04');
+        expect(weeksAfter('2027-01-04', -1)).toBe('2026-12-28');
+        expect(weeksAfter('2026-10-26', 1)).toBe('2026-11-02');
+        expect(weeksAfter('2026-11-16', 0)).toBe('2026-11-16');
+        expect(weeksAfter('2026-11-16', NaN)).toBe('2026-11-16');
+        expect(weeksAfter('2026-11-16', undefined)).toBe('2026-11-16');
+        expect(weeksAfter('', 1)).toBe('');
+        expect(weeksAfter(null, 1)).toBe('');
+    });
+
+    it('gives the Monday night a week\'s prediction was made, 14 days before it, and the Monday its result comes in, 7 days after', () => {
+        expect(weekMade('2026-11-16')).toBe('2026-11-02');
+        expect(weekMade('2026-12-28')).toBe('2026-12-14');
+        expect(weekMade('2027-01-04')).toBe('2026-12-21');
+        expect(weekScored('2026-11-16')).toBe('2026-11-23');
+        expect(weekScored('2026-12-21')).toBe('2026-12-28');
+        expect(weekScored('2026-12-28')).toBe('2027-01-04');
+        [null, undefined, ''].forEach((week) => {
+            expect(weekMade(week)).toBe('');
+            expect(weekScored(week)).toBe('');
+            expect(weekEnd(week)).toBe('');
+            expect(weekSpan(week)).toBe('');
+        });
+    });
+
+    it('scores each prediction 21 days after the night it was made, as many weeks as its results take', () => {
+        const night = '2026-11-02';
+        const week = weeksAfter(night, 2);
+
+        expect(week).toBe('2026-11-16');
+        expect(weekMade(week)).toBe(night);
+        expect(weekScored(week)).toBe('2026-11-23');
+        expect(weeksAfter(night, resultDays(WEATHER, '1w'))).toBe(weekScored(week));
+    });
+
+    it('ends each week on its Sunday, and names it from Monday to Sunday, across a year\'s end too', () => {
+        expect(weekEnd('2026-11-16')).toBe('2026-11-22');
+        expect(weekEnd('2026-12-28')).toBe('2027-01-03');
+        expect(weekSpan('2026-11-16')).toBe('Nov 16 – Nov 22');
+        expect(weekSpan('2026-12-07')).toBe('Dec 7 – Dec 13');
+        expect(weekSpan('2026-12-28')).toBe('Dec 28 – Jan 3');
+    });
+
+    it('names a run of weeks from the first one\'s Monday to the last one\'s Sunday', () => {
+        expect(weeksSpan('2026-11-16', '2026-12-07')).toBe('Nov 16 – Dec 13');
+        expect(weeksSpan('2026-11-16', '2026-11-16')).toBe(weekSpan('2026-11-16'));
+        expect(weeksSpan('2026-12-21', '2026-12-28')).toBe('Dec 21 – Jan 3');
+        expect(weeksSpan(null, '2026-12-07')).toBe('');
+        expect(weeksSpan('2026-11-16', undefined)).toBe('');
+        expect(weeksSpan('', '')).toBe('');
+    });
+});
+
+describe('the categories of model, from format 14 on (#370)', () => {
+    const listing = { format_version: 14, categories: [{ id: 'finance', name: 'Finance' }, { id: 'weather', name: 'Weather' }], models: [] };
+
+    it('are the listing\'s from format 14 on, in its order, and none before then, where it names none, or for no listing', () => {
+        expect(CATEGORIES_FORMAT).toBe(14);
+        expect(categoriesOf(listing)).toBe(listing.categories);
+        expect(categoriesOf({ ...listing, format_version: 15 })).toBe(listing.categories);
+        expect(categoriesOf({ ...listing, format_version: 13 })).toEqual([]);
+        expect(categoriesOf({ ...listing, format_version: undefined })).toEqual([]);
+        expect(categoriesOf({ ...listing, categories: undefined })).toEqual([]);
+        expect(categoriesOf({ ...listing, categories: 'finance' })).toEqual([]);
+        expect(categoriesOf(null)).toEqual([]);
+        expect(categoriesOf(undefined)).toEqual([]);
+    });
+
+    it('give each model its category by the id the listing gives it', () => {
+        expect(categoryOf(weatherOf(), listing)).toBe(listing.categories[1]);
+        expect(categoryOf(modelOf({ category: 'finance' }), listing)).toEqual({ id: 'finance', name: 'Finance' });
+        expect(categoryOf(weatherOf(), { ...listing, categories: [null].concat(listing.categories) })).toEqual({ id: 'weather', name: 'Weather' });
+    });
+
+    it('give none to a model with no category, one the listing doesn\'t name, before format 14, or with no model or listing', () => {
+        const { category, ...none } = weatherOf();
+
+        expect(category).toBe('weather');
+        expect(categoryOf(none, listing)).toBeNull();
+        expect(categoryOf(modelOf(), listing)).toBeNull();
+        expect(categoryOf(weatherOf({ category: 'sports' }), listing)).toBeNull();
+        expect(categoryOf(weatherOf({ category: 'constructor' }), listing)).toBeNull();
+        expect(categoryOf(weatherOf({ category: '' }), listing)).toBeNull();
+        expect(categoryOf(weatherOf({ category: 7 }), listing)).toBeNull();
+        expect(categoryOf(weatherOf(), { ...listing, format_version: 13 })).toBeNull();
+        expect(categoryOf(weatherOf(), null)).toBeNull();
+        expect(categoryOf(weatherOf(), undefined)).toBeNull();
+        expect(categoryOf(null, listing)).toBeNull();
+        expect(categoryOf(undefined, listing)).toBeNull();
+    });
+});
+
+describe('NOAA\'s outlook, beside a weather model (#370)', () => {
+    const noaa = { weeks: 3, loss: 1.036, model_loss: 0.9247 };
+
+    it('is named, noted, and set beside the two simple guesses as the pages say them', () => {
+        expect(NOAA_NAME).toBe('NOAA’s outlook');
+        expect(NOAA_NOTE).toBe('NOAA’s outlook is issued on Fridays for days 8 to 14 ahead. This model predicts the Monday-to-Sunday week after next, with data up to the Sunday before.');
+        expect(WEEK_GUESSES).toEqual([
+            { key: 'usual', name: 'usual', label: 'Usual for the time of year' },
+            { key: 'last_week', name: 'last week', label: 'Last week’s count carried forward' },
+        ]);
+    });
+
+    it('is read off the listing\'s `noaa` where it has some weeks and both losses', () => {
+        const model = weatherOf();
+
+        expect(noaaOf(model)).toBe(model.noaa);
+        expect(noaaOf(weatherOf({ noaa: { weeks: 1, loss: 1.041, model_loss: 0.981 } }))).toEqual({ weeks: 1, loss: 1.041, model_loss: 0.981 });
+    });
+
+    it('is none where the listing gives none, of no weeks, or with a loss that is no number', () => {
+        const { noaa: given, ...without } = weatherOf();
+
+        expect(given).toEqual(noaa);
+        expect(noaaOf(without)).toBeNull();
+        expect(noaaOf(modelOf())).toBeNull();
+        expect(noaaOf(null)).toBeNull();
+        expect(noaaOf(undefined)).toBeNull();
+        [
+            null,
+            undefined,
+            { ...noaa, weeks: 0 },
+            { ...noaa, weeks: -1 },
+            { ...noaa, weeks: 1.5 },
+            { ...noaa, weeks: '3' },
+            { ...noaa, weeks: undefined },
+            { ...noaa, loss: NaN },
+            { ...noaa, loss: Infinity },
+            { ...noaa, loss: null },
+            { ...noaa, model_loss: '0.92' },
+            { ...noaa, model_loss: undefined },
+        ].forEach((each) => {
+            expect(noaaOf(weatherOf({ noaa: each }))).toBeNull();
+            expect(noaaWords(each)).toBeNull();
+        });
+    });
+
+    it('says how many fewer misses the model had, as a percent of NOAA\'s loss, on the weeks both were scored on', () => {
+        expect(noaaWords(noaa)).toEqual({ stands: 'better', arrow: '▲', text: '11% fewer misses than NOAA’s outlook over 3 weeks' });
+        expect(noaaWords({ weeks: 13, loss: 1, model_loss: 1.08 })).toEqual({ stands: 'worse', arrow: '▼', text: '8% more misses than NOAA’s outlook over 13 weeks' });
+        expect(noaaWords({ weeks: 13, loss: 1, model_loss: 1.004 })).toEqual({ stands: 'level', arrow: null, text: 'as many misses as NOAA’s outlook over 13 weeks' });
+        expect(noaaWords({ weeks: 13, loss: 1, model_loss: 0.996 })).toEqual({ stands: 'level', arrow: null, text: 'as many misses as NOAA’s outlook over 13 weeks' });
+        expect(noaaWords({ weeks: 2, loss: 1, model_loss: 1 }).stands).toBe('level');
+    });
+
+    it('says over 1 week, and over any other number of weeks', () => {
+        expect(noaaWords({ weeks: 1, loss: 1.041, model_loss: 0.981 }).text).toBe('6% fewer misses than NOAA’s outlook over 1 week');
+        expect(noaaWords({ weeks: 1, loss: 1, model_loss: 1 }).text).toBe('as many misses as NOAA’s outlook over 1 week');
+        expect(noaaWords({ weeks: 1, loss: 1, model_loss: 1.2 }).text).toBe('20% more misses than NOAA’s outlook over 1 week');
+        expect(noaaWords({ weeks: 2, loss: 1, model_loss: 0.9 }).text).toBe('10% fewer misses than NOAA’s outlook over 2 weeks');
+    });
+
+    it('rounds the percent to the nearest whole one, the same either way', () => {
+        expect(noaaWords({ weeks: 3, loss: 1, model_loss: 0.926 }).text).toMatch(/^7% fewer /);
+        expect(noaaWords({ weeks: 3, loss: 1, model_loss: 0.924 }).text).toMatch(/^8% fewer /);
+        expect(noaaWords({ weeks: 3, loss: 1, model_loss: 1.074 }).text).toMatch(/^7% more /);
+        expect(noaaWords({ weeks: 3, loss: 1, model_loss: 1.076 }).text).toMatch(/^8% more /);
+        expect(noaaWords({ weeks: 3, loss: 1, model_loss: 0.994 }).text).toMatch(/^1% fewer /);
+    });
+
+    it('leaves the arrow out of its words, for the page to draw in its color, and is none for NOAA\'s loss of none', () => {
+        [noaa, { weeks: 13, loss: 1, model_loss: 1.08 }].forEach((each) => {
+            expect(noaaWords(each).text).not.toMatch(/[▲▼]/);
+        });
+        expect(noaaWords({ weeks: 3, loss: 0, model_loss: 0.2 })).toBeNull();
+        expect(noaaWords({ weeks: 3, loss: 0, model_loss: 0 })).toBeNull();
+        expect(noaaWords({ weeks: 3, loss: -1, model_loss: 0.2 })).toBeNull();
+    });
+
+    it('is drawn in a color of its own, a rust by day and a lighter one by night, apart from every other line', () => {
+        expect(chartColors('light').noaa).toBe('#a3501d');
+        expect(chartColors('dark').noaa).toBe('#d8684a');
+
+        const others = (theme) => Object.entries(chartColors(theme)).filter(([key]) => key !== 'noaa').map(([, color]) => color);
+
+        expect(others('light')).not.toContain('#a3501d');
+        expect(others('dark')).not.toContain('#d8684a');
+    });
+});
+
+describe('NOAA\'s risks, for each state (#370)', () => {
+    it('are none, slight, moderate and high, from the least to the most', () => {
+        expect(RISKS).toEqual(['none', 'slight', 'moderate', 'high']);
+    });
+
+    it('are said with a capital, and as a dash where none is given or it isn\'t one of them', () => {
+        expect(RISKS.map((risk) => riskWords(risk))).toEqual(['None', 'Slight', 'Moderate', 'High']);
+        [null, undefined, '', 'severe', 'High', 'NONE', 3].forEach((risk) => {
+            expect(riskWords(risk)).toBe('–');
+        });
+    });
+});
+
+describe('a format 14 listing, as the worker hands it (#370)', () => {
+    const listing = format14ListingOf();
+    const weather = listing.models.find((model) => inWeeks(model));
+
+    it('gives the weather model its weeks, its category, and NOAA\'s outlook beside it', () => {
+        expect(weather).toEqual(weatherModelOf());
+        expect(statusLabel(weather)).toBe('New · week 4 of 13');
+        expect(averageDays(weather)).toBe(listing.average_weeks);
+        expect(categoryOf(weather, listing)).toEqual({ id: 'weather', name: 'Weather' });
+        expect(noaaWords(noaaOf(weather))).toEqual({ stands: 'better', arrow: '▲', text: '11% fewer misses than NOAA’s outlook over 3 weeks' });
+        expect(formatScore(weather.score.loss, 'loss', weather)).toBe('0.912');
+        expect(scoresAt(weather, holdsFor(WEATHER_TASK)[0].days, undefined).score).toBe(weather.score);
+        expect(compareBlocked(weather, [], 'loss', listing.tasks)).toBe('No other model predicts weather alerts, so there’s nothing to compare it with.');
+    });
+
+    it('lists Weather alerts last, after Home values', () => {
+        expect(orderTasks(listing.tasks).map((each) => each.id)).toEqual(['next-5-minutes', 'next-day-move', 'option-pairs', 'option-picks', 'home-values', 'weather-alerts']);
+        expect(holdsFor(listing.tasks.find((task) => inWeeks(task)))).toBe(WEEK_HOLDS);
+    });
+
+    it('gives every model a category, the weather model Weather and every other Finance', () => {
+        expect(categoriesOf(listing)).toEqual(MODEL_CATEGORIES);
+        listing.models.forEach((model) => {
+            expect(categoryOf(model, listing)).toEqual(inWeeks(model) ? MODEL_CATEGORIES[1] : MODEL_CATEGORIES[0]);
+        });
+    });
+
+    it('reads the weather model\'s track record by week', () => {
+        const rows = weatherTrackOf();
+
+        expect(rows.map((row) => row.day)).toEqual(['2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07']);
+        expect(weeksSpan(rows[0].day, rows[rows.length - 1].day)).toBe('Nov 16 – Dec 13');
+        expect(firstResult(rows, WEATHER_TASK, '1w')).toEqual({ day: '2026-11-23', predicted: '2026-11-16' });
+        expect(daysWaiting(rows, 'loss', '1w')).toEqual([]);
+        expect(holdsOf(rows)).toEqual([]);
+        expect(weatherTrackOf(0)).toEqual([]);
+    });
+
+    it('names no category at format 13, so no model wears a badge there', () => {
+        const older = format13Of(listing);
+
+        expect(categoriesOf(older)).toEqual([]);
+        older.models.forEach((model) => expect(categoryOf(model, older)).toBeNull());
+        expect(older.models.some((model) => inWeeks(model))).toBe(false);
+        expect(orderTasks(older.tasks).map((each) => each.id)).toEqual(['next-5-minutes', 'next-day-move', 'option-pairs', 'option-picks', 'home-values']);
+    });
+});
+
+describe('every other task, as before weather alerts (#370)', () => {
+    it('keeps its holds, their keys and names, its pill, its notes and its lines', () => {
+        expect(holdsFor(HOUSING)).toBe(MONTH_HOLDS);
+        expect(holdsFor(TASKS[0]).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
+        expect(columnOf('loss', '1m')).toBe('loss');
+        expect(columnOf('loss', '5m')).toBe('loss');
+        expect(columnOf('loss', 5)).toBe('loss_5d');
+        expect(namedHold(1, true)).toBe('');
+        expect(namedHold(5, true)).toBe(', 5-day hold');
+        expect(holdName('3m')).toBe('3-month hold');
+        expect(resultName(5)).toBe('5-day result');
+        expect(resultDays(TASKS[0], 5)).toBe(6);
+        expect(statusLabel(housingOf())).toBe('New · month 5 of 12');
+        expect(statusLabel(modelOf({ scored_days: 5, average_days: 20 }))).toBe('New · day 5 of 20');
+        expect(averageDays(housingOf({ average_days: 13 }))).toBe(MONTHS);
+        expect(holdNote(HOUSING)).toBe('How far ahead each prediction looks: 1, 3 or 12 months.');
+        expect(trackLine(TASKS[0], null)).toBe('The actual predictions the site published each day, scored once that day’s prices are in.');
     });
 });
