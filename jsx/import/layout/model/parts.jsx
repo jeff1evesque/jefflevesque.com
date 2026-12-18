@@ -7,7 +7,8 @@
  * as instead. From #350 the hold picker offers a home-values model's 1, 3 and 12
  * months too, and its gaps print to 4 places. From #361 the hold picker offers
  * the 5, 15 and 30 minutes of 5-minute moves. From #365 it offers the 20 and 30
- * days of the option-pairs models, and a formula has no bell.
+ * days of the option-pairs models, and a formula has no bell. From #370 a model's
+ * category has a badge after its type's.
  *
  * Note: a series' color is only ever a mark's -- a line, a dot, a bar or a swatch
  *       -- and the words beside it are the page's own text. A name written in its
@@ -248,6 +249,30 @@ export function TypePill({ name }) {
 
 TypePill.propTypes = {
     name: PropTypes.string,
+};
+
+/**
+ * a model's category, in a badge after its type's (#370), in the listing's
+ * words for it -- scores.js's categoryOf -- 'Finance' or 'Weather', drawn as the
+ * type's pill is, with no dot, and in a color of the category's own, by its id
+ * -- see '.model-pill-category' in '_model.scss'. None for no category: a model
+ * with none, or one the listing doesn't name, and every model before format 14.
+ */
+export function CategoryPill({ category }) {
+    return category
+        ? <span className={`model-pill model-pill-category model-pill-${category.id}`}>{category.name}</span>
+        : null;
+}
+
+CategoryPill.propTypes = {
+    //
+    // the category as the listing's `categories` give it (#370): its id, which
+    // names its color, and its name, which the badge says
+    //
+    category: PropTypes.shape({
+        id: PropTypes.string.isRequired,
+        name: PropTypes.string.isRequired,
+    }),
 };
 
 /**

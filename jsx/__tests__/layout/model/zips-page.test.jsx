@@ -3,7 +3,7 @@
  * predictions for every ZIP code, for signed-in readers (#350): the hold picker,
  * the When card, a ZIP code looked up beside its two simple guesses, the two
  * lists, By state and the page's foot, and what the page says where there are
- * none to show.
+ * none to show. From #370, the model's category's badge in the heading.
  *
  * The model api is replaced at source.js, so each case says what the listing and
  * the predictions answer, and the session at account-api.js. The predictions are
@@ -58,6 +58,7 @@ import {
 } from '../../../import/layout/model/source.js';
 import { signedIn } from '../../../import/general/account-api.js';
 import { MODEL_TYPES, TASKS, modelOf } from '../../../test-support/model-fixtures.js';
+import { format13Of, format14ListingOf } from '../../../test-support/model-fixtures.js';
 
 const HOUSING_TASK = {
     id: 'home-values',
@@ -354,6 +355,41 @@ describe('signed out', () => {
 
         expect(document.querySelector('.model-heading .model-pill')).toHaveTextContent('New · month 5 of 12');
         expect(document.querySelector('.model-pill-type')).toBeNull();
+    });
+
+    it('has the model\'s category in a badge right after its type\'s, from format 14 (#370)', async () => {
+        answer({ listing: format14ListingOf() });
+        await open();
+
+        const parts = [...document.querySelector('.model-heading').children];
+
+        expect(parts.map((part) => part.className)).toEqual([
+            '',
+            'model-pill model-pill-new',
+            'model-pill model-pill-type',
+            'model-pill model-pill-category model-pill-finance',
+        ]);
+        expect(parts[2]).toHaveTextContent(/^GNN$/);
+        expect(parts[3]).toHaveTextContent(/^Finance$/);
+    });
+
+    it('has no category badge with a format 13 listing, and its type\'s as it was (#370)', async () => {
+        answer({ listing: format13Of(format14ListingOf()) });
+        await open();
+
+        const parts = [...document.querySelector('.model-heading').children];
+
+        expect(parts.map((part) => part.className)).toEqual(['', 'model-pill model-pill-new', 'model-pill model-pill-type']);
+        expect(document.querySelector('.model-pill-category')).toBeNull();
+    });
+
+    it('has no category badge while the listing is on its way (#370)', async () => {
+        loadListing.mockReturnValue(new Promise(() => {}));
+        signedIn.mockResolvedValue(true);
+        await open();
+
+        expect(document.querySelector('.model-heading .graph-pending-bar')).not.toBeNull();
+        expect(document.querySelector('.model-pill-category')).toBeNull();
     });
 
     it('is the view of a session the api no longer takes', async () => {

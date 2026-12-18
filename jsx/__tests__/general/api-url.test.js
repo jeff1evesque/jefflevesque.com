@@ -581,8 +581,8 @@ describe('modelUrl (#243)', () => {
             .toBe(`https://api.jefflevesque.com/v1/public/model?Model=pt-gnn-5day&Report=${report}`);
     });
 
-    it('keeps the reports the pages read on the public path, not the summary (#245), nor the picks, a signed-in reader\'s (#290)', () => {
-        expect(MODEL_REPORTS).toEqual(['history', 'track-record']);
+    it('keeps the reports the pages read on the public path, a weather model\'s summary among them (#370), but not the picks, a signed-in reader\'s (#290)', () => {
+        expect(MODEL_REPORTS).toEqual(['history', 'track-record', 'summary']);
     });
 
     it('refuses the picks on the public path, which answers them to no one (#290)', () => {
@@ -757,9 +757,10 @@ describe('what is sent is what is documented', () => {
         expect(documented).toEqual(expect.arrayContaining(MODEL_REPORTS));
 
         //
-        // the api answers a summary too, which no page asks for yet (#245)
+        // and every one it enumerates is one a page reads, a weather model's
+        // summary among them since #370
         //
-        expect(documented.filter((report) => !MODEL_REPORTS.includes(report))).toEqual(['summary']);
+        expect(documented.filter((report) => !MODEL_REPORTS.includes(report))).toEqual([]);
     });
 
     it('datalake: exactly the parameters its document declares', () => {

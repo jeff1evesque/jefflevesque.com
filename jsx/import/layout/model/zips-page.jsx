@@ -46,13 +46,14 @@ import { Link, useParams } from 'react-router-dom';
 import { ErrorBoundary } from 'react-error-boundary';
 import ErrorFallback from '../../formatter/boundary-error.jsx';
 import { signedIn } from '../../general/account-api.js';
-import { HoldPicker, StatusPill, TypePill } from './parts.jsx';
+import { CategoryPill, HoldPicker, StatusPill, TypePill } from './parts.jsx';
 import { PendingLines, PendingZips } from './pending.jsx';
 import { PendingBar } from '../graph/pending.jsx';
 import { PICKS_FAILED, PICKS_SIGNED_OUT, loadListing, loadZipPicks } from './source.js';
 import {
     HOUSING_CREDIT,
     MONTH_HOLDS,
+    categoryOf,
     holdLabel,
     inMonths,
     liveNight,
@@ -775,6 +776,7 @@ function ZipsPage({ name, hold = MONTH_HOLDS[0].days, onHold = () => {} }) {
                 <h4>{TITLE}</h4>
                 {model ? <StatusPill model={model} /> : <PendingBar width='5.5rem' />}
                 <TypePill name={modelTypeName(model, listing)} />
+                <CategoryPill category={categoryOf(model, listing)} />
             </div>
             {lede}
         </div>

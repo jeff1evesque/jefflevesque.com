@@ -350,12 +350,13 @@ export function knowledgeGraphTablesUrl(operation, values = {}, base = ENDPOINTS
 
 //
 // the reports the model pages read of each model on the public path: one row per
-// nightly training attempt, and one row per day it predicted (#243). The api
-// answers a summary too, which no page asks for yet (#245). An options model's
-// picks are on the private path, for a signed-in reader alone -- see modelPicksUrl
-// (#290) -- and so are a home-values model's predictions for every ZIP code (#350)
+// nightly training attempt, and one row per day it predicted (#243), and from
+// #370 a weather model's summary, which the api answered before any page asked
+// for it (#245). An options model's picks are on the private path, for a
+// signed-in reader alone -- see modelPicksUrl (#290) -- and so are a home-values
+// model's predictions for every ZIP code (#350)
 //
-const MODEL_REPORTS = ['history', 'track-record'];
+const MODEL_REPORTS = ['history', 'track-record', 'summary'];
 
 //
 // a stock's symbol, as the api takes one with the picks (#279): AAPL, or BRK.B

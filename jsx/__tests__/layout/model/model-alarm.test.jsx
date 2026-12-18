@@ -14,6 +14,10 @@
  * retired model's page says it is retired, and every other model's page reads with
  * a format 13 listing as with a format 12 one (#365).
  *
+ * A weather model's page says what sets it off in weeks, against the baseline,
+ * as its pages name it, and every other model's page reads with a format 14
+ * listing as with a format 13 one (#370).
+ *
  * Note: 'general/account-api.js' is mocked, as alarm.test.jsx mocks it, and each call
  *       is pending by default -- so a case that does not care sees the page as it
  *       first draws, and a case that does answers the calls it is about. The model
@@ -48,9 +52,10 @@ import {
 import { loadListing } from '../../../import/layout/model/source.js';
 import { TERMS, TERMS_VERSION } from '../../../import/general/notice-terms.jsx';
 import ModelAlarmRoute, { ModelAlarm } from '../../../import/layout/model/model-alarm.jsx';
-import { inPairs } from '../../../import/layout/model/scores.js';
+import { inPairs, inWeeks } from '../../../import/layout/model/scores.js';
 import { HOUSING_TASK, format12ListingOf, listingOf, modelOf, pricesListingOf } from '../../../test-support/model-fixtures.js';
 import { format12Of, format13ListingOf } from '../../../test-support/model-fixtures.js';
+import { format13Of, format14ListingOf } from '../../../test-support/model-fixtures.js';
 
 //
 // a call that never answers: the default, so the page stays as it first draws
@@ -655,27 +660,27 @@ describe('a formula, tables-pairs (#365)', () => {
     });
 });
 
+//
+// the page of `name` as `listing` draws it, for a reader signed out (#365, #370)
+//
+async function pageOf(listing, name) {
+    loadListing.mockResolvedValue(listing);
+    signedIn.mockResolvedValue(false);
+
+    const { unmount } = await openAlarm(name);
+    const page = document.querySelector('.model-alarm').innerHTML;
+
+    unmount();
+
+    return page;
+}
+
 describe('every other model with a format 13 listing (#365)', () => {
     //
     // format 13's models that are no option-pairs model's, each of whose alarm
     // pages reads as with format 12's listing
     //
     const OTHERS = format13ListingOf().models.filter((model) => !inPairs(model)).map((model) => model.name);
-
-    //
-    // the page of `name` as `listing` draws it, for a reader signed out
-    //
-    async function pageOf(listing, name) {
-        loadListing.mockResolvedValue(listing);
-        signedIn.mockResolvedValue(false);
-
-        const { unmount } = await openAlarm(name);
-        const page = document.querySelector('.model-alarm').innerHTML;
-
-        unmount();
-
-        return page;
-    }
 
     it('are nine, as today', () => {
         expect(OTHERS).toHaveLength(9);
@@ -695,6 +700,70 @@ describe('every other model with a format 13 listing (#365)', () => {
         await openSignedIn({ name: name });
 
         expect(modelAlarms).toHaveBeenCalledWith(name);
+    });
+});
+
+describe('a weather model, which counts weeks (#370)', () => {
+    //
+    // format 14's listing: linear-flood-alerts, of Weather alerts, beside format
+    // 13's twelve models -- see test-support/model-fixtures.js. Its baseline is,
+    // each week, the usual count or last week's, whichever was closer, and a
+    // version of it goes live only ahead of the baseline, on its held-out weeks,
+    // each named by its Monday
+    //
+    const WEATHER = 'linear-flood-alerts';
+
+    const about = () => screen.getByRole('region', { name: 'What sets it off' });
+    const firstParagraph = () => about().querySelector('p').textContent;
+
+    beforeEach(() => {
+        loadListing.mockResolvedValue(format14ListingOf());
+    });
+
+    it('says what sets the alarm off on the weeks it was tested on, against the baseline, as its pages name it', async () => {
+        await openAlarm(WEATHER);
+
+        expect(firstParagraph()).toBe('It emails you when a new version of linear-flood-alerts goes live ahead of its previous version: on the weeks it was tested on, which it was not trained on, its loss is lower than both the version it replaced and the baseline’s. Lower is better.');
+    });
+
+    it('says nothing of days, months, simple guesses, a know-nothing baseline or NOAA\'s outlook, and the rest as every model does', async () => {
+        await openAlarm(WEATHER);
+
+        expect(about()).not.toHaveTextContent(/\b(days?|months?)\b/);
+        expect(about()).not.toHaveTextContent(/guess/);
+        expect(about()).not.toHaveTextContent('know-nothing');
+        expect(about()).not.toHaveTextContent('NOAA');
+        expect(about()).not.toHaveTextContent('week after next');
+        expect(about()).toHaveTextContent('Not every new version that goes live beats both, so it goes off less often than a model goes live. A model’s first version never sets it off: it has no live version to beat.');
+    });
+
+    it('offers its terms and its switch to a reader signed in, as any model that can still go live', async () => {
+        const alarm = { id: 'live', name: `${WEATHER} goes live ahead of its previous version` };
+
+        await openSignedIn({ name: WEATHER, alarms: [alarm] });
+
+        expect(modelAlarms).toHaveBeenCalledWith(WEATHER);
+        expect(await screen.findByLabelText(alarm.name)).not.toBeChecked();
+        expect(acceptBox()).not.toBeChecked();
+    });
+});
+
+describe('every other model with a format 14 listing (#370)', () => {
+    //
+    // format 14's models that are no weather model's, each of whose alarm pages
+    // reads as with format 13's listing
+    //
+    const OTHERS = format14ListingOf().models.filter((model) => !inWeeks(model)).map((model) => model.name);
+
+    it('are format 13\'s twelve', () => {
+        expect(OTHERS).toEqual(format13ListingOf().models.map((model) => model.name));
+    });
+
+    it.each(OTHERS)('reads as it does with a format 13 listing: %s', async (name) => {
+        const before = await pageOf(format13Of(format14ListingOf()), name);
+        const after = await pageOf(format14ListingOf(), name);
+
+        expect(after).toBe(before);
     });
 });
 

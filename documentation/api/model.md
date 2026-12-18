@@ -5,10 +5,10 @@
 The models trained every night, and how each one scores. `/model` lists them, and
 `/model/<name>` draws one model's nightly attempts and its track record. It serves
 scores to anyone, and to signed-in readers alone, on a path of their own, an options
-model's nightly picks, a home-values model's predictions for each ZIP code and an
-option-pairs model's nightly pairs: see
-[Signed-in readers: the picks](#signed-in-readers-the-picks). Nothing here says how a
-model is built.
+model's nightly picks, a home-values model's predictions for each ZIP code, an
+option-pairs model's nightly pairs and a weather model's predictions for each state:
+see [Signed-in readers: the picks](#signed-in-readers-the-picks). Nothing here says how
+a model is built.
 
 Each model has a task, what it predicts. A stock model predicts the same three things
 about each of the roughly 500 stocks in the S&P 500 for the next trading day, the three
@@ -27,10 +27,14 @@ changes over the next 1, 3 and 12 months: the housing market's home value. It co
 months where the others count days. From format 13, an option-pairs model picks, each
 night, 10 pairs of S&P 500 options, each a call and a put on the same stock, bought
 together at 9:40 AM on the next trading day and sold at 3:40 PM 20 or 30 trading days
-later: they make money when the stock moves far enough, up or down. The api serves how
-those predictions score, and to a signed-in reader, each night's picks of an options
-model, the options it ranks best, a home-values model's newest predictions, and an
-option-pairs model's newest pairs.
+later: they make money when the stock moves far enough, up or down. From format 14, a
+weather model predicts, each Monday night, how many flood alerts each of the 48
+contiguous states will have in the Monday-to-Sunday week that starts the following
+Monday, counting one for each event in each county or forecast zone. It counts weeks
+where the others count days. The api serves how those predictions score, and to a
+signed-in reader, each night's picks of an options model, the options it ranks best, a
+home-values model's newest predictions, an option-pairs model's newest pairs, and a
+weather model's newest predictions for each state.
 
 Each night the trainer builds a new version of every model, then scores it and the
 live version on the same held-out days. The new version goes live only if its loss is
@@ -46,11 +50,13 @@ loss beats the better of two simple guesses. An option-pairs model's version is 
 on both its holds, each on its newest 20 nights whose results are in, and goes live when
 it beats a coin flip on both. tables-pairs-trained and tables-pairs-lstm build a new
 version once a week. tables-pairs, a formula, never gets one, so it is checked again
-only after a take-down.
+only after a take-down. A weather model's new version is made each Monday night instead,
+and goes live when its loss on its held-out weeks beats its baseline, the better of two
+simple guesses each week.
 
 A model that keeps doing worse than the baseline has its live version taken down, and
 predicts nothing until a new version beats the baseline. A home-values model is never
-taken down.
+taken down, and neither is a weather model.
 
 !!! note "Built after the pages that read it"
 
@@ -65,18 +71,18 @@ One path, four calls:
 |---|---|---|
 | The listing | none | JSON: every task, and every model with its latest scores |
 | A model's summary | `Model=<name>&Report=summary` | JSON: one model's summary |
-| A model's history | `Model=<name>&Report=history` | CSV: one row per nightly attempt, tables-gnn-prices' weekly one, a home-values model's monthly retrain, or an option-pairs model's go-live check |
-| A model's track record | `Model=<name>&Report=track-record` | CSV: one row per day it predicted, or a home-values model's month |
+| A model's history | `Model=<name>&Report=history` | CSV: one row per nightly attempt, tables-gnn-prices' weekly one, a home-values model's monthly retrain, an option-pairs model's go-live check, or a weather model's run each Monday night |
+| A model's track record | `Model=<name>&Report=track-record` | CSV: one row per day it predicted, a home-values model's month, or a weather model's scored week |
 
 | Parameter | Values | The application sends |
 |---|---|---|
 | `Model` | a model's `name`, from the listing | the model whose page is open, each model on `/model` for its trend line, and each one compared |
-| `Report` | `summary`, `history`, `track-record` | `history` for a model's page; `track-record` for its page, its trend line, a comparison, and an options model's picks page. No page asks for `summary` yet |
+| `Report` | `summary`, `history`, `track-record` | `summary` for a weather model's row on `/model` and its page; `history` for a model's page; `track-record` for its page, every other model's trend line, a comparison, and an options model's picks page |
 
 `Model` and `Report` go together: either one alone is answered with a 400. This path
 answers `Report=picks` with a 403: an options model's picks, and a home-values model's
 predictions, are for signed-in readers, on the path below, and so are an option-pairs
-model's pairs.
+model's pairs and a weather model's predictions for each state.
 
 ## The scores
 
@@ -183,6 +189,35 @@ Each pair is bought at the ask and sold at the bid. It has no 1 or 5-day hold, a
 Combined. It has `top10_gain` and `top10_wins` too, but `/model` compares an
 option-pairs model only with the others of its task.
 
+A weather model's, from format 14, is `loss` alone: how far its predicted counts were
+from the real ones, over the 48 states. Lower is better. It has no know-nothing
+baseline. It is scored against two simple guesses instead:
+
+| Simple guess | Its loss | What it says |
+|---|---|---|
+| Usual for the time of year | `baseline_usual_loss` | each state has its average count for that week of the year |
+| Last week's count, carried forward | `baseline_last_week_loss` | each state has its count in the newest finished week when the prediction was made |
+
+Its baseline is the better guess each week, the one with the lower loss, as
+`baseline_loss`. It predicts one hold, in weeks:
+
+| Hold | From the Monday night it is made, it predicts | Its result comes in |
+|---|---|---|
+| `2w` | the Monday-to-Sunday week that starts the following Monday | the Monday night after that week ends, 2 weeks after the prediction |
+
+Here `w` means weeks, and weeks are in UTC. Each Monday night, in the nightly run early
+Tuesday, it learns from the alerts through the Sunday before, and predicts the week that
+starts the following Monday. That week is scored once it is over, by the run the Monday
+night after it ends. The run on Monday night, Dec 21, 2026 reads the alerts through
+Sunday, Dec 20, and predicts Dec 28 to Jan 3. The run on Monday night, Jan 4, 2027 scores
+that week.
+
+NOAA's week-2 hazards outlook is not served yet. A later change sets it beside the model,
+turned into a count for each state and scored the same way, and adds three fields:
+`noaa_loss`, a track record's column, empty for a week NOAA issued no outlook for;
+`noaa`, in a summary's `averages`, shaped like `usual`; and `noaa_risk`, a column of the
+predictions for each state.
+
 A stock model's `loss` is not a single log loss. It is three scores added up, each
 lower-is-better:
 
@@ -266,7 +301,9 @@ From format 4 it also has `average_days`: how many of a model's latest scored da
 `score` and `baseline` average, and how many it needs before it is no longer New. A
 listing before format 4 has none, and both are 20. A home-values model averages its
 latest 12 scored months instead, whatever `average_days` says, and is New until it has
-12. It also has `updated`, when it was written, in UTC with its offset, e.g.
+12. From format 14, a weather model averages its latest 13 scored weeks instead, and is
+New until it has 13: the 13 is its summary's `average_days`, not the listing's. It also
+has `updated`, when it was written, in UTC with its offset, e.g.
 `2026-10-30T10:58:39+00:00`.
 
 From format 13 it also has `types`, the types of model there are, each an `id` and a
@@ -280,13 +317,24 @@ of the `id`s:
           {"id": "formula", "name": "Formula"}]
 ```
 
+From format 14 it also has `categories`, the categories of the models it lists, each an
+`id` and a `name`, in the order `/model`'s Category filter lists them. Each model's
+`category` is one of the `id`s:
+
+```json
+"categories": [{"id": "finance", "name": "Finance"},
+               {"id": "weather", "name": "Weather"}]
+```
+
 A **task** is what a model predicts, and `/model` draws one list per task, in the
 listing's order: `id`, the name a model gives it; `name`; `description`, one line on
 what is predicted and when it is scored; and from format 3, `scores`, the names of its
 models' scores, in the order `/model` offers them. The listing sorts tasks by `id`, so
-from format 12 Home values, `home-values`, comes first. `/model` lists it last. From
-format 13, Option pairs, `option-pairs`, comes between Stock moves, `next-day-move`, and
-Option picks, `option-picks`, and `/model` lists it there too.
+from format 12 Home values, `home-values`, comes first. `/model` lists it after the
+tasks that count days. From format 13, Option pairs, `option-pairs`, comes between Stock
+moves, `next-day-move`, and Option picks, `option-picks`, and `/model` lists it there
+too. From format 14, Weather alerts, `weather-alerts`, comes last, and `/model` lists it
+last too, after Home values.
 
 A **model** has:
 
@@ -295,6 +343,7 @@ A **model** has:
 | `name` | what `Model` takes, and the last part of its address on the site, `/model/<name>` |
 | `task` | the `id` of the task it predicts |
 | `type` | from format 13, what type of model it is: one of the `id`s in `types`, `gnn`, `rnn`, `linear` or `formula` |
+| `category` | from format 14, which category it is in: one of the `id`s in `categories`, `finance` or `weather`. A weather model's is `weather`, and every other one's `finance` |
 | `description` | one line about it |
 | `started` | the first day it predicted, as `YYYY-MM-DD` |
 | `retired` | the day it stopped being trained, or `null` while it still is |
@@ -303,7 +352,7 @@ A **model** has:
 | `attempts` | the rows of its history: `total`, and `went_live`, those that replaced the live version |
 | `score` | each score averaged over the last `average_days` rows of its track record, or all of them while it has fewer; `null` while it has none. `loss`, `auc_up`, `auc_beats` and `acc_up` are always there, `null` where its task has none of them, and from format 3 `profit_auc`, `top10_gain` and `top10_wins` where it has them, and from format 13 `top10_right`. An options model's are its 1-day hold's, and from format 5 a stock model's too. An option-pairs model's are its 20-day hold's |
 | `baseline` | the baseline's scores averaged over the same days |
-| `holds` | from format 5, the model's scores on each hold: `1d`, `5d` and `20d`, and for a stock model `combined`. Each has `days`, how many scored days it has, and `score` and `baseline`: its task's scores averaged over its own latest `average_days` scored days, or all of them while it has fewer, and `null` before its first. `combined` has no top 10 scores. The model's own `score` and `baseline` are its `1d`'s. tables-gnn-prices has a stock model's four, but predicts the 1-day hold alone, so only its `1d` ever has scores. The 5-minute model's are `5m`, `15m` and `30m` instead, and its own `score` and `baseline` its `5m`'s. From format 12, a home-values model's are `1m`, `3m` and `12m` instead, below, and from format 13 an option-pairs model's `20d` and `30d`, below too |
+| `holds` | from format 5, the model's scores on each hold: `1d`, `5d` and `20d`, and for a stock model `combined`. Each has `days`, how many scored days it has, and `score` and `baseline`: its task's scores averaged over its own latest `average_days` scored days, or all of them while it has fewer, and `null` before its first. `combined` has no top 10 scores. The model's own `score` and `baseline` are its `1d`'s. tables-gnn-prices has a stock model's four, but predicts the 1-day hold alone, so only its `1d` ever has scores. The 5-minute model's are `5m`, `15m` and `30m` instead, and its own `score` and `baseline` its `5m`'s. From format 12, a home-values model's are `1m`, `3m` and `12m` instead, below, and from format 13 an option-pairs model's `20d` and `30d`, below too. From format 14, a weather model's is `2w` alone, below |
 | `down` | `null` while its live version is live. Otherwise `since`, the night it was taken down, and the check that did it: `days`, 1 for each scored day on its own or 5 or 20 for an average over its latest scored days, and `in_a_row`, how many scored days in a row it was worse. From format 3, `hold`: for an options model, the hold the check ran on, in trading days, and from format 5 for a stock model too, and from format 13 for an option-pairs model, 20 or 30. From format 4, `reason`: `worse`, a check as above; `not_ahead`, its live version went live without beating the baseline; or `track_record`, its track record showed nothing better than the baseline. For the last two, no check did it, and `days` and `in_a_row` are `null`. From format 5, a take-down for `worse` or `track_record` names its `hold`, and one for `not_ahead` none, since an attempt is judged on the 1-day hold |
 | `behind` | one entry per check, as of the newest scored day: `days`; `in_a_row`, how many scored days in a row it has been worse, or `null` until it has enough days; and `limit`, the count that takes the live version down. From format 3, `hold`, as in `down`: an options model has every check for each hold, and from format 5 a stock model too, and from format 13 an option-pairs model, on its 20 and 30-day holds |
 | `rates` | from format 12, a rates model's: the three rates its newest predictions read, below. Left out until the model's live version reads the rates |
@@ -374,6 +423,46 @@ recurrent neural network, `rnn`. Each one's entry:
 Of the models from before format 13, tables-gnn-prices' `type` is `linear`, and every
 other one's `gnn`.
 
+From format 14, a **weather model**'s entry counts weeks: in it, as in its summary, each
+field named `days` counts weeks, and each week is its Monday, `YYYY-MM-DD`. There is one,
+linear-flood-alerts, a linear regression, its `type` `linear` and its `category`
+`weather`:
+
+- `scored_days` counts its scored weeks.
+- `started` is a fixed date from the trainer's settings, `2026-12-17`, not its first
+  prediction. Its first run, early Saturday, Dec 19, 2026, UTC, builds the night of Friday,
+  Dec 18: its history's first `day` and its first version's `live.since` are `2026-12-18`.
+- `score` and `baseline` are its `2w` hold's: `loss` alone, the other three `null`,
+  averaged over its latest 13 scored weeks, whatever `average_days` says, or all of them
+  while it has fewer. `baseline` is the better simple guess's loss each week, the lower
+  of the two.
+- `live.kind` is `first`, then `weekly`. `live.days` counts weeks, and its `first` and
+  `last` are each a week's Monday. `live.held_out.days` are the weeks the version was
+  tested on, each its Monday.
+- `holds` has its one hold, `2w`, whose `days` counts its scored weeks.
+- `down` is always `null`, and `behind` is always empty: it is never taken down.
+
+```json
+{"name": "linear-flood-alerts", "task": "weather-alerts", "type": "linear", "category": "weather",
+ "description": "Linear regression on each state’s last 4 weeks of flood alerts and the time of year",
+ "started": "2026-11-09", "retired": null, "scored_days": 4,
+ "live": {"since": "2026-11-09", "kind": "first",
+          "days": {"training": 550, "stopping": 13, "first": "2016-01-04", "last": "2026-10-12"},
+          "fine_tune": null,
+          "held_out": {"days": ["2026-10-19", "2026-10-26", "2026-11-02"], "loss": 0.947,
+                       "replaced_loss": null, "baseline_loss": 1.038, "reason": "ahead_of_baseline"}},
+ "attempts": {"total": 6, "went_live": 1},
+ "score": {"loss": 0.912, "auc_up": null, "auc_beats": null, "acc_up": null},
+ "baseline": {"loss": 1.016, "auc_up": null, "auc_beats": null, "acc_up": null},
+ "holds": {"2w": {"days": 4,
+                  "score": {"loss": 0.912, "auc_up": null, "auc_beats": null, "acc_up": null},
+                  "baseline": {"loss": 1.016, "auc_up": null, "auc_beats": null, "acc_up": null}}},
+ "down": null, "behind": []}
+```
+
+Its 4 scored weeks, Nov 16 to Dec 13, 2026, average 0.912, beside the baseline's 1.016.
+Its first version, made on Monday night, Nov 9, is still the live one.
+
 **`format_version`** is a whole number: the layout every model report follows. A listing
 without it is format 0.
 
@@ -393,6 +482,7 @@ without it is format 0.
 | 11 | a history's `reason`, and `live`'s `held_out`'s: why an attempt went live or was kept back, worked out for older rows too |
 | 12 | the home-values task, `home-values`: its model's entry and reports by month, `live`'s `kind` `monthly`, and the `reason` `same_for_every_zip`; a rates model's `rates`, and its history's `rates` and `no_rates_<score>`; and a home-values model's predictions, for signed-in readers |
 | 13 | each model's `type`, and the listing's `types`; the option-pairs task, `option-pairs`: its models' holds `20d` and `30d`, the score `top10_right`, a history's `kind` `check`, `held_out_days_30d` and `_30d` scores, and a track record's `_20d` and `_30d` columns, `pairs` and `all_gain`; and an option-pairs model's pairs, for signed-in readers |
+| 14 | each model's `category`, and the listing's `categories`; the weather task, `weather-alerts`: its model's entry, with the hold `2w`, and its summary and reports by week, a history's `week`, `held_out_weeks` and `training_weeks`, a track record's `week` and `alerts`, and in both, `baseline_usual_loss` and `baseline_last_week_loss`; and a weather model's predictions for each state, for signed-in readers |
 
 It goes up with any change to the reports' keys or columns, or to what a value means,
 added columns included. A listing is published after every model's reports, so its
@@ -400,8 +490,38 @@ added columns included. A listing is published after every model's reports, so i
 
 ## Response: a summary
 
-`report` is an object: one model's summary. No page reads it yet, so its fields are
-not listed here.
+`report` is an object: one model's summary. From format 14, `/model` and a weather
+model's page read a weather model's summary, below. No page reads any other model's, so
+its fields are not listed here.
+
+A weather model's summary counts weeks:
+
+| Field | |
+|---|---|
+| `status` | `new` until it has 13 scored weeks, then `live` |
+| `average_days` | 13: how many of its latest scored weeks its averages take in, and how many it needs before it is no longer New |
+| `averages` | its averages over its latest 13 scored weeks, or all of them while it has fewer: `days` and `2w_days`, how many weeks they take in; `model`, the model's `loss` and `loss_2w`, and `alerts`, the average over those same weeks of each week's total flood alerts in the 48 states together, the track record's `alerts`: 900 for weeks of 900, 1,200 and 600, and `null` before the first scored week; `baseline`, the baseline's `loss` and `loss_2w`, the better guess each week; and `usual` and `last_week`, each simple guess's `loss` and `loss_2w` |
+| `trend` | one entry per scored week, up to 52: `day`, that week's Monday, as a track record's `week` names it; `score`, the model's `loss`; and `baseline`, the baseline's `loss`. Each is averaged over up to 13 scored weeks, ending with that week |
+
+Its one hold is `2w`, so `2w_days` is the same as `days`, and each `loss_2w` the same as
+its `loss`. linear-flood-alerts' summary, with the same 4 scored weeks as its entry in
+the listing above:
+
+```json
+{"status": "new", "average_days": 13,
+ "averages": {"days": 4, "2w_days": 4,
+              "model": {"loss": 0.912, "loss_2w": 0.912, "alerts": 280.25},
+              "baseline": {"loss": 1.016, "loss_2w": 1.016},
+              "usual": {"loss": 1.016, "loss_2w": 1.016},
+              "last_week": {"loss": 1.145, "loss_2w": 1.145}},
+ "trend": [{"day": "2026-11-16", "score": {"loss": 0.981}, "baseline": {"loss": 1.052}},
+           {"day": "2026-11-23", "score": {"loss": 0.9275}, "baseline": {"loss": 1.02}},
+           {"day": "2026-11-30", "score": {"loss": 0.9307}, "baseline": {"loss": 1.0237}},
+           {"day": "2026-12-07", "score": {"loss": 0.912}, "baseline": {"loss": 1.016}}]}
+```
+
+A later change adds `noaa` to `averages`: NOAA's outlook's, shaped like `usual`. It is
+not served yet.
 
 ## Response: a history
 
@@ -540,6 +660,36 @@ and tables-pairs-lstm. It has the columns above, and:
   ending `_30d`: `attempt_top10_right_30d` and so on;
 - `training_days` and `studied_days` are empty for tables-pairs.
 
+From format 14, a weather model's history has a row per run, oldest first: one each
+Monday night, and its first, whatever night that was. Its columns, in order:
+
+| Columns | |
+|---|---|
+| `day` | the night it ran, named by that night's day, as `YYYY-MM-DD`: the run early Tuesday, Dec 22, 2026, UTC, has `2026-12-21`, the Monday |
+| `week` | the newest finished week it learned from, as its Monday. It predicts the week two weeks later, `week` plus 14 days: that run has `week` `2026-12-14`, and predicts the week of Dec 28 |
+| `kind`, `went_live`, `reason`, `attempt` | as above. `kind` is always `weekly` |
+| `held_out_weeks` | the weeks it was tested on, which it never trained on, each its Monday, with a space between them |
+| `training_weeks` | as `training_days`, in weeks |
+| `started`, `training_seconds`, `total_seconds` | as above |
+| `attempt_loss` | the new version's loss on its held-out weeks |
+| `baseline_loss` | the baseline's |
+| `baseline_usual_loss`, `baseline_last_week_loss` | each simple guess's |
+
+Only a history's `week` is the newest finished week. A track record's `week`, and the
+predictions', is the week predicted. The first run works the same way: the run early
+Saturday, Dec 19, 2026, UTC, builds the night of Friday, Dec 18, so it has `day`
+`2026-12-18` and `week` `2026-12-07`, and predicts the week of Dec 21.
+
+It has no `live_loss`. Its `reason` is `ahead_of_baseline` where its loss on its held-out
+weeks beat the baseline's, and it went live, or `behind_baseline` where it didn't, and it
+was kept back.
+
+```
+day,week,kind,went_live,reason,attempt,held_out_weeks,training_weeks,started,training_seconds,total_seconds,attempt_loss,baseline_loss,baseline_usual_loss,baseline_last_week_loss
+2026-11-09,2026-11-02,weekly,true,ahead_of_baseline,20261109_linear-flood-alerts,2026-10-19 2026-10-26 2026-11-02,563,2026-11-10T03:12:44+00:00,52.6,71.3,0.947,1.038,1.038,1.192
+2026-11-16,2026-11-09,weekly,false,behind_baseline,20261116_linear-flood-alerts,2026-10-26 2026-11-02 2026-11-09,564,2026-11-17T03:11:58+00:00,53.4,72.1,1.046,1.029,1.029,1.177
+```
+
 ## Response: a track record
 
 A CSV string with a header row, oldest day first. Each row is one day the model
@@ -614,6 +764,32 @@ ending `_20d` and `_30d`, and so do `pairs`, how many pairs were graded, and `al
 what they all made: `top10_right_30d`, `pairs_20d`, `all_gain_30d` and so on. A night's
 `_30d` cells fill in 10 trading days after its row is written. It has no Combined.
 
+From format 14, a weather model's track record has a row per scored week, oldest first,
+keyed by `week` where the others have `day`. A week's row is added once that week is
+over, by the run the Monday night after it ends: the week of Nov 16, 2026 by the run on
+Monday night, Nov 23. Its columns:
+
+| Columns | |
+|---|---|
+| `week` | the week predicted and scored, as its Monday, `YYYY-MM-DD` |
+| `version` | the version that predicted it, as the history names it in `attempt` |
+| `alerts` | how many flood alerts the 48 states had that week, all together: one for each event in each county or forecast zone |
+| `loss` | how far its predicted counts were from the real ones, over the 48 states |
+| `baseline_loss` | the lower of the two simple guesses' losses |
+| `baseline_usual_loss`, `baseline_last_week_loss` | each simple guess's loss |
+
+A week predicted but not over yet has no row: the pages find those weeks from the
+history, each row's `week` plus 14 days, after the newest scored week. It has no
+`down_days` or `down_in_a_row`. A later change adds `noaa_loss`, NOAA's outlook's loss,
+scored the same way, and empty for a week NOAA issued no outlook for. It is not served
+yet.
+
+```
+week,version,alerts,loss,baseline_loss,baseline_usual_loss,baseline_last_week_loss
+2026-11-16,20261109_linear-flood-alerts,312,0.981,1.052,1.052,1.204
+2026-11-23,20261109_linear-flood-alerts,268,0.874,0.988,0.988,1.087
+```
+
 The pages work out each day's average themselves, over the model's own last
 `average_days` rows, so a day it was not running neither counts nor shortens the window.
 Loss's three parts are averaged over the same rows, so on a model's page they add up to
@@ -621,6 +797,8 @@ its average loss. A hold's columns are averaged over its own latest `average_day
 with its result in, as the listing's `holds` are, since a longer hold's newest days are
 always empty. A home-values model's are averaged over its latest 12 rows, whatever
 `average_days` says, and each hold's over its own latest 12 months with its result in.
+A weather model's are not worked out from its track record: the pages take its averages
+from the listing and its summary, and its trend line from its summary's `trend`.
 
 An empty cell is a score the day does not have, and is left out of an average rather
 than read as zero.
@@ -629,11 +807,13 @@ than read as zero.
 
 `GET https://api.jefflevesque.com/v1/private/model?Model=<name>&Report=picks`
 
-An options model's picks, from format 12 a home-values model's predictions, and from
-format 13 an option-pairs model's pairs, are served to signed-in readers alone, on a path
-of their own, as the [Account API](account.md) serves a reader's subscriptions.
-`/model/<name>/picks` shows the picks, `/model/<name>/zips` the predictions, and
-`/model/<name>/pairs` the pairs. Each request carries the reader's
+An options model's picks, from format 12 a home-values model's predictions, from
+format 13 an option-pairs model's pairs, and from format 14 a weather model's
+predictions for each state, are served to signed-in readers alone, on a path of their
+own, as the [Account API](account.md) serves a reader's subscriptions.
+`/model/<name>/picks` shows the picks, `/model/<name>/zips` the predictions,
+`/model/<name>/pairs` the pairs, and a weather model's own page, `/model/<name>`, its
+predictions for each state. Each request carries the reader's
 ID token, as a bearer token. A signed-in reader can copy theirs from Account Settings,
 under API access:
 
@@ -728,6 +908,38 @@ day,rank,ticker,call,put,strike,expiry,buy_on,sell_on_20d,sell_on_30d,stock_pric
 An option is for 100 shares, so one of each costs 100 times `last_ask`. The pairs are
 the same for both holds. They are the model's guesses, not trading advice.
 
+### A weather model's predictions for each state
+
+From format 14, the same request answers a weather model's newest prediction, with no
+`Ticker`, as for a home-values model: `Model=linear-flood-alerts&Report=picks`. A CSV
+string with a header row, one row per contiguous state, 48, sorted by state. Each row is
+one state:
+
+- `week`, the week it predicts, as its Monday, as in a track record;
+- `state`, the state's two letters, e.g. `AL`;
+- `usual`, the state's average count for that week of the year, e.g. `6.51`;
+- `predicted`, the model's count, e.g. `7.26`;
+- `last_week`, the state's count in the newest finished week when the prediction was
+  made, carried forward, e.g. `17.0`.
+
+It has no column for how far a state is over its usual: the page works that out from
+`predicted` and `usual`. A later change adds `noaa_risk`, NOAA's risk for the state over
+those days, from its newest week-2 hazards outlook for them: `none`, `slight`,
+`moderate` or `high`, and empty where there is no outlook to read for that state. It is
+not served yet.
+
+Days are `YYYY-MM-DD`. The prediction made on Monday night, Dec 14, 2026 is for Dec 21
+to Dec 27, and its `last_week` is Dec 7 to Dec 13's count:
+
+```
+week,state,usual,predicted,last_week
+2026-12-21,AL,6.51,7.26,17.0
+2026-12-21,AR,4.87,5.12,9.0
+2026-12-21,AZ,1.36,0.94,0.0
+```
+
+They are the model's guesses, not a forecast to act on.
+
 ### Answers
 
 The private path answers the picks, the predictions and the pairs alike:
@@ -737,7 +949,7 @@ The private path answers the picks, the predictions and the pairs alike:
 | 200 | the picks, the predictions or the pairs, as above, with `Cache-Control: private, no-store`: no cache keeps them |
 | 400 | `Report` other than `picks`, a `Ticker` that is not a stock's symbol, or any other parameter |
 | 401 | no valid ID token: none, a malformed one, or one past its hour. Most are refused before they reach the API, with `{"message": "Unauthorized", ...}` |
-| 404 | a model with no picks, as no stock model has, or a stock it has none for; an option-pairs model before its first pairs; or a home-values model before its first prediction |
+| 404 | a model with no picks, as no stock model has, or a stock it has none for; a weather model before its first prediction; an option-pairs model before its first pairs; or a home-values model before its first prediction |
 
 ## Errors
 
@@ -756,13 +968,13 @@ for a model the listing names. A 404 means only that no model has that name.
 
 - Built by `modelUrl`, in
   [`jsx/import/general/api-url.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/general/api-url.js),
-  which refuses `Model` without `history` or `track-record`, the reports the pages
-  read, rather than sending it. The picks are built by `modelPicksUrl`, beside it,
+  which refuses `Model` without `summary`, `history` or `track-record`, the reports the
+  pages read, rather than sending it. The picks are built by `modelPicksUrl`, beside it,
   which refuses a `Ticker` that is not a stock's symbol. A home-values model's
-  predictions, and an option-pairs model's pairs, are the same request, with no
-  `Ticker`.
-- Fetched by `loadListing`, `loadReport`, `loadOptionPicks`, `loadZipPicks` and
-  `loadPairPicks`, in
+  predictions, an option-pairs model's pairs and a weather model's predictions for each
+  state are the same request, with no `Ticker`.
+- Fetched by `loadListing`, `loadSummary`, `loadReport`, `loadOptionPicks`,
+  `loadZipPicks`, `loadPairPicks` and `loadStatePicks`, in
   [`jsx/import/layout/model/source.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/layout/model/source.js).
   The picks, the predictions and the pairs are asked as the signed-in reader, by
   `readAsReader` in
@@ -771,8 +983,28 @@ for a model the listing names. A 404 means only that no model has that name.
 - Read in a web worker,
   [`jsx/import/worker/model/report.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/worker/model/report.js),
   which also works out each day's averages, over the listing's `average_days`, or a
-  home-values model's over its latest 12 months. It reads the predictions' quoted cells
-  whole, and keeps each ZIP code as text.
+  home-values model's over its latest 12 months, and reads a weather model's summary. It
+  reads the predictions' quoted cells whole, and keeps each ZIP code as text.
+- From format 14, each model's `category` is a badge after its type on its row and its
+  page, named as `categories` names it: Finance or Weather. The Category filter, at the
+  top of `/model`'s filters, shows or hides each category's models, with how many each
+  has. A model with no `category`, or one `categories` doesn't name, has no badge and is
+  always shown, and a listing before format 14 has no Category filter.
+- A weather model is New until it has 13 scored weeks, and its status counts them,
+  "New · week 4 of 13", the 13 read from its summary's `average_days`. Its row says
+  "4 weeks so far", and "last 13 weeks" once it has them. Weather alerts is a list of
+  its own, after Home values, with no hold picker.
+- A weather model's row and page give its loss beside its baseline, from the listing's
+  `2w` hold, as every other model's do. Its row's trend line is its summary's `trend`.
+  Its page draws the track record week by week, the model's `loss` beside
+  `baseline_loss`, and marks the weeks predicted but not over yet, found from the
+  history's `week`s, each plus 14 days.
+- Each part about NOAA's outlook shows only once the api serves its field: a line beside
+  the loss from the summary's `averages.noaa`, a line on the chart from the track
+  record's `noaa_loss`, and a column of the table of the states from the predictions'
+  `noaa_risk`. Until then, the pages don't name NOAA.
+- Its page's table of the states, from the predictions, is for signed-in readers. A
+  signed-out reader sees a line asking them to sign in, and no request is made.
 
 ## Try it
 

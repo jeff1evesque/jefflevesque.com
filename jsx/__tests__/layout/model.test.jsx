@@ -16,6 +16,7 @@ jest.mock('recharts', () => require('../../test-support/model-fixtures.js').size
 jest.mock('../../import/layout/model/source.js', () => ({
     loadListing: jest.fn(),
     loadReport: jest.fn(),
+    loadSummary: jest.fn(),
 }));
 
 //
@@ -35,9 +36,10 @@ import { MemoryRouter } from 'react-router-dom';
 
 import ModelLayout, { linkedCompare, writeCompare } from '../../import/layout/model.jsx';
 import { trendSpan } from '../../import/layout/model/model-row.jsx';
-import { loadListing, loadReport } from '../../import/layout/model/source.js';
+import { loadListing, loadReport, loadSummary } from '../../import/layout/model/source.js';
 import { listSubscriptions } from '../../import/general/account-api.js';
 import { COMPARE_COLORS, SCORES, formatScore, noteOf, recentDays } from '../../import/layout/model/scores.js';
+import { TREND_WEEKS, WEEK_LINE, weeksAfter } from '../../import/layout/model/scores.js';
 import { readLayout, writeLayout } from '../../import/general/layout-preference.js';
 import { setModelListHold, setModelScore } from '../../import/redux/action/model.jsx';
 import modelReducer from '../../import/redux/reducer/model.jsx';
@@ -79,6 +81,14 @@ import {
     format12Of,
     format13ListingOf,
     pairsTrackOf,
+} from '../../test-support/model-fixtures.js';
+import {
+    MODEL_CATEGORIES,
+    WEATHER_TASK,
+    format13Of,
+    format14ListingOf,
+    weatherModelOf,
+    weatherSummaryOf,
 } from '../../test-support/model-fixtures.js';
 import { holdClockOn } from '../../test-support/pinned-clock.js';
 
@@ -171,6 +181,9 @@ async function stored(listing, records, props = {}) {
 beforeEach(() => {
     loadListing.mockReset();
     loadReport.mockReset();
+    // a weather model's summary (#370): none to be had unless a case says so
+    loadSummary.mockReset();
+    loadSummary.mockResolvedValue(null);
     listSubscriptions.mockReset();
     listSubscriptions.mockResolvedValue(null);
     at('/model');
@@ -2760,6 +2773,57 @@ describe('only what each model predicts (#361)', () => {
     });
 });
 
+//
+// the option pairs' three models (#365)
+//
+const PAIR_MODELS = ['tables-pairs', 'tables-pairs-trained', 'tables-pairs-lstm'];
+
+//
+// how many nights a pairs model's record has with each of its listing's
+// `results`, as pairsModelOf counts them: with its 20-day results alone, Dec
+// 14 to Mon Dec 28, and with both, Dec 14 to Tue Jan 19, 2027, the oldest 14
+// with their 30-day results too (#365)
+//
+const NIGHTS = { twenty: 10, both: 24 };
+
+//
+// each model's track record, by its name, as a format 13 listing's cases have
+// them (#365), and format 14's, whose weather model has none, its summary
+// asked for in its place (#370): today's nine
+// as the cases of format 12 have them, and the pairs models' over `nights` from
+// the night they went live -- or none at all before their first result, as a
+// pairs record has a night only once its 20-day hold has a result
+//
+function recordsOf(results = 'both', nights = NIGHTS[results]) {
+    const pairs = (name) => (results === 'none' ? [] : pairsTrackOf(name, nights));
+
+    return {
+        'tables-gnn': twinTrackOf(),
+        'pt-gnn': heldTrackOf(30, { loss: (at) => 1.62 + (at % 3) * 0.01 }),
+        'tables-gnn-rates': ratesTrackOf(),
+        'tables-gnn-prices': pricesRecordsOf()['tables-gnn-prices'],
+        'pt-options': optionsTrackOf(30),
+        'tables-options': twinTrackOf({ name: 'tables-options-rates' }),
+        'tables-options-rates': ratesTrackOf({ name: 'tables-options-rates' }),
+        'tables-minutes': minutesTrackOf(),
+        'tables-housing': housingTrackOf(),
+        ...Object.fromEntries(PAIR_MODELS.map((name) => [name, pairs(name)])),
+    };
+}
+
+//
+// an object without one of its keys
+//
+const without = (object, key) => Object.fromEntries(Object.entries(object).filter(([each]) => each !== key));
+
+//
+// the models of a listing, `change`d where `name` says
+//
+const changing = (name, change) => (listing) => ({
+    ...listing,
+    models: listing.models.map((model) => (model.name === name ? change(model) : model)),
+});
+
 describe('a format 13 listing: Model type under Filters, and the Option pairs list (#365)', () => {
     //
     // the night the pairs models went live, Mon Dec 14, 2026, at noon: until a
@@ -2770,40 +2834,8 @@ describe('a format 13 listing: Model type under Filters, and the Option pairs li
 
     const PAIRS = 'Option pairs';
     const MOVES = 'Stock moves';
-    const PAIR_MODELS = ['tables-pairs', 'tables-pairs-trained', 'tables-pairs-lstm'];
     const TYPES = ['GNN', 'RNN', 'Linear regression', 'Formula'];
     const COUNTED = ['GNN8', 'RNN1', 'Linear regression2', 'Formula1'];
-
-    //
-    // how many nights a pairs model's record has with each of its listing's
-    // `results`, as pairsModelOf counts them: with its 20-day results alone, Dec
-    // 14 to Mon Dec 28, and with both, Dec 14 to Tue Jan 19, 2027, the oldest 14
-    // with their 30-day results too
-    //
-    const NIGHTS = { twenty: 10, both: 24 };
-
-    //
-    // each model's track record, by its name: today's nine as the cases of
-    // format 12 have them, and the pairs models' over `nights` from the night
-    // they went live -- or none at all before their first result, as a pairs
-    // record has a night only once its 20-day hold has a result
-    //
-    function recordsOf(results = 'both', nights = NIGHTS[results]) {
-        const pairs = (name) => (results === 'none' ? [] : pairsTrackOf(name, nights));
-
-        return {
-            'tables-gnn': twinTrackOf(),
-            'pt-gnn': heldTrackOf(30, { loss: (at) => 1.62 + (at % 3) * 0.01 }),
-            'tables-gnn-rates': ratesTrackOf(),
-            'tables-gnn-prices': pricesRecordsOf()['tables-gnn-prices'],
-            'pt-options': optionsTrackOf(30),
-            'tables-options': twinTrackOf({ name: 'tables-options-rates' }),
-            'tables-options-rates': ratesTrackOf({ name: 'tables-options-rates' }),
-            'tables-minutes': minutesTrackOf(),
-            'tables-housing': housingTrackOf(),
-            ...Object.fromEntries(PAIR_MODELS.map((name) => [name, pairs(name)])),
-        };
-    }
 
     //
     // the page over a format 13 listing, its pairs models with `results` --
@@ -2812,19 +2844,6 @@ describe('a format 13 listing: Model type under Filters, and the Option pairs li
     const thirteen = (results = 'both', props = {}, change = (listing) => listing) => (
         stored(change(format13ListingOf(results)), recordsOf(results), props)
     );
-
-    //
-    // an object without one of its keys
-    //
-    const without = (object, key) => Object.fromEntries(Object.entries(object).filter(([each]) => each !== key));
-
-    //
-    // the models of a listing, `change`d where `name` says
-    //
-    const changing = (name, change) => (listing) => ({
-        ...listing,
-        models: listing.models.map((model) => (model.name === name ? change(model) : model)),
-    });
 
     const filters = () => screen.getByRole('complementary', { name: 'Filters' });
     const setNames = () => [...filters().querySelectorAll('.model-filter-set > h6')].map((heading) => heading.textContent);
@@ -3337,6 +3356,653 @@ describe('a format 13 listing: Model type under Filters, and the Option pairs li
             expect(badges.flat().length).toBeGreaterThan(0);
             badges.flat().forEach((badge) => expect(['GNN', 'Linear regression']).toContain(badge));
             expect(document.querySelectorAll('.model-pill-type')).toHaveLength(0);
+            expect(drawn()).toEqual(before.map(unbadged));
+        });
+    });
+});
+
+describe('a format 14 listing: Category under Filters, a category badge on each row, and the Weather alerts list (#370)', () => {
+    //
+    // the night the pairs models went live, Mon Dec 14, 2026, at noon, as the
+    // cases of format 13 hold it, so every other list reads as theirs do
+    //
+    holdClockOn(new Date(2026, 11, 14, 12));
+
+    const WEATHER = 'Weather alerts';
+    const MODEL = 'linear-flood-alerts';
+    const MOVES = 'Stock moves';
+    const HOUSING = 'Home values';
+
+    //
+    // format 13's lists, in their order, which the weather list follows
+    //
+    const OTHERS = ['5-minute moves', MOVES, 'Option pairs', 'Option picks', HOUSING];
+
+    //
+    // the page over a format 14 listing, `change`d where a case says so: every
+    // other model's track record as format 13's cases have them, and the
+    // weather model's summary in place of its own, `summary` -- by default
+    // weatherSummaryOf()'s, its 4 scored weeks' trend, Nov 16 to Dec 7, and the
+    // 13 weeks its scores average -- or a promise of it, for a case that holds it
+    // back. The same for each weather model a case adds
+    //
+    const fourteen = (props = {}, change = (listing) => listing, summary = weatherSummaryOf()) => {
+        loadSummary.mockImplementation(() => Promise.resolve(summary));
+
+        return stored(change(format14ListingOf()), recordsOf(), props);
+    };
+
+    //
+    // a summary's trend of `weeks` scored weeks, the newest the week of Dec 7,
+    // 2026, as weatherSummaryOf()'s is: each week's average of the model's
+    // loss beside the baseline's, made up. The api's trend holds no more than
+    // 52 weeks, as the list's axis does: one of more shows the axis keeps the
+    // newest 52 of its own accord
+    //
+    const trendOf = (weeks) => Array.from({ length: weeks }, (unused, at) => ({
+        day: weeksAfter('2026-12-07', at - weeks + 1),
+        loss: 0.9 + (at % 5) * 0.01,
+        baseline: 1.02,
+    }));
+
+    //
+    // how many models a row of a set of the filters counts
+    //
+    const countOf = (set, name) => Number(within(setOf(set)).getByRole('button', { name: new RegExp(`^${name} \\d+$`) })
+        .querySelector('.model-filter-count').textContent);
+
+    //
+    // the span over a daily row's trend line, as the page would draw it from the
+    // daily models' records alone: the weather model's weeks and the home-values
+    // model's months are on axes of their own
+    //
+    const dailySpan = () => {
+        const daily = Object.fromEntries(Object.entries(recordsOf()).filter(([name]) => name !== 'tables-housing'));
+
+        return trendSpan(recentDays(daily), 20);
+    };
+
+    const filters = () => screen.getByRole('complementary', { name: 'Filters' });
+    const setNames = () => [...filters().querySelectorAll('.model-filter-set > h6')].map((heading) => heading.textContent);
+    const setOf = (name) => within(filters()).getByRole('region', { name: name });
+    const rowsOf = (name) => within(setOf(name)).getAllByRole('button').map((row) => row.textContent);
+    const filter = (name) => fireEvent.click(within(filters()).getByRole('button', { name: new RegExp(`^${name} \\d+$`) }));
+    const picker = (name, which) => within(within(group(name)).getByRole('group', { name: which }));
+    const buttons = (name, which) => picker(name, which).getAllByRole('button');
+    const pressedIn = (name, which) => buttons(name, which).filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent);
+    const rowOf = (name) => screen.getByRole('link', { name: name }).closest('.model-row');
+    const spanOf = (name) => rowOf(name).querySelector('.model-trend-span').textContent;
+    const holdLine = (name) => group(name).querySelector('.model-hold-line').textContent;
+    const lists = () => [...document.querySelectorAll('.model-group .model-fold-title')].map((title) => title.textContent);
+    const count = () => document.querySelector('.model-count').textContent;
+    const badgesOf = (name) => [...rowOf(name).querySelectorAll('.model-pill-category')];
+
+    describe('Category, under Filters', () => {
+        it('comes first, over What it predicts: a row for each category, in the listing\'s order, pressed, with how many models it holds', async () => {
+            await fourteen();
+
+            expect(format14ListingOf().categories).toEqual(MODEL_CATEGORIES);
+            expect(setNames()).toEqual(['Category', 'What it predicts', 'Model type', 'Status']);
+            expect(rowsOf('Category')).toEqual(['Finance12', 'Weather1']);
+            within(setOf('Category')).getAllByRole('button').forEach((row) => expect(row).toHaveAttribute('aria-pressed', 'true'));
+            expect(within(setOf('Category')).getByRole('button', { name: 'Weather 1' })).toBeInTheDocument();
+            expect(rowsOf('Model type')).toEqual(['GNN8', 'RNN1', 'Linear regression3', 'Formula1']);
+            expect(count()).toBe('13');
+        });
+
+        it('draws a dot in each category\'s color between a row\'s box and its name, and is otherwise built as the other sets are', async () => {
+            await fourteen();
+
+            //
+            // a row's parts, by their classes, and whether each is hidden from a
+            // screen reader
+            //
+            const partsOf = (row) => [...row.children].map((part) => `${part.className}${part.getAttribute('aria-hidden') === 'true' ? ', hidden' : ''}`);
+
+            //
+            // a set's markup, its words and its dots aside: the section, its
+            // heading, and the classes of each row's button and its other parts
+            //
+            const shapeOf = (name) => {
+                const set = setOf(name);
+                const rows = [...set.querySelectorAll('ul > li > button')].map((row) => [row.className, row.type]
+                    .concat(partsOf(row).filter((part) => !part.startsWith('model-filter-dot')))
+                    .join(' | '));
+
+                return { set: `${set.tagName} ${set.className}`, heading: set.firstElementChild.tagName, rows: [...new Set(rows)] };
+            };
+
+            const [finance, weather] = within(setOf('Category')).getAllByRole('button');
+
+            expect(partsOf(finance)).toEqual(['model-filter-box, hidden', 'model-filter-dot model-filter-dot-finance, hidden', 'model-filter-name', 'model-filter-count']);
+            expect(partsOf(weather)).toEqual(['model-filter-box, hidden', 'model-filter-dot model-filter-dot-weather, hidden', 'model-filter-name', 'model-filter-count']);
+            expect(filters().querySelectorAll('.model-filter-dot')).toHaveLength(2);
+            expect(shapeOf('Category')).toEqual(shapeOf('What it predicts'));
+            expect(shapeOf('Category')).toEqual(shapeOf('Status'));
+        });
+
+        it('takes its rows from the listing\'s categories, in their order and by their names, so a category it adds needs nothing more', async () => {
+            await fourteen({}, (listing) => ({
+                ...listing,
+                categories: [{ id: 'weather', name: 'Weather' }, { id: 'finance', name: 'Markets' }, { id: 'sports', name: 'Sports' }],
+            }));
+
+            expect(rowsOf('Category')).toEqual(['Weather1', 'Markets12', 'Sports0']);
+            expect(setOf('Category').querySelector('.model-filter-dot-sports')).not.toBeNull();
+        });
+
+        it('hides the weather list once Weather is unticked, the count beside the title dropping, and shows it again once it is ticked', async () => {
+            await fourteen();
+
+            const row = within(setOf('Category')).getByRole('button', { name: 'Weather 1' });
+
+            fireEvent.click(row);
+
+            expect(row).toHaveAttribute('aria-pressed', 'false');
+            expect(lists()).toEqual(OTHERS);
+            expect(screen.queryByRole('region', { name: WEATHER })).toBeNull();
+            expect(count()).toBe('12 of 13');
+            expect(rowsOf('Category')).toEqual(['Finance12', 'Weather1']);
+
+            fireEvent.click(row);
+
+            expect(row).toHaveAttribute('aria-pressed', 'true');
+            expect(lists()).toEqual(OTHERS.concat([WEATHER]));
+            expect(namesIn(WEATHER)).toEqual([MODEL]);
+            expect(count()).toBe('13');
+        });
+
+        it('leaves the weather list alone once Finance is unticked, as the folded column says too', async () => {
+            await fourteen();
+            filter('Finance');
+
+            expect(lists()).toEqual([WEATHER]);
+            expect(namesIn(WEATHER)).toEqual([MODEL]);
+            expect(count()).toBe('1 of 13');
+
+            fireEvent.click(within(filters()).getByRole('button', { name: 'Collapse the filters' }));
+
+            expect(filters().querySelector('.model-filters-summary')).toHaveTextContent(/^1 of 13 models$/);
+        });
+
+        it('hides a model with another set too, and shows it again only once neither hides it', async () => {
+            await fourteen();
+            filter('Weather');
+            filter(WEATHER);
+            filter('Weather');
+
+            expect(lists()).toEqual(OTHERS);
+            expect(count()).toBe('12 of 13');
+
+            filter(WEATHER);
+
+            expect(lists()).toEqual(OTHERS.concat([WEATHER]));
+            expect(count()).toBe('13');
+        });
+
+        it('always shows a model with no category, or of one the listing doesn\'t name, and counts it in no row', async () => {
+            const uncategorized = changing('tables-housing', (model) => without(model, 'category'));
+            const unnamed = changing('tables-minutes', (model) => ({ ...model, category: 'sports' }));
+
+            await fourteen({}, (listing) => unnamed(uncategorized(listing)));
+
+            expect(rowsOf('Category')).toEqual(['Finance10', 'Weather1']);
+
+            filter('Finance');
+            filter('Weather');
+
+            expect(lists()).toEqual(['5-minute moves', HOUSING]);
+            expect(namesIn('5-minute moves')).toEqual(['tables-minutes']);
+            expect(namesIn(HOUSING)).toEqual(['tables-housing']);
+            expect(count()).toBe('2 of 13');
+        });
+
+        it('says so when its rows leave no model', async () => {
+            await fourteen();
+            filter('Finance');
+            filter('Weather');
+
+            expect(screen.getByText('No model matches these filters.')).toHaveClass('model-status');
+            expect(lists()).toEqual([]);
+            expect(count()).toBe('0 of 13');
+        });
+
+        it('isn\'t there before format 14, even where the listing names categories, and no model\'s category hides it', async () => {
+            await fourteen({}, (listing) => ({ ...listing, format_version: 13 }));
+
+            expect(setNames()).toEqual(['What it predicts', 'Model type', 'Status']);
+            expect(document.querySelectorAll('.model-filter-dot, .model-pill-category')).toHaveLength(0);
+            expect(lists()).toEqual(OTHERS.concat([WEATHER]));
+            expect(count()).toBe('13');
+        });
+
+        it.each([
+            ['names none', (listing) => ({ ...listing, categories: [] })],
+            ['has no categories', (listing) => without(listing, 'categories')],
+        ])('isn\'t there where a format 14 listing %s', async (which, change) => {
+            await fourteen({}, change);
+
+            expect(setNames()).toEqual(['What it predicts', 'Model type', 'Status']);
+            expect(document.querySelectorAll('.model-filter-dot, .model-pill-category')).toHaveLength(0);
+        });
+
+        it('isn\'t drawn while the listing is on its way, as its format isn\'t known until it is in', async () => {
+            loadListing.mockReturnValue(new Promise(() => {}));
+            await open();
+
+            expect(setNames()).toEqual(['What it predicts', 'Status']);
+            expect(filters().querySelector('.model-filter-dot')).toBeNull();
+        });
+    });
+
+    describe('a category badge on each row', () => {
+        const nameLine = (name) => rowOf(name).querySelector('.model-name-line');
+
+        it('puts each row\'s category right after its type, in the listing\'s words', async () => {
+            await fourteen();
+
+            const { models } = format14ListingOf();
+
+            expect(models).toHaveLength(13);
+            models.forEach((model) => {
+                const badges = badgesOf(model.name);
+
+                expect(badges.map((badge) => badge.textContent)).toEqual([model.name === MODEL ? 'Weather' : 'Finance']);
+                expect(badges[0].className).toBe(`model-pill model-pill-category model-pill-${model.category}`);
+                expect(badges[0].previousElementSibling).toBe(nameLine(model.name).querySelector('.model-pill-type'));
+            });
+        });
+
+        it('comes before the bell, and ends the line of a formula, which has no bell', async () => {
+            await fourteen();
+
+            expect([...nameLine(MODEL).children].map((part) => part.className)).toEqual([
+                'model-name',
+                'model-pill model-pill-new',
+                'model-pill model-pill-type',
+                'model-pill model-pill-category model-pill-weather',
+                'control-tray model-bell',
+            ]);
+            expect([...nameLine('tables-pairs').children].map((part) => part.className)).toEqual([
+                'model-name',
+                'model-pill model-pill-live',
+                'model-pill model-pill-type',
+                'model-pill model-pill-category model-pill-finance',
+            ]);
+        });
+
+        it('says the listing\'s name for a category', async () => {
+            await fourteen({}, (listing) => ({ ...listing, categories: [{ id: 'finance', name: 'Markets' }, { id: 'weather', name: 'Weather' }] }));
+
+            expect(badgesOf('tables-gnn').map((badge) => badge.textContent)).toEqual(['Markets']);
+            expect(badgesOf(MODEL).map((badge) => badge.textContent)).toEqual(['Weather']);
+        });
+
+        it('isn\'t on a row whose model has no category, or one the listing\'s categories don\'t name', async () => {
+            const uncategorized = changing('tables-housing', (model) => without(model, 'category'));
+            const unnamed = changing('tables-minutes', (model) => ({ ...model, category: 'sports' }));
+
+            await fourteen({}, (listing) => unnamed(uncategorized(listing)));
+
+            expect(badgesOf('tables-housing')).toEqual([]);
+            expect(badgesOf('tables-minutes')).toEqual([]);
+            expect(badgesOf('tables-gnn').map((badge) => badge.textContent)).toEqual(['Finance']);
+        });
+    });
+
+    describe('the Weather alerts list', () => {
+        it('comes last, after Home values, in the filters and the lists, though the listing names Home values first', async () => {
+            await fourteen();
+
+            const tasks = [...setOf('What it predicts').querySelectorAll('.model-filter-name')].map((name) => name.textContent);
+
+            expect(format14ListingOf().tasks.map((task) => task.name)).toEqual([HOUSING, '5-minute moves', MOVES, 'Option pairs', 'Option picks', WEATHER]);
+            expect(tasks).toEqual(OTHERS.concat([WEATHER]));
+            expect(lists()).toEqual(OTHERS.concat([WEATHER]));
+            expect(group(WEATHER).querySelector('.model-group-count')).toHaveTextContent(/^1 model$/);
+            expect(group(WEATHER).querySelector('.model-group-detail')).toHaveTextContent(WEATHER_TASK.description);
+            expect(namesIn(WEATHER)).toEqual([MODEL]);
+        });
+
+        it('offers Loss alone, and no hold picker: the line under its score picker says what its one hold is', async () => {
+            await fourteen();
+
+            expect(buttons(WEATHER, 'Score').map((button) => button.textContent)).toEqual(['Loss']);
+            expect(pressedIn(WEATHER, 'Score')).toEqual(['Loss']);
+            expect(within(group(WEATHER)).queryByRole('group', { name: 'Hold' })).toBeNull();
+            expect(group(WEATHER).querySelector('.model-holds')).toBeNull();
+            expect(within(group(WEATHER)).getAllByRole('combobox')).toHaveLength(1);
+            expect(holdLine(WEATHER)).toBe(WEEK_LINE);
+            OTHERS.forEach((name) => expect(buttons(name, 'Hold').length).toBeGreaterThan(1));
+        });
+
+        it('stays on Loss and its one hold whatever the store keeps for it', async () => {
+            await fourteen({ scores: { 'weather-alerts': 'auc_up' }, holds: { 'weather-alerts': '3m' } });
+
+            expect(pressedIn(WEATHER, 'Score')).toEqual(['Loss']);
+            expect(holdLine(WEATHER)).toBe(WEEK_LINE);
+            expect(rowOf(MODEL).querySelector('.model-score-value')).toHaveTextContent(/^0\.912$/);
+        });
+
+        it('lays its row out wide, as Home values\' is, with no loss parts, where Stock moves shows its parts', async () => {
+            await fourteen();
+
+            expect(group(WEATHER).querySelector('.model-list').className).toBe('model-list model-list-wide');
+            expect(group(WEATHER).querySelector('.model-cell-parts, .model-parts-note')).toBeNull();
+            expect(group(HOUSING).querySelector('.model-list').className).toBe('model-list model-list-wide');
+            expect(group(MOVES).querySelector('.model-list')).toHaveClass('model-list-parts');
+        });
+
+        it('never ticks the weather model: its box is disabled and says why, with none ticked or one, and an address cannot tick it', async () => {
+            const listing = format14ListingOf();
+
+            expect(linkedCompare(`?compare=${MODEL},tables-gnn`, listing.models, listing.tasks)).toEqual([{ name: 'tables-gnn', slot: 0 }]);
+
+            await fourteen();
+
+            expect(box(MODEL)).toBeDisabled();
+            expect(box(MODEL)).not.toBeChecked();
+
+            await userEvent.hover(box(MODEL).parentElement);
+
+            expect(await screen.findByRole('tooltip')).toHaveTextContent(/^No other model predicts weather alerts, so there’s nothing to compare it with\.$/);
+
+            fireEvent.click(box('tables-gnn'));
+
+            expect(box('tables-gnn')).toBeChecked();
+            expect(box(MODEL)).toBeDisabled();
+        });
+
+        it('draws its row\'s trend line on an axis of weeks of its own, its summary\'s, and leaves the days and the months as they were', async () => {
+            await fourteen();
+
+            expect(spanOf(MODEL)).toBe('13-week average, Nov 16 – Dec 13');
+            expect(rowOf(MODEL).querySelectorAll('.recharts-line-dot')).toHaveLength(4);
+            expect(dailySpan()).toMatch(/^20-day average, /);
+            expect(spanOf('tables-gnn')).toBe(dailySpan());
+            expect(spanOf('tables-minutes')).toBe(dailySpan());
+            expect(spanOf('tables-housing')).toBe('12-month average, Oct 2026 – Feb 2027');
+        });
+
+        it('takes its axis of weeks from the weeks its summary\'s trend holds, as no track record of it is asked for', async () => {
+            const summary = weatherSummaryOf({ count: 9 });
+
+            await fourteen({}, undefined, summary);
+
+            expect(summary.trend.map((point) => point.day)).toEqual(Array.from({ length: 9 }, (unused, at) => weeksAfter('2026-11-16', at)));
+            expect(rowOf(MODEL).querySelector('.model-trend-none')).toBeNull();
+            expect(rowOf(MODEL).querySelectorAll('.recharts-line-dot')).toHaveLength(9);
+            expect(spanOf(MODEL)).toBe('13-week average, Nov 16 – Jan 17');
+            expect(loadReport.mock.calls.map(([name]) => name)).not.toContain(MODEL);
+        });
+
+        it('keeps the newest 52 weeks of its summary\'s trend on its axis, and stretches no other row\'s', async () => {
+            await fourteen({}, undefined, { ...weatherSummaryOf(), trend: trendOf(60) });
+
+            expect(TREND_WEEKS).toBe(52);
+            expect(rowOf(MODEL).querySelectorAll('.recharts-line-dot')).toHaveLength(TREND_WEEKS);
+            expect(spanOf('tables-gnn')).toBe(dailySpan());
+            expect(spanOf('tables-housing')).toBe('12-month average, Oct 2026 – Feb 2027');
+        });
+
+        it('draws its row\'s trend line as a dash where its summary has no week scored yet', async () => {
+            await fourteen({}, undefined, { ...weatherSummaryOf(), trend: [] });
+
+            expect(rowOf(MODEL).querySelector('.model-trend-none')).toHaveAttribute('title', 'No week scored yet');
+            expect(rowOf(MODEL).querySelector('.model-trend-span')).toBeNull();
+            expect(spanOf('tables-gnn')).toBe(dailySpan());
+        });
+
+        it('asks for the weather model\'s summary, once, in place of its track record, and every other model\'s track record over its own scored days', async () => {
+            await fourteen();
+
+            const asked = Object.fromEntries(loadReport.mock.calls.map(([name, kind, days]) => [name, `${kind} ${days}`]));
+
+            expect(loadSummary.mock.calls).toEqual([[MODEL]]);
+            expect(loadReport).toHaveBeenCalledTimes(12);
+            expect(Object.keys(asked)).toHaveLength(12);
+            expect(asked[MODEL]).toBeUndefined();
+            expect(asked['tables-housing']).toBe('track-record 12');
+            Object.keys(asked).filter((name) => name !== 'tables-housing').forEach((name) => {
+                expect(asked[name]).toBe('track-record 20');
+            });
+
+            filter('New');
+            filter('New');
+            filter(WEATHER);
+            filter(WEATHER);
+
+            expect(loadSummary).toHaveBeenCalledTimes(1);
+            expect(loadReport).toHaveBeenCalledTimes(12);
+        });
+
+        it('asks for each weather model\'s summary once, and for neither\'s track record', async () => {
+            const OTHER = 'linear-alerts';
+
+            await fourteen({}, (listing) => ({ ...listing, models: listing.models.concat([weatherModelOf({ name: OTHER })]) }));
+
+            expect(loadSummary.mock.calls).toEqual([[MODEL], [OTHER]]);
+            expect(loadReport.mock.calls.map(([name]) => name)).not.toContain(MODEL);
+            expect(loadReport.mock.calls.map(([name]) => name)).not.toContain(OTHER);
+            expect(namesIn(WEATHER)).toEqual([OTHER, MODEL]);
+            expect(rowOf(OTHER).querySelectorAll('.recharts-line-dot')).toHaveLength(4);
+        });
+    });
+
+    describe('the weather row, from its summary', () => {
+        const pill = () => rowOf(MODEL).querySelector('.model-name-line > .model-pill');
+
+        it('holds a bar in its trend line\'s place, and says plain New, while its summary is on its way', async () => {
+            await fourteen({}, undefined, new Promise(() => {}));
+
+            const row = rowOf(MODEL);
+
+            expect(row.querySelector('.model-trend-pending')).not.toBeNull();
+            expect(row.querySelector('.model-trend-span')).toBeNull();
+            expect(pill()).toHaveTextContent(/^New$/);
+            expect(row.querySelector('.model-score-value')).toHaveTextContent(/^0\.912$/);
+        });
+
+        it('draws a dash for its trend line, and says plain New, where its summary could not be had', async () => {
+            await fourteen({}, undefined, null);
+
+            const row = rowOf(MODEL);
+
+            expect(row.querySelector('.model-trend-none')).toHaveAttribute('title', 'Could not be loaded');
+            expect(row.querySelector('.model-trend-span')).toBeNull();
+            expect(pill()).toHaveTextContent(/^New$/);
+            expect(row.querySelector('.model-score-value')).toHaveTextContent(/^0\.912$/);
+        });
+
+        it('draws its trend line, its newest week and how far it is through its 13 weeks once its summary is in', async () => {
+            await fourteen();
+
+            const row = rowOf(MODEL);
+
+            expect(pill()).toHaveTextContent(/^New · week 4 of 13$/);
+            expect(spanOf(MODEL)).toBe('13-week average, Nov 16 – Dec 13');
+            expect(row.querySelectorAll('.recharts-line-dot')).toHaveLength(4);
+            expect(row.querySelector('.model-newest')).toHaveTextContent(/^Newest scored week: Dec 7 – Dec 13$/);
+            expect(row).toHaveTextContent('better than baseline, 1.016');
+            expect(row).not.toHaveTextContent('NOAA');
+        });
+
+        it('sets it beside NOAA\'s outlook where its summary has NOAA\'s', async () => {
+            await fourteen({}, undefined, weatherSummaryOf({ noaa: true }));
+
+            expect(rowOf(MODEL)).toHaveTextContent('fewer misses than NOAA’s outlook over 4 weeks');
+            expect(rowOf(MODEL)).toHaveTextContent('better than baseline, 1.016');
+        });
+
+        it('fills its row in when its summary lands after the listing', async () => {
+            const late = deferred();
+
+            await fourteen({}, undefined, late.promise);
+
+            expect(rowOf(MODEL).querySelector('.model-trend-pending')).not.toBeNull();
+            expect(pill()).toHaveTextContent(/^New$/);
+
+            await act(async () => late.resolve(weatherSummaryOf()));
+
+            expect(rowOf(MODEL).querySelector('.model-trend-pending')).toBeNull();
+            expect(rowOf(MODEL).querySelectorAll('.recharts-line-dot')).toHaveLength(4);
+            expect(pill()).toHaveTextContent(/^New · week 4 of 13$/);
+        });
+
+        it('lets its summary go when it lands after the page has', async () => {
+            const late = deferred();
+            const { unmount } = await fourteen({}, undefined, late.promise);
+
+            unmount();
+
+            await act(async () => late.resolve(weatherSummaryOf()));
+
+            expect(document.querySelector('.model-row')).toBeNull();
+        });
+    });
+
+    describe('the Status filter, by the weather model\'s summary', () => {
+        //
+        // the weather model's summary, its scores averaging `weeks` weeks: it
+        // has scored 4, so with 4 or fewer it's Live
+        //
+        const averaging = (weeks) => ({ ...weatherSummaryOf(), average_days: weeks });
+
+        it('counts it under New, and hides it with New, while its summary says it has fewer scored weeks than its scores average', async () => {
+            await fourteen();
+
+            expect(rowOf(MODEL).querySelector('.model-name-line > .model-pill')).toHaveTextContent(/^New · week 4 of 13$/);
+
+            filter('Live');
+
+            expect(namesIn(WEATHER)).toEqual([MODEL]);
+
+            filter('Live');
+            filter('New');
+
+            expect(screen.queryByRole('region', { name: WEATHER })).toBeNull();
+            expect(count()).toBe(`${13 - countOf('Status', 'New')} of 13`);
+
+            filter('New');
+
+            expect(namesIn(WEATHER)).toEqual([MODEL]);
+        });
+
+        it('counts it under Live, and hides it with Live, once its summary says its scores average no more weeks than it has', async () => {
+            const first = await fourteen();
+            const live = countOf('Status', 'Live');
+            const fresh = countOf('Status', 'New');
+
+            first.unmount();
+            await fourteen({}, undefined, averaging(4));
+
+            expect(countOf('Status', 'Live')).toBe(live + 1);
+            expect(countOf('Status', 'New')).toBe(fresh - 1);
+            expect(rowOf(MODEL).querySelector('.model-name-line > .model-pill')).toHaveTextContent(/^Live$/);
+
+            filter('New');
+
+            expect(namesIn(WEATHER)).toEqual([MODEL]);
+
+            filter('New');
+            filter('Live');
+
+            expect(screen.queryByRole('region', { name: WEATHER })).toBeNull();
+            expect(count()).toBe(`${13 - countOf('Status', 'Live')} of 13`);
+        });
+
+        it('counts it under New while its summary is on its way, and moves it once the summary is in', async () => {
+            const late = deferred();
+
+            await fourteen({}, undefined, late.promise);
+
+            const live = countOf('Status', 'Live');
+            const fresh = countOf('Status', 'New');
+
+            filter('Live');
+
+            expect(namesIn(WEATHER)).toEqual([MODEL]);
+
+            await act(async () => late.resolve(averaging(3)));
+
+            expect(countOf('Status', 'Live')).toBe(live + 1);
+            expect(countOf('Status', 'New')).toBe(fresh - 1);
+            expect(screen.queryByRole('region', { name: WEATHER })).toBeNull();
+        });
+
+        it.each([
+            ['could not be had', null],
+            ['gives no number of weeks', { ...weatherSummaryOf(), average_days: null }],
+        ])('counts it under New where its summary %s, as its pill says', async (which, summary) => {
+            const first = await fourteen();
+            const fresh = countOf('Status', 'New');
+
+            first.unmount();
+            await fourteen({}, undefined, summary);
+
+            expect(countOf('Status', 'New')).toBe(fresh);
+            expect(rowOf(MODEL).querySelector('.model-name-line > .model-pill')).toHaveTextContent(/^New$/);
+
+            filter('New');
+
+            expect(screen.queryByRole('region', { name: WEATHER })).toBeNull();
+        });
+    });
+
+    describe('a format 13 listing', () => {
+        //
+        // a list as it is drawn, but for the two kinds of id no reader sees -- see
+        // format 13's "every other list" -- and with its rows' category badges
+        // taken out, which a format 13 listing has none of, and the badges each
+        // list's rows have
+        //
+        const drawn = () => OTHERS.map((name) => group(name).outerHTML
+            .replace(/model-group-\d+/g, 'model-group')
+            .replace(/recharts\d+-clip/g, 'recharts-clip'));
+        const BADGE = /<span class="model-pill model-pill-category model-pill-[a-z]+">[^<]*<\/span>/g;
+        const unbadged = (html) => html.replace(BADGE, '');
+        const badgesIn = () => OTHERS.map((name) => [...group(name).querySelectorAll('.model-pill-category')].map((badge) => badge.textContent));
+
+        it('has no Category set, no badge on any row and no weather list, and is the page format 13\'s cases draw', async () => {
+            const records = recordsOf();
+            const first = await stored(format13Of(format14ListingOf()), records);
+            const page = document.querySelector('.model-layout').outerHTML.replace(/recharts\d+-clip/g, 'recharts-clip');
+
+            expect(setNames()).toEqual(['What it predicts', 'Model type', 'Status']);
+            expect(document.querySelectorAll('.model-filter-dot, .model-pill-category')).toHaveLength(0);
+            expect(lists()).toEqual(OTHERS);
+            expect(count()).toBe('12');
+            expect(loadReport).toHaveBeenCalledTimes(12);
+            expect(loadSummary).not.toHaveBeenCalled();
+
+            first.unmount();
+            await stored(format13ListingOf(), records);
+
+            expect(document.querySelector('.model-layout').outerHTML.replace(/recharts\d+-clip/g, 'recharts-clip')).toBe(page);
+        });
+
+        it.each([
+            ['as it opens', {}],
+            ['on other scores and holds', {
+                scores: { 'next-5-minutes': 'auc_up', 'next-day-move': 'top10_gain', 'option-picks': 'top10_wins' },
+                holds: { 'next-5-minutes': '15m', 'next-day-move': 5, 'home-values': '3m' },
+            }],
+        ])('draws every other list as format 14\'s are drawn, but for a category badge on each row, %s', async (which, props) => {
+            const listing = format14ListingOf();
+            const records = recordsOf();
+
+            loadSummary.mockResolvedValue(weatherSummaryOf());
+
+            const first = await stored(listing, records, props);
+            const before = drawn();
+            const badges = badgesIn();
+
+            first.unmount();
+            await stored(format13Of(listing), records, props);
+
+            expect(badges.flat().length).toBeGreaterThan(0);
+            badges.flat().forEach((badge) => expect(badge).toBe('Finance'));
+            expect(document.querySelectorAll('.model-pill-category')).toHaveLength(0);
             expect(drawn()).toEqual(before.map(unbadged));
         });
     });

@@ -15,20 +15,31 @@
  * How many days each number in the popup averages, and which days' results are
  * still on their way (#363).
  *
+ * A weather model's record by week, the month chart on a period of weeks, beside
+ * the baseline, and NOAA's outlook where its record has it, across the whole
+ * width of its card (#370).
+ *
  * Note: recharts is drawn for real, in a container given a size -- see
- *       sizedRecharts in test-support/model-fixtures.js.
+ *       sizedRecharts in test-support/model-fixtures.js -- which is kept
+ *       track of, so a test can see the width each chart asks for.
  */
 
-jest.mock('recharts', () => require('../../../test-support/model-fixtures.js').sizedRecharts());
+jest.mock('recharts', () => {
+    const sized = require('../../../test-support/model-fixtures.js').sizedRecharts();
+
+    return { ...sized, ResponsiveContainer: jest.fn(sized.ResponsiveContainer) };
+});
 
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ResponsiveContainer } from 'recharts';
 
 import TrackChart, {
     AgainstCard,
     DayDot,
     HEIGHT,
+    MonthAxis,
     MonthEnds,
     MonthTick,
     MonthTrackChart,
@@ -38,6 +49,8 @@ import TrackChart, {
     TITLE,
     TakenDownTick,
     TrackNone,
+    WeekTick,
+    WeekTrackChart,
     WentLiveTick,
     againstPoints,
     againstVerdict,
@@ -49,6 +62,9 @@ import TrackChart, {
     notIn,
     trackPoints,
     trackTitle,
+    weekLine,
+    weekPoints,
+    weeksNotIn,
 } from '../../../import/layout/model/track-chart.jsx';
 import { chartColors, firstMonthLine, onlyWords, trackLine } from '../../../import/layout/model/scores.js';
 import { ThemeModeContext } from '../../../import/general/theme-mode.jsx';
@@ -68,6 +84,8 @@ import {
     tapAt,
     trackOf,
     twinTrackOf,
+    weatherHistoryOf,
+    weatherTrackOf,
     weekdays,
     wideScreen,
     withTop10,
@@ -1517,6 +1535,26 @@ describe('MonthTick, MonthWentLiveTick and MonthEnds (#350)', () => {
         expect([...some.container.querySelectorAll('text')].map((name) => name.textContent)).toEqual(['tables-housing']);
         expect(none.container.querySelector('text')).toBeNull();
     });
+
+    it('names, with fit, only the lines whose name ends by the plot\'s right edge, as the week chart does (#370)', () => {
+        const spots = items({ model: [{ x: 100, y: 50 }], noChange: [{ x: 100, y: 80 }], carried: [{ x: 100, y: 120 }] });
+        const named = (props) => [...render(<svg><MonthEnds formattedGraphicalItems={spots} ends={ENDS} at={0} color={colors.ink} {...props} /></svg>)
+            .container.querySelectorAll('text')].map((name) => name.textContent);
+
+        //
+        // each name 10px past x 100, about 6.5px a letter: 'No change' ends at
+        // 168.5, 'tables-housing' at 201, and 'Carried forward' at 207.5
+        //
+        expect(named({ fit: true, offset: { left: 56, width: 140 } })).toEqual(['No change']);
+        expect(named({ fit: true, offset: { left: 56, width: 145 } })).toEqual(['tables-housing', 'No change']);
+
+        //
+        // every one without fit, as the month chart's, which keeps room for
+        // them, or where it isn't handed the plot
+        //
+        expect(named({ offset: { left: 56, width: 140 } })).toEqual(['tables-housing', 'No change', 'Carried forward']);
+        expect(named({ fit: true })).toEqual(['tables-housing', 'No change', 'Carried forward']);
+    });
 });
 
 describe('a home-values model\'s track record by month (#350)', () => {
@@ -1873,6 +1911,738 @@ describe('a home-values model\'s track record by month (#350)', () => {
 
         expect(screen.getByRole('button', { name: 'Track record, 1-month hold: Loss' })).toHaveAttribute('aria-expanded', 'false');
         expect(readout(container)).toBeNull();
+        expect(screen.queryByRole('list', { name: 'Legend' })).toBeNull();
+    });
+});
+
+//
+// linear-flood-alerts' weeks (#370), as weatherTrackOf and weatherHistoryOf
+// hand them: scored Nov 16 to Dec 7, 2026, the first three predicted by its
+// first version, Nov 9's, and Dec 7's by Nov 30's, its baseline the usual count
+// each week; and predicted on to the week of Dec 21, by the Monday nights up to
+// Dec 14. With NOAA, its outlook's loss each week but Nov 23's
+//
+const WEEKS = ['2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21'];
+const FIRST = '20261109_linear-flood-alerts';
+const SECOND = '20261130_linear-flood-alerts';
+const WITH_NOAA = { noaa: true };
+
+//
+// the weather model's history as it starts (#370), as the worker hands it: its
+// first run on Saturday, Dec 19, which went live, then Monday nights, each kept
+// back. Each night's `week` is the newest finished week it learned from, and it
+// predicts the week two weeks later: Dec 19's learned through Dec 7 to Dec 13,
+// for the week of Dec 21, and Dec 21's through Dec 14 to Dec 20, for Dec 28's
+//
+const FIRST_RUN = [
+    { day: '2026-12-19', week: '2026-12-07', kind: 'first', went_live: true, version: '20261219_linear-flood-alerts' },
+    { day: '2026-12-21', week: '2026-12-14', kind: 'weekly', went_live: false, version: '20261221_linear-flood-alerts' },
+];
+
+function firstRunRows() {
+    const [row] = weatherTrackOf(1);
+
+    return [{ ...row, day: '2026-12-21', week: '2026-12-21', version: '20261219_linear-flood-alerts' }];
+}
+
+describe('weekPoints and weeksNotIn (#370)', () => {
+    it('lay out every week from the first scored to the newest predicted, each with its loss, the baseline\'s, the two guesses it is the better of and its alerts', () => {
+        const points = weekPoints(weatherTrackOf(), weatherHistoryOf());
+
+        //
+        // each night's `week` the newest week it learned from, Dec 14's the
+        // week of Dec 7: the chart runs on to the week it predicts, Dec 21's
+        //
+        expect(weatherHistoryOf().pop()).toMatchObject({ day: '2026-12-14', week: '2026-12-07' });
+        expect(points.map((point) => point.week)).toEqual(WEEKS);
+        expect(points[0]).toEqual({ week: '2026-11-16', model: 0.981, noaa: null, baseline: 1.052, usual: 1.052, lastWeek: 1.204, alerts: 312, version: FIRST });
+        expect(points[3]).toEqual({ week: '2026-12-07', model: 0.856, noaa: null, baseline: 0.993, usual: 0.993, lastWeek: 1.127, alerts: 251, version: SECOND });
+        expect(points[4]).toEqual({ week: '2026-12-14', model: null, noaa: null, baseline: null, usual: null, lastWeek: null, alerts: null, version: null });
+        expect(weeksNotIn(points)).toEqual(['2026-12-14', '2026-12-21']);
+    });
+
+    it('carry NOAA\'s loss where the record has its column, none the week it issued no outlook', () => {
+        const points = weekPoints(weatherTrackOf(4, WITH_NOAA), weatherHistoryOf());
+
+        expect(points.map((point) => point.noaa)).toEqual([1.041, null, 1.024, 1.043, null, null]);
+        expect(points[1]).toEqual({ week: '2026-11-23', model: 0.874, noaa: null, baseline: 0.988, usual: 0.988, lastWeek: 1.087, alerts: 268, version: FIRST });
+    });
+
+    it('end at the newest scored week without a history, and leave off a night with no week', () => {
+        const scored = WEEKS.slice(0, 4);
+
+        expect(weekPoints(weatherTrackOf()).map((point) => point.week)).toEqual(scored);
+        expect(weekPoints(weatherTrackOf(), [{ week: null, went_live: true }, { week: 'soon', went_live: true }]).map((point) => point.week)).toEqual(scored);
+        expect(weeksNotIn(weekPoints(weatherTrackOf(), null))).toEqual([]);
+    });
+
+    it('leave a week the record has no row for unscored, and not among those not in yet', () => {
+        const rows = weatherTrackOf();
+        const points = weekPoints([rows[0], rows[2], rows[3]], weatherHistoryOf());
+
+        expect(points[1]).toEqual({ week: '2026-11-23', model: null, noaa: null, baseline: null, usual: null, lastWeek: null, alerts: null, version: null });
+        expect(weeksNotIn(points)).toEqual(['2026-12-14', '2026-12-21']);
+    });
+
+    it('have no count of alerts or version for a row that gives none', () => {
+        const [row] = weatherTrackOf(1);
+
+        expect(weekPoints([{ ...row, alerts: null, version: '' }])[0]).toMatchObject({ model: 0.981, alerts: null, version: null });
+    });
+
+    it('have no weeks for a record with none', () => {
+        expect(weekPoints(weatherTrackOf(0), weatherHistoryOf())).toEqual([]);
+    });
+});
+
+describe('weekLine (#370)', () => {
+    const NAME = 'linear-flood-alerts';
+    const history = weatherHistoryOf();
+    const [nov16, nov23, , dec7] = weekPoints(weatherTrackOf(4, WITH_NOAA), history);
+
+    it('gives a scored week\'s loss and the baseline\'s to three places, the guess the baseline was, its alerts, and which version made it', () => {
+        expect(weekLine(dec7, NAME, false, history)).toBe(
+            'Made Monday night, Nov 30, for Dec 7 – Dec 13: linear-flood-alerts 0.856, baseline 0.993 (the usual count). The 48 states had 251 alerts that week. A new version went live that night.'
+        );
+        expect(weekLine(nov16, NAME, false, history)).toBe(
+            'Made Monday night, Nov 9, for Nov 16 – Nov 22: linear-flood-alerts 0.981, baseline 1.052 (the usual count). The 48 states had 312 alerts that week. Its first version made it.'
+        );
+    });
+
+    it('sets NOAA\'s outlook\'s loss between the two on a chart with NOAA', () => {
+        expect(weekLine(dec7, NAME, false, history, true)).toBe(
+            'Made Monday night, Nov 30, for Dec 7 – Dec 13: linear-flood-alerts 0.856, NOAA’s outlook 1.043, baseline 0.993 (the usual count). The 48 states had 251 alerts that week. A new version went live that night.'
+        );
+    });
+
+    it('says NOAA issued no outlook for a week it has none for on a chart with NOAA, and names NOAA nowhere on a chart without it', () => {
+        expect(weekLine(nov23, NAME, false, history, true)).toBe(
+            'Made Monday night, Nov 16, for Nov 23 – Nov 29: linear-flood-alerts 0.874, baseline 0.988 (the usual count). NOAA issued no outlook for that week. The 48 states had 268 alerts that week. Its first version made it.'
+        );
+        expect(weekLine(nov23, NAME, false, history)).toBe(
+            'Made Monday night, Nov 16, for Nov 23 – Nov 29: linear-flood-alerts 0.874, baseline 0.988 (the usual count). The 48 states had 268 alerts that week. Its first version made it.'
+        );
+        expect(weekLine(dec7, NAME, false, history)).not.toMatch(/NOAA/);
+    });
+
+    it('names last week’s count where it was the closer guess, the usual count where the two tie, and neither where a guess is missing', () => {
+        expect(weekLine({ ...dec7, usual: 1.204, lastWeek: 1.118, baseline: 1.118 }, NAME)).toMatch(/: linear-flood-alerts 0\.856, baseline 1\.118 \(last week’s count\)\. /);
+        expect(weekLine({ ...dec7, lastWeek: 0.993 }, NAME)).toMatch(/, baseline 0\.993 \(the usual count\)\. /);
+        expect(weekLine({ ...dec7, lastWeek: null }, NAME)).toMatch(/, baseline 0\.993\. The 48 states/);
+        expect(weekLine({ ...dec7, usual: null }, NAME)).toMatch(/, baseline 0\.993\. The 48 states/);
+    });
+
+    it('leaves out the baseline and the alerts where the week has neither', () => {
+        expect(weekLine({ ...dec7, baseline: null, alerts: null }, NAME)).toBe('Made Monday night, Nov 30, for Dec 7 – Dec 13: linear-flood-alerts 0.856.');
+    });
+
+    it('counts the alerts in words: one alert, and thousands with a comma', () => {
+        expect(weekLine({ ...dec7, alerts: 1 }, NAME)).toMatch(/ The 48 states had 1 alert that week\.$/);
+        expect(weekLine({ ...dec7, alerts: 1204 }, NAME)).toMatch(/ The 48 states had 1,204 alerts that week\.$/);
+        expect(weekLine({ ...dec7, alerts: 0 }, NAME)).toMatch(/ The 48 states had 0 alerts that week\.$/);
+    });
+
+    it('dates a week by the night its history says made it: the first run, on a Saturday', () => {
+        const [dec21] = weekPoints(firstRunRows(), FIRST_RUN);
+
+        expect(weekLine(dec21, NAME, false, FIRST_RUN)).toBe(
+            'Made Saturday night, Dec 19, for Dec 21 – Dec 27: linear-flood-alerts 0.981, baseline 1.052 (the usual count). The 48 states had 312 alerts that week. Its first version made it.'
+        );
+        expect(weekLine({ ...dec21, model: null }, NAME, true, FIRST_RUN))
+            .toBe('Made Saturday night, Dec 19, for Dec 21 – Dec 27: not in yet. It’s scored on Monday night, Dec 28, once that week is over.');
+    });
+
+    it('dates the first week by the night its live version went live where the history has no night for it, not by the Monday before', () => {
+        const [dec21] = weekPoints(firstRunRows(), null);
+
+        [undefined, null, []].forEach((history) => {
+            expect(weekLine(dec21, NAME, false, history, false, '2026-12-18'))
+                .toMatch(/^Made Friday night, Dec 18, for Dec 21 – Dec 27: linear-flood-alerts 0\.981, baseline 1\.052 /);
+        });
+        expect(weekLine(dec21, NAME, false, null)).toMatch(/^Made Monday night, Dec 14, for Dec 21 – Dec 27: /);
+        expect(weekLine(dec21, NAME, false, null, false, '2026-12-28')).toMatch(/^Made Monday night, Dec 14, for Dec 21 – Dec 27: /);
+    });
+
+    it('dates a week by the newest night for it, and says what became of that night\'s attempt', () => {
+        //
+        // run again on Tuesday, Dec 1, from the same week, and kept back: Nov
+        // 30's attempt went live
+        //
+        const again = history.concat([{ day: '2026-12-01', week: '2026-11-23', kind: 'weekly', went_live: false, version: 'again' }]);
+
+        expect(weekLine(dec7, NAME, false, again))
+            .toMatch(/^Made Tuesday night, Dec 1, for Dec 7 – Dec 13: .* The version in charge made it: that night’s attempt was kept back\.$/);
+    });
+
+    it('names a later version as the month chart does: one that went live the night it predicted, or the version in charge', () => {
+        expect(weekLine({ ...nov16, week: '2026-12-07', version: SECOND }, NAME, false, history))
+            .toMatch(/^Made Monday night, Nov 30, for Dec 7 – Dec 13: .* A new version went live that night\.$/);
+        expect(weekLine({ ...nov16, week: '2026-12-14', version: SECOND }, NAME, false, history))
+            .toMatch(/^Made Monday night, Dec 7, for Dec 14 – Dec 20: .* The version in charge made it: that night’s attempt was kept back\.$/);
+    });
+
+    it('names the version by the night it was made where the record names none', () => {
+        expect(weekLine({ ...nov16, version: null }, NAME, false, history)).toMatch(/ Its first version made it\.$/);
+        expect(weekLine({ ...nov23, version: null }, NAME, false, history)).toMatch(/ The version in charge made it: that night’s attempt was kept back\.$/);
+    });
+
+    it('names no version without a history, or with none for the night it was made', () => {
+        expect(weekLine(nov16, NAME)).toMatch(/ that week\.$/);
+        expect(weekLine({ ...nov16, week: '2027-01-04', version: 'another' }, NAME, false, history)).toMatch(/ that week\.$/);
+    });
+
+    it('says when a week not in yet is scored, and that a week left out was not, dated without a history as with one', () => {
+        const none = { week: '2026-12-21', model: null, noaa: null, baseline: null, usual: null, lastWeek: null, alerts: null, version: null };
+
+        expect(weekLine(none, NAME, true, history)).toBe('Made Monday night, Dec 14, for Dec 21 – Dec 27: not in yet. It’s scored on Monday night, Dec 28, once that week is over.');
+        expect(weekLine(none, NAME, true)).toBe('Made Monday night, Dec 14, for Dec 21 – Dec 27: not in yet. It’s scored on Monday night, Dec 28, once that week is over.');
+        expect(weekLine(none, NAME)).toBe('Made Monday night, Dec 14, for Dec 21 – Dec 27: not scored.');
+    });
+});
+
+describe('MonthAxis, the buttons of a chart\'s periods on months (#370)', () => {
+    it('names its group and each month\'s button as the month chart does, and picks the month clicked', async () => {
+        const onPick = jest.fn();
+
+        render(<MonthAxis months={['2026-10-01', '2026-11-01']} picked='2026-11-01' onPick={onPick} right={110} />);
+
+        expect(screen.getByRole('group', { name: 'Months the predictions were made with' })).toHaveStyle({ right: '110px' });
+        expect(screen.getByRole('button', { name: 'Prediction made with Nov 2026’s values' })).toHaveAttribute('aria-pressed', 'true');
+
+        await userEvent.click(screen.getByRole('button', { name: 'Prediction made with Oct 2026’s values' }));
+
+        expect(onPick).toHaveBeenCalledWith('2026-10-01');
+    });
+});
+
+describe('a weather model\'s track record by week (#370)', () => {
+    const colors = chartColors('light');
+
+    beforeEach(() => window.localStorage.clear());
+
+    afterEach(() => {
+        window.localStorage.clear();
+        wideScreen();
+    });
+
+    //
+    // linear-flood-alerts' record as its page draws it: 4 weeks scored, and 2
+    // predicted but not over yet; with NOAA, `noaa`, its outlook's losses too
+    //
+    const ui = (props = {}, theme = 'light') => (
+        <ThemeModeContext.Provider value={{ theme: theme }}>
+            <WeekTrackChart name='linear-flood-alerts' rows={weatherTrackOf()} history={weatherHistoryOf()} {...props} />
+        </ThemeModeContext.Provider>
+    );
+    const draw = (props, theme) => render(ui(props, theme));
+    const noaa = { rows: weatherTrackOf(4, WITH_NOAA) };
+    const readout = (container) => container.querySelector('.model-month-readout');
+    const weekButton = (span) => screen.getByRole('button', { name: `Prediction for ${span}` });
+    const legend = () => within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem');
+    const curves = (container) => [...container.querySelectorAll('.recharts-line-curve')];
+    const noaaLine = (container, color = colors.noaa) => curves(container).find((curve) => curve.getAttribute('stroke') === color);
+    const ends = (container) => [...container.querySelectorAll('.model-month-ends text')].map((name) => name.textContent).sort();
+    const valueTicks = (container) => [...container.querySelectorAll('.recharts-yAxis .recharts-cartesian-axis-tick-value')]
+        .sort((a, b) => Number(a.getAttribute('y')) - Number(b.getAttribute('y')))
+        .map((tick) => tick.textContent);
+    const cells = (row) => within(row).getAllByRole('cell').map((cell) => cell.textContent);
+    const numbers = async () => {
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        return within(screen.getByRole('table', { name: 'Loss, track record' })).getAllByRole('row');
+    };
+    const heads = (row) => within(row).getAllByRole('columnheader').map((cell) => cell.textContent);
+
+    it('is titled Track record, and says under it when each week is scored, beside the baseline, and NOAA’s outlook where it has it', () => {
+        const { container, rerender } = draw();
+
+        expect(container.querySelector('section')).toHaveClass('model-card', 'model-track', 'model-week-track');
+        expect(screen.getByRole('heading', { level: 5, name: 'Track record' })).toBeInTheDocument();
+        expect(screen.getByText('Each Monday’s prediction, scored once its week is over, beside the baseline. Pick a week to see its numbers.'))
+            .toHaveClass('model-card-sub');
+
+        rerender(ui(noaa));
+
+        expect(screen.getByText('Each Monday’s prediction, scored once its week is over, beside NOAA’s outlook and the baseline. Pick a week to see its numbers.'))
+            .toHaveClass('model-card-sub');
+    });
+
+    it('keys the model\'s line, the baseline\'s and the weeks not in yet, and says which way its axis runs', () => {
+        draw();
+
+        const items = legend();
+
+        expect(items.map((item) => item.textContent)).toEqual([
+            'linear-flood-alerts, each week',
+            'Baseline: the usual count or last week’s, whichever was closer',
+            'Not in yet',
+            'Lower is better, so the smallest numbers are at the top.',
+        ]);
+        expect(items[0].querySelector('circle')).toHaveAttribute('fill', colors.better);
+        expect(items[1].querySelector('line')).toHaveAttribute('stroke', colors.baseline);
+        expect(items[1].querySelector('line')).toHaveAttribute('stroke-dasharray', '6 4');
+        expect(items[2].querySelector('rect')).toHaveAttribute('fill', colors.muted);
+    });
+
+    it('keys NOAA’s outlook between the two where its record has it, solid in a color of its own', () => {
+        draw(noaa);
+
+        const items = legend();
+
+        expect(items.map((item) => item.textContent)).toEqual([
+            'linear-flood-alerts, each week',
+            'NOAA’s outlook',
+            'Baseline: the usual count or last week’s, whichever was closer',
+            'Not in yet',
+            'Lower is better, so the smallest numbers are at the top.',
+        ]);
+        expect(items[1].querySelector('line')).toHaveAttribute('stroke', colors.noaa);
+        expect(items[1].querySelector('line')).not.toHaveAttribute('stroke-dasharray');
+    });
+
+    it('draws the loss as a line with a dot each week over the baseline\'s, dashed, and no line of either guess', () => {
+        const { container } = draw();
+        const lines = curves(container);
+        const dots = container.querySelectorAll('.recharts-line-dot');
+
+        expect(lines).toHaveLength(2);
+        expect(lines[0]).toHaveAttribute('stroke', colors.baseline);
+        expect(lines[0]).toHaveAttribute('stroke-dasharray', '7 5');
+        expect(lines[1]).toHaveAttribute('stroke', colors.better);
+        expect(lines[1]).toHaveAttribute('stroke-width', '2.5');
+        expect(noaaLine(container)).toBeUndefined();
+        expect(curves(container).find((curve) => curve.getAttribute('stroke') === colors.carried)).toBeUndefined();
+        expect(dots).toHaveLength(4);
+        expect(dots[0]).toHaveAttribute('r', '3.5');
+        expect(dots[0]).toHaveAttribute('fill', colors.better);
+    });
+
+    it('draws NOAA\'s line, solid in its own color, over the baseline\'s and under the model\'s', () => {
+        const { container } = draw(noaa);
+        const lines = curves(container);
+
+        expect(lines).toHaveLength(3);
+        expect(lines[0]).toHaveAttribute('stroke', colors.baseline);
+        expect(lines[1]).toHaveAttribute('stroke', colors.noaa);
+        expect(lines[1]).toHaveAttribute('stroke-width', '2');
+        expect(lines[1]).not.toHaveAttribute('stroke-dasharray');
+        expect(lines[2]).toHaveAttribute('stroke', colors.better);
+    });
+
+    it('draws NOAA\'s line in the dark theme\'s own color', () => {
+        const { container } = draw(noaa, 'dark');
+        const dark = chartColors('dark');
+
+        expect(noaaLine(container, dark.noaa)).toBeDefined();
+        expect(legend()[1].querySelector('line')).toHaveAttribute('stroke', dark.noaa);
+    });
+
+    it('breaks NOAA\'s line at the week it issued no outlook, never joining across it, and dots the week left alone before it', () => {
+        const { container, rerender } = draw(noaa);
+        const xs = [...container.querySelectorAll('.recharts-line-dot')].map((dot) => dot.getAttribute('cx'));
+        const pieces = noaaLine(container).getAttribute('d').split('M').filter(Boolean);
+        const lone = container.querySelectorAll('.model-lone-dot');
+
+        //
+        // Nov 16 alone, then Nov 30 to Dec 7: nothing at Nov 23
+        //
+        expect(pieces).toHaveLength(2);
+        expect(pieces[0]).not.toMatch(/L/);
+        expect(pieces[1].startsWith(xs[2])).toBe(true);
+        expect(noaaLine(container).getAttribute('d')).not.toContain(xs[1]);
+        expect(lone).toHaveLength(1);
+        expect(lone[0]).toHaveAttribute('cx', xs[0]);
+        expect(lone[0]).toHaveAttribute('fill', colors.noaa);
+
+        //
+        // with an outlook every week, one line from the first to the newest,
+        // and no dot
+        //
+        rerender(ui({ rows: noaa.rows.map((row) => ({ ...row, noaa: { ...row.noaa, loss: row.noaa.loss === null ? 1.03 : row.noaa.loss } })) }));
+
+        expect(noaaLine(container).getAttribute('d').split('M').filter(Boolean)).toHaveLength(1);
+        expect(noaaLine(container).getAttribute('d')).toContain(xs[1]);
+        expect(container.querySelector('.model-lone-dot')).toBeNull();
+    });
+
+    it('draws NOAA where any week has its outlook, however few', () => {
+        const rows = noaa.rows.map((row, at) => (at === 2 ? row : { ...row, noaa: { ...row.noaa, loss: null } }));
+        const { container } = draw({ rows: rows });
+
+        expect(container.querySelectorAll('.model-lone-dot')).toHaveLength(1);
+        expect(legend().map((item) => item.textContent)).toContain('NOAA’s outlook');
+    });
+
+    it('lays a "Not in yet" band over the weeks predicted but not over yet, read from the history, to the plot\'s right edge', () => {
+        const { container, rerender } = draw();
+        const band = container.querySelector('.model-not-in rect');
+
+        //
+        // Dec 14 and Dec 21, 2 of the 6 weeks, to 12px in from the chart's
+        // right edge: the plot is 532px wide, from the values' 56px gutter
+        //
+        expect(container.querySelectorAll('.model-not-in')).toHaveLength(1);
+        expect(container.querySelector('.model-not-in text')).toHaveTextContent('Not in yet');
+        expect(Number(band.getAttribute('x')) + Number(band.getAttribute('width'))).toBeCloseTo(588);
+        expect(Number(band.getAttribute('width'))).toBeCloseTo((532 * 2) / 6);
+
+        rerender(ui({ history: undefined }));
+
+        expect(container.querySelector('.model-not-in')).toBeNull();
+        expect(screen.queryByText('Not in yet')).toBeNull();
+    });
+
+    it('runs the whole width of its card, as the page’s other charts do: no width of its own, nothing to cap it, and no room kept past its plot', () => {
+        ResponsiveContainer.mockClear();
+
+        const { container, unmount } = draw(noaa);
+        const handed = ResponsiveContainer.mock.calls.map(([props]) => props);
+        const gridLine = (chart) => chart.querySelector('.recharts-cartesian-grid-horizontal line');
+
+        //
+        // as wide as the card it is in, whatever that is: the chart's box
+        // handed its whole width, and nothing on it, or on the boxes around it,
+        // to fix or cap that
+        //
+        expect(handed.length).toBeGreaterThan(0);
+        handed.forEach((props) => {
+            expect(props.width).toBe('100%');
+            ['minWidth', 'maxWidth', 'aspect'].forEach((cap) => expect(props).not.toHaveProperty(cap));
+        });
+        expect(container.querySelector('.model-chart-frame')).not.toHaveAttribute('style');
+        expect(container.querySelector('.model-chart')).not.toHaveAttribute('style');
+        expect(container.querySelector('.recharts-surface')).toHaveAttribute('width', '600');
+
+        //
+        // its plot from the values' 56px gutter to 12px from its right edge,
+        // the margin every other chart on the page keeps -- no room kept for
+        // the lines' names -- and its weeks' buttons to the same 12px
+        //
+        expect(gridLine(container)).toHaveAttribute('x1', '56');
+        expect(gridLine(container)).toHaveAttribute('x2', '588');
+        expect(screen.getByRole('group', { name: 'Weeks the predictions were for' })).toHaveStyle({ right: '12px' });
+
+        //
+        // and on a phone, its values inside the plot, from the left edge
+        //
+        unmount();
+        phoneScreen();
+
+        const phone = draw(noaa).container;
+
+        expect(gridLine(phone)).toHaveAttribute('x1', '0');
+        expect(gridLine(phone)).toHaveAttribute('x2', '588');
+        expect(screen.getByRole('group', { name: 'Weeks the predictions were for' })).toHaveStyle({ right: '12px' });
+    });
+
+    it('has no ticks for versions that went live, nor a key or a column for them', async () => {
+        const { container } = draw();
+        const rows = await numbers();
+
+        expect(container.querySelector('.model-went-live')).toBeNull();
+        expect(screen.queryByText('New version went live')).toBeNull();
+        expect(heads(rows[0])).not.toContain('New version');
+    });
+
+    it('names each week under the chart by its Monday, the week picked in the page\'s ink and bold, and says under them what its axis is', () => {
+        const { container } = draw();
+        const ticks = [...container.querySelectorAll('.model-week-tick text')];
+        const caption = container.querySelector('.recharts-xAxis .model-axis-caption');
+        const axis = container.querySelector('.recharts-xAxis .recharts-cartesian-axis-line');
+
+        expect(ticks.map((tick) => tick.textContent)).toEqual(['Nov 16', 'Nov 23', 'Nov 30', 'Dec 7', 'Dec 14', 'Dec 21']);
+        expect(ticks[3]).toHaveAttribute('fill', colors.ink);
+        expect(ticks[3]).toHaveAttribute('font-weight', '600');
+        expect(ticks[0]).toHaveAttribute('fill', colors.muted);
+        expect(ticks[0]).toHaveAttribute('font-weight', '400');
+
+        //
+        // from the plot's left, a line under the weeks' names, as a month
+        // chart's year is
+        //
+        expect(caption).toHaveTextContent('Week scored, Monday to Sunday');
+        expect(caption).toHaveAttribute('x', axis.getAttribute('x1'));
+        expect(caption).toHaveAttribute('fill', colors.muted);
+        expect(Number(caption.getAttribute('y')) - (Number(ticks[0].getAttribute('y')) + Number(ticks[0].getAttribute('dy')))).toBe(15);
+    });
+
+    it('names no week without a place to stand', () => {
+        const { container } = render(<svg><WeekTick picked='2026-11-16' colors={colors} /></svg>);
+
+        expect(container.querySelector('text')).toBeNull();
+    });
+
+    it('puts the lowest loss at the top, each value on its axis to three places', () => {
+        const { container } = draw();
+
+        expect(valueTicks(container)).toEqual(['0.800', '0.850', '0.900', '0.950', '1.000', '1.050', '1.100']);
+    });
+
+    it('tints the week picked: the newest scored, until the reader picks another', () => {
+        const { container } = draw();
+        const tint = container.querySelector('.model-month-picked .recharts-reference-area-rect');
+
+        expect(weekButton('Dec 7 – Dec 13')).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('group', { name: 'Weeks the predictions were for' })).toBeInTheDocument();
+        expect(tint).toHaveAttribute('fill', colors.better);
+        expect(tint).toHaveAttribute('fill-opacity', '0.08');
+    });
+
+    it('says of each week picked by its button what its numbers were, and when one not in yet is scored', async () => {
+        const { container } = draw();
+
+        expect(readout(container).textContent).toBe(
+            'Made Monday night, Nov 30, for Dec 7 – Dec 13: linear-flood-alerts 0.856, baseline 0.993 (the usual count). The 48 states had 251 alerts that week. A new version went live that night.'
+        );
+
+        await userEvent.click(weekButton('Nov 16 – Nov 22'));
+
+        expect(weekButton('Nov 16 – Nov 22')).toHaveAttribute('aria-pressed', 'true');
+        expect(readout(container).textContent).toBe(
+            'Made Monday night, Nov 9, for Nov 16 – Nov 22: linear-flood-alerts 0.981, baseline 1.052 (the usual count). The 48 states had 312 alerts that week. Its first version made it.'
+        );
+
+        await userEvent.click(weekButton('Dec 21 – Dec 27'));
+
+        expect(readout(container).textContent).toBe('Made Monday night, Dec 14, for Dec 21 – Dec 27: not in yet. It’s scored on Monday night, Dec 28, once that week is over.');
+    });
+
+    it('with NOAA, names its outlook\'s loss each week, and says it issued none the week it has none for', async () => {
+        const { container } = draw(noaa);
+
+        expect(readout(container).textContent).toBe(
+            'Made Monday night, Nov 30, for Dec 7 – Dec 13: linear-flood-alerts 0.856, NOAA’s outlook 1.043, baseline 0.993 (the usual count). The 48 states had 251 alerts that week. A new version went live that night.'
+        );
+
+        await userEvent.click(weekButton('Nov 23 – Nov 29'));
+
+        expect(readout(container).textContent).toBe(
+            'Made Monday night, Nov 16, for Nov 23 – Nov 29: linear-flood-alerts 0.874, baseline 0.988 (the usual count). NOAA issued no outlook for that week. The 48 states had 268 alerts that week. Its first version made it.'
+        );
+    });
+
+    it('names the guess the baseline was each week: last week’s count where it was the closer', async () => {
+        const rows = weatherTrackOf().map((row, at) => (at === 1 ? { ...row, usual: { ...row.usual, loss: 1.204 }, baseline: { ...row.baseline, loss: 1.087 } } : row));
+        const { container } = draw({ rows: rows });
+
+        await userEvent.click(weekButton('Nov 23 – Nov 29'));
+
+        expect(readout(container).textContent).toBe(
+            'Made Monday night, Nov 16, for Nov 23 – Nov 29: linear-flood-alerts 0.874, baseline 1.087 (last week’s count). The 48 states had 268 alerts that week. Its first version made it.'
+        );
+    });
+
+    it('says the version in charge made a week whose night was kept back, as the month chart does', () => {
+        const { container } = draw({ rows: weatherTrackOf(5) });
+
+        expect(readout(container).textContent).toMatch(/^Made Monday night, Dec 7, for Dec 14 – Dec 20: .* The version in charge made it: that night’s attempt was kept back\.$/);
+    });
+
+    it('sets the note of the weeks it reads and predicts under the line of a week\'s numbers, and NOAA’s before it where the chart has NOAA', () => {
+        const { container, rerender } = draw();
+        const note = () => readout(container).nextElementSibling;
+
+        expect(note()).toHaveClass('model-chart-note');
+        expect(note().tagName).toBe('P');
+        expect(note().textContent).toBe(
+            'This model learns from alerts through the Sunday before it runs on Monday night, and predicts the Monday-to-Sunday week that starts the following Monday.'
+        );
+
+        rerender(ui(noaa));
+
+        expect(note().textContent).toBe(
+            'NOAA’s outlook is issued on Fridays for days 8 to 14 ahead. This model learns from alerts through the Sunday before it runs on Monday night, and predicts the Monday-to-Sunday week that starts the following Monday.'
+        );
+    });
+
+    it('picks the week pointed at on a wide screen, and the week tapped on a phone', () => {
+        const { container, unmount } = draw();
+
+        pointAt(container.querySelector('.recharts-wrapper'), 300);
+
+        expect(weekButton('Nov 30 – Dec 6')).toHaveAttribute('aria-pressed', 'true');
+
+        unmount();
+        phoneScreen();
+
+        const phone = draw().container;
+
+        tapAt(phone.querySelector('.recharts-wrapper'), 200);
+
+        expect(weekButton('Nov 30 – Dec 6')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('moves along the weeks from the keyboard', async () => {
+        draw();
+
+        await userEvent.click(weekButton('Nov 16 – Nov 22'));
+        await userEvent.keyboard('{ArrowRight}');
+
+        expect(weekButton('Nov 23 – Nov 29')).toHaveAttribute('aria-pressed', 'true');
+        expect(weekButton('Nov 23 – Nov 29')).toHaveFocus();
+
+        await userEvent.keyboard('{End}');
+
+        expect(weekButton('Dec 21 – Dec 27')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('names each line at its end on a wide screen, over the weeks not in yet, NOAA\'s too where it has it, and leaves the names out on a phone', () => {
+        const { container, rerender, unmount } = draw();
+        const names = [...container.querySelectorAll('.model-month-ends text')];
+        const dots = [...container.querySelectorAll('.recharts-line-dot')];
+
+        expect(ends(container)).toEqual(['Baseline', 'linear-flood-alerts']);
+        expect(names[0]).toHaveAttribute('fill', colors.ink);
+        expect(Number(names[0].getAttribute('x'))).toBeCloseTo(Number(dots[3].getAttribute('cx')) + 10);
+
+        rerender(ui(noaa));
+
+        expect(ends(container)).toEqual(['Baseline', 'NOAA', 'linear-flood-alerts']);
+
+        unmount();
+        phoneScreen();
+
+        expect(draw(noaa).container.querySelector('.model-month-ends')).toBeNull();
+    });
+
+    it('leaves out a line\'s name with no room for it before the plot\'s right edge, rather than keep room past the plot', () => {
+        const { container } = draw({ ...noaa, name: 'linear-flood-alerts-of-the-48-contiguous-states' });
+
+        expect(ends(container)).toEqual(['Baseline', 'NOAA']);
+        expect(screen.getByRole('group', { name: 'Weeks the predictions were for' })).toHaveStyle({ right: '12px' });
+    });
+
+    it('names no NOAA line at its end where the newest week scored has no outlook', () => {
+        const { container } = draw({ rows: weatherTrackOf(2, WITH_NOAA) });
+
+        expect(ends(container)).toEqual(['Baseline', 'linear-flood-alerts']);
+    });
+
+    it('lists every week in its numbers, the newest first, a week not in yet as such, with the baseline\'s loss and the alerts', async () => {
+        draw();
+
+        const rows = await numbers();
+
+        expect(heads(rows[0])).toEqual(['Made', 'Week scored', 'linear-flood-alerts', 'Baseline', 'Alerts']);
+        expect(rows).toHaveLength(7);
+        expect(cells(rows[1])).toEqual(['Dec 14', 'Dec 21 – Dec 27', 'not in yet', '', '']);
+        expect(cells(rows[2])).toEqual(['Dec 7', 'Dec 14 – Dec 20', 'not in yet', '', '']);
+        expect(cells(rows[3])).toEqual(['Nov 30', 'Dec 7 – Dec 13', '0.856', '0.993', '251']);
+        expect(cells(rows[6])).toEqual(['Nov 9', 'Nov 16 – Nov 22', '0.981', '1.052', '312']);
+    });
+
+    it('with NOAA, lists its outlook\'s losses in a column of their own, "no outlook" the week it issued none', async () => {
+        draw(noaa);
+
+        const rows = await numbers();
+
+        expect(heads(rows[0])).toEqual(['Made', 'Week scored', 'linear-flood-alerts', 'NOAA', 'Baseline', 'Alerts']);
+        expect(cells(rows[1])).toEqual(['Dec 14', 'Dec 21 – Dec 27', 'not in yet', '', '', '']);
+        expect(cells(rows[3])).toEqual(['Nov 30', 'Dec 7 – Dec 13', '0.856', '1.043', '0.993', '251']);
+        expect(cells(rows[5])).toEqual(['Nov 16', 'Nov 23 – Nov 29', '0.874', 'no outlook', '0.988', '268']);
+    });
+
+    it('names NOAA nowhere on a record without it: no line, name, column or note', async () => {
+        const { container } = draw();
+
+        await numbers();
+
+        expect(container.textContent).not.toMatch(/NOAA/);
+        expect(container.querySelector('[aria-label*="NOAA"]')).toBeNull();
+    });
+
+    it('says a week the record has no row for was not scored, and lists it with nothing in it, nor a loss or count a week has none of', async () => {
+        const rows = weatherTrackOf();
+        const { container } = draw({ rows: [rows[0], rows[2], { ...rows[3], baseline: { ...rows[3].baseline, loss: null }, alerts: null }] });
+
+        await userEvent.click(weekButton('Nov 23 – Nov 29'));
+
+        expect(readout(container).textContent).toBe('Made Monday night, Nov 16, for Nov 23 – Nov 29: not scored.');
+
+        const table = await numbers();
+
+        expect(cells(table[5])).toEqual(['Nov 16', 'Nov 23 – Nov 29', '', '', '']);
+        expect(cells(table[3])).toEqual(['Nov 30', 'Dec 7 – Dec 13', '0.856', '', '']);
+    });
+
+    it('says in place of its chart when its first week is scored, from the first night in its history', () => {
+        const { container, rerender } = draw({ rows: [] });
+        const none = () => container.querySelector('.model-track-none').textContent;
+
+        expect(screen.getByRole('heading', { level: 5, name: 'Track record' })).toBeInTheDocument();
+        expect(none()).toBe('No weeks scored yet. Its first prediction, made Monday night, Nov 9, is for Nov 16 – Nov 22, and is scored on Monday night, Nov 23.');
+        expect(container.querySelector('.model-chart')).toBeNull();
+
+        rerender(ui({ rows: [], history: weatherHistoryOf().slice(3) }));
+
+        expect(none()).toBe('No weeks scored yet. Its first prediction, made Monday night, Nov 30, is for Dec 7 – Dec 13, and is scored on Monday night, Dec 14.');
+
+        [undefined, null, [], [{ day: '2026-11-09', week: null }]].forEach((history) => {
+            rerender(ui({ rows: [], history: history }));
+
+            expect(none()).toBe('No weeks scored yet.');
+        });
+    });
+
+    it('dates the first week by the night its live version went live while the history is on its way, and where it could not be had', async () => {
+        const { container, rerender } = draw({ rows: firstRunRows(), history: undefined, since: '2026-12-18' });
+
+        expect(readout(container).textContent).toMatch(/^Made Friday night, Dec 18, for Dec 21 – Dec 27: linear-flood-alerts 0\.981, /);
+
+        rerender(ui({ rows: firstRunRows(), history: null, since: '2026-12-18' }));
+
+        expect(readout(container).textContent).toMatch(/^Made Friday night, Dec 18, for Dec 21 – Dec 27: /);
+
+        const rows = await numbers();
+
+        expect(cells(rows[1])).toEqual(['Dec 18', 'Dec 21 – Dec 27', '0.981', '1.052', '312']);
+    });
+
+    it('dates the first run by the Saturday it ran, before its week is scored and after', async () => {
+        const { container, rerender } = draw({ rows: [], history: FIRST_RUN });
+
+        expect(container.querySelector('.model-track-none').textContent)
+            .toBe('No weeks scored yet. Its first prediction, made Saturday night, Dec 19, is for Dec 21 – Dec 27, and is scored on Monday night, Dec 28.');
+
+        rerender(ui({ rows: firstRunRows(), history: FIRST_RUN }));
+
+        expect(readout(container).textContent).toBe(
+            'Made Saturday night, Dec 19, for Dec 21 – Dec 27: linear-flood-alerts 0.981, baseline 1.052 (the usual count). The 48 states had 312 alerts that week. Its first version made it.'
+        );
+
+        const rows = await numbers();
+
+        expect(cells(rows[1])).toEqual(['Dec 21', 'Dec 28 – Jan 3', 'not in yet', '', '']);
+        expect(cells(rows[2])).toEqual(['Dec 19', 'Dec 21 – Dec 27', '0.981', '1.052', '312']);
+
+        await userEvent.click(weekButton('Dec 28 – Jan 3'));
+
+        expect(readout(container).textContent).toBe('Made Monday night, Dec 21, for Dec 28 – Jan 3: not in yet. It’s scored on Monday night, Jan 4, once that week is over.');
+    });
+
+    it('describes its chart in words, for the weeks it draws, NOAA’s outlook among them where it has it', () => {
+        const { container, rerender } = draw();
+        const described = () => container.querySelector('.model-chart').getAttribute('aria-label');
+
+        expect(described()).toBe('Weekly loss of linear-flood-alerts and the baseline, for Nov 16 – Dec 13. Lower is better. The numbers are in the table below.');
+
+        rerender(ui(noaa));
+
+        expect(described()).toBe('Weekly loss of linear-flood-alerts, NOAA’s outlook and the baseline, for Nov 16 – Dec 13. Lower is better. The numbers are in the table below.');
+
+        rerender(ui({ rows: weatherTrackOf(1), history: null }));
+
+        expect(described()).toBe('Weekly loss of linear-flood-alerts and the baseline, for Nov 16 – Nov 22. Lower is better. The numbers are in the table below.');
+    });
+
+    it('folds down to its title, its note too, as the month chart does', async () => {
+        const { container } = draw();
+
+        await userEvent.click(screen.getByRole('button', { name: 'Track record' }));
+
+        expect(screen.getByRole('button', { name: 'Track record' })).toHaveAttribute('aria-expanded', 'false');
+        expect(readout(container)).toBeNull();
+        expect(container.querySelector('.model-chart-note')).toBeNull();
         expect(screen.queryByRole('list', { name: 'Legend' })).toBeNull();
     });
 });

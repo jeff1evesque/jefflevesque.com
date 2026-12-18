@@ -8,7 +8,8 @@
  * handed up as '3m', its gaps to 4 places, and its pill's months. From #361, the
  * minutes of 5-minute moves there, handed up as '15m', and tables-gnn-prices' two
  * scores and its weekly attempts' two marks. From #365, the option-pairs models'
- * four scores and their 20 and 30 days, and no bell for a formula.
+ * four scores and their 20 and 30 days, and no bell for a formula. From #370, a
+ * model's category's badge.
  */
 
 import React from 'react';
@@ -18,6 +19,7 @@ import { MemoryRouter } from 'react-router-dom';
 
 import {
     AlarmBell,
+    CategoryPill,
     FAINT_OPACITY,
     FoldTitle,
     HoldPicker,
@@ -46,6 +48,7 @@ import { MINUTE_HOLDS, PAIR_HOLDS, PAIR_SCORES, holdNote, inPairs } from '../../
 import { readLayout, writeLayout } from '../../../import/general/layout-preference.js';
 import { downModelOf, minutesListingOf, modelOf, phoneScreen, wideScreen } from '../../../test-support/model-fixtures.js';
 import { PAIRS_TASK, format12Of, format13ListingOf, pairsModelOf } from '../../../test-support/model-fixtures.js';
+import { MODEL_CATEGORIES } from '../../../test-support/model-fixtures.js';
 
 describe('ScorePicker', () => {
     it('offers the four scores as buttons, the one shown pressed', () => {
@@ -560,6 +563,41 @@ describe('TypePill (#368)', () => {
 
     it('draws nothing with no name given', () => {
         const { container } = render(<TypePill />);
+
+        expect(container.innerHTML).toBe('');
+    });
+});
+
+describe('CategoryPill (#370)', () => {
+    it.each([
+        ['finance', 'Finance'],
+        ['weather', 'Weather'],
+    ])('says a model\'s category, %s, as the listing names it, in a pill of its color with no dot', (id, name) => {
+        const { container } = render(<CategoryPill category={MODEL_CATEGORIES.find((each) => each.id === id)} />);
+        const pill = container.firstChild;
+
+        expect(container.children).toHaveLength(1);
+        expect(pill.tagName).toBe('SPAN');
+        expect(pill.className).toBe(`model-pill model-pill-category model-pill-${id}`);
+        expect(pill.textContent).toBe(name);
+        expect(pill.querySelector('.model-pill-dot')).toBeNull();
+    });
+
+    it('says the name the listing gives, and takes its color from the id', () => {
+        const { container } = render(<CategoryPill category={{ id: 'weather', name: 'Weather and climate' }} />);
+
+        expect(container.firstChild).toHaveClass('model-pill-weather');
+        expect(container.firstChild).toHaveTextContent(/^Weather and climate$/);
+    });
+
+    it.each([null, undefined])('draws nothing for no category: %p', (category) => {
+        const { container } = render(<CategoryPill category={category} />);
+
+        expect(container.innerHTML).toBe('');
+    });
+
+    it('draws nothing with no category given', () => {
+        const { container } = render(<CategoryPill />);
 
         expect(container.innerHTML).toBe('');
     });

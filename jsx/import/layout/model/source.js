@@ -1,23 +1,27 @@
 /**
  * source.js: where the model pages get what they draw (#243): the listing of
- * models, and a model's history and track record, from the model api, and an
- * options model's picks (#279), from its private path, for a signed-in reader
- * (#290), as a home-values model's predictions for every ZIP code are (#350),
- * and a pairs model's pairs for every stock (#365).
+ * models, and a model's history and track record, from the model api, a
+ * weather model's summary (#370), and an options model's picks (#279), from
+ * its private path, for a signed-in reader (#290), as a home-values model's
+ * predictions for every ZIP code are (#350), a pairs model's pairs for every
+ * stock (#365), and a weather model's predictions for every state (#370).
  *
  *     GET <model>                                              -> { report: { tasks: [...], models: [...] } }
+ *     GET <model>?Model=<name>&Report=summary                  -> { report: { status, average_days, averages, trend } }
  *     GET <model>?Model=<name>&Report=history                  -> { report: '<csv>' }
  *     GET <model>?Model=<name>&Report=track-record             -> { report: '<csv>' }
  *     GET <private model>?Model=<name>&Report=picks[&Ticker=AAPL]
  *         with the reader's ID token                           -> { report: '<csv>' }
  *
- * A home-values model's picks, and a pairs model's (#365), are asked for with
- * no Ticker: the api takes none for them (#350).
+ * A home-values model's picks, a pairs model's (#365) and a weather model's
+ * (#370), are asked for with no Ticker: the api takes none for them (#350).
  *
  * Each answer is read in a worker -- see worker/model/report.js -- which hands
  * back what the pages draw: the listing's tasks and models, how many scored
- * days a model's scores average (#293), its format_version (#248) and from
- * format 13 the types of model it names (#365), or a report's rows, with a
+ * days a model's scores average (#293), its format_version (#248), from
+ * format 13 the types of model it names (#365), and from format 14 the
+ * categories of model it names (#370); a weather model's summary, which says
+ * how many scored weeks its scores average (#370); or a report's rows, with a
  * track record's averages worked out over that many days.
  *
  * Note: the public answers' envelope is read by get-graph-schema.js's `report`,
@@ -44,8 +48,9 @@ const MODEL = ENDPOINTS.model;
 // what loadOptionPicks resolves to where it has no picks to hand back (#290): a
 // reader signed out, or whose session the api no longer takes; a model or a
 // stock with none; and picks that could not be read. loadZipPicks says the same
-// three of a home-values model's predictions (#350), and loadPairPicks of a
-// pairs model's pairs (#365)
+// three of a home-values model's predictions (#350), loadPairPicks of a pairs
+// model's pairs (#365), and loadStatePicks of a weather model's predictions
+// (#370)
 //
 export const PICKS_SIGNED_OUT = 'signed-out';
 export const NO_PICKS = 'none';
@@ -89,13 +94,16 @@ export function readInWorker(kind, value, name = null, averageDays = null) {
 }
 
 /**
- * the listing: { tasks, models, average_days, format_version, types }, or null
- * where it cannot be had. `average_days` is how many scored days a model's
- * scores average, and how many it has to have before it is no longer New
- * (#293): the listing's from format 4, and 20 before it. `format_version` is
- * the layout its reports follow (#248), 0 for a listing that gives none, and
- * `types` the types of model it names, each { id, name }, from format 13 (#365):
- * none before it.
+ * the listing: { tasks, models, average_days, format_version, types,
+ * categories }, or null where it cannot be had. `average_days` is how many
+ * scored days a model's scores average, and how many it has to have before it
+ * is no longer New (#293): the listing's from format 4, and 20 before it.
+ * `format_version` is the layout its reports follow (#248), 0 for a listing
+ * that gives none, and `types` the types of model it names, each { id, name },
+ * from format 13 (#365): none before it. From format 14 (#370) `categories`
+ * are the categories of model it names, each { id, name }: none before it. A
+ * weather model carries no `average_days`: its summary says how many scored
+ * weeks its scores average -- see loadSummary.
  */
 export function loadListing(base = MODEL) {
     return envelope(modelUrl(null, null, base))
@@ -107,9 +115,32 @@ export function loadListing(base = MODEL) {
                 average_days: read.average_days,
                 format_version: read.format_version,
                 types: read.types,
+                categories: read.categories,
             }
             : Promise.reject(read)))
         .catch((e) => logged(`${base} listing`, e));
+}
+
+/**
+ * a weather model's summary (#370), as the worker's 'summary' reads it: {
+ * status, average_days, averages, trend } -- whether it is new or live, how
+ * many scored weeks its averages take in and it has to have before it is no
+ * longer New, its averages beside the baseline's and the two simple guesses',
+ * and NOAA's outlook's once the api has it, and its average as of each scored
+ * week. Asked for as a report is, Report=summary, and null where it cannot be
+ * had: the request failed, the worker could not run, or the api's answer is
+ * not a summary.
+ */
+export function loadSummary(name, base = MODEL) {
+    //
+    // the url built inside the chain, as a report's is, so a name modelUrl
+    // refuses is a failure rather than a throw
+    //
+    return Promise.resolve()
+        .then(() => envelope(modelUrl(name, 'summary', base)))
+        .then((value) => readInWorker('summary', value, name))
+        .then((read) => (read && read.summary ? read.summary : Promise.reject(read)))
+        .catch((e) => logged(`${base} Model=${name} Report=summary`, e));
 }
 
 /**
@@ -240,6 +271,21 @@ export function loadZipPicks(name, base = MODEL_PICKS) {
  */
 export function loadPairPicks(name, base = MODEL_PICKS) {
     return wholeFile(name, 'pair-picks', base);
+}
+
+/**
+ * a weather model's newest predictions (#370): a row for every state, in the
+ * order of its two letters, as the worker's 'state-picks' reads them -- the
+ * alerts it expects in each that week, beside the usual for that week of the
+ * year, last week's count and NOAA's risk. They are asked for as
+ * tables-housing's predictions are -- see loadZipPicks -- Report=picks with no
+ * Ticker, the whole of the week's file at once, and where there are none to
+ * hand back the answer is one of the same three: PICKS_SIGNED_OUT, and nothing
+ * asked, for no reader signed in; NO_PICKS for none yet; and PICKS_FAILED for
+ * anything else.
+ */
+export function loadStatePicks(name, base = MODEL_PICKS) {
+    return wholeFile(name, 'state-picks', base);
 }
 
 export { MODEL };
