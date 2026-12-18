@@ -3827,11 +3827,46 @@ describe('a format 14 listing: Category under Filters, a category badge on each 
             expect(row).not.toHaveTextContent('NOAA');
         });
 
-        it('sets it beside NOAA\'s outlook where its summary has NOAA\'s', async () => {
+        it('sets it beside NOAA\'s outlook once its summary has NOAA\'s loss, from format 15, over the weeks NOAA has', async () => {
             await fourteen({}, undefined, weatherSummaryOf({ noaa: true }));
 
-            expect(rowOf(MODEL)).toHaveTextContent('fewer misses than NOAA’s outlook over 4 weeks');
+            expect(rowOf(MODEL)).toHaveTextContent('▲ 11% fewer misses than NOAA’s outlook over 3 weeks');
             expect(rowOf(MODEL)).toHaveTextContent('better than baseline, 1.016');
+        });
+
+        //
+        // its format 15 summary with NOAA's averages as `noaa` changes them
+        //
+        const noaaSummary = (noaa) => {
+            const summary = weatherSummaryOf({ noaa: true });
+
+            return { ...summary, averages: { ...summary.averages, noaa: { ...summary.averages.noaa, ...noaa } } };
+        };
+
+        it('says where it had more misses than NOAA\'s outlook, from its loss over NOAA\'s weeks, not its own average', async () => {
+            await fourteen({}, undefined, noaaSummary({ model_loss: 1.1 }));
+
+            expect(rowOf(MODEL)).toHaveTextContent('▼ 6% more misses than NOAA’s outlook over 3 weeks');
+            expect(rowOf(MODEL).querySelector('.model-score-value')).toHaveTextContent(/^0\.912$/);
+        });
+
+        it('names no NOAA where its summary\'s NOAA averages have no loss of NOAA\'s yet', async () => {
+            await fourteen({}, undefined, noaaSummary({ loss: null }));
+
+            expect(rowOf(MODEL)).toHaveTextContent('better than baseline, 1.016');
+            expect(rowOf(MODEL)).not.toHaveTextContent('NOAA');
+        });
+
+        it('reads NOAA\'s averages from its summary alone, never from the listing, which has none', async () => {
+            const { averages } = weatherSummaryOf({ noaa: true });
+
+            await fourteen({}, (listing) => ({
+                ...listing,
+                models: listing.models.map((model) => (model.name === MODEL ? { ...model, averages: averages, noaa: averages.noaa } : model)),
+            }));
+
+            expect(rowOf(MODEL)).toHaveTextContent('better than baseline, 1.016');
+            expect(rowOf(MODEL)).not.toHaveTextContent('NOAA');
         });
 
         it('fills its row in when its summary lands after the listing', async () => {
