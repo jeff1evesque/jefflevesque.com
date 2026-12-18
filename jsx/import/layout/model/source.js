@@ -1,12 +1,13 @@
 /**
  * source.js: where the model pages get what they draw (#243): the listing of
- * models, and a model's history and track record, from the model api, and an
- * options model's picks (#279), from its private path, for a signed-in reader
- * (#290), as a home-values model's predictions for every ZIP code are (#350),
- * a pairs model's pairs for every stock (#365), and a weather model's
- * predictions for every state (#370).
+ * models, and a model's history and track record, from the model api, a
+ * weather model's summary (#370), and an options model's picks (#279), from
+ * its private path, for a signed-in reader (#290), as a home-values model's
+ * predictions for every ZIP code are (#350), a pairs model's pairs for every
+ * stock (#365), and a weather model's predictions for every state (#370).
  *
  *     GET <model>                                              -> { report: { tasks: [...], models: [...] } }
+ *     GET <model>?Model=<name>&Report=summary                  -> { report: { status, average_days, averages, trend } }
  *     GET <model>?Model=<name>&Report=history                  -> { report: '<csv>' }
  *     GET <model>?Model=<name>&Report=track-record             -> { report: '<csv>' }
  *     GET <private model>?Model=<name>&Report=picks[&Ticker=AAPL]
@@ -19,9 +20,9 @@
  * back what the pages draw: the listing's tasks and models, how many scored
  * days a model's scores average (#293), its format_version (#248), from
  * format 13 the types of model it names (#365), and from format 14 the
- * categories of model it names and how many scored weeks a weather model's
- * scores average (#370), or a report's rows, with a track record's averages
- * worked out over that many days.
+ * categories of model it names (#370); a weather model's summary, which says
+ * how many scored weeks its scores average (#370); or a report's rows, with a
+ * track record's averages worked out over that many days.
  *
  * Note: the public answers' envelope is read by get-graph-schema.js's `report`,
  *       as the tables' is. Every api answers in it, and one reading of it means
@@ -94,16 +95,15 @@ export function readInWorker(kind, value, name = null, averageDays = null) {
 
 /**
  * the listing: { tasks, models, average_days, format_version, types,
- * categories, average_weeks }, or null where it cannot be had. `average_days`
- * is how many scored days a model's scores average, and how many it has to
- * have before it is no longer New (#293): the listing's from format 4, and 20
- * before it. `format_version` is the layout its reports follow (#248), 0 for a
- * listing that gives none, and `types` the types of model it names, each { id,
- * name }, from format 13 (#365): none before it. From format 14 (#370)
- * `categories` are the categories of model it names, each { id, name } -- none
- * before it -- and `average_weeks` how many scored weeks a weather model's
- * scores average, which each weather model carries as its `average_days`, or
- * null where the listing gives none.
+ * categories }, or null where it cannot be had. `average_days` is how many
+ * scored days a model's scores average, and how many it has to have before it
+ * is no longer New (#293): the listing's from format 4, and 20 before it.
+ * `format_version` is the layout its reports follow (#248), 0 for a listing
+ * that gives none, and `types` the types of model it names, each { id, name },
+ * from format 13 (#365): none before it. From format 14 (#370) `categories`
+ * are the categories of model it names, each { id, name }: none before it. A
+ * weather model carries no `average_days`: its summary says how many scored
+ * weeks its scores average -- see loadSummary.
  */
 export function loadListing(base = MODEL) {
     return envelope(modelUrl(null, null, base))
@@ -116,10 +116,31 @@ export function loadListing(base = MODEL) {
                 format_version: read.format_version,
                 types: read.types,
                 categories: read.categories,
-                average_weeks: read.average_weeks,
             }
             : Promise.reject(read)))
         .catch((e) => logged(`${base} listing`, e));
+}
+
+/**
+ * a weather model's summary (#370), as the worker's 'summary' reads it: {
+ * status, average_days, averages, trend } -- whether it is new or live, how
+ * many scored weeks its averages take in and it has to have before it is no
+ * longer New, its averages beside the baseline's and the two simple guesses',
+ * and NOAA's outlook's once the api has it, and its average as of each scored
+ * week. Asked for as a report is, Report=summary, and null where it cannot be
+ * had: the request failed, the worker could not run, or the api's answer is
+ * not a summary.
+ */
+export function loadSummary(name, base = MODEL) {
+    //
+    // the url built inside the chain, as a report's is, so a name modelUrl
+    // refuses is a failure rather than a throw
+    //
+    return Promise.resolve()
+        .then(() => envelope(modelUrl(name, 'summary', base)))
+        .then((value) => readInWorker('summary', value, name))
+        .then((read) => (read && read.summary ? read.summary : Promise.reject(read)))
+        .catch((e) => logged(`${base} Model=${name} Report=summary`, e));
 }
 
 /**
