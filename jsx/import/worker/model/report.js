@@ -1,7 +1,8 @@
 /**
  * report.js: web-worker for the model api's answers (#243): the listing of models,
  * a model's two reports, an options model's picks (#279), a home-values model's
- * predictions (#350), and a pairs model's pairs (#365).
+ * predictions (#350), a pairs model's pairs (#365), and a weather model's
+ * predictions for each state (#370).
  *
  *     list            the listing, as the api's json: every task, every model
  *                     with its latest scores, and which layout every model report
@@ -16,7 +17,10 @@
  *                     rates model's newest predictions read (#350). From format
  *                     13, the types of model it names, each model's type, and a
  *                     pairs model's scores on its holds of 20 and 30 trading
- *                     days (#365)
+ *                     days (#365). From format 14, the categories of model it
+ *                     names, each model's category, how many scored weeks a
+ *                     weather model's scores average, and how it did beside
+ *                     NOAA's outlook (#370)
  *     history         a model's csv, one row per nightly training attempt: the
  *                     attempt's scores, the live version's and the know-nothing
  *                     baseline's, on the same held-out days, and from 2026-10-15
@@ -27,7 +31,9 @@
  *                     rates, and its scores with them hidden, and a home-values
  *                     model's monthly retrains (#350). From format 13, a
  *                     formula's go-live checks, and the test days and scores of
- *                     a pairs model's 30-day hold (#365)
+ *                     a pairs model's 30-day hold (#365). From format 14, the
+ *                     week a weather model's Monday night predicts, and its two
+ *                     simple guesses' scores (#370)
  *     track-record    a model's csv, one row per day it predicted, written once
  *                     that day is scored: its scores and the baseline's, with each
  *                     day's averages worked out here, over the days it is sent
@@ -37,7 +43,8 @@
  *                     a home-values model's, one row per month (#350). From
  *                     format 13, a pairs model's, with its 30-day hold's scores,
  *                     how many pairs each hold graded and what all of them made
- *                     (#365)
+ *                     (#365). From format 14, a weather model's, one row per
+ *                     week, beside NOAA's outlook and two simple guesses (#370)
  *
  *     option-picks    an options model's csv of its nightly picks (#279): each
  *                     hold's top 10, or one stock's options best first, up to
@@ -48,12 +55,17 @@
  *     pair-picks      a pairs model's csv of its newest pairs (#365): a row per
  *                     stock, a call and a put on it bought together, the night's
  *                     100 ranked first, best first, and the rest after them
+ *     state-picks     a weather model's csv of its newest predictions (#370): a
+ *                     row per state, the alerts it expects in the week after
+ *                     next beside the usual for that week of the year, last
+ *                     week's count and NOAA's risk
  *
  * It is handed { kind, report, name, average_days } -- `report` as the api's
- * envelope held it, and `average_days` the listing's, for a track record -- and
- * answers the same kind and name with what the pages draw: `tasks`, `models`,
- * `format_version`, `average_days` and `types` for the listing, `rows` for a
- * report. Each is null where the report is not the shape the api documents,
+ * envelope held it, and `average_days` the listing's, for a track record, or a
+ * weather model's own (#370) -- and answers the same kind and name with what
+ * the pages draw: `tasks`, `models`, `format_version`, `average_days`, `types`,
+ * `categories` and `average_weeks` for the listing, `rows` for a report. Each
+ * is null where the report is not the shape the api documents,
  * which the page shows as a report it could not load. A report with no rows yet
  * answers none, which is not a failure: a model is listed before its first day
  * is scored. Picks with no rows are, as there is nothing to show of them.
@@ -105,6 +117,17 @@
  * result is in, and its `_30d` cells fill in 10 trading days later, so the
  * newest nights' are empty, and the 30-day hold's averages are over its own
  * nights, as any hold's are.
+ *
+ * From format 14 a weather model counts weeks where the others count days
+ * (#370) -- see WEATHER_ALERTS. Each Monday night it predicts the week after
+ * next, Monday to Sunday, and its track record has a row per week once that
+ * week is over, keyed by `week` where the others have `day`, a week read as a
+ * day, its Monday, as a home-values model's month is read as its first. It has
+ * no holds, and its averages take in its latest `average_days` scored weeks,
+ * which the listing gives it from its `average_weeks`. Beside its scores are
+ * two simple guesses' -- the usual count for that week of the year, and last
+ * week's count carried forward -- and NOAA's outlook's, scored the same way,
+ * on the weeks NOAA issued one.
  *
  * Note: everything this needs is written inside the exported function. A worker
  *       is built from the function's TEXT -- see web-worker.js -- so a helper
@@ -251,13 +274,26 @@ export default () => {
     const PAIR_KEYS = ['20d', '30d'];
 
     //
-    // the two simple guesses a home-values model is scored against, from format
-    // 12 (#350): every ZIP code's home value stays the same, and each keeps
-    // changing as it did over its newest month. Its reports give each guess's
-    // scores as `no_change_<score>` and `carried_<score>`, and its baseline's are
-    // the better guess's
+    // the task of the model that predicts, each Monday night, how many weather
+    // alerts each state will have in the week after next, from format 14
+    // (#370). It counts weeks where the others count days, and has no holds: a
+    // `1d` on its model is none of its
     //
-    const GUESSES = ['no_change', 'carried'];
+    const WEATHER_ALERTS = 'weather-alerts';
+
+    //
+    // the sets of scores a report gives beside the model's and the baseline's,
+    // each only where it has their columns. A home-values model's two simple
+    // guesses, from format 12 (#350): every ZIP code's home value stays the
+    // same, and each keeps changing as it did over its newest month, as
+    // `no_change_<score>` and `carried_<score>`. From format 14 a weather
+    // model's two (#370): the usual count for that week of the year, and last
+    // week's count carried forward, as `usual_<score>` and `last_week_<score>`,
+    // and beside them NOAA's outlook, turned into a count for each state and
+    // scored the same way, as `noaa_<score>` -- empty for a week NOAA issued no
+    // outlook for. Each model's baseline's scores are its better guess's
+    //
+    const GUESSES = ['no_change', 'carried', 'usual', 'last_week', 'noaa'];
 
     //
     // how many of a model's scored days an average takes in, where the listing
@@ -299,6 +335,25 @@ export default () => {
     // a ZIP code: 5 digits, kept as text, so 02139 keeps its leading zero
     //
     const ZIP = /^[0-9]{5}$/;
+
+    //
+    // the format from which the listing names the categories of model there
+    // are, and each model its own (#370) -- see listing
+    //
+    const CATEGORIES_FORMAT = 14;
+
+    //
+    // a state, as a weather model's picks name one (#370): its two letters, in
+    // capitals
+    //
+    const STATE = /^[A-Z]{2}$/;
+
+    //
+    // NOAA's risk in a state, as a weather model's picks give it (#370), least
+    // first: the level its newest week-2 hazards outlook for the predicted week
+    // gives the state
+    //
+    const RISKS = ['none', 'slight', 'moderate', 'high'];
 
     function isRecord(value) {
         return value !== null && value !== undefined && value === Object(value) && !Array.isArray(value);
@@ -529,6 +584,37 @@ export default () => {
     }
 
     //
+    // a number as the listing writes one, or null. Text is not read as a
+    // number, as a whole number's is not -- see wholeOf
+    //
+    function finiteOf(value) {
+        return typeof value === 'number' && isFinite(value) ? value : null;
+    }
+
+    //
+    // how a weather model did beside NOAA's outlook, from format 14 (#370): of
+    // the scored weeks its `score` averages, `weeks`, how many NOAA issued an
+    // outlook for, `loss`, NOAA's average loss on them, and `model_loss`, the
+    // model's own on those same weeks, so the two are set side by side on the
+    // same weeks. The listing gives null until a scored week has an outlook, so
+    // none where it gives none, gives no week, or gives either loss as anything
+    // but a number
+    //
+    function noaaOf(value) {
+        if (!isRecord(value)) {
+            return null;
+        }
+
+        const weeks = wholeOf(value.weeks, 1);
+        const loss = finiteOf(value.loss);
+        const modelLoss = finiteOf(value.model_loss);
+
+        return weeks !== null && loss !== null && modelLoss !== null
+            ? { weeks: weeks, loss: loss, model_loss: modelLoss }
+            : null;
+    }
+
+    //
     // how close each of the trainer's checks is to taking the live version down,
     // as of the newest scored day (#263): `days`, `in_a_row` -- how many scored
     // days in a row it has been worse, or null until it has enough days -- and
@@ -576,7 +662,8 @@ export default () => {
     //
     // the types of model the listing names, from format 13 on (#365): each an
     // `id` and a `name`, as text, in the listing's order, and each id once. One
-    // without both is passed over, and a listing before format 13 names none
+    // without both is passed over, and a listing before format 13 names none.
+    // From format 14 the categories of model it names are read alike (#370)
     //
     function typesOf(value) {
         const types = [];
@@ -649,7 +736,8 @@ export default () => {
     //
     // the keys a task's models have their holds under: days and Combined, or a
     // home-values model's months (#350), the minutes of 5-minute moves (#361),
-    // or a pairs model's 20 and 30 days (#365)
+    // or a pairs model's 20 and 30 days (#365). A weather model has none
+    // (#370), so none is read for it
     //
     function keysOf(task) {
         if (task === HOME_VALUES) {
@@ -658,6 +746,10 @@ export default () => {
 
         if (task === PAIRS) {
             return PAIR_KEYS;
+        }
+
+        if (task === WEATHER_ALERTS) {
+            return [];
         }
 
         return task === MINUTE_MOVES ? MINUTE_KEYS : HOLD_KEYS;
@@ -778,6 +870,28 @@ export default () => {
     }
 
     //
+    // whether a track record goes by week, as a weather model's does from
+    // format 14 (#370): its header names a `week`, and neither a `day` nor a
+    // `month`. Only a track record does: a weather model's history names the
+    // week each night predicts, and goes by day
+    //
+    function byWeek(rows) {
+        return rows.length > 0 && has(rows[0], 'week') && !has(rows[0], 'day') && !has(rows[0], 'month');
+    }
+
+    //
+    // the column a track record's rows are keyed by: `month` for one by month
+    // (#350), `week` for one by week (#370), and `day` for every other
+    //
+    function keyOf(rows) {
+        if (byMonth(rows)) {
+            return 'month';
+        }
+
+        return byWeek(rows) ? 'week' : 'day';
+    }
+
+    //
     // whether a day is one on the calendar. '2026-13-01' and '2026-02-30' are
     // written as days, but a date made of the first is invalid, and of the
     // second is invalid in one browser and the 2nd of March in another; a day
@@ -791,10 +905,10 @@ export default () => {
 
     //
     // one row per day, oldest first, each keyed by its `key` column: `day`, or
-    // a track record's `month`, read as a day (#350) -- see byMonth. A day
-    // written twice keeps the later row, as a rerun night writes its day again,
-    // and a row whose day is not on the calendar is passed over, as is one with
-    // no day
+    // a track record's `month`, read as a day (#350), or its `week` (#370) --
+    // see keyOf. A day written twice keeps the later row, as a rerun night
+    // writes its day again, and a row whose day is not on the calendar is
+    // passed over, as is one with no day
     //
     function byDay(rows, read, key) {
         const days = {};
@@ -864,7 +978,19 @@ export default () => {
     // From format 13 (#365) the listing names the types of model there are --
     // see typesOf -- and each model its own, `type`, which a model carries only
     // where it is given as text, so one before format 13 reads as it did. A
-    // pairs model's holds are read in its 20 and 30 days alone -- see PAIR_KEYS
+    // pairs model's holds are read in its 20 and 30 days alone -- see PAIR_KEYS.
+    //
+    // From format 14 (#370) the listing names the categories of model there
+    // are, finance and weather, each as a type is named -- see typesOf -- and
+    // each model its own, `category`, which a model carries only where it is
+    // given as text, as its type. It gives `average_weeks` too, how many scored
+    // weeks a weather model's scores average, and how many it has to have
+    // before it is no longer New: a whole number of at least 1, or null. A
+    // weather model carries that number as its `average_days`, as a home-values
+    // model carries its months -- or the listing's `average_days` where it
+    // gives none -- and how it did beside NOAA's outlook, `noaa` -- see noaaOf
+    // -- null where the listing gives none. Any other model carries a `noaa`
+    // only where the listing gives one, so one before format 14 reads as it did
     //
     function listing(report) {
         if (!isRecord(report) || !Array.isArray(report.models)) {
@@ -872,6 +998,8 @@ export default () => {
         }
 
         const averageDays = averageDaysOf(report.average_days);
+        const averageWeeks = wholeOf(report.average_weeks, 1);
+        const format = formatOf(report.format_version);
         const models = [];
         const seen = {};
 
@@ -888,13 +1016,21 @@ export default () => {
             }
 
             const months = task === HOME_VALUES;
+            const weeks = task === WEATHER_ALERTS;
             const live = isRecord(entry.live) ? entry.live : {};
             const attempts = isRecord(entry.attempts) ? entry.attempts : {};
             const holds = holdScoresOf(entry.holds, keysOf(task));
             const rates = ratesOf(entry.rates);
             const type = textOf(entry.type);
+            const category = textOf(entry.category);
 
             seen[name] = true;
+
+            let averageOver = months ? MONTHS : averageDays;
+
+            if (weeks && averageWeeks !== null) {
+                averageOver = averageWeeks;
+            }
 
             const model = {
                 name: name,
@@ -903,7 +1039,7 @@ export default () => {
                 started: dayOf(entry.started),
                 retired: dayOf(entry.retired),
                 scored_days: countOf(entry.scored_days),
-                average_days: months ? MONTHS : averageDays,
+                average_days: averageOver,
                 live: {
                     since: dayOf(live.since),
                     kind: LIVE_KINDS.indexOf(live.kind) >= 0 ? live.kind : null,
@@ -930,6 +1066,14 @@ export default () => {
 
             if (type) {
                 model.type = type;
+            }
+
+            if (category) {
+                model.category = category;
+            }
+
+            if (weeks || has(entry, 'noaa')) {
+                model.noaa = noaaOf(entry.noaa);
             }
 
             models.push(model);
@@ -966,9 +1110,11 @@ export default () => {
                 return models.some(function (model) { return model.task === task.id; });
             }),
             models: models,
-            format_version: formatOf(report.format_version),
+            format_version: format,
             average_days: averageDays,
             types: typesOf(report.types),
+            categories: format >= CATEGORIES_FORMAT ? typesOf(report.categories) : [],
+            average_weeks: averageWeeks,
         };
     }
 
@@ -1032,7 +1178,13 @@ export default () => {
     // a check, like a weekly retrain, starts from no version before it, and has
     // no `from`. Its `held_out_days` are the nights its 20-day hold was tested
     // on, and `held_out_days_30d` its 30-day hold's, and each of its scores is
-    // the 20-day hold's, and again, ending `_30d`, the 30-day hold's -- see HOLDS
+    // the 20-day hold's, and again, ending `_30d`, the 30-day hold's -- see HOLDS.
+    //
+    // From format 14 (#370) a weather model's night is a Monday night's weekly
+    // retrain, which names the week its new version predicts, `week`, the
+    // Monday 14 days later, and gives its two simple guesses' scores beside the
+    // baseline's, `usual` and `last_week` -- see GUESSES. A night still goes by
+    // its `day`
     //
     function history(csv) {
         const rows = byDay(rowsOf(csv), function (row, day) {
@@ -1076,6 +1228,7 @@ export default () => {
                 zips_3m: countCellOf,
                 zips_12m: countCellOf,
                 held_out_days_30d: daysIn,
+                week: dayOf,
             });
 
             return withScores(night, row, ['no_rates'].concat(GUESSES));
@@ -1296,12 +1449,24 @@ export default () => {
     // `all_gain_20d` and `all_gain_30d` -- see PAIR_COUNTS. Each is there only
     // where the record has its column, and the gains only in a record that
     // counts pairs: a stock model's has an `all_gain` too, which the pages do
-    // not read
+    // not read.
+    //
+    // From format 14 a weather model's has a row per scored week (#370) -- see
+    // byWeek -- each keyed by the Monday the week starts, its `day` and its
+    // `week` alike, with how many states it was scored on, `states`, and the
+    // version that made the prediction, as any record's. Beside the baseline's
+    // scores are its two simple guesses', `usual` and `last_week`, and NOAA's
+    // outlook's, `noaa`, whose loss is null for a week NOAA issued no outlook
+    // for, each averaged as the baseline's are, as `usual_average`,
+    // `last_week_average` and `noaa_average`. Its averages take in its latest
+    // `averageDays` rows, the model's `average_days`, which its page sends, and
+    // NOAA's, as any score's, only the weeks among them that have one: the weeks
+    // with an outlook. It has no holds
     //
     function trackRecord(csv, averageDays) {
         const written = rowsOf(csv);
-        const monthly = byMonth(written);
-        const averageOver = monthly ? MONTHS : averageDays;
+        const key = keyOf(written);
+        const averageOver = key === 'month' ? MONTHS : averageDays;
         const rows = byDay(written, function (row, day) {
             const scored = {
                 day: day,
@@ -1314,7 +1479,9 @@ export default () => {
 
             withColumns(scored, row, {
                 month: dayOf,
+                week: dayOf,
                 version: nameOf,
+                states: countCellOf,
                 zips: countCellOf,
                 zips_3m: countCellOf,
                 zips_12m: countCellOf,
@@ -1325,7 +1492,7 @@ export default () => {
             }
 
             return withScores(scored, row, GUESSES);
-        }, monthly ? 'month' : 'day');
+        }, key);
 
         //
         // the days each hold has its result on so far, oldest first
@@ -1518,6 +1685,43 @@ export default () => {
         return rows.length ? rows : null;
     }
 
+    //
+    // a weather model's newest predictions (#370): a row per state, in the
+    // order of the states' two letters. A row names its state, two letters,
+    // read in capitals; one without is passed over, as is one with no
+    // prediction. It also names the Monday night the predictions were made,
+    // `day`, and the Monday of the week they are for, `week`; the alerts the
+    // model expects in the state that week, `predicted`, beside the average
+    // count for that week of the year, `usual`, and the newest week's count
+    // when it was made, `last_week`, a whole number; and NOAA's risk for those
+    // days, `noaa_risk`, one of RISKS, in capitals or not, or null where NOAA
+    // issued no outlook for them, or the cell is anything else
+    //
+    function statePicks(csv) {
+        const rows = rowsOf(csv)
+            .map(function (row) {
+                const risk = textOf(row.noaa_risk).toLowerCase();
+
+                return {
+                    day: dayOf(row.day),
+                    week: dayOf(row.week),
+                    state: textOf(row.state).toUpperCase(),
+                    usual: numberOf(row.usual),
+                    predicted: numberOf(row.predicted),
+                    last_week: countCellOf(row.last_week),
+                    noaa_risk: RISKS.indexOf(risk) >= 0 ? risk : null,
+                };
+            })
+            .filter(function (row) {
+                return STATE.test(row.state) && row.predicted !== null;
+            })
+            .sort(function (a, b) {
+                return a.state < b.state ? -1 : Number(a.state > b.state);
+            });
+
+        return rows.length ? rows : null;
+    }
+
     self.onmessage = (event) => {
         const asked = isRecord(event.data) ? event.data : {};
         const answer = { kind: asked.kind, name: asked.name || null };
@@ -1536,6 +1740,8 @@ export default () => {
             answer.format_version = read ? read.format_version : null;
             answer.average_days = read ? read.average_days : null;
             answer.types = read ? read.types : null;
+            answer.categories = read ? read.categories : null;
+            answer.average_weeks = read ? read.average_weeks : null;
         } else if (asked.kind === 'history') {
             answer.rows = typeof csv === 'string' ? history(csv) : null;
         } else if (asked.kind === 'track-record') {
@@ -1546,6 +1752,8 @@ export default () => {
             answer.rows = typeof csv === 'string' ? zipPicks(csv) : null;
         } else if (asked.kind === 'pair-picks') {
             answer.rows = typeof csv === 'string' ? pairPicks(csv) : null;
+        } else if (asked.kind === 'state-picks') {
+            answer.rows = typeof csv === 'string' ? statePicks(csv) : null;
         } else {
             answer.rows = null;
         }
