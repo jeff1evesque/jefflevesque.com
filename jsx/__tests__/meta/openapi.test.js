@@ -1702,14 +1702,14 @@ describe('model.json, format 14: the weather model by week, its summary, and eac
         expect(history).toContain('| `day` | the night it ran, named by that night\'s day, as `YYYY-MM-DD`: the run early Tuesday, Dec 22, 2026, UTC, has `2026-12-21`, the Monday |');
         expect(history).toContain('| `week` | the newest finished week it learned from, as its Monday. It predicts the week two weeks later, `week` plus 14 days: that run has `week` `2026-12-14`, and predicts the week of Dec 28 |');
         expect(history).toContain('Only a history\'s `week` is the newest finished week. A track record\'s `week`, and the predictions\', is the week predicted.');
-        expect(history).toContain('a run on the night of Saturday, Dec 19, 2026 has `day` `2026-12-19` and `week` `2026-12-07`, and predicts the week of Dec 21.');
+        expect(history).toContain('The first run works the same way: the run early Saturday, Dec 19, 2026, UTC, builds the night of Friday, Dec 18, so it has `day` `2026-12-18` and `week` `2026-12-07`, and predicts the week of Dec 21.');
 
         //
         // the dates it gives add up: each predicted week is its run's week plus
-        // 14 days, and the first run's night is a Saturday
+        // 14 days, and the first run's night is a Friday
         //
         expect([weeksAfter('2026-12-14', 2), weeksAfter('2026-12-07', 2)]).toEqual(['2026-12-28', '2026-12-21']);
-        expect([isMonday('2026-12-21'), isMonday('2026-12-19'), daysAfter('2026-12-19', 2)]).toEqual([true, false, '2026-12-21']);
+        expect([isMonday('2026-12-21'), isMonday('2026-12-18'), daysAfter('2026-12-18', 3)]).toEqual([true, false, '2026-12-21']);
         expect(said).toContain('day is the night it ran, named by that night\'s day: the run early Tuesday, Dec 22, 2026, UTC, has 2026-12-21, the Monday. week is the newest finished week it learned from, as its Monday, and it predicts the week two weeks later, week plus 14 days: that run has week 2026-12-14, and predicts the week of Dec 28.');
         expect(said).toContain('Only a history\'s week is the newest finished week: a track record\'s week, and the predictions\', is the week predicted.');
         expect(page).toContain('| `week` | the week predicted and scored, as its Monday, `YYYY-MM-DD` |');
@@ -1756,7 +1756,7 @@ describe('model.json, format 14: the weather model by week, its summary, and eac
         expect(flat(history)).toContain('| `kind`, `went_live`, `reason`, `attempt` | as above. `kind` is always `weekly` |');
         expect(flat(history)).toContain('| `baseline_usual_loss`, `baseline_last_week_loss` | each simple guess\'s |');
         expect(flat(history)).toContain('It has no `live_loss`.');
-        expect(flat(track)).toContain('| `alerts` | how many flood alerts the 48 states had that week |');
+        expect(flat(track)).toContain('| `alerts` | how many flood alerts the 48 states had that week, all together: one for each event in each county or forecast zone |');
         expect(flat(track)).toContain('| `baseline_loss` | the lower of the two simple guesses\' losses |');
         expect(flat(track)).toContain('A later change adds `noaa_loss`, NOAA\'s outlook\'s loss, scored the same way, and empty for a week NOAA issued no outlook for. It is not served yet.');
         [['weather-history', history], ['weather-track-record', track]].forEach(([example, section]) => {
