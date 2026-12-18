@@ -95,7 +95,7 @@ describe('weatherModelOf (#370)', () => {
             retired: null,
             scored_days: 4,
             average_days: 13,
-            live: { since: '2026-11-30', kind: 'weekly', days: { training: 564, stopping: 13, first: '2016-01-04', last: '2026-10-12' }, fine_tune: null },
+            live: { since: '2026-11-30', kind: 'weekly', days: { training: 550, stopping: 13, first: '2016-01-04', last: '2026-10-12' }, fine_tune: null },
             attempts: { total: 7, went_live: 2 },
             score: { loss: 0.912, ...NO_STOCK },
             baseline: { loss: 1.016, ...NO_STOCK },
@@ -104,6 +104,14 @@ describe('weatherModelOf (#370)', () => {
             behind: [],
         });
         expect(model).not.toHaveProperty('holds');
+
+        //
+        // its live version's weeks are every Monday from its first to its last,
+        // both in: 563, 550 to train on and 13 to decide when to stop
+        //
+        const { training, stopping, first, last } = model.live.days;
+
+        expect((Date.parse(`${last}T12:00:00Z`) - Date.parse(`${first}T12:00:00Z`)) / (7 * 24 * 60 * 60 * 1000) + 1).toBe(training + stopping);
         expect(MODEL_TYPES.map((type) => type.id)).toContain(model.type);
         expect(MODEL_CATEGORIES.map((category) => category.id)).toContain(model.category);
     });
