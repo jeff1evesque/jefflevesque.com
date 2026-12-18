@@ -49,12 +49,25 @@
  * '1 of 1 go-live checks passed', and has no bell, as it never gets a new version
  * -- see parts.jsx's AlarmBell.
  *
+ * From format 14 a model's category has a badge after its type's (#370), and a
+ * weather model's row counts weeks, as a home-values model's counts months: its
+ * loss to three places over its latest 13 scored weeks, set first beside NOAA's
+ * outlook over the weeks of those NOAA issued one for, then beside the two simple
+ * guesses on one line; under its description, a link to the table of each
+ * state's predictions on its page, and its newest scored week and how many states
+ * it was scored on; and a trend line of each week's own loss beside the usual
+ * count's, a dot a week, on an axis of weeks the list hands it. It has no hold
+ * picker, no loss parts, and no other model predicts weather alerts, so its box
+ * is never ticked.
+ *
  * Note: the trend line is drawn on the axis the list hands every row: the last
  *       60 days any model was scored on. A model that started a fortnight ago
  *       draws a fortnight at the right of it, and one retired before them draws
  *       nothing, so every row's line lines up with the row above it. A
  *       home-values model's is drawn on the last 24 months instead (#350): its
- *       track record has a row a month, keyed by the month's first day.
+ *       track record has a row a month, keyed by the month's first day. A
+ *       weather model's on the last 52 weeks (#370), its record's row a week,
+ *       keyed by the week's Monday.
  */
 
 import React, { useContext, useEffect, useState } from 'react';
@@ -66,7 +79,7 @@ import Tooltip from '@mui/material/Tooltip';
 import { isMobile } from 'react-device-detect';
 import { ThemeModeContext } from '../../general/theme-mode.jsx';
 import InfoNote from '../../general/info-note.jsx';
-import { AlarmBell, Mark, StatusPill, TypePill, gapWords, partGap } from './parts.jsx';
+import { AlarmBell, CategoryPill, Mark, StatusPill, TypePill, gapWords, partGap } from './parts.jsx';
 import { usePhone } from '../../general/phone.js';
 import { PendingBar } from '../graph/pending.jsx';
 import {
@@ -78,6 +91,8 @@ import {
     NAMED_HOLDS,
     TREND_DAYS,
     TREND_MONTHS,
+    TREND_WEEKS,
+    WEEK_GUESSES,
     WINDOW,
     averageDays,
     betterBy,
@@ -90,6 +105,7 @@ import {
     holdsOf,
     inMonths,
     inPairs,
+    inWeeks,
     isFormula,
     isOwnPart,
     liveKind,
@@ -99,6 +115,8 @@ import {
     namedHold,
     newYorkToday,
     nightName,
+    noaaOf,
+    noaaWords,
     noteOf,
     onlyWords,
     partsOf,
@@ -112,12 +130,15 @@ import {
     statusOf,
     takenDown,
     tradesOptions,
+    weekSpan,
+    weeksSpan,
 } from './scores.js';
 
 //
 // a hold a list can be on: 1, 5 or 20 days, or Combined (#300), or from format
 // 12 a home-values model's months, '1m', '3m' or '12m' (#350), or the minutes of
-// 5-minute moves, '5m', '15m' or '30m' (#361)
+// 5-minute moves, '5m', '15m' or '30m' (#361), or from format 14 a weather
+// model's one, the week after next, '1w' (#370)
 //
 const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)]);
 
@@ -140,7 +161,8 @@ const TIP_ABOVE = -62;
 //
 // the room a trend line keeps inside its box, in px: 4px all round, and a little
 // more on a home-values row's (#350), whose months each have a dot 6px across,
-// MONTH_DOT its radius, kept clear of the box's edges
+// MONTH_DOT its radius, kept clear of the box's edges -- as a weather row's weeks
+// each have (#370)
 //
 const DAY_MARGIN = { top: 4, right: 4, bottom: 4, left: 4 };
 const MONTH_MARGIN = { top: 5, right: 8, bottom: 5, left: 8 };
@@ -148,8 +170,9 @@ const MONTH_DOT = 3;
 
 //
 // how much room a home-values row's trend line keeps over and under its months
-// (#350): 12% of how far apart its highest and lowest are, so neither touches the
-// box's edge, or where every month is the same, this much either side of it
+// (#350), and a weather row's over and under its weeks (#370): 12% of how far
+// apart its highest and lowest are, so neither touches the box's edge, or where
+// every point is the same, this much either side of it
 //
 const MONTH_PAD = 0.12;
 const FLAT_PAD = 0.0005;
@@ -234,10 +257,35 @@ export function monthSpan(axis, months = MONTHS) {
     return `${months}-month average, ${span}`;
 }
 
+/**
+ * what a weather row's trend line spans, over it (#370), as monthSpan says a
+ * home-values row's: each week's own loss, not an average, from the Monday of
+ * the first week of the axis the list's weather rows share to the Sunday of its
+ * last -- 'Weekly loss, Nov 16 – Dec 13'. Nothing while no record has a week on
+ * the axis.
+ */
+export function weeklySpan(axis) {
+    return axis.length ? `Weekly loss, ${weeksSpan(axis[0], axis[axis.length - 1])}` : '';
+}
+
 //
-// the values a home-values row's trend line is drawn between (#350): its
-// lowest and highest month, of either line, with MONTH_PAD to spare over and
-// under them
+// what a row's trend line spans, as its title says it over the line: a day's
+// average and the days of the axis, or a home-values model's months (#350), or
+// a weather model's weeks (#370). `source` is the model's task, or the model
+// itself, and `days` how many days each point's average takes in
+//
+function spanOf(axis, source, days) {
+    if (inWeeks(source)) {
+        return weeklySpan(axis);
+    }
+
+    return inMonths(source) ? monthSpan(axis) : trendSpan(axis, days);
+}
+
+//
+// the values a home-values row's trend line is drawn between (#350), and a
+// weather row's (#370): its lowest and highest point, of either line, with
+// MONTH_PAD to spare over and under them
 //
 function monthDomain(data) {
     const values = [];
@@ -261,14 +309,19 @@ function monthDomain(data) {
 // why a row's trend line is a dash, in its title: its track record could not
 // be had, or it has no day on the axis every row shares -- or a home-values
 // model's (#350), no month scored on the hold yet, `scored` none, or none on the
-// axis of months
+// axis of months -- or a weather model's (#370), no week scored yet, or none on
+// the axis of weeks. `task` is the model's task, or the model itself
 //
-function noTrendWhy(rows, months, scored) {
+function noTrendWhy(rows, task, scored) {
     if (!rows) {
         return 'Could not be loaded';
     }
 
-    if (!months) {
+    if (inWeeks(task)) {
+        return scored ? `Not scored in the last ${TREND_WEEKS} weeks` : 'No week scored yet';
+    }
+
+    if (!inMonths(task)) {
         return `Not scored in the last ${TREND_DAYS} days`;
     }
 
@@ -297,6 +350,11 @@ function noTrendWhy(rows, months, scored) {
  * places. On a hold's first scored month the guess's line is a single month,
  * which a dash cannot draw, so it has a dot of its own.
  *
+ * A weather model's line (#370), `task` its task or itself, is of weeks, drawn
+ * as a home-values model's months are: each week's own loss, not an average,
+ * with a dot on each week, beside the usual count's loss that week, dashed, on
+ * an axis of weeks. Its box names the week, Monday to Sunday.
+ *
  * `rows` is the model's track record: undefined while it is on its way, null
  * where it could not be had.
  */
@@ -307,6 +365,13 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
     const [tapped, setTapped] = useState(null);
     const phone = usePhone();
     const months = inMonths(task);
+    const weeks = inWeeks(task);
+
+    //
+    // a line of months, or of weeks (#370), has a dot on each point, and keeps
+    // them clear of its box's edges
+    //
+    const dotted = months || weeks;
 
     if (rows === undefined) {
         return <span className='model-trend-pending' aria-label='Loading the trend' />;
@@ -324,14 +389,20 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
         byDay[row.day] = row;
     });
 
+    //
+    // the fields of a row the two lines draw: its average and the baseline's,
+    // or a weather model's week's own loss and the usual count's (#370)
+    //
+    const [own, beside] = weeks ? ['score', 'usual'] : ['average', 'baseline_average'];
+
     const data = axis.map((day) => {
         const row = byDay[day];
         const held = Boolean(row) && (!on || scoreIn(row.score, column) !== null);
 
         return {
             day: day,
-            value: held ? scoreIn(row.average, column) : null,
-            baseline: held ? scoreIn(row.baseline_average, column) : null,
+            value: held ? scoreIn(row[own], column) : null,
+            baseline: held ? scoreIn(row[beside], column) : null,
         };
     });
 
@@ -339,7 +410,7 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
         const scored = Array.isArray(rows) && rows.some((row) => !on || scoreIn(row.score, column) !== null);
 
         return (
-            <span className='model-trend-none' title={noTrendWhy(rows, months, scored)}>
+            <span className='model-trend-none' title={noTrendWhy(rows, task, scored)}>
                 {'–'}
             </span>
         );
@@ -348,11 +419,28 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
     const label = `${scoreOf(score).label}${namedHold(on, true)}`;
 
     //
-    // a home-values model's guess with a single month on the line (#350): a dot
-    // in the guess's color, where its dashed line would draw nothing, and
-    // recharts, on an axis of one month, a dot of its own filled in white
+    // a home-values model's guess with a single month on the line (#350), or a
+    // weather model's usual count with a single week (#370): a dot in its
+    // color, where its dashed line would draw nothing, and recharts, on an axis
+    // of one point, a dot of its own filled in white
     //
-    const lone = months && data.filter((point) => point.baseline !== null).length === 1;
+    const lone = dotted && data.filter((point) => point.baseline !== null).length === 1;
+
+    //
+    // what the box over the line names a point by, and the dashed line: a day
+    // and the baseline, a month and the better simple guess (#350), or a week,
+    // Monday to Sunday, and the usual count (#370)
+    //
+    let pointName = shortDay;
+    let besideName = 'Baseline';
+
+    if (months) {
+        pointName = shortMonth;
+        besideName = 'Better simple guess';
+    } else if (weeks) {
+        pointName = weekSpan;
+        besideName = 'Usual';
+    }
 
     //
     // the box of the day under the pointer, or tapped, as the model page's
@@ -367,7 +455,7 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
 
         return (
             <div className='model-tip model-trend-tip'>
-                <div className='model-tip-title'>{months ? shortMonth(point.day) : shortDay(point.day)}</div>
+                <div className='model-tip-title'>{pointName(point.day)}</div>
                 <div className='model-tip-row'>
                     <Mark kind='line' color={colors.better} />
                     <span className='model-tip-name'>{label}</span>
@@ -376,13 +464,21 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
                 {point.baseline === null ? null : (
                     <div className='model-tip-row'>
                         <Mark kind='dashed' color={colors.baseline} />
-                        <span className='model-tip-name'>{months ? 'Better simple guess' : 'Baseline'}</span>
+                        <span className='model-tip-name'>{besideName}</span>
                         <span className='model-tip-value'>{formatScore(point.baseline, score, task)}</span>
                     </div>
                 )}
             </div>
         );
     };
+
+    //
+    // what the line is, to a screen reader: its score and the span its title
+    // says -- or a weather model's, its weekly loss over its weeks (#370)
+    //
+    const said = weeks
+        ? `weekly loss, ${weeksSpan(axis[0], axis[axis.length - 1])}`
+        : `${label}, ${spanOf(axis, task, days)}`;
 
     //
     // a tap on a phone: the day tapped, where it has a score, and none for a
@@ -403,17 +499,17 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
             ref={box}
             className='model-trend'
             role='img'
-            aria-label={`${name}'s ${label}, ${months ? monthSpan(axis) : trendSpan(axis, days)}`}
+            aria-label={`${name}'s ${said}`}
         >
             <LineChart
                 width={width}
                 height={phone ? TREND_HEIGHT_PHONE : TREND_HEIGHT}
                 data={data}
-                margin={months ? MONTH_MARGIN : DAY_MARGIN}
+                margin={dotted ? MONTH_MARGIN : DAY_MARGIN}
                 onClick={isMobile ? tap : undefined}
             >
                 <XAxis dataKey='day' hide />
-                <YAxis hide domain={months ? monthDomain(data) : ['dataMin', 'dataMax']} reversed={scoreOf(score).lower} />
+                <YAxis hide domain={dotted ? monthDomain(data) : ['dataMin', 'dataMax']} reversed={scoreOf(score).lower} />
                 <ChartTip
                     content={tip}
                     cursor={false}
@@ -438,7 +534,7 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
                     stroke={colors.better}
                     strokeWidth={2}
                     connectNulls
-                    dot={months ? { r: MONTH_DOT, fill: colors.better, stroke: 'none' } : false}
+                    dot={dotted ? { r: MONTH_DOT, fill: colors.better, stroke: 'none' } : false}
                     activeDot={showing ? { r: 3, fill: colors.better, stroke: 'none' } : false}
                     isAnimationActive={false}
                 />
@@ -472,7 +568,8 @@ TrendLine.propTypes = {
     hold: HOLD,
     //
     // the task the model predicts, or the model itself, which draws a
-    // home-values model's line by month (#350) -- see scores.js's inMonths
+    // home-values model's line by month (#350) -- see scores.js's inMonths --
+    // and a weather model's by week (#370) -- see inWeeks
     //
     task: PropTypes.shape({
         id: PropTypes.string,
@@ -647,9 +744,10 @@ function monthsLabel(model, days) {
 // the newest month of a home-values model's track record, `rows`, scored on
 // `hold` (#350): the month its row names as its newest, and whose averages the
 // simple guesses' lines are from. None while the record is on its way, where it
-// could not be had, or where it has no month scored on the hold
+// could not be had, or where it has no month scored on the hold. A weather
+// model's newest week, on its one hold, alike (#370)
 //
-function newestMonth(rows, hold) {
+function newestScored(rows, hold) {
     const column = columnOf(DEFAULT_SCORE, hold);
     const scored = Array.isArray(rows) ? rows.filter((row) => scoreIn(row.score, column) !== null) : [];
 
@@ -666,7 +764,7 @@ function newestMonth(rows, hold) {
  */
 function MonthLines({ model, rows, hold }) {
     const { days } = scoresAt(model, hold, rows);
-    const newest = newestMonth(rows, hold);
+    const newest = newestScored(rows, hold);
     let line = null;
 
     if (days && rows === undefined) {
@@ -718,7 +816,7 @@ const GUESSES = [
 function MonthScore({ model, score, rows, hold }) {
     const on = scoresAt(model, hold, rows);
     const value = scoreIn(on.score, score);
-    const newest = newestMonth(rows, hold);
+    const newest = newestScored(rows, hold);
     let lines = [];
 
     if (on.days && rows === undefined) {
@@ -759,7 +857,157 @@ MonthScore.propTypes = {
     hold: HOLD,
 };
 
-function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = false, task = undefined, parts = false, hold = null, type = null }) {
+//
+// how many weeks a weather model's loss takes in (#370), as monthsLabel says a
+// home-values model's months: '4 weeks so far' until it has the weeks its
+// scores average, the listing's `average_weeks`, 13 -- see scores.js's
+// averageDays -- 'last 13 weeks' from then, 'no scored weeks yet' before its
+// first, and for a retired model, the weeks before it retired. `weeks` is how
+// many it has scored, the listing's
+//
+function weeksLabel(model, weeks) {
+    const most = averageDays(model);
+
+    if (!weeks) {
+        return 'no scored weeks yet';
+    }
+
+    const over = weeks < most ? `${weeks} ${weeks === 1 ? 'week' : 'weeks'}` : `last ${most} weeks`;
+
+    if (statusOf(model) === 'retired') {
+        return `${over} before retiring`;
+    }
+
+    return weeks < most ? `${over} so far` : over;
+}
+
+/**
+ * what a weather model's row says under its description (#370), as a
+ * home-values model's says its newest month: its newest scored week, Monday to
+ * Sunday, and how many states it was scored on -- 'Newest scored week: Dec 7 –
+ * Dec 13, 48 states' -- from its track record. A bar in its place while the
+ * record is on its way, and no week before its first is scored.
+ */
+function WeekLines({ model, rows, hold }) {
+    const { days } = scoresAt(model, hold, rows);
+    const newest = newestScored(rows, hold);
+
+    if (days && rows === undefined) {
+        return <p className='model-newest'><PendingBar width='16rem' /></p>;
+    }
+
+    if (!newest) {
+        return null;
+    }
+
+    const { states } = newest;
+    const count = Number.isInteger(states) ? `, ${states} ${states === 1 ? 'state' : 'states'}` : '';
+
+    return <p className='model-newest'>{`Newest scored week: ${weekSpan(newest.day)}${count}`}</p>;
+}
+
+WeekLines.propTypes = {
+    model: PropTypes.shape({
+        scored_days: PropTypes.number.isRequired,
+    }).isRequired,
+    rows: PropTypes.array,
+    hold: HOLD,
+};
+
+/**
+ * a weather model's loss, in a score's place (#370), as a home-values model's
+ * is: the listing's, over its latest 13 scored weeks, to three places, and how
+ * many weeks it takes in, which carries the note on what its loss is. Then, in
+ * place of the line against the baseline, how it stands against NOAA's outlook,
+ * from the listing's `noaa`, over the weeks of those NOAA issued one for -- '▲
+ * 11% fewer misses than NOAA’s outlook over 3 weeks' -- and under it one line
+ * for both simple guesses, from the newest week's averages in its track record:
+ * '▲ 0.104 better than usual, ▲ 0.233 better than last week', each phrase in a
+ * span of its own, so each arrow takes its own color.
+ *
+ * A bar in the guesses' place while the record is on its way. No line for NOAA
+ * before a scored week has an outlook -- see scores.js's noaaOf -- no phrase for
+ * a guess the record has no averages of, and no guesses before the first week
+ * is scored.
+ */
+function WeekScore({ model, score, rows, hold }) {
+    const on = scoresAt(model, hold, rows);
+    const value = scoreIn(on.score, score);
+    const newest = newestScored(rows, hold);
+    const noaa = noaaWords(noaaOf(model));
+    let guesses = null;
+
+    if (on.days && rows === undefined) {
+        guesses = <span className='model-gap model-gap-guesses'><PendingBar width='16rem' /></span>;
+    } else if (newest) {
+        const phrases = WEEK_GUESSES.map((guess) => {
+            const gap = betterBy(value, scoreIn(newest[`${guess.key}_average`], score), score);
+
+            return gap === null ? null : (
+                <span key={guess.key} className={`model-gap-${standing(gap, score, model)}`}>
+                    {gapWords(gap, score, ` than ${guess.name}`, `level with ${guess.name}`, model)}
+                </span>
+            );
+        }).filter(Boolean);
+
+        guesses = phrases.length
+            ? (
+                <span className='model-gap model-gap-guesses'>
+                    {phrases.map((phrase, at) => (
+                        <React.Fragment key={phrase.key}>
+                            {at ? ', ' : null}
+                            {phrase}
+                        </React.Fragment>
+                    ))}
+                </span>
+            ) : null;
+    }
+
+    //
+    // NOAA's line, its arrow in a span of its own as gapWords draws one, and
+    // no arrow where the two had as many misses
+    //
+    const against = noaa
+        ? (
+            <span className={`model-gap model-gap-${noaa.stands}`}>
+                {noaa.arrow ? <span className='model-gap-arrow'>{noaa.arrow}</span> : null}
+                {noaa.arrow ? ` ${noaa.text}` : noaa.text}
+            </span>
+        ) : null;
+
+    return (
+        <div className='model-cell model-cell-score'>
+            <span className='visually-hidden'>{`${scoreOf(score).label}${namedHold(on.hold, true)}: `}</span>
+            <span className='model-score-value'>{formatScore(value, score, model)}</span>
+            <InfoNote note={noteOf(score, model, on.hold)} className='model-score-days model-noted'>
+                {weeksLabel(model, on.days)}
+            </InfoNote>
+            {against || guesses ? <span className='model-guesses'>{against}{guesses}</span> : null}
+        </div>
+    );
+}
+
+WeekScore.propTypes = {
+    model: PropTypes.shape({
+        retired: PropTypes.string,
+        scored_days: PropTypes.number.isRequired,
+        //
+        // of the weeks its score averages, how many NOAA issued an outlook
+        // for, NOAA's average loss on them, and the model's on the same weeks
+        // (#370), or null until a scored week has one
+        //
+        noaa: PropTypes.shape({
+            weeks: PropTypes.number,
+            loss: PropTypes.number,
+            model_loss: PropTypes.number,
+        }),
+    }).isRequired,
+    score: PropTypes.string.isRequired,
+    rows: PropTypes.array,
+    hold: HOLD,
+};
+
+function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = false, task = undefined, parts = false, hold = null, type = null, category = null }) {
     const status = statusOf(model);
     const since = sinceOf(model, status);
     const on = scoresAt(model, hold, rows);
@@ -769,6 +1017,7 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     const ticked = picked !== null;
     const address = `/model/${encodeURIComponent(model.name)}`;
     const months = inMonths(model);
+    const weeks = inWeeks(model);
 
     //
     // loss's parts, where the list shows them -- but never on an option-pairs
@@ -804,11 +1053,14 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     //
     // the row's figures: the score beside the baseline's, or loss's parts in a
     // list that shows them (#283), or a home-values model's loss beside the two
-    // simple guesses (#350)
+    // simple guesses (#350), or a weather model's beside NOAA's outlook and the
+    // two simple guesses (#370)
     //
     let figures;
 
-    if (months) {
+    if (weeks) {
+        figures = <WeekScore model={model} score={score} rows={rows} hold={hold} />;
+    } else if (months) {
         figures = <MonthScore model={model} score={score} rows={rows} hold={hold} />;
     } else if (split) {
         figures = <PartCells model={model} rows={rows} task={task} hold={hold} />;
@@ -833,7 +1085,12 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     // the score -- or loss's parts -- the trend line, and when the live version
     // went live. The box that ticks it for the comparison comes first, and its
     // bell after its status, as #300 draws neither -- and from format 13 its
-    // type's badge between the two (#368)
+    // type's badge between the two (#368), and from format 14 its category's
+    // after its type's (#370).
+    //
+    // A weather model still trained, and not taken down, has a link to the table
+    // of each state's predictions on its page (#370), as an options model's has
+    // to its picks, and for the same reasons
     //
     return (
         <div className={`model-row${status === 'retired' ? ' model-row-retired' : ''}${centered ? ' model-row-centered' : ''}`} role='listitem'>
@@ -848,6 +1105,7 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
                     <Link className='model-name' to={address}>{model.name}</Link>
                     <StatusPill model={model} />
                     <TypePill name={type} />
+                    <CategoryPill category={category} />
                     <AlarmBell model={model} held={held} />
                 </div>
                 {model.description ? <p className='model-description'>{model.description}</p> : null}
@@ -857,12 +1115,16 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
                 {inPairs(model) && status !== 'retired' && status !== 'down'
                     ? <Link className='model-picks-link' to={`${address}/pairs`}>See its pairs &rsaquo;</Link>
                     : null}
+                {weeks && status !== 'retired' && status !== 'down'
+                    ? <Link className='model-picks-link' to={`${address}#model-states`}>See each state’s predictions &rsaquo;</Link>
+                    : null}
                 {months ? <MonthLines model={model} rows={rows} hold={hold} /> : null}
+                {weeks ? <WeekLines model={model} rows={rows} hold={hold} /> : null}
             </div>
             {figures}
             <div className='model-cell model-cell-trend'>
                 {axis.length
-                    ? <span className='model-trend-span'>{months ? monthSpan(axis) : trendSpan(axis, averageDays(model))}</span>
+                    ? <span className='model-trend-span'>{spanOf(axis, model, averageDays(model))}</span>
                     : null}
                 <TrendLine name={model.name} rows={rows} axis={axis} score={score} days={averageDays(model)} hold={hold} task={task || model} />
             </div>
@@ -945,7 +1207,8 @@ ModelRow.propTypes = {
     //
     // whether the list shows loss's three parts in place of its sum (#283) --
     // see scores.js's showsParts. A home-values model's row never does (#350),
-    // nor an option-pairs model's, whatever the list says (#365)
+    // nor an option-pairs model's, whatever the list says (#365), nor a
+    // weather model's (#370)
     //
     parts: PropTypes.bool,
     //
@@ -959,6 +1222,15 @@ ModelRow.propTypes = {
     // see scores.js's modelTypeName -- or null for none
     //
     type: PropTypes.string,
+    //
+    // what the model is about, { id, name }, as the listing's categories give
+    // it, for its badge after its type's (#370) -- see scores.js's categoryOf --
+    // or null for none, as before format 14
+    //
+    category: PropTypes.shape({
+        id: PropTypes.string.isRequired,
+        name: PropTypes.string.isRequired,
+    }),
 };
 
 export default ModelRow;
