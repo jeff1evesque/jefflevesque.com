@@ -6,14 +6,14 @@
  * before, and predicts how many alerts each state will have in the
  * Monday-to-Sunday week that starts the following Monday. The model api serves
  * the newest prediction, a row for each state, to a signed-in reader alone --
- * see source.js's loadStatePicks. Two cards side by side, as the ZIP page's are
- * (#350):
+ * see source.js's loadStatePicks. Two cards, one over the other, each across
+ * the page:
  *
  *     When          the night it was made, the week it is for, and the Monday
  *                   night it is scored on. From the history's newest night, so
  *                   a reader signed out sees it too, and once a signed-in
  *                   reader's predictions are in, from the week they are for,
- *                   the week the table beside it is of
+ *                   the week the table under it is of
  *     Each state    each state's predicted count, beside the usual for that
  *                   week of the year and last week's count, and NOAA's risk
  *                   where its outlook gives any, in the order and of the states
@@ -554,7 +554,7 @@ function PendingStates() {
 
 /**
  * a weather model's newest prediction for each state, on its page (#370): the
- * When card -- see StatesWhen -- beside the state table, for a signed-in reader
+ * When card -- see StatesWhen -- over the state table, for a signed-in reader
  * -- see StatesCard. A reader signed out is shown the ways to sign in and up,
  * and nothing is asked for; a signed-in reader's prediction is asked for once,
  * and what stands in its place says why there is none: none yet, or that it
@@ -563,7 +563,7 @@ function PendingStates() {
  *
  * The When card says the week `night`, the history's newest, predicts until a
  * signed-in reader's prediction is in, and from then on the week the
- * prediction is for, as the table beside it is (#370). The night it was made
+ * prediction is for, as the table under it is (#370). The night it was made
  * is the history's for that week, out of `history` -- see scores.js's madeDay
  * -- so it waits for the history, as `night` does, or, where the history has
  * no night for the week, the Monday night before it, or `since`, the listing's
@@ -655,14 +655,9 @@ export default function StatePicks({ name, night, history = null, since = null }
 
     //
     // the newest prediction's rows, none until a signed-in reader's are in --
-    // only theirs is ever rows -- and whether NOAA's outlook gives any state a
-    // risk, so the table has its seventh column, which needs the page's whole
-    // width on a narrower page than its six do -- see '.model-states-noaa' in
-    // _model.scss. The box says it whichever states Show leaves in the table,
-    // so the two cards don't move as the reader picks (#370)
+    // only theirs is ever rows
     //
     const rows = Array.isArray(picks) ? picks : [];
-    const noaa = rows.some(hasRisk);
 
     let card;
 
@@ -691,7 +686,7 @@ export default function StatePicks({ name, night, history = null, since = null }
     //
     // the week the When card says (#370): once a signed-in reader's prediction
     // is in, the week it is for -- its rows are all of one week -- since the
-    // table beside it is of that week, which the history's newest night's need
+    // table under it is of that week, which the history's newest night's need
     // not be; until then, and where it has no rows, the week the newest night
     // predicts, two weeks after its own `week`, the newest whose alerts it
     // learned from -- see scores.js's predictedWeek. Undefined while the
@@ -712,7 +707,7 @@ export default function StatePicks({ name, night, history = null, since = null }
     const made = week && night !== undefined ? madeDay(week, history, since) : undefined;
 
     return (
-        <div id={STATES_ID} ref={box} className={noaa ? 'model-picks-summary model-states-noaa' : 'model-picks-summary'}>
+        <div id={STATES_ID} ref={box} className='model-picks-summary'>
             <StatesWhen week={week} made={made} />
             {card}
         </div>
