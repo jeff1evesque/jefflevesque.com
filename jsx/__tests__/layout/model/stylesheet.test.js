@@ -17,8 +17,8 @@
  * page, on a phone too (#350), about a strip of months and the loss parts of a
  * model that predicts only one of them (#361), and about a model's category, its
  * badge and its dot in the filters, and a weather model's row and page, its state
- * table, with NOAA's risk or without it, and where a link to it lands on a phone
- * (#370), read out of the partial.
+ * table, with NOAA's risk or without it, each state's weeks, and where a link to
+ * it lands on a phone (#370), read out of the partial.
  *
  * jsdom lays nothing out and resolves no stylesheet, so no suite can see where a
  * cell lands. What can be held is what each rule says: a wide row's cells side
@@ -3133,8 +3133,8 @@ describe('a weather model\'s row on /model and its own page (#370)', () => {
             expect(states).not.toMatch(/model-states-noaa/);
         });
 
-        it('asks whether any state has a risk for the table alone, not for the box, whatever Show leaves in it', () => {
-            expect(states).toMatch(/const risks = rows\.some\(hasRisk\);/);
+        it('asks whether any state has a risk for the table alone, on a page that shows NOAA’s outlook, not for the box, whatever Show leaves in it', () => {
+            expect(states).toMatch(/const risks = noaa && rows\.some\(hasRisk\);/);
             expect(states.match(/rows\.some\(hasRisk\)/g)).toHaveLength(1);
             expect(source).not.toMatch(/:has\(\.model-alerts-risk\)/);
         });
@@ -3332,6 +3332,78 @@ describe('a weather model\'s row on /model and its own page (#370)', () => {
             expect(declared(atNight(swatch), 'border-color')).toBe(declared(atNight(pill), 'border-color'));
             expect(declared(swatch, 'width')).toBeNull();
             expect(states).toMatch(/className='model-zips-swatch model-zips-swatch-above'/);
+        });
+    });
+
+    describe('each state\'s weeks', () => {
+        const weeks = fs.readFileSync(path.resolve(__dirname, '../../../import/layout/model/state-weeks.jsx'), 'utf8');
+        const menu = rulesOf('.model-state-weeks-pick > .model-score-menu');
+
+        it('wears the track record\'s rules for its card and chart, and none of its own but its menu\'s, its legend\'s on a phone and its numbers\'', () => {
+            const mine = RULES.filter((each) => each.selectors.some((selector) => /model-state-weeks|model-not-in/.test(selector)));
+
+            expect(mine.map((each) => each.selectors.join())).toEqual([
+                '.model-state-weeks-pick > .model-score-menu',
+                '.model-state-weeks-pick select',
+                '.model-state-weeks-pick > .model-score-menu',
+                '.model-page .model-state-weeks > .model-legend',
+                '.model-state-weeks-predicted',
+                '.model-state-weeks-none',
+            ]);
+            ['.model-card-sub', '.model-legend', '.model-chart-frame', '.model-chart', '.model-month-readout'].forEach((selector) => {
+                expect(whole(selector)).not.toBeNull();
+                expect(weeks).toContain(`'${selector.slice(1)}'`);
+            });
+            expect(rulesOf('.model-nights').length).toBeGreaterThan(0);
+            expect(weeks).toMatch(/<PeriodAxis\b/);
+            expect(weeks).toMatch(/<section className='model-card model-state-weeks' /);
+        });
+
+        it('shows its State menu at every width, where the state table\'s Sort and Show are buttons on a computer: 240px wide there, as the mock draws it, and across the card on a phone', () => {
+            const [base] = rulesOf('.model-score-menu');
+
+            expect(declared(base, 'display')).toBe('none');
+            expect(menu).toHaveLength(2);
+            expect(declared(menu[0], 'display')).toBe('flex');
+            expect(declared(menu[0], 'width')).toBe('240px');
+            expect(declared(menu[1], 'width')).toBe('auto');
+            expect(declared(menu[1], 'display')).toBeNull();
+            expect(declared(ruleOf('.model-state-weeks-pick select', 'width'), 'width')).toBe('100%');
+            expect(source).toMatch(/@media \(max-width: 767\.98px\) \{\s*\.model-state-weeks-pick > \.model-score-menu \{\s*width: auto;\s*\}/);
+            expect(source.indexOf('.model-state-weeks-pick select {')).toBeGreaterThan(source.indexOf('.model-score-menu select,'));
+            expect(weeks).toMatch(/<div className='model-scores model-state-weeks-pick'>\s*<span className='model-control-label' aria-hidden='true'>State<\/span>\s*<label className='model-score-menu'>/);
+        });
+
+        it('names its menu in the 12px gray capitals the state table\'s Sort and Show are named in', () => {
+            const label = whole('.model-scores').body;
+
+            expect(label).toMatch(/> \.model-control-label \{\s*font-size: 12px;\s*font-weight: normal;\s*letter-spacing: 0\.04em;/);
+            expect(declared(ruleOf('.model-control-label', 'text-transform'), 'text-transform')).toBe('uppercase');
+            expect(declared(ruleOf('.model-control-label', 'color'), 'color')).toBe('$gray-6');
+            expect(states).toMatch(/<div className='model-scores'>\s*<span className='model-control-label' aria-hidden='true'>\{name\}<\/span>/);
+        });
+
+        it('leaves its legend out on a phone, as the track record\'s, the list too, as it has no note to keep', () => {
+            const legend = rulesOf('.model-page .model-state-weeks > .model-legend');
+
+            expect(legend).toHaveLength(1);
+            expect(declared(legend[0], 'display')).toBe('none');
+            expect(source).toMatch(/@media \(max-width: 767\.98px\) \{[^@]*\.model-page \.model-state-weeks > \.model-legend \{\s*display: none;\s*\}\s*\}/);
+            expect(declared(ruleOf('.model-page .model-legend > li:not(.model-legend-note)', 'display'), 'display')).toBe('none');
+            expect(weeks).not.toMatch(/model-legend-note/);
+        });
+
+        it('sets the count predicted in its numbers in the figures\' ink, a step heavier, as the state table does, and what a week has none of in the muted gray, in either theme', () => {
+            const predicted = ruleOf('.model-state-weeks-predicted', 'color');
+
+            expect(declared(predicted, 'color')).toBe(declared(RULES.find((each) => each.selectors.join() === '.model-alerts-scroll td.model-alerts-predicted'), 'color'));
+            expect(declared(predicted, 'color')).toBe('$gray-9');
+            expect(declared(predicted, 'font-weight')).toBe('600');
+            expect(declared(ruleOf('.model-state-weeks-none', 'color'), 'color')).toBe('$gray-6');
+            expect(inBothThemes('$gray-9')).toBe(true);
+            expect(inBothThemes('$gray-6')).toBe(true);
+            expect(weeks).toMatch(/<span className='model-state-weeks-predicted'>/);
+            expect(weeks).toMatch(/<span className='model-state-weeks-none'>/);
         });
     });
 
