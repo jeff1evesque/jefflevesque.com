@@ -2906,8 +2906,8 @@ class ModelPage extends Component {
                 </div>
                 <p className='model-hold-line'>{WEEK_LINE}</p>
                 {this.weekSummary(model, task)}
-                {this.report(track, 'track record', TRACK_CARD, () => <WeekTrackChart name={model.name} rows={track} history={history} />)}
-                <StatePicks name={model.name} night={night} history={history} />
+                {this.report(track, 'track record', TRACK_CARD, () => <WeekTrackChart name={model.name} rows={track} history={history} started={model.started} />)}
+                <StatePicks name={model.name} night={night} history={history} started={model.started} />
                 <HowItWorks paragraphs={weekHow(summary)} />
                 <div className='model-zips-foot'>
                     {WEEK_FOOT.map((line) => <p key={line}>{line}</p>)}
