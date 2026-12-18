@@ -38,6 +38,12 @@
  * scored on the hold yet. A month is picked under the chart, and the line under
  * it gives its numbers.
  *
+ * A weather model's record goes by week (#370) -- see WeekTrackChart: the month
+ * chart made to take a period, so one chart draws both -- see PeriodChart. Each
+ * week's loss is set beside NOAA's outlook's, a line that breaks at a week NOAA
+ * issued no outlook for, and the two simple guesses', and a light band lies over
+ * the weeks predicted but not over yet.
+ *
  * A rates model's page sets its record beside the model it adds the rates to
  * (#350) -- see AgainstCard: each one's average over the days both were scored,
  * and under them a bar for each day, the days predicted before the rates shaded
@@ -92,7 +98,11 @@ import {
     HOME_VALUES,
     MONTH_HOLDS,
     NAMED_HOLDS,
+    NOAA_NAME,
+    NOAA_NOTE,
     PAGE_DASH,
+    WEATHER_ALERTS,
+    WEEK_GUESSES,
     WINDOW,
     alignDays,
     betterBy,
@@ -122,6 +132,11 @@ import {
     shortMonth,
     standing,
     trackLine,
+    weekMade,
+    weekScored,
+    weekSpan,
+    weeksAfter,
+    weeksSpan,
     withRatesDays,
 } from './scores.js';
 
@@ -736,18 +751,20 @@ ShadedBand.propTypes = {
 };
 
 //
-// a home-values model's record by month (#350): how tall its months' names are
-// under its chart, over two lines as the attempts' nights' names are, with the
-// months' buttons over them -- see MonthAxis
+// a home-values model's record by month (#350), and a weather model's by week
+// (#370): how tall the names of its months or weeks are under its chart, over
+// two lines as the attempts' nights' names are, with their buttons over them --
+// see PeriodAxis
 //
-const MONTH_AXIS_HEIGHT = 40;
+const PERIOD_AXIS_HEIGHT = 40;
 
 //
 // the ticks of the months whose attempt went live, under the month chart's
 // axis (#350): each 9px long and 4px under the axis, in a band 30px tall over
 // the months' names -- see MonthWentLiveTick. The band is taken from the plot,
 // so the chart is no taller and its names no lower on the page: they stand 30px
-// further from the axis than the 2px recharts sets an axis's names off it
+// further from the axis than the 2px recharts sets an axis's names off it. The
+// week chart draws no such ticks, so it takes no band for them (#370)
 //
 const MONTH_TICK_GAP = 4;
 const MONTH_TICK_LENGTH = 9;
@@ -756,18 +773,20 @@ const MONTH_TICK_ROOM = 30;
 //
 // the two simple guesses' lines, beside the model's (#350): no change dashed as
 // the baseline's line is, and last month's change carried forward dotted with
-// round ends -- and on their legend's shorter marks, shorter dashes
+// round ends -- and on their legend's shorter marks, shorter dashes. A week's
+// two are drawn the same (#370): its usual count dashed, and last week's count
+// carried forward dotted
 //
-const CARRIED_DASH = '2 4';
-const NO_CHANGE_MARK = '6 4';
-const CARRIED_MARK = '2 3';
+const DOTTED_DASH = '2 4';
+const DASHED_MARK = '6 4';
+const DOTTED_MARK = '2 3';
 
 //
-// how much of the better color tints the month picked, in the chart (#350):
-// lighter than the attempts' night picked, as it lies under three lines rather
-// than a column of marks -- see '.model-month-picked'
+// how much of the better color tints the month or week picked, in the chart
+// (#350): lighter than the attempts' night picked, as it lies under three lines
+// rather than a column of marks -- see '.model-month-picked'
 //
-const MONTH_PICKED_OPACITY = 0.08;
+const PICKED_OPACITY = 0.08;
 
 //
 // the name at the end of each line (#350): how far it stands from the line's
@@ -785,16 +804,41 @@ const END_ROOM = 12;
 const RIGHT_MARGIN = 12;
 
 //
-// the least step of the month chart's values' axis (#350): a home-values loss
-// prints to four places, so a smaller step would name two values alike
+// the least step of a chart's values' axis (#350): a home-values loss prints
+// to four places, so a smaller step would name two values alike -- and a
+// weather loss to three (#370)
 //
-const LOSS_STEP = 0.0001;
+const MONTH_LOSS_STEP = 0.0001;
+const WEEK_LOSS_STEP = 0.001;
 
 //
 // a history's month, 'YYYY-MM-DD' (#350): a row whose month is not one is left
-// off the chart, rather than stretching its months without end
+// off the chart, rather than stretching its months without end -- and so is a
+// weather model's row whose week is not one (#370)
 //
-const MONTH = /^\d{4}-\d{2}-\d{2}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+//
+// the weather task, for its losses' three places (#370) -- see scores.js's
+// formatScore
+//
+const WEATHER = { id: WEATHER_ALERTS };
+
+//
+// the week chart's words (#370): the line under its title, the caption of its
+// axis, under its weeks' names, and NOAA's outlook's name at the end of its
+// line and over its column of numbers
+//
+const WEEK_ABOUT = `Each Monday’s prediction, scored once its week is over, beside ${NOAA_NAME} and the two simple guesses. Pick a week to see its numbers.`;
+const WEEK_CAPTION = 'Week scored, Monday to Sunday';
+const NOAA_END = 'NOAA';
+
+//
+// how big the dot is that NOAA's outlook's line draws at a week standing alone
+// (#370), in px: one with an outlook between two weeks with none, which the
+// line, broken on each side of it, has nothing to join it to
+//
+const LONE_DOT = 3;
 
 //
 // a number rid of the trace floating point leaves on it: 0.0042, not
@@ -802,6 +846,38 @@ const MONTH = /^\d{4}-\d{2}-\d{2}$/;
 //
 function rounded(value) {
     return Number(value.toFixed(8));
+}
+
+//
+// the rows of a model's history whose `key`, a month (#350) or a week (#370), is
+// a day -- none without a history: undefined while it is on its way, and null
+// where it could not be had
+//
+function nightsWith(history, key) {
+    return Array.isArray(history) ? history.filter((row) => DAY.test(row[key])) : [];
+}
+
+//
+// the months or weeks a chart lays out (#350, #370), oldest first: from the
+// first its track record, `rows`, has to the newest of its own and its
+// history's, `newer`, each `next` after the one before -- none for a record with
+// none
+//
+function periodSpan(rows, newer, next) {
+    const days = rows.map((row) => row.day).sort();
+
+    if (!days.length) {
+        return [];
+    }
+
+    const newest = days.concat(newer).sort().pop();
+    const axis = [days[0]];
+
+    while (axis[axis.length - 1] < newest) {
+        axis.push(next(axis[axis.length - 1]));
+    }
+
+    return axis;
 }
 
 /**
@@ -816,21 +892,9 @@ function rounded(value) {
 export function monthPoints(rows, hold, history = null) {
     const column = columnOf('loss', hold);
     const zips = columnOf('zips', hold);
-    const nights = Array.isArray(history) ? history.filter((row) => MONTH.test(row.month)) : [];
-    const months = rows.map((row) => row.day).sort();
+    const nights = nightsWith(history, 'month');
 
-    if (!months.length) {
-        return [];
-    }
-
-    const newest = months.concat(nights.map((row) => row.month)).sort().pop();
-    const axis = [months[0]];
-
-    while (axis[axis.length - 1] < newest) {
-        axis.push(monthsAfter(axis[axis.length - 1], 1));
-    }
-
-    return axis.map((month) => {
+    return periodSpan(rows, nights.map((row) => row.month), (month) => monthsAfter(month, 1)).map((month) => {
         const row = rows.find((each) => each.day === month);
         const attempts = nights.filter((each) => each.month === month);
 
@@ -846,35 +910,80 @@ export function monthPoints(rows, hold, history = null) {
 }
 
 /**
+ * each week of a weather model's track record as its chart draws it (#370),
+ * oldest first: every week from the first scored to the newest its history has
+ * a Monday night's prediction for, each by its Monday, `week`, with its loss,
+ * `model`, NOAA's outlook's, `noaa`, and the two simple guesses', `usual` and
+ * `lastWeek`, how many states it was scored over, `states`, and the version
+ * that made its prediction, `version`. A week not scored has none of them, and
+ * a week NOAA issued no outlook for no `noaa`. None for a record with no weeks.
+ */
+export function weekPoints(rows, history = null) {
+    const nights = nightsWith(history, 'week');
+
+    return periodSpan(rows, nights.map((night) => night.week), (week) => weeksAfter(week, 1)).map((week) => {
+        const row = rows.find((each) => each.day === week);
+
+        return {
+            week: week,
+            model: row ? scoreIn(row.score, 'loss') : null,
+            noaa: row ? scoreIn(row.noaa, 'loss') : null,
+            usual: row ? scoreIn(row.usual, 'loss') : null,
+            lastWeek: row ? scoreIn(row.last_week, 'loss') : null,
+            states: row && Number.isFinite(row.states) ? row.states : null,
+            version: row && row.version ? row.version : null,
+        };
+    });
+}
+
+//
+// the points at the end of a chart by month or week not scored yet (#350,
+// #370), each by its `key`: every one after the last one scored, or none where
+// the newest is scored
+//
+function notInYet(points, key) {
+    const last = points.map((point) => point.model !== null).lastIndexOf(true);
+
+    return points.slice(last + 1).map((point) => point[key]);
+}
+
+/**
  * the months at the end of a home-values model's chart not scored on its hold
  * yet (#350): every month after the last one scored, up to the newest attempt's,
  * or none where the newest is scored.
  */
 export function monthsNotIn(points) {
-    const last = points.map((point) => point.model !== null).lastIndexOf(true);
-
-    return points.slice(last + 1).map((point) => point.month);
+    return notInYet(points, 'month');
 }
 
 /**
- * the month chart's values' axis (#350): from a round number under its lowest
- * loss to one over its highest, a step further where a line would run along the
- * chart's edge, in steps of 1, 2 or 5 of a power of ten -- never under the
- * 0.0001 a loss prints to -- so each value it names is one it stands at.
- * `ticks` are the values it names, `domain` its two ends.
+ * the weeks at the end of a weather model's chart not scored yet (#370): every
+ * week after the last one scored, up to the newest its history has a
+ * prediction for, or none where the newest is scored.
  */
-export function monthScale(values) {
+export function weeksNotIn(points) {
+    return notInYet(points, 'week');
+}
+
+//
+// the values' axis of a chart by month or week (#350, #370): from a round number
+// under its lowest loss to one over its highest, a step further where a line
+// would run along the chart's edge, in steps of 1, 2 or 5 of a power of ten --
+// never under the step its losses print to, `least` -- so each value it names
+// is one it stands at. `ticks` are the values it names, `domain` its two ends
+//
+function lossScale(values, least) {
     const drawn = values.filter(Number.isFinite);
 
     if (!drawn.length) {
-        return { domain: [0, LOSS_STEP], ticks: [0, LOSS_STEP] };
+        return { domain: [0, least], ticks: [0, least] };
     }
 
     const low = Math.min(...drawn);
     const high = Math.max(...drawn);
-    const rough = Math.max(high - low, high / 10, LOSS_STEP) / 4;
+    const rough = Math.max(high - low, high / 10, least) / 4;
     const power = 10 ** Math.floor(Math.log10(rough));
-    const step = Math.max(LOSS_STEP, rounded([1, 2, 5, 10].map((each) => each * power).find((each) => each >= rough)));
+    const step = Math.max(least, rounded([1, 2, 5, 10].map((each) => each * power).find((each) => each >= rough)));
     let from = Math.floor(low / step + 1e-9) * step;
     let to = Math.ceil(high / step - 1e-9) * step;
 
@@ -893,6 +1002,17 @@ export function monthScale(values) {
     }
 
     return { domain: [rounded(from), rounded(to)], ticks: ticks };
+}
+
+/**
+ * the month chart's values' axis (#350): from a round number under its lowest
+ * loss to one over its highest, a step further where a line would run along the
+ * chart's edge, in steps of 1, 2 or 5 of a power of ten -- never under the
+ * 0.0001 a loss prints to -- so each value it names is one it stands at.
+ * `ticks` are the values it names, `domain` its two ends.
+ */
+export function monthScale(values) {
+    return lossScale(values, MONTH_LOSS_STEP);
 }
 
 /**
@@ -933,6 +1053,91 @@ export function monthLine(point, name, hold, task = null, waiting = false) {
     return `${made}, scored against ${ends}’s: ${scores}${zips}.${went}`;
 }
 
+//
+// one of a weather model's two simple guesses (#370), by the key of its loss in
+// the track record -- see scores.js's WEEK_GUESSES -- and its name as a line's
+// end and its column of numbers say it: 'Usual', 'Last week'
+//
+function weekGuess(key) {
+    return WEEK_GUESSES.find((guess) => guess.key === key);
+}
+
+function guessEnd(key) {
+    const { name } = weekGuess(key);
+
+    return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+}
+
+//
+// which version made a week's prediction, `point`, as the line under the week
+// chart says it (#370): its first version -- the first night in its history,
+// `nights`, oldest first, that went live -- and otherwise as the line under the
+// month chart says it, whether the night the prediction was made went live or
+// was kept back. Nothing where the history has no such night
+//
+function versionWords(point, nights) {
+    const first = nights.find((night) => night.went_live === true);
+    const night = nights.find((each) => each.week === point.week);
+
+    if (first && (point.version ? point.version === first.version : night === first)) {
+        return ' Its first version made it.';
+    }
+
+    if (!night) {
+        return '';
+    }
+
+    return night.went_live ? ' A new version went live that night.' : ' The version in charge made it: that night’s attempt was kept back.';
+}
+
+/**
+ * what the line under the week chart says of the week picked, `point` (#370):
+ * the Monday night its prediction was made and the week it was for; its loss,
+ * NOAA's outlook's and the two simple guesses', each to three places, over how
+ * many states; that NOAA issued no outlook for a week it has none for; and which
+ * version made it, from the model's `history` -- 'Its first version made it.'
+ * Where its result is not in yet, `waiting`, the Monday it is scored, and of a
+ * week left out, that it wasn't.
+ */
+export function weekLine(point, name, waiting = false, history = null) {
+    const made = `Made Monday night, ${shortDay(weekMade(point.week))}, for ${weekSpan(point.week)}`;
+
+    if (point.model === null) {
+        return waiting
+            ? `${made}: not in yet. It’s scored on Monday, ${shortDay(weekScored(point.week))}, once that week is over.`
+            : `${made}: not scored.`;
+    }
+
+    const loss = (value) => formatScore(value, 'loss', WEATHER);
+    const scores = [
+        `${name} ${loss(point.model)}`,
+        point.noaa === null ? null : `${NOAA_NAME} ${loss(point.noaa)}`,
+        point.usual === null ? null : `${weekGuess('usual').name} ${loss(point.usual)}`,
+        point.lastWeek === null ? null : `${weekGuess('last_week').name} ${loss(point.lastWeek)}`,
+    ].filter(Boolean).join(', ');
+    const states = point.states === null ? '' : `, over ${point.states.toLocaleString('en-US')} states`;
+    const outlook = point.noaa === null ? ' NOAA issued no outlook for that week.' : '';
+
+    return `${made}: ${scores}${states}.${outlook}${versionWords(point, nightsWith(history, 'week'))}`;
+}
+
+//
+// what the week chart says in place of its chart before any week is scored
+// (#370): the Monday night its first prediction was made -- that of the first
+// night in its history, `nights`, oldest first, whose version went live, as the
+// page's Loss card dates it -- the week it is for, and the Monday it is scored;
+// or, without such a night, that no week is scored yet
+//
+function firstWeekLine(nights) {
+    const first = nights.find((night) => night.went_live === true);
+
+    if (!first) {
+        return 'No weeks scored yet.';
+    }
+
+    return `No weeks scored yet. Its first prediction, made Monday night, ${shortDay(weekMade(first.week))}, is for ${weekSpan(first.week)}, and is scored on Monday, ${shortDay(weekScored(first.week))}.`;
+}
+
 /**
  * a month's name under the month chart (#350), in the middle of its band: its
  * short name, in bold where it is the month `picked`, and its year under the
@@ -967,6 +1172,48 @@ MonthTick.propTypes = {
 };
 
 /**
+ * a week's name under the week chart (#370), in the middle of its band: the
+ * Monday it starts, 'Nov 16', in gray, and in the page's ink and bold where it
+ * is the week `picked`.
+ */
+export function WeekTick({ x, y, payload, picked, colors }) {
+    if (!payload || !Number.isFinite(x) || !Number.isFinite(y)) {
+        return null;
+    }
+
+    const on = payload.value === picked;
+
+    return (
+        <g className='model-week-tick'>
+            <text x={x} y={y} dy={11} textAnchor='middle' fill={on ? colors.ink : colors.muted} fontSize={12} fontWeight={on ? 600 : 400}>
+                {shortDay(payload.value)}
+            </text>
+        </g>
+    );
+}
+
+WeekTick.propTypes = MonthTick.propTypes;
+
+//
+// what a chart's axis of weeks is, under their names (#370): from the plot's
+// left, on the second line of the axis, where a month chart names a year.
+// Recharts hands it the axis's box, `viewBox`, as it does an axis's label
+//
+function AxisCaption({ viewBox, text, color }) {
+    return (
+        <text className='model-axis-caption' x={viewBox.x} y={viewBox.y + viewBox.height - 6} fill={color} fontSize={12}>
+            {text}
+        </text>
+    );
+}
+
+AxisCaption.propTypes = {
+    viewBox: PropTypes.object,
+    text: PropTypes.string.isRequired,
+    color: PropTypes.string.isRequired,
+};
+
+/**
  * the tick for a month whose attempt went live (#350): a short upright line
  * hanging under the foot of the plot, between its axis and the month's name,
  * where a night's stands on the foot inside the plot -- see FootTick.
@@ -994,20 +1241,21 @@ export function MonthWentLiveTick({ x1, y1, y2, color }) {
 
 MonthWentLiveTick.propTypes = WentLiveTick.propTypes;
 
-/**
- * the months as buttons, over their names under the month chart (#350), as the
- * attempts' nights are -- see attempts-chart.jsx's NightAxis: each picks its
- * month under the pointer, at a tap or a click, and from the keyboard, which
- * reaches the month picked by Tab and moves along them by the arrow keys, Home
- * and End. Each is as wide as its month's band in the chart over it, to the
- * chart's right margin, `right`, and the one picked is tinted.
- */
-export function MonthAxis({ months, picked, onPick, right }) {
+//
+// the months or weeks as buttons, over their names under the chart (#350,
+// #370), as the attempts' nights are -- see attempts-chart.jsx's NightAxis: each
+// of `keys` picks its own under the pointer, at a tap or a click, and from the
+// keyboard, which reaches the one picked by Tab and moves along them by the
+// arrow keys, Home and End. Each is as wide as its band in the chart over it, to
+// the chart's right margin, `right`, and the one picked is tinted. Their group
+// is named `label`, and each button `name(key)`
+//
+function PeriodAxis({ keys, picked, onPick, right, label, name }) {
     const buttons = useRef([]);
-    const at = months.indexOf(picked);
+    const at = keys.indexOf(picked);
 
     const move = (event) => {
-        const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: months.length - 1 }[event.key];
+        const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: keys.length - 1 }[event.key];
 
         if (to === undefined) {
             return;
@@ -1015,17 +1263,17 @@ export function MonthAxis({ months, picked, onPick, right }) {
 
         event.preventDefault();
 
-        const next = Math.min(Math.max(to, 0), months.length - 1);
+        const next = Math.min(Math.max(to, 0), keys.length - 1);
 
-        onPick(months[next]);
+        onPick(keys[next]);
         buttons.current[next].focus();
     };
 
     return (
-        <div className='model-nights model-months' role='group' aria-label='Months the predictions were made with' style={{ right: right }}>
-            {months.map((month, index) => (
+        <div className='model-nights model-months' role='group' aria-label={label} style={{ right: right }}>
+            {keys.map((key, index) => (
                 <button
-                    key={month}
+                    key={key}
                     ref={(button) => {
                         buttons.current[index] = button;
                     }}
@@ -1033,15 +1281,46 @@ export function MonthAxis({ months, picked, onPick, right }) {
                     className='model-night model-month'
                     tabIndex={index === at ? 0 : -1}
                     aria-pressed={index === at}
-                    aria-label={`Prediction made with ${shortMonth(month)}’s values`}
-                    onClick={() => onPick(month)}
-                    onFocus={() => onPick(month)}
-                    onMouseEnter={() => onPick(month)}
+                    aria-label={name(key)}
+                    onClick={() => onPick(key)}
+                    onFocus={() => onPick(key)}
+                    onMouseEnter={() => onPick(key)}
                     onKeyDown={move}
                 />
             ))}
         </div>
     );
+}
+
+PeriodAxis.propTypes = {
+    keys: PropTypes.arrayOf(PropTypes.string).isRequired,
+    picked: PropTypes.string.isRequired,
+    onPick: PropTypes.func.isRequired,
+    right: PropTypes.number.isRequired,
+    label: PropTypes.string.isRequired,
+    name: PropTypes.func.isRequired,
+};
+
+//
+// the month chart's buttons' names (#350): their group's, and each month's
+//
+const MONTH_BUTTONS = 'Months the predictions were made with';
+
+function monthButton(month) {
+    return `Prediction made with ${shortMonth(month)}’s values`;
+}
+
+/**
+ * the months as buttons, over their names under the month chart (#350), as the
+ * attempts' nights are -- see attempts-chart.jsx's NightAxis: each picks its
+ * month under the pointer, at a tap or a click, and from the keyboard, which
+ * reaches the month picked by Tab and moves along them by the arrow keys, Home
+ * and End. Each is as wide as its month's band in the chart over it, to the
+ * chart's right margin, `right`, and the one picked is tinted. The week chart's
+ * are the same buttons, named by their weeks (#370) -- see PeriodAxis.
+ */
+export function MonthAxis({ months, picked, onPick, right }) {
+    return <PeriodAxis keys={months} picked={picked} onPick={onPick} right={right} label={MONTH_BUTTONS} name={monthButton} />;
 }
 
 MonthAxis.propTypes = {
@@ -1052,8 +1331,9 @@ MonthAxis.propTypes = {
 };
 
 //
-// a line of the month chart as its legend draws it (#350): the model's, with
-// its dot, and each simple guess's, its dashes shorter on the shorter mark
+// a line of a chart by month or week as its legend draws it (#350, #370): the
+// model's, with its dot; a simple guess's, dashed or dotted, its dashes shorter
+// on the shorter mark; and NOAA's outlook's, solid in a color of its own
 //
 function GuessMark({ kind, colors }) {
     const shapes = {
@@ -1063,8 +1343,9 @@ function GuessMark({ kind, colors }) {
                 <circle cx='9' cy='6' r='3' fill={colors.better} />
             </>
         ),
-        noChange: <line x1='1' y1='6' x2='17' y2='6' stroke={colors.baseline} strokeWidth='2' strokeDasharray={NO_CHANGE_MARK} />,
-        carried: <line x1='1' y1='6' x2='17' y2='6' stroke={colors.carried} strokeWidth='2' strokeDasharray={CARRIED_MARK} strokeLinecap='round' />,
+        dashed: <line x1='1' y1='6' x2='17' y2='6' stroke={colors.baseline} strokeWidth='2' strokeDasharray={DASHED_MARK} />,
+        dotted: <line x1='1' y1='6' x2='17' y2='6' stroke={colors.carried} strokeWidth='2' strokeDasharray={DOTTED_MARK} strokeLinecap='round' />,
+        outlook: <line x1='1' y1='6' x2='17' y2='6' stroke={colors.noaa} strokeWidth='2' />,
     };
 
     return (
@@ -1075,16 +1356,65 @@ function GuessMark({ kind, colors }) {
 }
 
 GuessMark.propTypes = {
-    kind: PropTypes.oneOf(['model', 'noChange', 'carried']).isRequired,
+    kind: PropTypes.oneOf(['model', 'dashed', 'dotted', 'outlook']).isRequired,
     colors: PropTypes.object.isRequired,
 };
+
+//
+// the order a chart by month or week draws its lines in, by how each is drawn,
+// the lowest first (#370): the simple guesses at the back, NOAA's outlook over
+// them, beside the model's, and the model's over every other
+//
+const DRAWN = ['dashed', 'dotted', 'outlook', 'model'];
+
+//
+// whether a line's value at the point `at` stands alone (#370): one it has, at
+// a point between two it has none at, where a line that breaks has nothing to
+// join it to
+//
+function standsAlone(points, key, at) {
+    const has = (index) => Boolean(points[index]) && points[index][key] !== null;
+
+    return has(at) && !has(at - 1) && !has(at + 1);
+}
+
+//
+// one of a chart's lines, `line`, as it is drawn (#350, #370): the model's with
+// a dot each month or week; a simple guess's, dashed or dotted; each joined
+// across a point it has no value at -- but NOAA's outlook's, which breaks at a
+// week NOAA issued no outlook for, with a dot at a week standing alone
+//
+function drawnLine(line, colors, points) {
+    const styles = {
+        model: {
+            stroke: colors.better,
+            strokeWidth: 2.5,
+            strokeLinejoin: 'round',
+            dot: { r: 3.5, fill: colors.better, stroke: colors.page, strokeWidth: 1.5 },
+            connectNulls: true,
+        },
+        dashed: { stroke: colors.baseline, strokeWidth: 2, strokeDasharray: PAGE_DASH, dot: false, connectNulls: true },
+        dotted: { stroke: colors.carried, strokeWidth: 2, strokeDasharray: DOTTED_DASH, strokeLinecap: 'round', dot: false, connectNulls: true },
+        outlook: {
+            stroke: colors.noaa,
+            strokeWidth: 2,
+            dot: (dot) => (standsAlone(points, line.key, dot.index)
+                ? <circle key={dot.key} className='model-lone-dot' cx={dot.cx} cy={dot.cy} r={LONE_DOT} fill={colors.noaa} />
+                : null),
+            connectNulls: false,
+        },
+    };
+
+    return <Line key={line.key} dataKey={line.key} isAnimationActive={false} {...styles[line.style]} />;
+}
 
 /**
  * each line's name at its end, beside the last month scored, `at` (#350), as
  * the chart's own key: the model's, 'No change' and 'Carried forward', each a
  * little past its line's last dot, and no nearer the next one over or under it
  * than a line of text. Recharts hands it where it drew each line, in
- * `formattedGraphicalItems`; a line with no value that month has no name.
+ * `formattedGraphicalItems`; a line with no value that month has no name. The
+ * week chart's are the model's, 'NOAA', 'Usual' and 'Last week' (#370).
  */
 export function MonthEnds({ formattedGraphicalItems = [], ends, at, color }) {
     const spots = ends
@@ -1123,69 +1453,178 @@ MonthEnds.propTypes = {
     color: PropTypes.string.isRequired,
 };
 
+//
+// a period, as the one chart of a track record by month or week takes it
+// (#370) -- see PeriodChart -- made for a home-values model's months by
+// monthPeriod and for a weather model's weeks by weekPeriod:
+//
+//     id          what the reader's pick is kept for: a new one, as a month
+//                 hold picked over the page, starts again from the newest point
+//                 scored
+//     key         the field of each of its points that names it, and its axis
+//     className   the card's own class, beside the track record's
+//     title       the card's title; and none(points), what it says in place
+//                 of its chart before any point is scored
+//     about       the line under the title
+//     lines       its lines, in the legend's order: each the field of a point
+//                 it draws, `key`; how it is drawn, `style` -- see GuessMark
+//                 and drawnLine; its name in the legend, `label`, and at its end
+//                 and over its column of numbers, `end`; and what that column
+//                 says of a scored point it has no value at, `missing`
+//     step        the least step of its values' axis, and format(value), how
+//                 a loss prints
+//     tickRoom    the height its went-live ticks take from its plot
+//     Tick        a point's name under the axis, its text tickName(key); and
+//                 caption, what the axis is, under them, or none
+//     describe    the chart in words, from its points scored
+//     buttons     its buttons' group's name, and button(key), each one's
+//     line        what the line under the chart says of the point picked,
+//                 line(point, waiting); and note, a line under it, or none
+//     numbers     its table's name; made and against, its first two columns,
+//                 each a label and a cell(key); and count, its column of how
+//                 many places each was scored over, by its field
+//
+
+//
+// a home-values model's months (#350), on `hold` -- one of its months, and the
+// first where it is handed another, as the page's own is -- and its losses
+// printed to four places, as a home-values task's are, whatever `task` it is
+// handed
+//
+function monthPeriod(name, hold, task) {
+    const held = isMonthHold(hold) ? hold : MONTH_HOLDS[0].days;
+    const home = task || { id: HOME_VALUES };
+    const scoredWith = (point) => shortMonth(monthsAfter(point, monthsIn(held)));
+
+    return {
+        id: held,
+        key: 'month',
+        className: 'model-month-track',
+        title: trackTitle('loss', held),
+        none: (points) => firstMonthLine(held, points.length ? points[0].month : null),
+        about: `${trackLine(home, held)} Pick a month to see its numbers.`,
+        lines: [
+            { key: 'model', style: 'model', label: `${name}, each month`, end: name },
+            { key: 'noChange', style: 'dashed', label: 'No change', end: 'No change' },
+            { key: 'carried', style: 'dotted', label: 'Last month’s change carried forward', end: 'Carried forward' },
+        ],
+        step: MONTH_LOSS_STEP,
+        format: (value) => formatScore(value, 'loss', home),
+        tickRoom: MONTH_TICK_ROOM,
+        Tick: MonthTick,
+        tickName: (month) => shortMonth(month).split(' ')[0],
+        caption: null,
+        describe: (scored) => {
+            const newest = scored[scored.length - 1];
+            const span = scored.length === 1
+                ? `the prediction made with ${shortMonth(newest.month)}’s values`
+                : `the predictions made with ${shortMonth(scored[0].month)}’s to ${shortMonth(newest.month)}’s values`;
+
+            return `Loss of ${name} and the two simple guesses${onThe(held)}, for ${span}. Lower is better. The numbers are in the table below.`;
+        },
+        buttons: MONTH_BUTTONS,
+        button: monthButton,
+        line: (point, waiting) => monthLine(point, name, held, home, waiting),
+        note: null,
+        numbers: `Loss${namedHold(held)}, track record`,
+        made: { label: 'Made with', cell: shortMonth },
+        against: { label: 'Scored against', cell: scoredWith },
+        count: { key: 'zips', label: 'ZIP codes' },
+    };
+}
+
+//
+// a weather model's weeks (#370), from its `history`, each a week's loss and
+// NOAA's outlook's, then the two simple guesses', each printed to three places
+//
+function weekPeriod(name, history) {
+    const nights = nightsWith(history, 'week');
+
+    return {
+        id: WEATHER_ALERTS,
+        key: 'week',
+        className: 'model-week-track',
+        title: TITLE,
+        none: () => firstWeekLine(nights),
+        about: WEEK_ABOUT,
+        lines: [
+            { key: 'model', style: 'model', label: `${name}, each week`, end: name },
+            { key: 'noaa', style: 'outlook', label: NOAA_NAME, end: NOAA_END, missing: 'no outlook' },
+            { key: 'usual', style: 'dashed', label: weekGuess('usual').label, end: guessEnd('usual') },
+            { key: 'lastWeek', style: 'dotted', label: weekGuess('last_week').label, end: guessEnd('last_week') },
+        ],
+        step: WEEK_LOSS_STEP,
+        format: (value) => formatScore(value, 'loss', WEATHER),
+        tickRoom: 0,
+        Tick: WeekTick,
+        tickName: shortDay,
+        caption: WEEK_CAPTION,
+        describe: (scored) => `Weekly loss of ${name}, ${NOAA_NAME} and the two simple guesses, for ${weeksSpan(scored[0].week, scored[scored.length - 1].week)}. Lower is better. The numbers are in the table below.`,
+        buttons: 'Weeks the predictions were for',
+        button: (week) => `Prediction for ${weekSpan(week)}`,
+        line: (point, waiting) => weekLine(point, name, waiting, history),
+        note: NOAA_NOTE,
+        numbers: 'Loss, track record',
+        made: { label: 'Made', cell: (week) => shortDay(weekMade(week)) },
+        against: { label: 'Week scored', cell: weekSpan },
+        count: { key: 'states', label: 'States' },
+    };
+}
+
 /**
- * a home-values model's track record, by month, on its own page (#350), in
- * place of the track record of days: under a title naming the hold, as 'Track
- * record, 3-month hold: Loss', each month's loss on the hold as a line with a
- * dot, beside a line for each simple guess, on an axis of months from its first
- * scored to its newest attempt's. A tick hangs under the axis at each month
- * whose attempt went live, over its name, and the months not scored on the
- * hold yet lie under a light band, 'Not in yet'. The month picked -- the
- * newest scored on the hold, until the reader points at, taps or tabs to
- * another -- is tinted, and the line under the chart gives its numbers, each
- * loss to four places.
+ * a model's track record by month or by week on its own page (#350, #370): the
+ * month chart made to take a period, `period` -- see monthPeriod and weekPeriod
+ * -- so one chart draws both, on an axis of its `points`, from its first scored
+ * to its newest attempt's -- see monthPoints and weekPoints. Each point's loss
+ * is a line with a dot, beside a line for each it is set against, the model's
+ * name and theirs at their ends on a wide screen. A tick hangs under the axis at
+ * each month whose attempt went live, over its name, and the points not scored
+ * yet lie under a light band, 'Not in yet'. The point picked -- the newest
+ * scored, until the reader points at, taps or tabs to another -- is tinted, and
+ * the line under the chart gives its numbers.
  *
- * Where no month is scored on the hold, the card says when the first comes in
- * in place of its chart, as the page does before it hands the card a record.
+ * Where no point is scored, the card says when the first comes in in place of
+ * its chart.
  */
-export function MonthTrackChart({ name, rows, hold, history = null, task = null }) {
+function PeriodChart({ period, points }) {
     const { theme } = useContext(ThemeModeContext);
     const colors = chartColors(theme);
     const phone = usePhone();
     const [folds, toggle] = useFolds('model-page');
+    const { key } = period;
 
     //
-    // the hold it is drawn on: one of its months, and the first where it is
-    // handed another, as the page's own is; and its losses printed to four
-    // places, as a home-values task's are, whatever task it is handed
+    // the point the reader picked, and the period's id they picked it on: a
+    // hold picked over a month chart starts again from its own newest month, so
+    // the reader's month is let go as the page moves to another
     //
-    const held = isMonthHold(hold) ? hold : MONTH_HOLDS[0].days;
-    const home = task || { id: HOME_VALUES };
+    const [chosen, setChosen] = useState({ id: period.id, at: null });
 
-    //
-    // the month the reader picked, and the hold they picked it on: a hold
-    // picked over the page starts again from its own newest month, so the
-    // reader's month is let go as the page moves to another
-    //
-    const [chosen, setChosen] = useState({ hold: held, month: null });
-
-    if (chosen.hold !== held) {
-        setChosen({ hold: held, month: null });
+    if (chosen.id !== period.id) {
+        setChosen({ id: period.id, at: null });
     }
-    const points = monthPoints(rows, held, history);
     const scored = points.filter((point) => point.model !== null);
-    const title = trackTitle('loss', held);
 
     if (!scored.length) {
-        return <TrackNone title={title} message={firstMonthLine(held, points.length ? points[0].month : null)} />;
+        return <TrackNone title={period.title} message={period.none(points)} />;
     }
 
-    const months = points.map((point) => point.month);
+    const keys = points.map((point) => point[key]);
     const newest = scored[scored.length - 1];
 
     //
-    // the month picked: the reader's, while it is on the chart, and the newest
-    // scored on the hold otherwise
+    // the point picked: the reader's, while it is on the chart, and the newest
+    // scored otherwise
     //
-    const picked = months.includes(chosen.month) ? chosen.month : newest.month;
-    const pick = (month) => {
-        if (month && month !== picked) {
-            setChosen({ hold: held, month: month });
+    const picked = keys.includes(chosen.at) ? chosen.at : newest[key];
+    const pick = (at) => {
+        if (at && at !== picked) {
+            setChosen({ id: period.id, at: at });
         }
     };
 
     //
-    // the month under the pointer picked on a wide screen, and the month tapped
+    // the point under the pointer picked on a wide screen, and the point tapped
     // on a phone, as the attempts' nights are: the line under the chart, rather
     // than a popup, says its numbers
     //
@@ -1193,49 +1632,52 @@ export function MonthTrackChart({ name, rows, hold, history = null, task = null 
         ? { onClick: (state) => pick(state.activeLabel) }
         : { onMouseMove: (state) => pick(state.activeLabel) };
 
-    const waiting = monthsNotIn(points);
-    const went = points.filter((point) => point.went).map((point) => point.month);
-    const scale = monthScale(points.flatMap((point) => [point.model, point.noChange, point.carried]));
-    const loss = (value) => (value === null ? '' : formatScore(value, 'loss', home));
+    const waiting = notInYet(points, key);
+    const went = points.filter((point) => point.went).map((point) => point[key]);
+    const scale = lossScale(points.flatMap((point) => period.lines.map((line) => point[line.key])), period.step);
+
+    //
+    // what a line's column of numbers says of a point (#370): its value; and
+    // where it has none, the model's that the point is not in yet, or for a
+    // point scored, what the line says of one it has no value at -- NOAA's,
+    // that NOAA issued no outlook
+    //
+    const cellOf = (line, point) => {
+        if (point[line.key] !== null) {
+            return period.format(point[line.key]);
+        }
+
+        if (line.style === 'model') {
+            return waiting.includes(point[key]) ? 'not in yet' : '';
+        }
+
+        return point.model === null ? '' : line.missing || '';
+    };
 
     //
     // each line's name at its end, on a wide screen, in room kept for the
     // longest at the chart's right -- see MonthEnds. A phone's chart, narrow,
     // names them in the line under it
     //
-    const ends = [
-        { key: 'model', label: name },
-        { key: 'noChange', label: 'No change' },
-        { key: 'carried', label: 'Carried forward' },
-    ];
+    const ends = period.lines.map((line) => ({ key: line.key, label: line.end }));
     const right = phone ? RIGHT_MARGIN : END_ROOM + Math.ceil(Math.max(...ends.map((end) => end.label.length)) * LABEL_CHAR);
 
-    const span = scored.length === 1
-        ? `the prediction made with ${shortMonth(newest.month)}’s values`
-        : `the predictions made with ${shortMonth(scored[0].month)}’s to ${shortMonth(newest.month)}’s values`;
-
     return (
-        <section className='model-card model-track model-month-track' aria-labelledby='model-track-title'>
+        <section className={`model-card model-track ${period.className}`} aria-labelledby='model-track-title'>
             <div className='model-card-head'>
                 <div className='model-card-title'>
-                    <FoldTitle as='h5' id='model-track-title' title={title} folded={Boolean(folds.track)} onFold={() => toggle('track')} />
+                    <FoldTitle as='h5' id='model-track-title' title={period.title} folded={Boolean(folds.track)} onFold={() => toggle('track')} />
                 </div>
                 {folds.track ? null : (
                     <>
-                        <p className='model-card-sub'>{`${trackLine(home, held)} Pick a month to see its numbers.`}</p>
+                        <p className='model-card-sub'>{period.about}</p>
                         <ul className='model-legend' aria-label='Legend'>
-                            <li>
-                                <GuessMark kind='model' colors={colors} />
-                                <span>{`${name}, each month`}</span>
-                            </li>
-                            <li>
-                                <GuessMark kind='noChange' colors={colors} />
-                                <span>No change</span>
-                            </li>
-                            <li>
-                                <GuessMark kind='carried' colors={colors} />
-                                <span>Last month’s change carried forward</span>
-                            </li>
+                            {period.lines.map((line) => (
+                                <li key={line.key}>
+                                    <GuessMark kind={line.style} colors={colors} />
+                                    <span>{line.label}</span>
+                                </li>
+                            ))}
                             {went.length
                                 ? (
                                     <li>
@@ -1258,22 +1700,19 @@ export function MonthTrackChart({ name, rows, hold, history = null, task = null 
             {folds.track ? null : (
                 <>
                     <div className='model-chart-frame'>
-                        <div
-                            className='model-chart'
-                            role='img'
-                            aria-label={`Loss of ${name} and the two simple guesses${onThe(held)}, for ${span}. Lower is better. The numbers are in the table below.`}
-                        >
-                            <ResponsiveContainer width='100%' height={HEIGHT + MONTH_AXIS_HEIGHT}>
+                        <div className='model-chart' role='img' aria-label={period.describe(scored)}>
+                            <ResponsiveContainer width='100%' height={HEIGHT + PERIOD_AXIS_HEIGHT}>
                                 <ComposedChart data={points} margin={{ top: 12, right: right, bottom: 4, left: 0 }} {...events}>
                                     <CartesianGrid stroke={colors.grid} vertical={false} />
                                     <XAxis
-                                        dataKey='month'
+                                        dataKey={key}
                                         {...axisStyle(colors)}
-                                        height={MONTH_TICK_ROOM + MONTH_AXIS_HEIGHT}
-                                        tickMargin={2 + MONTH_TICK_ROOM}
+                                        height={period.tickRoom + PERIOD_AXIS_HEIGHT}
+                                        tickMargin={2 + period.tickRoom}
                                         minTickGap={tickGap(phone)}
-                                        tick={(props) => <MonthTick {...props} picked={picked} colors={colors} />}
-                                        tickFormatter={(month) => shortMonth(month).split(' ')[0]}
+                                        tick={(props) => <period.Tick {...props} picked={picked} colors={colors} />}
+                                        tickFormatter={period.tickName}
+                                        label={period.caption ? <AxisCaption text={period.caption} color={colors.muted} /> : undefined}
                                     />
                                     <YAxis
                                         {...valueAxis(phone, colors)}
@@ -1281,7 +1720,7 @@ export function MonthTrackChart({ name, rows, hold, history = null, task = null 
                                         ticks={scale.ticks}
                                         interval={0}
                                         reversed
-                                        tickFormatter={(value) => formatScore(value, 'loss', home)}
+                                        tickFormatter={period.format}
                                     />
                                     {BANDS}
                                     <ReferenceArea
@@ -1289,7 +1728,7 @@ export function MonthTrackChart({ name, rows, hold, history = null, task = null 
                                         x1={picked}
                                         x2={picked}
                                         fill={colors.better}
-                                        fillOpacity={MONTH_PICKED_OPACITY}
+                                        fillOpacity={PICKED_OPACITY}
                                         stroke='none'
                                     />
                                     {waiting.length
@@ -1300,38 +1739,14 @@ export function MonthTrackChart({ name, rows, hold, history = null, task = null 
                                                 shape={(props) => <ShadedBand {...props} className='model-not-in' label='Not in yet' color={colors.muted} ink={colors.ink} foot />}
                                             />
                                         ) : null}
-                                    <Line
-                                        dataKey='noChange'
-                                        stroke={colors.baseline}
-                                        strokeWidth={2}
-                                        strokeDasharray={PAGE_DASH}
-                                        dot={false}
-                                        isAnimationActive={false}
-                                        connectNulls
-                                    />
-                                    <Line
-                                        dataKey='carried'
-                                        stroke={colors.carried}
-                                        strokeWidth={2}
-                                        strokeDasharray={CARRIED_DASH}
-                                        strokeLinecap='round'
-                                        dot={false}
-                                        isAnimationActive={false}
-                                        connectNulls
-                                    />
-                                    <Line
-                                        dataKey='model'
-                                        stroke={colors.better}
-                                        strokeWidth={2.5}
-                                        strokeLinejoin='round'
-                                        dot={{ r: 3.5, fill: colors.better, stroke: colors.page, strokeWidth: 1.5 }}
-                                        isAnimationActive={false}
-                                        connectNulls
-                                    />
-                                    {went.map((month) => (
+                                    {period.lines
+                                        .slice()
+                                        .sort((a, b) => DRAWN.indexOf(a.style) - DRAWN.indexOf(b.style))
+                                        .map((line) => drawnLine(line, colors, points))}
+                                    {went.map((at) => (
                                         <ReferenceLine
-                                            key={month}
-                                            x={month}
+                                            key={at}
+                                            x={at}
                                             shape={(props) => <MonthWentLiveTick {...props} color={colors.live} />}
                                         />
                                     ))}
@@ -1339,37 +1754,74 @@ export function MonthTrackChart({ name, rows, hold, history = null, task = null 
                                 </ComposedChart>
                             </ResponsiveContainer>
                         </div>
-                        <MonthAxis months={months} picked={picked} onPick={pick} right={right} />
+                        <PeriodAxis keys={keys} picked={picked} onPick={pick} right={right} label={period.buttons} name={period.button} />
                     </div>
                     <p className='model-month-readout' aria-live='polite'>
-                        {monthLine(points.find((point) => point.month === picked), name, held, home, waiting.includes(picked))}
+                        {period.line(points.find((point) => point[key] === picked), waiting.includes(picked))}
                     </p>
+                    {period.note ? <p className='model-chart-note'>{period.note}</p> : null}
                     <Numbers
-                        label={`Loss${namedHold(held)}, track record`}
+                        label={period.numbers}
                         columns={[
-                            { key: 'made', label: 'Made with', text: true },
-                            { key: 'against', label: 'Scored against', text: true },
-                            { key: 'model', label: name },
-                            { key: 'noChange', label: 'No change' },
-                            { key: 'carried', label: 'Carried forward' },
-                            { key: 'zips', label: 'ZIP codes' },
+                            { key: 'made', label: period.made.label, text: true },
+                            { key: 'against', label: period.against.label, text: true },
+                            ...period.lines.map((line) => ({ key: line.key, label: line.end })),
+                            { key: 'count', label: period.count.label },
                             ...(went.length ? [{ key: 'went', label: 'New version', text: true }] : []),
                         ]}
-                        rows={points.slice().reverse().map((point) => ({
-                            key: point.month,
-                            made: shortMonth(point.month),
-                            against: shortMonth(monthsAfter(point.month, monthsIn(held))),
-                            model: point.model === null && waiting.includes(point.month) ? 'not in yet' : loss(point.model),
-                            noChange: loss(point.noChange),
-                            carried: loss(point.carried),
-                            zips: point.zips === null ? '' : point.zips.toLocaleString('en-US'),
-                            went: point.went ? 'went live' : '',
-                        }))}
+                        rows={points.slice().reverse().map((point) => {
+                            const count = point[period.count.key];
+                            const row = {
+                                key: point[key],
+                                made: period.made.cell(point[key]),
+                                against: period.against.cell(point[key]),
+                                count: count === null ? '' : count.toLocaleString('en-US'),
+                                went: point.went ? 'went live' : '',
+                            };
+
+                            period.lines.forEach((line) => {
+                                row[line.key] = cellOf(line, point);
+                            });
+
+                            return row;
+                        })}
                     />
                 </>
             )}
         </section>
     );
+}
+
+PeriodChart.propTypes = {
+    //
+    // see monthPeriod and weekPeriod
+    //
+    period: PropTypes.object.isRequired,
+    points: PropTypes.array.isRequired,
+};
+
+/**
+ * a home-values model's track record, by month, on its own page (#350), in
+ * place of the track record of days: under a title naming the hold, as 'Track
+ * record, 3-month hold: Loss', each month's loss on the hold as a line with a
+ * dot, beside a line for each simple guess, on an axis of months from its first
+ * scored to its newest attempt's. A tick hangs under the axis at each month
+ * whose attempt went live, over its name, and the months not scored on the
+ * hold yet lie under a light band, 'Not in yet'. The month picked -- the
+ * newest scored on the hold, until the reader points at, taps or tabs to
+ * another -- is tinted, and the line under the chart gives its numbers, each
+ * loss to four places.
+ *
+ * Where no month is scored on the hold, the card says when the first comes in
+ * in place of its chart, as the page does before it hands the card a record.
+ *
+ * It is the one chart by period, on a period of months (#370) -- see
+ * PeriodChart and monthPeriod.
+ */
+export function MonthTrackChart({ name, rows, hold, history = null, task = null }) {
+    const period = monthPeriod(name, hold, task);
+
+    return <PeriodChart period={period} points={monthPoints(rows, period.id, history)} />;
 }
 
 MonthTrackChart.propTypes = {
@@ -1392,6 +1844,42 @@ MonthTrackChart.propTypes = {
     // its task, Home values, whose losses print to four places
     //
     task: PropTypes.object,
+};
+
+/**
+ * a weather model's track record, by week, on its own page (#370): the month
+ * chart on a period of weeks -- see PeriodChart and weekPeriod -- titled
+ * 'Track record'. Each week's loss is a line with a dot, beside NOAA's outlook's
+ * line, solid in a color of its own, which breaks at a week NOAA issued no
+ * outlook for, and the two simple guesses', the usual count dashed and last
+ * week's count dotted, on an axis of the weeks scored, each by its Monday, from
+ * the first scored to the newest its history has a prediction for. The weeks
+ * predicted but not over yet lie under a light band, 'Not in yet'. The week
+ * picked -- the newest scored, until the reader points at, taps or tabs to
+ * another -- is tinted, and the line under the chart gives its numbers, each
+ * loss to three places, with a note under it of the days NOAA's outlook and the
+ * model each look at -- see scores.js's NOAA_NOTE.
+ *
+ * Where no week is scored, the card says when the first is, from its history.
+ */
+export function WeekTrackChart({ name, rows, history = null }) {
+    return <PeriodChart period={weekPeriod(name, history)} points={weekPoints(rows, history)} />;
+}
+
+WeekTrackChart.propTypes = {
+    name: PropTypes.string.isRequired,
+    //
+    // the model's track record, a row per scored week, oldest first -- see
+    // worker/model/report.js
+    //
+    rows: PropTypes.array.isRequired,
+    //
+    // its history, a row per Monday night, oldest first, for the weeks
+    // predicted but not scored yet and the version that made each week's
+    // prediction: undefined while it is on its way, and null where it could
+    // not be had
+    //
+    history: PropTypes.array,
 };
 
 //
