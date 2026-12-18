@@ -9,8 +9,10 @@
  * predictions answer, and the session at account-api.js. The predictions are
  * linear-flood-alerts' newest as the worker reads them, made the night of Mon
  * Dec 14, 2026, for the week of Mon Dec 28 -- see test-support/model-fixtures.js's
- * statePicksOf -- and the When card is drawn from the same night, the history's
- * newest, unless a case says otherwise.
+ * statePicksOf -- and the page hands the When card the same night, the history's
+ * newest, unless a case says otherwise: none while the history is on its way,
+ * null where it has no night, or another night, which a signed-in reader's
+ * prediction takes the place of once it is in.
  */
 
 jest.mock('../../../import/layout/model/source.js', () => ({
@@ -48,6 +50,19 @@ const NAME = 'linear-flood-alerts';
 // 2026, for the week of Mon Dec 28
 //
 const NIGHT = { day: '2026-12-14', week: '2026-12-28' };
+
+//
+// a history's newest night a week after the prediction's, Mon Dec 21, for the
+// week of Mon Jan 4, 2027: one the When card says until a signed-in reader's
+// prediction, of Dec 14, is in
+//
+const LATER = { day: '2026-12-21', week: '2027-01-04' };
+
+//
+// the When card's days for NIGHT, and for LATER
+//
+const NIGHT_DAYS = ['Monday, Dec 14', 'Dec 28 – Jan 3', 'Monday, Jan 4'];
+const LATER_DAYS = ['Monday, Dec 21', 'Jan 4 – Jan 10', 'Monday, Jan 11'];
 
 //
 // the 12 states predicted above their usual, the most over it first, WA by 2.9
@@ -104,13 +119,17 @@ function answer({ reader = true, picks = statePicksOf() } = {}) {
     loadStatePicks.mockResolvedValue(picks);
 }
 
-async function open({ night = NIGHT } = {}) {
+//
+// the two cards as the page draws them, handed NIGHT, or the `night` a case
+// hands them, undefined and null included
+//
+async function open(props = { night: NIGHT }) {
     let view;
 
     await act(async () => {
         view = render(
             <MemoryRouter>
-                <StatePicks name={NAME} night={night} />
+                <StatePicks name={NAME} {...props} />
             </MemoryRouter>
         );
     });
@@ -178,7 +197,7 @@ describe('the When card', () => {
     });
 
     it('stands a bar in each day\'s place while the history is on its way, hidden from a screen reader', () => {
-        render(<StatesWhen night={null} />);
+        render(<StatesWhen night={undefined} />);
 
         expect(whenRows()).toEqual([['Made', ''], ['For', ''], ['Scored', '']]);
         expect(document.querySelectorAll('.model-picks-when-day .graph-pending-bar')).toHaveLength(3);
@@ -189,6 +208,16 @@ describe('the When card', () => {
         render(<StatesWhen />);
 
         expect(document.querySelectorAll('.model-picks-when-day .graph-pending-bar')).toHaveLength(3);
+    });
+
+    it('gives each row a dash and no line after it where there is no night to come, and is read as any other card (#370)', () => {
+        render(<StatesWhen night={null} />);
+
+        expect(whenRows()).toEqual([['Made', '–'], ['For', '–'], ['Scored', '–']]);
+        expect(document.querySelector('.model-picks-when-time')).toBeNull();
+        expect(document.querySelector('.model-picks-when .graph-pending-bar')).toBeNull();
+        expect(document.querySelector('.model-picks-when')).not.toHaveAttribute('aria-hidden');
+        expect(document.querySelector('.model-picks-when .model-stat-label')).toHaveTextContent('When');
     });
 
     it('gives a dash for a night or a week the history doesn\'t give', () => {
@@ -570,13 +599,13 @@ describe('while the predictions are on their way', () => {
 
     it('stands bars in for both cards while the history is on its way too', async () => {
         signedIn.mockReturnValue(deferred().promise);
-        await open({ night: null });
+        await open({ night: undefined });
 
         expect(document.querySelectorAll('.model-picks-when .graph-pending-bar')).toHaveLength(3);
         expect(document.querySelector('.model-alerts-card')).toHaveAttribute('aria-hidden', 'true');
     });
 
-    it('stands bars in the When card where the page hands it no night, and draws the table beside it', async () => {
+    it('draws the When card from a signed-in reader\'s prediction once it is in, while the history is still on its way', async () => {
         answer();
 
         await act(async () => {
@@ -587,7 +616,8 @@ describe('while the predictions are on their way', () => {
             );
         });
 
-        expect(document.querySelectorAll('.model-picks-when .graph-pending-bar')).toHaveLength(3);
+        expect(document.querySelector('.model-picks-when .graph-pending-bar')).toBeNull();
+        expect(whenRows().map((row) => row[1])).toEqual(NIGHT_DAYS);
         expect(screen.getByRole('table', { name: 'Each state, Dec 28 – Jan 3' })).toBeInTheDocument();
     });
 
@@ -618,6 +648,60 @@ describe('while the predictions are on their way', () => {
         await act(async () => later.resolve(statePicksOf()));
 
         expect(loadStatePicks).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('the night the When card says (#370)', () => {
+    it('is a signed-in reader\'s prediction\'s own once it is in, the night the table beside it is of, over the one the page hands it', async () => {
+        const later = deferred();
+
+        answer();
+        loadStatePicks.mockReturnValue(later.promise);
+        await open({ night: LATER });
+
+        expect(whenRows().map((row) => row[1])).toEqual(LATER_DAYS);
+
+        await act(async () => later.resolve(statePicksOf()));
+
+        expect(whenRows()).toEqual([
+            ['Made', 'Monday, Dec 14', 'at night, once Dec 7 – Dec 13’s alerts were in'],
+            ['For', 'Dec 28 – Jan 3', 'Monday to Sunday, the week after next'],
+            ['Scored', 'Monday, Jan 4', 'once that week is over'],
+        ]);
+        expect(screen.getByRole('table', { name: 'Each state, Dec 28 – Jan 3' })).toBeInTheDocument();
+    });
+
+    it.each([
+        ['signed out', { reader: false }],
+        ['the api no longer takes the session', { picks: PICKS_SIGNED_OUT }],
+        ['none published yet', { picks: NO_PICKS }],
+        ['a file with no rows', { picks: [] }],
+        ['the prediction could not be read', { picks: PICKS_FAILED }],
+    ])('is the one the page hands it where there is no prediction to show (%s)', async (what, said) => {
+        answer(said);
+        await open({ night: LATER });
+
+        expect(whenRows().map((row) => row[1])).toEqual(LATER_DAYS);
+        expect(screen.queryByRole('table')).toBeNull();
+    });
+
+    it('gives a dash in each day\'s place, beside the ways to sign in, where the page has no night to hand it', async () => {
+        answer({ reader: false });
+        await open({ night: null });
+
+        expect(whenRows()).toEqual([['Made', '–'], ['For', '–'], ['Scored', '–']]);
+        expect(document.querySelector('.model-picks-when')).not.toHaveAttribute('aria-hidden');
+        expect(document.querySelector('.model-picks-when .graph-pending-bar')).toBeNull();
+        expect(screen.getByRole('region', { name: 'Sign in to see the predictions' })).toBeInTheDocument();
+    });
+
+    it('gives a dash in each day\'s place beside a prediction that could not be read either', async () => {
+        answer({ picks: PICKS_FAILED });
+        await open({ night: null });
+
+        expect(whenRows()).toEqual([['Made', '–'], ['For', '–'], ['Scored', '–']]);
+        expect(document.getElementById('model-states').lastChild)
+            .toHaveTextContent('The predictions could not be read. Try again in a few minutes.');
     });
 });
 
