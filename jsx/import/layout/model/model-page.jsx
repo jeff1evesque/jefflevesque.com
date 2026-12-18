@@ -1651,9 +1651,10 @@ export function weekAttemptRows(history) {
  * track record's card says it too. A history row's `week` is the newest week
  * that night learned from, not the week it predicted, two weeks later -- see
  * scores.js's predictedWeek -- and the first night may be no Monday, as the
- * first run was a Saturday, so the day is counted from the week it predicted,
- * never from the night. While the history is on its way, could not be had, or
- * has no night with a week, how long after its first prediction.
+ * first run's, the night of Friday, Dec 18, wasn't, so the day is counted from
+ * the week it predicted, never from the night. While the history is on its
+ * way, could not be had, or has no night with a week, how long after its first
+ * prediction.
  */
 export function firstWeekLine(history) {
     const week = Array.isArray(history) && history.length ? predictedWeek(history[0]) : null;
@@ -2906,8 +2907,8 @@ class ModelPage extends Component {
                 </div>
                 <p className='model-hold-line'>{WEEK_LINE}</p>
                 {this.weekSummary(model, task)}
-                {this.report(track, 'track record', TRACK_CARD, () => <WeekTrackChart name={model.name} rows={track} history={history} started={model.started} />)}
-                <StatePicks name={model.name} night={night} history={history} started={model.started} />
+                {this.report(track, 'track record', TRACK_CARD, () => <WeekTrackChart name={model.name} rows={track} history={history} since={model.live.since} />)}
+                <StatePicks name={model.name} night={night} history={history} since={model.live.since} />
                 <HowItWorks paragraphs={weekHow(summary)} />
                 <div className='model-zips-foot'>
                     {WEEK_FOOT.map((line) => <p key={line}>{line}</p>)}
