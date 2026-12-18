@@ -5847,15 +5847,15 @@ $dark-pairs-priced: #6f7b88;
 //
 
 //
-// the When card beside the state card, a third and two thirds, as the picks
-// page's two cards are (#290), with no margin of their own in the page's
-// column, and one over the other on a page narrower than 1000px, where two
-// thirds of it is too narrow for the table's six columns, as the ZIP page's
-// two are (#350). Each card's parts keep to its top however tall the other
-// stands, and what stands in the state card's place -- the way to sign in, or
-// that the predictions could not be read -- runs across its two thirds
+// the When card over the state card, each across the page's column, with no
+// margin of its own in it: beside the state card, the When card stood as tall
+// as the table, its three days at its top over an empty column. Each card's
+// parts keep to its top, and what stands in the state card's place -- the way
+// to sign in, or that the predictions could not be read -- runs across the
+// column too
 //
 .model-page > .model-picks-summary {
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
 }
 
@@ -5869,40 +5869,30 @@ $dark-pairs-priced: #6f7b88;
   margin: 0;
 }
 
-@media (max-width: 999.98px) {
-  .model-page > .model-picks-summary {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-//
-// one over the other on a page narrower than 1200px too, where NOAA's outlook
-// gives a state a risk, so the table has a seventh column, NOAA's risk: seven
-// columns at the widths below want about 700px, and two thirds of a page under
-// 1200px leaves the table 583px, where it would squeeze its counts' columns and
-// break Last week and NOAA's risk over two lines. Six want about 596px, near
-// enough to stay beside the When card from 1000px with each heading on one
-// line -- see states-table.jsx's StatePicks, whose box says which it holds,
-// whatever Show leaves in the table
-//
-@media (max-width: 1199.98px) {
-  .model-page > .model-states-noaa {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 //
 // the When card as the mock draws it: each of its three days under its name, in
-// 12px gray capitals, and over what happens on it, in a 13px gray, the three
-// 10px apart. A name stands over its day rather than in the picks page's column
-// beside it, which 'Scored' runs past
+// 12px gray capitals, and over what happens on it, in a 13px gray. The three
+// stand side by side in the order they come, made, for and scored, a third of
+// the card each and 24px apart, and on a phone one over the other, 10px apart.
+// A name stands over its day rather than in the picks page's column beside it,
+// which 'Scored' runs past, and each day keeps to the top of its third however
+// far another's line runs on
 //
 .model-page > .model-picks-summary .model-picks-when-rows {
-  gap: 10px;
+  column-gap: 24px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-top: 6px;
+  row-gap: 10px;
+}
+
+@media (max-width: 767.98px) {
+  .model-page > .model-picks-summary .model-picks-when-rows {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .model-page > .model-picks-summary .model-picks-when-row {
+  align-content: start;
   grid-template-columns: minmax(0, 1fr);
   row-gap: 1px;
 }
