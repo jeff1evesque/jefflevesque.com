@@ -16,6 +16,7 @@ jest.mock('recharts', () => require('../../test-support/model-fixtures.js').size
 jest.mock('../../import/layout/model/source.js', () => ({
     loadListing: jest.fn(),
     loadReport: jest.fn(),
+    loadSummary: jest.fn(),
 }));
 
 //
@@ -35,10 +36,10 @@ import { MemoryRouter } from 'react-router-dom';
 
 import ModelLayout, { linkedCompare, writeCompare } from '../../import/layout/model.jsx';
 import { trendSpan } from '../../import/layout/model/model-row.jsx';
-import { loadListing, loadReport } from '../../import/layout/model/source.js';
+import { loadListing, loadReport, loadSummary } from '../../import/layout/model/source.js';
 import { listSubscriptions } from '../../import/general/account-api.js';
 import { COMPARE_COLORS, SCORES, formatScore, noteOf, recentDays } from '../../import/layout/model/scores.js';
-import { TREND_WEEKS, WEEK_LINE, weeksSpan } from '../../import/layout/model/scores.js';
+import { TREND_WEEKS, WEEK_LINE, weeksAfter } from '../../import/layout/model/scores.js';
 import { readLayout, writeLayout } from '../../import/general/layout-preference.js';
 import { setModelListHold, setModelScore } from '../../import/redux/action/model.jsx';
 import modelReducer from '../../import/redux/reducer/model.jsx';
@@ -87,7 +88,7 @@ import {
     format13Of,
     format14ListingOf,
     weatherModelOf,
-    weatherTrackOf,
+    weatherSummaryOf,
 } from '../../test-support/model-fixtures.js';
 import { holdClockOn } from '../../test-support/pinned-clock.js';
 
@@ -180,6 +181,9 @@ async function stored(listing, records, props = {}) {
 beforeEach(() => {
     loadListing.mockReset();
     loadReport.mockReset();
+    // a weather model's summary (#370): none to be had unless a case says so
+    loadSummary.mockReset();
+    loadSummary.mockResolvedValue(null);
     listSubscriptions.mockReset();
     listSubscriptions.mockResolvedValue(null);
     at('/model');
@@ -2784,7 +2788,8 @@ const NIGHTS = { twenty: 10, both: 24 };
 
 //
 // each model's track record, by its name, as a format 13 listing's cases have
-// them (#365), and format 14's beside the weather model's (#370): today's nine
+// them (#365), and format 14's, whose weather model has none, its summary
+// asked for in its place (#370): today's nine
 // as the cases of format 12 have them, and the pairs models' over `nights` from
 // the night they went live -- or none at all before their first result, as a
 // pairs record has a night only once its 20-day hold has a result
@@ -3374,19 +3379,37 @@ describe('a format 14 listing: Category under Filters, a category badge on each 
     const OTHERS = ['5-minute moves', MOVES, 'Option pairs', 'Option picks', HOUSING];
 
     //
-    // each model's track record, by its name: format 13's, and the weather
-    // model's `weeks` scored weeks from Mon Nov 16, 2026 -- by default 4, to the
-    // week of Dec 7
+    // the page over a format 14 listing, `change`d where a case says so: every
+    // other model's track record as format 13's cases have them, and the
+    // weather model's summary in place of its own, `summary` -- by default
+    // weatherSummaryOf()'s, its 4 scored weeks' trend, Nov 16 to Dec 7, and the
+    // 13 weeks its scores average -- or a promise of it, for a case that holds it
+    // back. The same for each weather model a case adds
     //
-    const weatherRecordsOf = (weeks = 4) => ({ ...recordsOf(), [MODEL]: weatherTrackOf(weeks) });
+    const fourteen = (props = {}, change = (listing) => listing, summary = weatherSummaryOf()) => {
+        loadSummary.mockImplementation(() => Promise.resolve(summary));
+
+        return stored(change(format14ListingOf()), recordsOf(), props);
+    };
 
     //
-    // the page over a format 14 listing, `change`d where a case says so, its
-    // weather model's record of `weeks`
+    // a summary's trend of `weeks` scored weeks, the newest the week of Dec 7,
+    // 2026, as weatherSummaryOf()'s is: each week's average of the model's
+    // loss beside the baseline's, made up. The api's trend holds no more than
+    // 52 weeks, as the list's axis does: one of more shows the axis keeps the
+    // newest 52 of its own accord
     //
-    const fourteen = (props = {}, change = (listing) => listing, weeks = 4) => (
-        stored(change(format14ListingOf()), weatherRecordsOf(weeks), props)
-    );
+    const trendOf = (weeks) => Array.from({ length: weeks }, (unused, at) => ({
+        day: weeksAfter('2026-12-07', at - weeks + 1),
+        loss: 0.9 + (at % 5) * 0.01,
+        baseline: 1.02,
+    }));
+
+    //
+    // how many models a row of a set of the filters counts
+    //
+    const countOf = (set, name) => Number(within(setOf(set)).getByRole('button', { name: new RegExp(`^${name} \\d+$`) })
+        .querySelector('.model-filter-count').textContent);
 
     //
     // the span over a daily row's trend line, as the page would draw it from the
@@ -3690,45 +3713,239 @@ describe('a format 14 listing: Category under Filters, a category badge on each 
             expect(box(MODEL)).toBeDisabled();
         });
 
-        it('draws its row\'s trend line on an axis of weeks of its own, and leaves the days and the months as they were', async () => {
+        it('draws its row\'s trend line on an axis of weeks of its own, its summary\'s, and leaves the days and the months as they were', async () => {
             await fourteen();
 
-            expect(spanOf(MODEL)).toBe('Weekly loss, Nov 16 – Dec 13');
+            expect(spanOf(MODEL)).toBe('13-week average, Nov 16 – Dec 13');
+            expect(rowOf(MODEL).querySelectorAll('.recharts-line-dot')).toHaveLength(4);
             expect(dailySpan()).toMatch(/^20-day average, /);
             expect(spanOf('tables-gnn')).toBe(dailySpan());
             expect(spanOf('tables-minutes')).toBe(dailySpan());
             expect(spanOf('tables-housing')).toBe('12-month average, Oct 2026 – Feb 2027');
         });
 
-        it('keeps the newest 52 weeks on its axis, and stretches no other row\'s', async () => {
-            const weeks = weatherTrackOf(60).map((row) => row.day);
+        it('takes its axis of weeks from the weeks its summary\'s trend holds, as no track record of it is asked for', async () => {
+            const summary = weatherSummaryOf({ count: 9 });
 
-            await fourteen({}, undefined, 60);
+            await fourteen({}, undefined, summary);
+
+            expect(summary.trend.map((point) => point.day)).toEqual(Array.from({ length: 9 }, (unused, at) => weeksAfter('2026-11-16', at)));
+            expect(rowOf(MODEL).querySelector('.model-trend-none')).toBeNull();
+            expect(rowOf(MODEL).querySelectorAll('.recharts-line-dot')).toHaveLength(9);
+            expect(spanOf(MODEL)).toBe('13-week average, Nov 16 – Jan 17');
+            expect(loadReport.mock.calls.map(([name]) => name)).not.toContain(MODEL);
+        });
+
+        it('keeps the newest 52 weeks of its summary\'s trend on its axis, and stretches no other row\'s', async () => {
+            await fourteen({}, undefined, { ...weatherSummaryOf(), trend: trendOf(60) });
 
             expect(TREND_WEEKS).toBe(52);
-            expect(spanOf(MODEL)).toBe(`Weekly loss, ${weeksSpan(weeks[60 - TREND_WEEKS], weeks[59])}`);
+            expect(rowOf(MODEL).querySelectorAll('.recharts-line-dot')).toHaveLength(TREND_WEEKS);
             expect(spanOf('tables-gnn')).toBe(dailySpan());
             expect(spanOf('tables-housing')).toBe('12-month average, Oct 2026 – Feb 2027');
         });
 
-        it('asks for each model\'s track record averaged over its own scored days: the weather model\'s 13 weeks, the listing\'s', async () => {
+        it('draws its row\'s trend line as a dash where its summary has no week scored yet', async () => {
+            await fourteen({}, undefined, { ...weatherSummaryOf(), trend: [] });
+
+            expect(rowOf(MODEL).querySelector('.model-trend-none')).toHaveAttribute('title', 'No week scored yet');
+            expect(rowOf(MODEL).querySelector('.model-trend-span')).toBeNull();
+            expect(spanOf('tables-gnn')).toBe(dailySpan());
+        });
+
+        it('asks for the weather model\'s summary, once, in place of its track record, and every other model\'s track record over its own scored days', async () => {
             await fourteen();
 
             const asked = Object.fromEntries(loadReport.mock.calls.map(([name, kind, days]) => [name, `${kind} ${days}`]));
 
-            expect(weatherModelOf().average_days).toBe(13);
-            expect(Object.keys(asked)).toHaveLength(13);
-            expect(asked[MODEL]).toBe('track-record 13');
+            expect(loadSummary.mock.calls).toEqual([[MODEL]]);
+            expect(loadReport).toHaveBeenCalledTimes(12);
+            expect(Object.keys(asked)).toHaveLength(12);
+            expect(asked[MODEL]).toBeUndefined();
             expect(asked['tables-housing']).toBe('track-record 12');
-            Object.keys(asked).filter((name) => ![MODEL, 'tables-housing'].includes(name)).forEach((name) => {
+            Object.keys(asked).filter((name) => name !== 'tables-housing').forEach((name) => {
                 expect(asked[name]).toBe('track-record 20');
             });
+
+            filter('New');
+            filter('New');
+            filter(WEATHER);
+            filter(WEATHER);
+
+            expect(loadSummary).toHaveBeenCalledTimes(1);
+            expect(loadReport).toHaveBeenCalledTimes(12);
         });
 
-        it('takes the weeks a weather model averages from the listing, and not from the site', async () => {
-            await fourteen({}, changing(MODEL, (model) => ({ ...model, average_days: 8 })));
+        it('asks for each weather model\'s summary once, and for neither\'s track record', async () => {
+            const OTHER = 'linear-alerts';
 
-            expect(loadReport).toHaveBeenCalledWith(MODEL, 'track-record', 8);
+            await fourteen({}, (listing) => ({ ...listing, models: listing.models.concat([weatherModelOf({ name: OTHER })]) }));
+
+            expect(loadSummary.mock.calls).toEqual([[MODEL], [OTHER]]);
+            expect(loadReport.mock.calls.map(([name]) => name)).not.toContain(MODEL);
+            expect(loadReport.mock.calls.map(([name]) => name)).not.toContain(OTHER);
+            expect(namesIn(WEATHER)).toEqual([OTHER, MODEL]);
+            expect(rowOf(OTHER).querySelectorAll('.recharts-line-dot')).toHaveLength(4);
+        });
+    });
+
+    describe('the weather row, from its summary', () => {
+        const pill = () => rowOf(MODEL).querySelector('.model-name-line > .model-pill');
+
+        it('holds a bar in its trend line\'s place, and says plain New, while its summary is on its way', async () => {
+            await fourteen({}, undefined, new Promise(() => {}));
+
+            const row = rowOf(MODEL);
+
+            expect(row.querySelector('.model-trend-pending')).not.toBeNull();
+            expect(row.querySelector('.model-trend-span')).toBeNull();
+            expect(pill()).toHaveTextContent(/^New$/);
+            expect(row.querySelector('.model-score-value')).toHaveTextContent(/^0\.912$/);
+        });
+
+        it('draws a dash for its trend line, and says plain New, where its summary could not be had', async () => {
+            await fourteen({}, undefined, null);
+
+            const row = rowOf(MODEL);
+
+            expect(row.querySelector('.model-trend-none')).toHaveAttribute('title', 'Could not be loaded');
+            expect(row.querySelector('.model-trend-span')).toBeNull();
+            expect(pill()).toHaveTextContent(/^New$/);
+            expect(row.querySelector('.model-score-value')).toHaveTextContent(/^0\.912$/);
+        });
+
+        it('draws its trend line, its newest week and how far it is through its 13 weeks once its summary is in', async () => {
+            await fourteen();
+
+            const row = rowOf(MODEL);
+
+            expect(pill()).toHaveTextContent(/^New · week 4 of 13$/);
+            expect(spanOf(MODEL)).toBe('13-week average, Nov 16 – Dec 13');
+            expect(row.querySelectorAll('.recharts-line-dot')).toHaveLength(4);
+            expect(row.querySelector('.model-newest')).toHaveTextContent(/^Newest scored week: Dec 7 – Dec 13$/);
+            expect(row).toHaveTextContent('better than baseline, 1.016');
+            expect(row).not.toHaveTextContent('NOAA');
+        });
+
+        it('sets it beside NOAA\'s outlook where its summary has NOAA\'s', async () => {
+            await fourteen({}, undefined, weatherSummaryOf({ noaa: true }));
+
+            expect(rowOf(MODEL)).toHaveTextContent('fewer misses than NOAA’s outlook over 4 weeks');
+            expect(rowOf(MODEL)).toHaveTextContent('better than baseline, 1.016');
+        });
+
+        it('fills its row in when its summary lands after the listing', async () => {
+            const late = deferred();
+
+            await fourteen({}, undefined, late.promise);
+
+            expect(rowOf(MODEL).querySelector('.model-trend-pending')).not.toBeNull();
+            expect(pill()).toHaveTextContent(/^New$/);
+
+            await act(async () => late.resolve(weatherSummaryOf()));
+
+            expect(rowOf(MODEL).querySelector('.model-trend-pending')).toBeNull();
+            expect(rowOf(MODEL).querySelectorAll('.recharts-line-dot')).toHaveLength(4);
+            expect(pill()).toHaveTextContent(/^New · week 4 of 13$/);
+        });
+
+        it('lets its summary go when it lands after the page has', async () => {
+            const late = deferred();
+            const { unmount } = await fourteen({}, undefined, late.promise);
+
+            unmount();
+
+            await act(async () => late.resolve(weatherSummaryOf()));
+
+            expect(document.querySelector('.model-row')).toBeNull();
+        });
+    });
+
+    describe('the Status filter, by the weather model\'s summary', () => {
+        //
+        // the weather model's summary, its scores averaging `weeks` weeks: it
+        // has scored 4, so with 4 or fewer it's Live
+        //
+        const averaging = (weeks) => ({ ...weatherSummaryOf(), average_days: weeks });
+
+        it('counts it under New, and hides it with New, while its summary says it has fewer scored weeks than its scores average', async () => {
+            await fourteen();
+
+            expect(rowOf(MODEL).querySelector('.model-name-line > .model-pill')).toHaveTextContent(/^New · week 4 of 13$/);
+
+            filter('Live');
+
+            expect(namesIn(WEATHER)).toEqual([MODEL]);
+
+            filter('Live');
+            filter('New');
+
+            expect(screen.queryByRole('region', { name: WEATHER })).toBeNull();
+            expect(count()).toBe(`${13 - countOf('Status', 'New')} of 13`);
+
+            filter('New');
+
+            expect(namesIn(WEATHER)).toEqual([MODEL]);
+        });
+
+        it('counts it under Live, and hides it with Live, once its summary says its scores average no more weeks than it has', async () => {
+            const first = await fourteen();
+            const live = countOf('Status', 'Live');
+            const fresh = countOf('Status', 'New');
+
+            first.unmount();
+            await fourteen({}, undefined, averaging(4));
+
+            expect(countOf('Status', 'Live')).toBe(live + 1);
+            expect(countOf('Status', 'New')).toBe(fresh - 1);
+            expect(rowOf(MODEL).querySelector('.model-name-line > .model-pill')).toHaveTextContent(/^Live$/);
+
+            filter('New');
+
+            expect(namesIn(WEATHER)).toEqual([MODEL]);
+
+            filter('New');
+            filter('Live');
+
+            expect(screen.queryByRole('region', { name: WEATHER })).toBeNull();
+            expect(count()).toBe(`${13 - countOf('Status', 'Live')} of 13`);
+        });
+
+        it('counts it under New while its summary is on its way, and moves it once the summary is in', async () => {
+            const late = deferred();
+
+            await fourteen({}, undefined, late.promise);
+
+            const live = countOf('Status', 'Live');
+            const fresh = countOf('Status', 'New');
+
+            filter('Live');
+
+            expect(namesIn(WEATHER)).toEqual([MODEL]);
+
+            await act(async () => late.resolve(averaging(3)));
+
+            expect(countOf('Status', 'Live')).toBe(live + 1);
+            expect(countOf('Status', 'New')).toBe(fresh - 1);
+            expect(screen.queryByRole('region', { name: WEATHER })).toBeNull();
+        });
+
+        it.each([
+            ['could not be had', null],
+            ['gives no number of weeks', { ...weatherSummaryOf(), average_days: null }],
+        ])('counts it under New where its summary %s, as its pill says', async (which, summary) => {
+            const first = await fourteen();
+            const fresh = countOf('Status', 'New');
+
+            first.unmount();
+            await fourteen({}, undefined, summary);
+
+            expect(countOf('Status', 'New')).toBe(fresh);
+            expect(rowOf(MODEL).querySelector('.model-name-line > .model-pill')).toHaveTextContent(/^New$/);
+
+            filter('New');
+
+            expect(screen.queryByRole('region', { name: WEATHER })).toBeNull();
         });
     });
 
@@ -3747,7 +3964,7 @@ describe('a format 14 listing: Category under Filters, a category badge on each 
         const badgesIn = () => OTHERS.map((name) => [...group(name).querySelectorAll('.model-pill-category')].map((badge) => badge.textContent));
 
         it('has no Category set, no badge on any row and no weather list, and is the page format 13\'s cases draw', async () => {
-            const records = weatherRecordsOf();
+            const records = recordsOf();
             const first = await stored(format13Of(format14ListingOf()), records);
             const page = document.querySelector('.model-layout').outerHTML.replace(/recharts\d+-clip/g, 'recharts-clip');
 
@@ -3755,7 +3972,8 @@ describe('a format 14 listing: Category under Filters, a category badge on each 
             expect(document.querySelectorAll('.model-filter-dot, .model-pill-category')).toHaveLength(0);
             expect(lists()).toEqual(OTHERS);
             expect(count()).toBe('12');
-            expect(loadReport).not.toHaveBeenCalledWith(MODEL, expect.anything(), expect.anything());
+            expect(loadReport).toHaveBeenCalledTimes(12);
+            expect(loadSummary).not.toHaveBeenCalled();
 
             first.unmount();
             await stored(format13ListingOf(), records);
@@ -3771,7 +3989,10 @@ describe('a format 14 listing: Category under Filters, a category badge on each 
             }],
         ])('draws every other list as format 14\'s are drawn, but for a category badge on each row, %s', async (which, props) => {
             const listing = format14ListingOf();
-            const records = weatherRecordsOf();
+            const records = recordsOf();
+
+            loadSummary.mockResolvedValue(weatherSummaryOf());
+
             const first = await stored(listing, records, props);
             const before = drawn();
             const badges = badgesIn();
