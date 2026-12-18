@@ -227,8 +227,8 @@ Sunday, Dec 20, and predicts Dec 28 – Jan 3.
 **When it's graded:** once that week is over, by the next Monday night's run, two weeks
 after the prediction. The prediction for Dec 28 – Jan 3 is graded on Monday night, Jan 4.
 
-Its first run is on Saturday, Dec 19, 2026. It predicts Dec 21 – Dec 27, and that week
-is graded on Monday night, Dec 28.
+Its first run is early Saturday, Dec 19, 2026, the night of Friday, Dec 18. It predicts
+Dec 21 – Dec 27, and that week is graded on Monday night, Dec 28.
 
 **Its loss:** how far its predicted counts were from the real ones, over the 48 states.
 Lower is better. Its score averages its last 13 graded weeks, and it's New until it
