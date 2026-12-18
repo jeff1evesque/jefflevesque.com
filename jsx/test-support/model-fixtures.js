@@ -3225,7 +3225,7 @@ function weatherEntry() {
         started: WEATHER_FIRST,
         retired: null,
         scored_days: 4,
-        live: { since: WEATHER_LIVE, kind: 'weekly', days: { training: 564, stopping: 13, first: '2016-01-04', last: '2026-10-12' }, fine_tune: null },
+        live: { since: WEATHER_LIVE, kind: 'weekly', days: { training: 550, stopping: 13, first: '2016-01-04', last: '2026-10-12' }, fine_tune: null },
         attempts: { total: 7, went_live: 2 },
         score: { loss: 0.912 },
         baseline: { loss: 1.016 },
@@ -3250,7 +3250,7 @@ function weatherEntry() {
  *
  * Its first version, made on the night of Mon Nov 2, 2026, made every scored
  * week's prediction; its second, Mon Nov 30's, is live, a weekly retrain,
- * trained on 564 weeks and stopped on 13, Jan 2016 to Oct 2026. 2 of its 7
+ * trained on 550 weeks and stopped on 13, Jan 2016 to Oct 2026. 2 of its 7
  * attempts went live -- see weatherHistoryOf. Never down. `overrides` take the
  * place of any field.
  */
@@ -3438,8 +3438,8 @@ const STATES_WEEK = '2026-12-28';
 // the 48 contiguous states, made up (#370), in the order of their names, as
 // the api writes them: each one's two letters, the usual count of alerts for
 // that week of the year and the count predicted, each to 1 decimal, last week's
-// count, Dec 7 to Dec 13, and NOAA's risk, none where NOAA issued no outlook
-// for those days.
+// count, Dec 7 to Dec 13, and NOAA's risk, none where there is no outlook to
+// read for that state.
 //
 // 12 are predicted above their usual, by 0.2 to 2.9, none tied: WA most, then
 // CA, OR, KY, TN, AL, GA, MS, WV, NC, ID and NV. CO, DE, SD and WY are
