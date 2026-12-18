@@ -2052,14 +2052,15 @@ describe('weekLine (#370)', () => {
             .toBe('Made Saturday night, Dec 19, for Dec 21 – Dec 27: not in yet. It’s scored on Monday night, Dec 28, once that week is over.');
     });
 
-    it('dates the first week by the listing\'s first night where the history has no night for it, not by the Monday before', () => {
+    it('dates the first week by the night its live version went live where the history has no night for it, not by the Monday before', () => {
         const [dec21] = weekPoints(firstRunRows(), null);
 
         [undefined, null, []].forEach((history) => {
-            expect(weekLine(dec21, NAME, false, history, false, '2026-12-19'))
-                .toMatch(/^Made Saturday night, Dec 19, for Dec 21 – Dec 27: linear-flood-alerts 0\.981, baseline 1\.052 /);
+            expect(weekLine(dec21, NAME, false, history, false, '2026-12-18'))
+                .toMatch(/^Made Friday night, Dec 18, for Dec 21 – Dec 27: linear-flood-alerts 0\.981, baseline 1\.052 /);
         });
         expect(weekLine(dec21, NAME, false, null)).toMatch(/^Made Monday night, Dec 14, for Dec 21 – Dec 27: /);
+        expect(weekLine(dec21, NAME, false, null, false, '2026-12-28')).toMatch(/^Made Monday night, Dec 14, for Dec 21 – Dec 27: /);
     });
 
     it('dates a week by the newest night for it, and says what became of that night\'s attempt', () => {
@@ -2583,18 +2584,18 @@ describe('a weather model\'s track record by week (#370)', () => {
         });
     });
 
-    it('dates the first week by the listing\'s first night while the history is on its way, and where it could not be had', async () => {
-        const { container, rerender } = draw({ rows: firstRunRows(), history: undefined, started: '2026-12-19' });
+    it('dates the first week by the night its live version went live while the history is on its way, and where it could not be had', async () => {
+        const { container, rerender } = draw({ rows: firstRunRows(), history: undefined, since: '2026-12-18' });
 
-        expect(readout(container).textContent).toMatch(/^Made Saturday night, Dec 19, for Dec 21 – Dec 27: linear-flood-alerts 0\.981, /);
+        expect(readout(container).textContent).toMatch(/^Made Friday night, Dec 18, for Dec 21 – Dec 27: linear-flood-alerts 0\.981, /);
 
-        rerender(ui({ rows: firstRunRows(), history: null, started: '2026-12-19' }));
+        rerender(ui({ rows: firstRunRows(), history: null, since: '2026-12-18' }));
 
-        expect(readout(container).textContent).toMatch(/^Made Saturday night, Dec 19, for Dec 21 – Dec 27: /);
+        expect(readout(container).textContent).toMatch(/^Made Friday night, Dec 18, for Dec 21 – Dec 27: /);
 
         const rows = await numbers();
 
-        expect(cells(rows[1])).toEqual(['Dec 19', 'Dec 21 – Dec 27', '0.981', '1.052', '312']);
+        expect(cells(rows[1])).toEqual(['Dec 18', 'Dec 21 – Dec 27', '0.981', '1.052', '312']);
     });
 
     it('dates the first run by the Saturday it ran, before its week is scored and after', async () => {
