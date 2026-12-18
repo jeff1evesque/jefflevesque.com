@@ -379,16 +379,22 @@ describe('the week the When card says (#370)', () => {
         expect(document.querySelector('.model-picks-when')).not.toHaveAttribute('aria-hidden');
     });
 
-    it('is never made before the listing\'s first night where the history could not be had: the first run\'s Saturday, not the Monday before', async () => {
+    it('is made the night its live version went live where the history could not be had: the first run\'s Friday, not the Monday before', async () => {
         answer();
-        await open({ night: null, history: null, started: '2026-12-19' });
+        await open({ night: null, history: null, since: '2026-12-18' });
 
-        expect(whenRows()).toEqual(SATURDAY_WHEN);
+        expect(whenRows()).toEqual([['Made', 'Friday, Dec 18', 'at night, once Dec 7 – Dec 13’s alerts were in'], WHEN[1], WHEN[2]]);
     });
 
-    it('is made the Monday night before it where the listing\'s first night came earlier', async () => {
+    it('is made the Monday night before it where its live version went live before that Monday, or once the week had started', async () => {
         answer();
-        await open({ night: null, history: null, started: '2026-11-09' });
+        const view = await open({ night: null, history: null, since: '2026-11-30' });
+
+        expect(whenRows()).toEqual(WHEN);
+
+        await act(async () => {
+            view.rerender(cards({ night: null, history: null, since: '2026-12-28' }));
+        });
 
         expect(whenRows()).toEqual(WHEN);
     });
