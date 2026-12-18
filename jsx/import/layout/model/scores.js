@@ -3042,16 +3042,24 @@ export function predictedWeek(row) {
  * the night that run ran, as the first run's, on Saturday, Dec 19, for the week
  * of Dec 21. Where its history has none, as /model's list has no history, or
  * while it is on its way, the Monday night before the week starts -- see
- * weekMade. Nothing for a week that is no day.
+ * weekMade -- but never before `started`, the listing's first night the model
+ * predicted on, where it gives one: the first run's week, Dec 21, was made on
+ * Saturday, Dec 19, not on the Monday before. Nothing for a week that is no day.
  */
-export function madeDay(week, history) {
+export function madeDay(week, history, started = null) {
     if (!isDay(week)) {
         return '';
     }
 
     const nights = Array.isArray(history) ? history.filter((row) => predictedWeek(row) === week && Boolean(row.day)) : [];
 
-    return nights.length ? nights.map((row) => row.day).sort()[nights.length - 1] : weekMade(week);
+    if (nights.length) {
+        return nights.map((row) => row.day).sort()[nights.length - 1];
+    }
+
+    const monday = weekMade(week);
+
+    return isDay(started) && started > monday ? started : monday;
 }
 
 /**
