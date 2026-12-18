@@ -6358,6 +6358,29 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             expect(states().querySelector('.model-picks-when')).toHaveAttribute('aria-hidden', 'true');
         });
 
+        it('gives a dash in each of the When card\'s places where its history could not be had, rather than bars that never go', async () => {
+            weather({ history: null });
+            await open(NAME);
+
+            const when = states().querySelector('.model-picks-when');
+
+            expect(textsOf('.model-picks-when-day', when)).toEqual(['–', '–', '–']);
+            expect(when.querySelector('.graph-pending-bar, .model-picks-when-time')).toBeNull();
+            expect(when).not.toHaveAttribute('aria-hidden');
+            expect(within(states()).getByRole('heading', { name: 'Sign in to see the predictions' })).toBeInTheDocument();
+        });
+
+        it('gives the same dashes where its history has no night yet', async () => {
+            weather({ listing: unscored(), history: [], track: [] });
+            await open(NAME);
+
+            const when = states().querySelector('.model-picks-when');
+
+            expect(textsOf('.model-picks-when-day', when)).toEqual(['–', '–', '–']);
+            expect(when.querySelector('.graph-pending-bar')).toBeNull();
+            expect(when).not.toHaveAttribute('aria-hidden');
+        });
+
         it('says the track record could not be loaded where it could not be had', async () => {
             weather({ track: null });
             await open(NAME);
