@@ -305,8 +305,12 @@
       // the views that scroll themselves into sight when one stream or one
       // dataset opens (#161, #165), or one of a dataset's groups opens or
       // closes (#188), stop below the pinned bar, not under it: its 57px, and
-      // the 1.5rem the page keeps under it. See scroll-margin.js.
+      // the 1.5rem the page keeps under it. See scroll-margin.js. So do a
+      // weather model's When card and state card, which the link to them on
+      // /model scrolls into sight once they are drawn (#370) -- see
+      // states-table.jsx
       //
+      #model-states,
       .stream-layout,
       .data-listing,
       .cube-rows {
