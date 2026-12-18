@@ -23,10 +23,12 @@
  *       reports, too, are the real worker's reading of the api's csv.
  *
  * Note: the weather model (#370) counts weeks, each written as its Monday: a
- *       prediction made on a Monday night is for the week that starts 14 days
- *       later, and is scored once that week is over, 21 days after it was
- *       made. Its listing entry, reports and predictions for each state are the
- *       real worker's reading of the api's, as the pairs models' are.
+ *       prediction made on a Monday night is for the week that starts the
+ *       Monday after, 7 days later, and is scored once that week is over, on
+ *       the Monday night 14 days after it was made. Its listing entry, summary,
+ *       reports and predictions for each state are the real worker's reading
+ *       of the api's, as the pairs models' are, each with or without NOAA's
+ *       parts, which the api does not serve yet.
  */
 
 import { marketHoliday } from '../import/general/market-calendar.js';
@@ -3168,13 +3170,14 @@ export function pairPicksCsv() {
 
 /**
  * the task of weather alerts as format 14's listing names it (#370): each
- * contiguous state's alerts in the week after next, scored on loss alone. The
- * listing sorts its tasks by id, so it comes last -- see format14ListingOf.
+ * contiguous state's alerts in the week it predicts, scored on loss alone. Its
+ * description is the trainer's words, as the listing gives them. The listing
+ * sorts its tasks by id, so it comes last -- see format14ListingOf.
  */
 export const WEATHER_TASK = {
     id: 'weather-alerts',
     name: 'Weather alerts',
-    description: 'Each contiguous state’s number of flood alerts in the week after next, Monday to Sunday, one for each event in each county or forecast zone: predicted each Monday night once the week is in, scored once that week is over.',
+    description: 'Each contiguous state’s number of flood alerts in the Monday-to-Sunday week that starts the Monday after it runs, one for each event in each county or forecast zone: predicted each Monday night, scored once that week is over.',
     scores: ['loss'],
 };
 
@@ -3191,13 +3194,22 @@ export const MODEL_CATEGORIES = [
 //
 // the weather model's name, its first Monday night, the night its second
 // version went live, and the first week it was scored on (#370): a prediction
-// made on a Monday night is for the week that starts 14 days later, and is
-// scored once that week is over, on the Monday 21 days later
+// made on a Monday night is for the week that starts the Monday after, 7 days
+// later, and is scored once that week is over, on the Monday night 14 days
+// after it was made
 //
 const WEATHER = 'linear-flood-alerts';
-const WEATHER_FIRST = '2026-11-02';
+const WEATHER_FIRST = '2026-11-09';
 const WEATHER_LIVE = '2026-11-30';
 const WEATHER_SCORED = '2026-11-16';
+
+//
+// how many of its latest scored weeks the weather model's averages take in,
+// and how many it has to have before it is no longer New, as its summary
+// says, and how many scored weeks its trend goes back (#370)
+//
+const WEATHER_AVERAGE = 13;
+const WEATHER_TREND = 52;
 
 //
 // the Monday `count` weeks after the Monday `week`, or before it for a `count`
@@ -3212,10 +3224,216 @@ function weeksAfter(week, count) {
 }
 
 //
+// the weather model's Monday nights, made up (#370), a week apart from Mon Nov
+// 9, 2026: whether each went live, and three losses on its test weeks -- the
+// new version's, the usual count's and last week's carried forward. The
+// baseline's is the lower of the last two, usual's each night. Nov 9's, the
+// first, and Nov 30's went live, ahead of the baseline, and the rest were kept
+// back behind it
+//
+const WEATHER_NIGHTS = [
+    [true, 0.947, 1.038, 1.192],
+    [false, 1.058, 1.041, 1.168],
+    [false, 1.037, 1.022, 1.159],
+    [true, 0.921, 1.017, 1.149],
+    [false, 1.031, 1.012, 1.141],
+    [false, 1.044, 1.019, 1.137],
+];
+
+//
+// how many weeks each night's new version trained on (#370), as the live
+// version's listing entry says Nov 30's did, beside the 13 it used to decide
+// when to stop
+//
+const WEATHER_TRAINING = 550;
+
+//
+// the weeks a night's new version was tested on (#370): the 3 newest whose
+// alerts were in, each by its Monday, the last of them the night's `week`, the
+// newest finished week, which ended the Sunday before the night. Nov 30's were
+// Nov 9, 16 and 23
+//
+function heldOutWeeks(night) {
+    return [-3, -2, -1].map((count) => weeksAfter(night, count));
+}
+
+//
+// the weather model's history's columns (#370), as the api documents them
+//
+const WEATHER_HISTORY_COLUMNS = [
+    'day', 'week', 'kind', 'went_live', 'reason', 'attempt', 'held_out_weeks', 'training_weeks', 'started',
+    'training_seconds', 'total_seconds', 'attempt_loss', 'baseline_loss', 'baseline_usual_loss', 'baseline_last_week_loss',
+];
+
+//
+// the weather model's nights as its history's csv cells (#370) -- see
+// weatherHistoryOf
+//
+function weatherHistoryCells() {
+    return WEATHER_NIGHTS.map(([wentLive, attempt, usual, lastWeek], at) => {
+        const day = weeksAfter(WEATHER_FIRST, at);
+
+        return {
+            day: day,
+            week: weeksAfter(day, -1),
+            kind: 'weekly',
+            went_live: String(wentLive),
+            reason: wentLive ? 'ahead_of_baseline' : 'behind_baseline',
+            attempt: attemptName(day, WEATHER),
+            held_out_weeks: heldOutWeeks(day).join(' '),
+            training_weeks: String(WEATHER_TRAINING),
+            started: `${dayAfter(day)}T03:12:44+00:00`,
+            training_seconds: (52.6 + at * 0.8).toFixed(1),
+            total_seconds: (71.3 + at * 0.8).toFixed(1),
+            attempt_loss: textIn(attempt),
+            baseline_loss: textIn(Math.min(usual, lastWeek)),
+            baseline_usual_loss: textIn(usual),
+            baseline_last_week_loss: textIn(lastWeek),
+        };
+    });
+}
+
+//
+// the weather model's first 4 scored weeks, from Mon Nov 16, 2026 (#370): the
+// alerts across the 48 states each week, and four losses -- the model's, the
+// usual count's, last week's carried forward, and NOAA's outlook's, none the
+// week of Nov 23, which NOAA issued no outlook for. Usual is the better guess
+// each week, so the baseline's are its
+//
+const WEATHER_WEEKS = {
+    alerts: [312, 268, 290, 251],
+    loss: [0.981, 0.874, 0.937, 0.856],
+    usual: [1.052, 0.988, 1.031, 0.993],
+    last_week: [1.204, 1.087, 1.162, 1.127],
+    noaa: [1.041, null, 1.024, 1.043],
+};
+
+//
+// the weather model's first `count` scored weeks, oldest first (#370): each
+// one's Monday; the version that predicted it, the newest that went live on
+// or before the Monday night before it, when it was made; and its alerts and
+// losses, the baseline's the lower guess's. A week after the first 4 takes the
+// alerts and losses of the week 4 before it, the model's 0.004 lower
+//
+function weatherWeeks(count) {
+    const went = weatherHistoryCells().filter((night) => night.went_live === 'true');
+
+    return Array.from({ length: count }, (unused, at) => {
+        const week = weeksAfter(WEATHER_SCORED, at);
+        const made = weeksAfter(week, -1);
+        const [alerts, loss, usual, lastWeek, noaa] = ['alerts', 'loss', 'usual', 'last_week', 'noaa'].map((set) => WEATHER_WEEKS[set][at % 4]);
+
+        return {
+            week: week,
+            version: went.filter((night) => night.day <= made).pop().attempt,
+            alerts: alerts,
+            loss: fixed(loss - Math.floor(at / 4) * 0.004),
+            baseline: Math.min(usual, lastWeek),
+            usual: usual,
+            last_week: lastWeek,
+            noaa: noaa,
+        };
+    });
+}
+
+//
+// the average of those of `values` that are numbers, to 4 places, as the
+// trainer writes one, or null where none is (#370)
+//
+function averageIn(values) {
+    const given = values.filter((value) => value !== null);
+
+    return given.length ? fixed(given.reduce((sum, value) => sum + value, 0) / given.length) : null;
+}
+
+//
+// one set's average over `weeks`, as a weather model's summary gives it
+// (#370): its loss, and the same again as its one hold's, `loss_2w`
+//
+function weeksLoss(weeks, set) {
+    const loss = averageIn(weeks.map((week) => week[set]));
+
+    return { loss: loss, loss_2w: loss };
+}
+
+/**
+ * linear-flood-alerts' summary as the api answers it, before the worker reads
+ * it (#370), from its first `count` scored weeks -- see weatherTrackOf -- 4 by
+ * default. Its `status` is 'new' while it has fewer than the 13 weeks its
+ * averages take in, `average_days`, and 'live' from then on.
+ *
+ * Its `averages` are over its newest 13 weeks, or as many as it has: their
+ * number, `days`, and again as its one hold's, `2w_days`; each set's loss,
+ * and again as `loss_2w` -- the model's, `model`, with the alerts across the
+ * 48 states in an average week, `alerts`; the baseline's, the better guess
+ * each week; and each guess's, `usual` and `last_week`. With `noaa`, NOAA's
+ * outlook's too, `noaa`, over the weeks among them it issued an outlook for;
+ * without, none. Its `trend` has an entry for each of its newest 52 weeks,
+ * oldest first: the week's Monday, `day`, and the model's and the baseline's
+ * averages over the 13 weeks up to it, `score` and `baseline`.
+ */
+export function weatherSummaryReport({ noaa = false, count = 4 } = {}) {
+    const weeks = weatherWeeks(count);
+    const newest = weeks.slice(-WEATHER_AVERAGE);
+    const averages = {
+        days: newest.length,
+        '2w_days': newest.length,
+        model: { ...weeksLoss(newest, 'loss'), alerts: averageIn(newest.map((week) => week.alerts)) },
+        baseline: weeksLoss(newest, 'baseline'),
+        usual: weeksLoss(newest, 'usual'),
+        last_week: weeksLoss(newest, 'last_week'),
+    };
+
+    if (noaa) {
+        averages.noaa = weeksLoss(newest, 'noaa');
+    }
+
+    return {
+        status: weeks.length < WEATHER_AVERAGE ? 'new' : 'live',
+        average_days: WEATHER_AVERAGE,
+        averages: averages,
+        trend: weeks.map((week, at) => {
+            const upTo = weeks.slice(Math.max(0, at - WEATHER_AVERAGE + 1), at + 1);
+
+            return {
+                day: week.week,
+                score: { loss: averageIn(upTo.map((each) => each.loss)) },
+                baseline: { loss: averageIn(upTo.map((each) => each.baseline)) },
+            };
+        }).slice(-WEATHER_TREND),
+    };
+}
+
+/**
+ * linear-flood-alerts' summary (#370), as the page gets it: the real worker's
+ * reading of weatherSummaryReport's, from the same `noaa` and `count`. By
+ * default 'new', of 4 scored weeks of the 13 its averages take in, its
+ * `average_days`: the model's loss 0.912, with 280.25 alerts in an average
+ * week, against the baseline's 1.016, usual's, the better guess each week, and
+ * last week's 1.145. NOAA's is 1.036 with `noaa`, over the 3 of the 4 weeks it
+ * issued an outlook for, and null without. Its trend, Nov 16 to Dec 7, each
+ * week's average over the weeks up to it: the model's 0.981, 0.9275, 0.9307
+ * and 0.912, and the baseline's 1.052, 1.02, 1.0237 and 1.016.
+ */
+export function weatherSummaryOf({ noaa = false, count = 4 } = {}) {
+    return workerAnswer({ kind: 'summary', report: weatherSummaryReport({ noaa: noaa, count: count }), name: WEATHER }).summary;
+}
+
+//
 // linear-flood-alerts as the api's listing gives it, before the worker reads
-// it (#370): see weatherModelOf
+// it (#370): see weatherModelOf. Its scores, plain and on its one hold, `2w`,
+// are its summary's averages over its 4 scored weeks. Its live version's
+// `held_out` says how Nov 30's did on its test weeks, which the worker reads
+// of no model, and so hands none of on. It gives nothing of NOAA's, and no
+// number of weeks to average, which are its summary's
 //
 function weatherEntry() {
+    const nights = weatherHistoryCells();
+    const live = nights.find((night) => night.day === WEATHER_LIVE);
+    const { averages } = weatherSummaryReport();
+    const score = { loss: averages.model.loss };
+    const baseline = { loss: averages.baseline.loss };
+
     return {
         name: WEATHER,
         task: WEATHER_TASK.id,
@@ -3224,12 +3442,24 @@ function weatherEntry() {
         description: 'Linear regression on each state’s last 4 weeks of flood alerts and the time of year',
         started: WEATHER_FIRST,
         retired: null,
-        scored_days: 4,
-        live: { since: WEATHER_LIVE, kind: 'weekly', days: { training: 550, stopping: 13, first: '2016-01-04', last: '2026-10-12' }, fine_tune: null },
-        attempts: { total: 7, went_live: 2 },
-        score: { loss: 0.912 },
-        baseline: { loss: 1.016 },
-        noaa: { weeks: 3, loss: 1.036, model_loss: 0.9247 },
+        scored_days: averages.days,
+        live: {
+            since: WEATHER_LIVE,
+            kind: 'weekly',
+            days: { training: WEATHER_TRAINING, stopping: 13, first: '2016-01-04', last: '2026-10-12' },
+            fine_tune: null,
+            held_out: {
+                days: live.held_out_weeks.split(' '),
+                loss: Number(live.attempt_loss),
+                replaced_loss: 0.936,
+                baseline_loss: Number(live.baseline_loss),
+                reason: live.reason,
+            },
+        },
+        attempts: { total: nights.length, went_live: nights.filter((night) => night.went_live === 'true').length },
+        score: score,
+        baseline: baseline,
+        holds: { '2w': { days: averages.days, score: { ...score }, baseline: { ...baseline } } },
         down: null,
         behind: [],
     };
@@ -3239,20 +3469,20 @@ function weatherEntry() {
  * linear-flood-alerts as format 14's listing holds it, after the worker (#370):
  * the real worker's reading of the api's listing. A linear regression, in the
  * weather category, of the task of weather alerts, which counts weeks: its 4
- * scored weeks, Nov 16 to Dec 13, 2026 -- see weatherTrackOf -- are fewer than
- * the 13 its scores average, the listing's `average_weeks`, which it carries as
- * its `average_days`, so it's New, week 4 of 13.
+ * scored weeks, Nov 16 to Dec 13, 2026 -- see weatherTrackOf. It carries no
+ * `average_days`: the 13 weeks its scores average are its summary's -- see
+ * weatherSummaryOf -- which makes it New, week 4 of 13.
  *
  * Its loss is 0.912 against the baseline's 1.016, usual's, the better simple
- * guess each week; the stock scores and loss's three parts are null. NOAA
- * issued an outlook for 3 of its 4 weeks, and on them NOAA's loss was 1.036
- * and the model's 0.9247: 11% fewer misses. It has no holds.
+ * guess each week, on its one hold, `2w`, of 4 scored weeks, as on its plain
+ * scores; the stock scores and loss's three parts are null. It carries nothing
+ * of NOAA's.
  *
- * Its first version, made on the night of Mon Nov 2, 2026, made every scored
- * week's prediction; its second, Mon Nov 30's, is live, a weekly retrain,
- * trained on 550 weeks and stopped on 13, Jan 2016 to Oct 2026. 2 of its 7
- * attempts went live -- see weatherHistoryOf. Never down. `overrides` take the
- * place of any field.
+ * Its first version, made on the night of Mon Nov 9, 2026, predicted the weeks
+ * of Nov 16, 23 and 30; its second, Mon Nov 30's, is live, a weekly retrain,
+ * trained on 550 weeks and stopped on 13, Jan 2016 to Oct 2026, and predicted
+ * Dec 7's. 2 of its 6 attempts went live -- see weatherHistoryOf. Never down.
+ * `overrides` take the place of any field.
  */
 export function weatherModelOf(overrides = {}) {
     const read = workerAnswer({
@@ -3260,7 +3490,6 @@ export function weatherModelOf(overrides = {}) {
         report: {
             format_version: 14,
             average_days: 20,
-            average_weeks: 13,
             types: MODEL_TYPES,
             categories: MODEL_CATEGORIES,
             tasks: [WEATHER_TASK],
@@ -3271,73 +3500,27 @@ export function weatherModelOf(overrides = {}) {
     return { ...read.models[0], ...overrides };
 }
 
-//
-// the weather model's Monday nights, made up (#370), a week apart from Mon Nov
-// 2, 2026: whether each went live, and four losses on its test weeks -- the new
-// version's, the version in charge's, none for the first, the usual count's and
-// last week's carried forward. The baseline's is the lower of the last two,
-// usual's each night. Nov 2's and Nov 30's went live, ahead of the baseline,
-// and the rest were kept back behind it
-//
-const WEATHER_NIGHTS = [
-    [true, 0.947, null, 1.038, 1.192],
-    [false, 1.046, 0.951, 1.029, 1.177],
-    [false, 1.058, 0.944, 1.041, 1.168],
-    [false, 1.037, 0.939, 1.022, 1.159],
-    [true, 0.921, 0.936, 1.017, 1.149],
-    [false, 1.031, 0.918, 1.012, 1.141],
-    [false, 1.044, 0.915, 1.019, 1.137],
-];
-
-//
-// the weather model's history's columns (#370), as the api documents them
-//
-const WEATHER_HISTORY_COLUMNS = [
-    'day', 'week', 'kind', 'went_live', 'reason', 'attempt', 'started', 'training_seconds', 'total_seconds',
-    'attempt_loss', 'live_loss', 'baseline_loss', 'usual_loss', 'last_week_loss',
-];
-
-//
-// the weather model's nights as its history's csv cells (#370) -- see
-// weatherHistoryOf
-//
-function weatherHistoryCells() {
-    return WEATHER_NIGHTS.map(([wentLive, attempt, live, usual, lastWeek], at) => {
-        const day = weeksAfter(WEATHER_FIRST, at);
-
-        return {
-            day: day,
-            week: weeksAfter(day, 2),
-            kind: 'weekly',
-            went_live: String(wentLive),
-            reason: wentLive ? 'ahead_of_baseline' : 'behind_baseline',
-            attempt: attemptName(day, WEATHER),
-            started: `${dayAfter(day)}T03:12:44+00:00`,
-            training_seconds: (52.6 + at * 0.8).toFixed(1),
-            total_seconds: (71.3 + at * 0.8).toFixed(1),
-            attempt_loss: textIn(attempt),
-            live_loss: textIn(live),
-            baseline_loss: textIn(Math.min(usual, lastWeek)),
-            usual_loss: textIn(usual),
-            last_week_loss: textIn(lastWeek),
-        };
-    });
-}
-
 /**
  * linear-flood-alerts' history (#370), as the page gets it: the real worker's
- * reading of the api's csv. 7 Monday nights, Nov 2 to Dec 14, 2026, each a
- * weekly retrain, kind 'weekly', its `week` the Monday 14 days later, the week
- * it predicts: Nov 16 to Dec 28. Each started at 10:12 PM in New York, so its
- * `tested` is its `day`, and is named for its night, '20261102_linear-flood-alerts'.
+ * reading of the api's csv. 6 Monday nights, Nov 9 to Dec 14, 2026, each a
+ * weekly retrain, kind 'weekly', its `week` the newest finished week it
+ * learned from, the Monday 7 days before it: Nov 2 to Dec 7. Its `week` is not
+ * the week it predicts, as a track record's and the picks' `week` is: that one
+ * is 14 days after it, the Monday after the night, Nov 16 to Dec 21. Each
+ * started at 10:12 PM in New York, so its `tested` is its `day`, and is named
+ * for its night, '20261109_linear-flood-alerts'.
  *
- * Nov 2's, the first, went live with no version in charge, so its `live`
- * scores are null, and Nov 30's went live too, each 'ahead_of_baseline'; the
- * other 5 were kept back, 'behind_baseline', Dec 14's, the newest, among them.
- * Each night gives its losses on its test weeks -- see WEATHER_NIGHTS -- the
- * baseline's the usual count's, the better of the two simple guesses, `usual`
- * and `last_week`, which it carries too. Nov 2's: 0.947 against usual's 1.038
- * and last week's 1.192.
+ * Nov 9's, the first, went live with no version in charge, and Nov 30's went
+ * live too, each 'ahead_of_baseline'; the other 4 were kept back,
+ * 'behind_baseline', Dec 14's, the newest, among them. Each was tested on the
+ * 3 newest weeks whose alerts were in, the last of them its `week`, `held_out`
+ * -- Nov 30's on Nov 9, 16 and 23 -- and trained on 550 weeks,
+ * `training_weeks`. Its losses on its test
+ * weeks -- see WEATHER_NIGHTS -- are the new version's and the two simple
+ * guesses', `usual` and `last_week`, the baseline's the better of them,
+ * usual's: Nov 9's 0.947 against usual's 1.038 and last week's 1.192. The
+ * history gives none of the version in charge's, so every night's `live`
+ * scores are null.
  */
 export function weatherHistoryOf() {
     return workerAnswer({ kind: 'history', report: weatherHistoryCsv(), name: WEATHER }).rows;
@@ -3352,170 +3535,163 @@ export function weatherHistoryCsv() {
 }
 
 //
-// the weather model's losses on its first 4 scored weeks, from Mon Nov 16, 2026
-// (#370): its own, the usual count's, last week's carried forward and NOAA's
-// outlook's -- none the week of Nov 23, which NOAA issued no outlook for. Usual
-// is the better guess each week, so the baseline's are its
+// the weather model's track record's columns (#370), as the api documents
+// them, and the one NOAA's outlook's loss is to come in
 //
-const WEATHER_WEEKS = {
-    loss: [0.981, 0.874, 0.937, 0.856],
-    usual: [1.052, 0.988, 1.031, 0.993],
-    last_week: [1.204, 1.087, 1.162, 1.127],
-    noaa: [1.041, null, 1.024, 1.043],
-};
-
-//
-// the weather model's track record's columns (#370), as the api documents them
-//
-const WEATHER_TRACK_COLUMNS = ['week', 'version', 'states', 'loss', 'baseline_loss', 'usual_loss', 'last_week_loss', 'noaa_loss'];
+const WEATHER_TRACK_COLUMNS = ['week', 'version', 'alerts', 'loss', 'baseline_loss', 'baseline_usual_loss', 'baseline_last_week_loss'];
+const NOAA_LOSS_COLUMN = 'noaa_loss';
 
 //
 // the weather model's scored weeks as its track record's csv cells (#370) --
-// see weatherTrackOf. A week after the first 4 takes the losses of the week 4
-// before it, the model's 0.004 lower
+// see weatherTrackOf
 //
 function weatherTrackCells(count) {
-    const went = weatherHistoryCells().filter((night) => night.went_live === 'true');
-
-    return Array.from({ length: count }, (unused, at) => {
-        const week = weeksAfter(WEATHER_SCORED, at);
-        const made = weeksAfter(week, -2);
-        const by = went.filter((night) => night.day <= made).pop();
-        const [loss, usual, lastWeek, noaa] = ['loss', 'usual', 'last_week', 'noaa'].map((set) => WEATHER_WEEKS[set][at % 4]);
-        const model = fixed(loss - Math.floor(at / 4) * 0.004);
-
-        return {
-            week: week,
-            version: by.attempt,
-            states: '48',
-            loss: textIn(model),
-            baseline_loss: textIn(Math.min(usual, lastWeek)),
-            usual_loss: textIn(usual),
-            last_week_loss: textIn(lastWeek),
-            noaa_loss: textIn(noaa),
-        };
-    });
+    return weatherWeeks(count).map((week) => ({
+        week: week.week,
+        version: week.version,
+        alerts: String(week.alerts),
+        loss: textIn(week.loss),
+        baseline_loss: textIn(week.baseline),
+        baseline_usual_loss: textIn(week.usual),
+        baseline_last_week_loss: textIn(week.last_week),
+        noaa_loss: textIn(week.noaa),
+    }));
 }
 
 /**
  * linear-flood-alerts' track record (#370), as the page gets it: the real
- * worker's reading of the api's csv, over its 13 weeks. A row for each of
- * `count` scored weeks from Mon Nov 16, 2026, each its `day` and `week` alike,
- * the Monday it starts, scored on the 48 states, `states`. By default 4: Nov
- * 16, Nov 23, Nov 30 and Dec 7, each predicted by the version made on the
- * night of Mon Nov 2, '20261102_linear-flood-alerts', 14 days before its week
- * -- a week from Dec 14 on was predicted by Nov 30's.
+ * worker's reading of the api's csv, asked for with no number of weeks to
+ * average over, as the page asks, since none of its averages is drawn. A row
+ * for each of `count` scored weeks from Mon Nov 16, 2026, each its `day` and
+ * `week` alike, the Monday it starts. By default 4: Nov 16, Nov 23 and Nov 30,
+ * each predicted by the version made on the night of Mon Nov 9,
+ * '20261109_linear-flood-alerts', and Dec 7, by Nov 30's,
+ * '20261130_linear-flood-alerts', each on the Monday night before its week --
+ * as is every week after them.
  *
- * Its losses: 0.981, 0.874, 0.937 and 0.856, an average of 0.912 at the
- * newest; usual's 1.052, 0.988, 1.031 and 0.993, an average of 1.016, the
- * baseline's, the lower each week; last week's 1.204, 1.087, 1.162 and 1.127,
- * an average of 1.145; and NOAA's outlook's 1.041, none, 1.024 and 1.043, an
- * average of 1.036 over the 3 weeks with an outlook -- none the week of Nov 23.
- * A week after the first 4 takes the losses of the week 4 before it, the
- * model's 0.004 lower, so every fourth from Nov 23 has no outlook. With no
- * weeks, `weatherTrackOf(0)`, it has no rows.
+ * Its alerts across the 48 states: 312, 268, 290 and 251. Its losses: 0.981,
+ * 0.874, 0.937 and 0.856, an average of 0.912; usual's 1.052, 0.988, 1.031 and
+ * 0.993, the baseline's, the lower each week; and last week's 1.204, 1.087,
+ * 1.162 and 1.127. With `noaa`, the record has NOAA's outlook's loss too,
+ * `noaa_loss`, 1.041, none, 1.024 and 1.043 -- none the week of Nov 23 -- each
+ * week's `noaa` its { loss }; without, it has no such column, and every week's
+ * `noaa` is null. A week after the first 4 takes the alerts and losses of the
+ * week 4 before it, the model's 0.004 lower, so every fourth from Nov 23 has no
+ * outlook. With no weeks, `weatherTrackOf(0)`, it has no rows.
  */
-export function weatherTrackOf(count = 4) {
-    return workerAnswer({ kind: 'track-record', report: weatherTrackCsv(count), name: WEATHER, average_days: 13 }).rows;
+export function weatherTrackOf(count = 4, { noaa = false } = {}) {
+    return workerAnswer({ kind: 'track-record', report: weatherTrackCsv(count, { noaa: noaa }), name: WEATHER }).rows;
 }
 
 /**
  * the csv linear-flood-alerts' track record is read from (#370): weatherTrackOf's,
- * from the same `count`, as the api answers it -- with no weeks, its header alone.
+ * from the same `count` and `noaa`, as the api answers it -- with no weeks, its
+ * header alone.
  */
-export function weatherTrackCsv(count = 4) {
-    return csvOf(WEATHER_TRACK_COLUMNS, weatherTrackCells(count));
+export function weatherTrackCsv(count = 4, { noaa = false } = {}) {
+    return csvOf(noaa ? WEATHER_TRACK_COLUMNS.concat([NOAA_LOSS_COLUMN]) : WEATHER_TRACK_COLUMNS, weatherTrackCells(count));
 }
 
 //
 // the weather model's newest predictions (#370): made on the night of Mon Dec
-// 14, 2026, for the week of Mon Dec 28 to Sun Jan 3
+// 14, 2026, for the week of Mon Dec 21 to Sun Dec 27
 //
-const STATES_DAY = '2026-12-14';
-const STATES_WEEK = '2026-12-28';
+const STATES_WEEK = '2026-12-21';
 
 //
-// the 48 contiguous states, made up (#370), in the order of their names, as
-// the api writes them: each one's two letters, the usual count of alerts for
-// that week of the year and the count predicted, each to 1 decimal, last week's
-// count, Dec 7 to Dec 13, and NOAA's risk, none where there is no outlook to
-// read for that state.
+// the 48 contiguous states, made up (#370), in the order of their two letters,
+// as the api writes them: each one's two letters; the usual count of alerts
+// for that week of the year and the count predicted, each to 2 decimals; last
+// week's count, Dec 7 to Dec 13, carried forward, 251 across the 48, that
+// week's alerts in the track record; and NOAA's risk, none where there is no
+// outlook to read for that state. AL's are the real file's example: 6.51,
+// 7.26 and 17.
 //
-// 12 are predicted above their usual, by 0.2 to 2.9, none tied: WA most, then
-// CA, OR, KY, TN, AL, GA, MS, WV, NC, ID and NV. CO, DE, SD and WY are
-// predicted at their usual, and the other 32 below it. NOAA's risk is high in
-// OR, moderate in CA and WA, slight in 7 states, none in 36, and missing in MT
-// and ND
+// 12 are predicted above their usual, none tied: WA most, by 5.54, then CA,
+// OR, KY, TN, AL, GA, MS, WV, NC, ID and NV, by 0.13. CO, DE, SD and WY are
+// predicted at their usual, and the other 32 below it, AZ by 0.07 to TX by
+// 0.73, no two by as much. No two states are predicted alike. NOAA's risk is
+// high in OR, moderate in CA and WA, slight in 7 states, none in 36, and
+// missing in MT and ND
 //
 const STATE_PICKS = [
-    ['AL', 3.2, 4.1, 5, 'slight'],
-    ['AZ', 0.4, 0.3, 0, 'none'],
-    ['AR', 1.8, 1.6, 2, 'none'],
-    ['CA', 6.3, 8.9, 11, 'moderate'],
-    ['CO', 0.2, 0.2, 0, 'none'],
-    ['CT', 0.9, 0.7, 1, 'none'],
-    ['DE', 0.3, 0.3, 0, 'none'],
-    ['FL', 1.1, 0.8, 1, 'none'],
-    ['GA', 2.6, 3.4, 4, 'slight'],
-    ['ID', 1.2, 1.5, 2, 'slight'],
-    ['IL', 1.9, 1.7, 2, 'none'],
-    ['IN', 1.6, 1.4, 1, 'none'],
-    ['IA', 0.6, 0.4, 0, 'none'],
-    ['KS', 0.3, 0.2, 0, 'none'],
-    ['KY', 3.4, 4.6, 6, 'slight'],
-    ['LA', 2.1, 1.8, 2, 'none'],
-    ['ME', 1.3, 1.1, 1, 'none'],
-    ['MD', 0.8, 0.7, 1, 'none'],
-    ['MA', 1, 0.9, 1, 'none'],
-    ['MI', 0.9, 0.8, 1, 'none'],
-    ['MN', 0.2, 0.1, 0, 'none'],
-    ['MS', 2.4, 3.1, 3, 'slight'],
-    ['MO', 1.7, 1.5, 1, 'none'],
-    ['MT', 0.5, 0.4, 0, null],
-    ['NE', 0.2, 0.1, 0, 'none'],
-    ['NV', 0.6, 0.8, 1, 'none'],
-    ['NH', 0.7, 0.6, 1, 'none'],
-    ['NJ', 1.1, 1, 1, 'none'],
-    ['NM', 0.3, 0.2, 0, 'none'],
-    ['NY', 2.2, 2, 2, 'none'],
-    ['NC', 1.9, 2.3, 3, 'none'],
-    ['ND', 0.1, 0, 0, null],
-    ['OH', 2.3, 2.1, 2, 'none'],
-    ['OK', 0.9, 0.7, 1, 'none'],
-    ['OR', 5.1, 7.4, 9, 'high'],
-    ['PA', 2.5, 2.2, 3, 'none'],
-    ['RI', 0.3, 0.2, 0, 'none'],
-    ['SC', 1.2, 1.1, 1, 'none'],
-    ['SD', 0.1, 0.1, 0, 'none'],
-    ['TN', 3.1, 4.2, 5, 'slight'],
-    ['TX', 2.8, 2.5, 3, 'none'],
-    ['UT', 0.4, 0.3, 0, 'none'],
-    ['VT', 0.8, 0.7, 1, 'none'],
-    ['VA', 1.4, 1.3, 1, 'none'],
-    ['WA', 7.2, 10.1, 12, 'moderate'],
-    ['WV', 2, 2.6, 3, 'slight'],
-    ['WI', 0.5, 0.4, 0, 'none'],
-    ['WY', 0.2, 0.2, 0, 'none'],
+    ['AL', 6.51, 7.26, 17, 'slight'],
+    ['AR', 3.92, 3.41, 7, 'none'],
+    ['AZ', 0.86, 0.79, 0, 'none'],
+    ['CA', 12.64, 17.47, 24, 'moderate'],
+    ['CO', 0.41, 0.41, 0, 'none'],
+    ['CT', 1.94, 1.62, 2, 'none'],
+    ['DE', 0.63, 0.63, 1, 'none'],
+    ['FL', 2.38, 1.71, 6, 'none'],
+    ['GA', 5.74, 6.42, 8, 'slight'],
+    ['IA', 1.29, 0.93, 1, 'none'],
+    ['ID', 2.57, 2.81, 4, 'slight'],
+    ['IL', 4.21, 3.78, 8, 'none'],
+    ['IN', 3.47, 3.09, 3, 'none'],
+    ['KS', 0.68, 0.49, 0, 'none'],
+    ['KY', 7.93, 10.24, 13, 'slight'],
+    ['LA', 4.57, 3.96, 9, 'none'],
+    ['MA', 2.19, 1.97, 2, 'none'],
+    ['MD', 1.74, 1.54, 2, 'none'],
+    ['ME', 2.83, 2.46, 3, 'none'],
+    ['MI', 1.96, 1.78, 2, 'none'],
+    ['MN', 0.44, 0.29, 0, 'none'],
+    ['MO', 3.68, 3.27, 5, 'none'],
+    ['MS', 5.16, 5.73, 7, 'slight'],
+    ['MT', 1.07, 0.91, 1, null],
+    ['NC', 4.12, 4.48, 5, 'none'],
+    ['ND', 0.22, 0.09, 0, null],
+    ['NE', 0.46, 0.32, 0, 'none'],
+    ['NH', 1.52, 1.31, 2, 'none'],
+    ['NJ', 2.41, 2.18, 2, 'none'],
+    ['NM', 0.65, 0.48, 0, 'none'],
+    ['NV', 1.36, 1.49, 2, 'none'],
+    ['NY', 4.76, 4.37, 8, 'none'],
+    ['OH', 5.03, 4.61, 8, 'none'],
+    ['OK', 1.97, 1.53, 2, 'none'],
+    ['OR', 10.27, 14.39, 21, 'high'],
+    ['PA', 5.48, 4.83, 10, 'none'],
+    ['RI', 0.67, 0.43, 0, 'none'],
+    ['SC', 2.61, 2.36, 2, 'none'],
+    ['SD', 0.27, 0.27, 0, 'none'],
+    ['TN', 6.88, 8.34, 11, 'slight'],
+    ['TX', 6.12, 5.39, 12, 'none'],
+    ['UT', 0.88, 0.62, 0, 'none'],
+    ['VA', 3.06, 2.78, 3, 'none'],
+    ['VT', 1.73, 1.46, 2, 'none'],
+    ['WA', 14.38, 19.92, 29, 'moderate'],
+    ['WI', 1.11, 0.82, 1, 'none'],
+    ['WV', 4.39, 4.82, 6, 'slight'],
+    ['WY', 0.38, 0.38, 0, 'none'],
 ];
 
 //
-// the weather model's picks' columns (#370), as the api documents them
+// the weather model's picks' columns (#370), as the api documents them, and
+// the one NOAA's risk is to come in
 //
-const STATE_PICKS_COLUMNS = ['day', 'week', 'state', 'usual', 'predicted', 'last_week', 'noaa_risk'];
+const STATE_PICKS_COLUMNS = ['week', 'state', 'usual', 'predicted', 'last_week'];
+const NOAA_RISK_COLUMN = 'noaa_risk';
+
+//
+// a number as python's csv module writes a float (#370): 6.51 as '6.51', and a
+// whole one with a point and a zero, 17 as '17.0', as the trainer writes a
+// count
+//
+function floatIn(value) {
+    return Number.isInteger(value) ? value.toFixed(1) : String(value);
+}
 
 //
 // the weather model's newest predictions as their csv's cells, in the order of
-// the states' names (#370): each count to 1 decimal, as the trainer writes it,
-// last week's a whole number, and an empty cell where NOAA gave no risk
+// the states' two letters (#370), and an empty cell where NOAA gave no risk
 //
 function statePickCells() {
     return STATE_PICKS.map(([state, usual, predicted, lastWeek, risk]) => ({
-        day: STATES_DAY,
         week: STATES_WEEK,
         state: state,
-        usual: usual.toFixed(1),
-        predicted: predicted.toFixed(1),
-        last_week: String(lastWeek),
+        usual: floatIn(usual),
+        predicted: floatIn(predicted),
+        last_week: floatIn(lastWeek),
         noaa_risk: textIn(risk),
     }));
 }
@@ -3524,37 +3700,44 @@ function statePickCells() {
  * linear-flood-alerts' newest predictions (#370), as the page gets them: the
  * real worker's reading of the api's csv, a row for each of the 48 contiguous
  * states -- no AK, HI or DC -- in the order of their two letters. Made on the
- * night of Mon Dec 14, 2026 ('2026-12-14'), for the week of Mon Dec 28 to Sun
- * Jan 3 ('2026-12-28'), once Dec 7 to Dec 13's alerts were in.
+ * night of Mon Dec 14, 2026, for the week of Mon Dec 21 to Sun Dec 27, its
+ * `week` '2026-12-21', once Dec 7 to Dec 13's alerts were in.
  *
- * WA's: usual 7.2, predicted 10.1, the most, 12 last week, and NOAA's risk
- * moderate. 12 states are predicted above their usual, WA most, by 2.9, and NV
- * least, by 0.2; CO, DE, SD and WY at it, 'same'; the other 32 below it, AZ by
- * 0.1. NOAA's risk is 'high' in OR, 'moderate' in CA and WA, 'slight' in AL,
- * GA, ID, KY, MS, TN and WV, 'none' in 36 states, and null in MT and ND, which
- * NOAA gave no risk.
+ * AL's, the real file's example: usual 6.51, predicted 7.26, and 17 last week.
+ * WA is predicted the most, 19.92 against its usual 14.38, with 29 last week.
+ * 12 states are predicted above their usual, WA most, by 5.54, and NV least, by
+ * 0.13; CO, DE, SD and WY at it; and the other 32 below it, AZ by 0.07 to TX by
+ * 0.73. Last week's counts add up to 251, Dec 7's alerts in the track record.
+ *
+ * With `noaa`, the file has NOAA's risk too, `noaa_risk`: 'high' in OR,
+ * 'moderate' in CA and WA, 'slight' in AL, GA, ID, KY, MS, TN and WV, 'none' in
+ * 36 states, and null in MT and ND, which NOAA gave no risk. Without, it has no
+ * such column, and every state's `noaa_risk` is null.
  */
-export function statePicksOf() {
-    return workerAnswer({ kind: 'state-picks', report: statePicksCsv(), name: WEATHER }).rows;
+export function statePicksOf({ noaa = false } = {}) {
+    return workerAnswer({ kind: 'state-picks', report: statePicksCsv({ noaa: noaa }), name: WEATHER }).rows;
 }
 
 /**
  * the csv linear-flood-alerts' newest predictions are read from (#370):
- * statePicksOf's rows as the api answers them, in the order of the states'
- * names. The line for WA reads `2026-12-14,2026-12-28,WA,7.2,10.1,12,moderate`.
+ * statePicksOf's rows as the api answers them, from the same `noaa`, in the
+ * order of the states' two letters. The line for AL reads
+ * `2026-12-21,AL,6.51,7.26,17.0`, and with `noaa`
+ * `2026-12-21,AL,6.51,7.26,17.0,slight`.
  */
-export function statePicksCsv() {
-    return csvOf(STATE_PICKS_COLUMNS, statePickCells());
+export function statePicksCsv({ noaa = false } = {}) {
+    return csvOf(noaa ? STATE_PICKS_COLUMNS.concat([NOAA_RISK_COLUMN]) : STATE_PICKS_COLUMNS, statePickCells());
 }
 
 /**
  * a format 14 listing as the worker hands it (#370): format13ListingOf's, by
  * `results`, every model in the finance category, `category: 'finance'`, with
  * the task of weather alerts and its model, weatherModelOf's, added; the
- * categories the listing names, MODEL_CATEGORIES; `average_weeks`, 13, how many
- * scored weeks a weather model's scores average; and `format_version` 14. The
- * tasks are in the listing's order, by id: Home values, 5-minute moves, Stock
- * moves, Option pairs, Option picks, Weather alerts.
+ * categories the listing names, MODEL_CATEGORIES; and `format_version` 14. Its
+ * `average_days` is still 20, the daily models': the weather model's 13 weeks
+ * are in its summary. The tasks are in the listing's order, by id: Home
+ * values, 5-minute moves, Stock moves, Option pairs, Option picks, Weather
+ * alerts.
  */
 export function format14ListingOf(results = 'both') {
     const listing = format13ListingOf(results);
@@ -3566,18 +3749,16 @@ export function format14ListingOf(results = 'both') {
         models: listing.models.map((model) => ({ ...model, category: 'finance' })).concat([weatherModelOf()]),
         format_version: 14,
         categories: MODEL_CATEGORIES.map((category) => ({ ...category })),
-        average_weeks: 13,
     };
 }
 
 /**
  * `listing`, a format 14 one, as the worker would hand it at format 13 (#370):
  * no categories -- an empty list, as the worker gives a listing before format
- * 14 -- no `average_weeks`, null, as the worker gives a listing that names
- * none, no model's `category`, and neither the task of weather alerts nor its
+ * 14 -- no model's `category`, and neither the task of weather alerts nor its
  * model; the rest as they are. A page drawn from each can then differ only by
  * what format 14 adds: format13Of(format14ListingOf()) is format13ListingOf()
- * with `categories: []` and `average_weeks: null`.
+ * with `categories: []`.
  */
 export function format13Of(listing) {
     return {
@@ -3588,7 +3769,6 @@ export function format13Of(listing) {
             .map(({ category, ...model }) => model),
         format_version: 13,
         categories: [],
-        average_weeks: null,
     };
 }
 
