@@ -121,17 +121,21 @@
  * A weather model, the Weather alerts task's, counts weeks where the others
  * count days (#370) -- see scores.js's inWeeks. Its page is laid out as
  * tables-housing's, in weeks: a tag naming its task after its badges, then under
- * its description the line of its one hold, the week after next, which no picker
- * offers, and its three cards, its loss's first. Its loss, to 3 places, is set
- * first beside NOAA's week-2 hazards outlook, the forecast it is there to beat,
- * scored the same way on the weeks NOAA issued one for, and then beside two
- * simple guesses. Its track record is by week -- see track-chart.jsx's
- * WeekTrackChart -- and under it, when its newest predictions were made and when
- * they are scored, beside each state's predictions for a signed-in reader and a
- * way to sign in for anyone else -- see states-table.jsx's StatePicks. How it
- * works and a foot, as the ZIP page's, close the page. What doesn't apply to it
- * isn't drawn: pickers, an attempts chart, loss's parts, the fine-tune and
- * take-down checks, and Scores by hold.
+ * its description the line of its one hold, the Monday-to-Sunday week that
+ * starts the Monday after each Monday night it runs, which no picker offers, and
+ * its three cards, its loss's first. Its loss, to 3 places, is set beside the
+ * baseline, as every model's is -- each week the better of two simple guesses --
+ * and beside NOAA's week-2 hazards outlook, scored the same way, only once the
+ * api has NOAA's loss for it. NOAA's loss, and how many weeks its scores
+ * average, which its status counts up to, are in its summary, which the page
+ * asks for beside its history and its track record, and for no other model.
+ * Its track record is by week -- see track-chart.jsx's WeekTrackChart --
+ * and under it, when its newest predictions were made and when they are scored,
+ * beside each state's predictions for a signed-in reader and a way to sign in
+ * for anyone else -- see states-table.jsx's StatePicks. How it works and a foot,
+ * as the ZIP page's, close the page. What doesn't apply to it isn't drawn:
+ * pickers, an attempts chart, loss's parts, the fine-tune and take-down checks,
+ * and Scores by hold.
  *
  * Note: the model api is built after this page (#243). Until it answers, the
  *       page says it has no models to show, as /model does.
@@ -149,7 +153,7 @@ import TrackChart, { AgainstCard, HEIGHT as TRACK_HEIGHT, MonthTrackChart, TITLE
 import { AttemptsByMonth, MONTH_TITLE } from './night-panel.jsx';
 import { AlarmBell, CategoryPill, FoldTitle, HoldPicker, ScorePicker, StatusPill, TypePill, gapWords, modelsHeld, partGap, useFolds } from './parts.jsx';
 import StatePicks from './states-table.jsx';
-import { loadListing, loadReport } from './source.js';
+import { loadListing, loadReport, loadSummary } from './source.js';
 import { gainWords } from './picks-page.jsx';
 import { PendingChart, PendingLines, PendingPicker, PendingSummary, STAGGER } from './pending.jsx';
 import { PendingBar } from '../graph/pending.jsx';
@@ -166,7 +170,6 @@ import {
     PAIR_HOLDS,
     PAIR_SCORES,
     RATES_CREDIT,
-    WEEK_GUESSES,
     WEEK_LINE,
     attemptSeconds,
     averageDays,
@@ -221,6 +224,7 @@ import {
     noteOf,
     oneHold,
     onlyWords,
+    predictedWeek,
     predictsLine,
     predictsOnly,
     readsRates,
@@ -245,8 +249,8 @@ import {
     trainedOn,
     twoPasses,
     weekScored,
-    weeksAfter,
     whenRows,
+    withSummary,
     withoutRates,
 } from './scores.js';
 
@@ -1535,20 +1539,40 @@ export const WEEK_WENT_NOTE = 'Of every Monday night’s attempt, how many went 
 
 //
 // when each of a weather model's results comes in (#370), its Loss card's row:
-// the Monday after its week ends, 3 weeks after the Monday night it was made
+// on the Monday night its week is over, as a Monday night's prediction is for
+// the week that starts the Monday after, 2 weeks after the Monday night it was
+// made
 //
-export const WEEK_LAG = '3 weeks after it’s made';
+export const WEEK_LAG = '2 weeks after it’s made';
 
 //
 // how a weather model works, closing its page as tables-housing's does (#370):
-// when it predicts, for which week, and how it's scored, then what it's set
-// beside. In words of alerts, not of any one kind, so they hold for every
-// weather model
+// what it learns from, which week it predicts, and how it's scored, then what
+// its baseline is. In words of alerts, not of any one kind, so they hold for
+// every weather model
 //
 export const WEEK_HOW = [
-    'Each Monday night, once the week just over is in, it predicts how many alerts each of the 48 contiguous states will have in the week after next, Monday to Sunday. It’s scored once that week is over, on loss: lower is better.',
-    'It’s set beside NOAA’s week-2 hazards outlook, turned into a count for each state and scored the same way, and beside two simple guesses: the usual count for that week of the year, and last week’s count carried forward.',
+    'Each Monday night it learns from the alerts through the Sunday before, and predicts how many alerts each of the 48 contiguous states will have in the Monday-to-Sunday week that starts the following Monday. It’s scored once that week is over, on loss: lower is better.',
+    'Its baseline is, each week, the usual count for that week of the year or last week’s count, whichever was closer.',
 ];
+
+//
+// what How it works says last of a weather model whose summary has NOAA's loss
+// beside its own (#370): what NOAA's outlook is, and that it's scored as the
+// model is. Never before the api has NOAA's loss, so until then nothing on the
+// page names NOAA -- see weekHow
+//
+export const WEEK_NOAA_HOW = 'It’s also set beside NOAA’s week-2 hazards outlook, turned into a count for each state and scored the same way.';
+
+/**
+ * how a weather model works (#370), as its page's last card says it: WEEK_HOW,
+ * then WEEK_NOAA_HOW where its `summary` has NOAA's loss to set beside its own
+ * -- see scores.js's noaaOf -- and not while the summary is on its way, could
+ * not be had, or has none.
+ */
+export function weekHow(summary) {
+    return noaaOf(summary) ? WEEK_HOW.concat([WEEK_NOAA_HOW]) : WEEK_HOW;
+}
 
 //
 // the foot a weather model's page closes on, under a rule, as the ZIP page
@@ -1622,27 +1646,45 @@ export function weekAttemptRows(history) {
 
 /**
  * when a weather model's first week is scored (#370), its Loss card's line while
- * no week is: 21 days after its history's first Monday night, the Monday after
- * the week that night predicted, as its track record's card says it too -- 'Its
- * first week is scored on Monday, Nov 23.' -- or, while the history is on its
- * way, could not be had or has no night, how long after its first prediction.
+ * no week is: the Monday night after the week its history's first night
+ * predicted is over -- 'Its first week is scored on Monday, Nov 23.' -- as its
+ * track record's card says it too. A history row's `week` is the newest week
+ * that night learned from, not the week it predicted, two weeks later -- see
+ * scores.js's predictedWeek -- and the first night may be no Monday, as the
+ * first run was a Saturday, so the day is counted from the week it predicted,
+ * never from the night. While the history is on its way, could not be had, or
+ * has no night with a week, how long after its first prediction.
  */
 export function firstWeekLine(history) {
-    const first = Array.isArray(history) && history.length ? history[0] : null;
+    const week = Array.isArray(history) && history.length ? predictedWeek(history[0]) : null;
 
-    return first
-        ? `Its first week is scored on Monday, ${shortDay(weekScored(weeksAfter(first.day, 2)))}.`
-        : 'Its first week is scored 3 weeks after its first prediction.';
+    return week
+        ? `Its first week is scored on Monday, ${shortDay(weekScored(week))}.`
+        : 'Its first week is scored 2 weeks after its first prediction.';
+}
+
+//
+// how a model's score stands against the baseline's, after the list's arrow
+// (#300): '▲ 0.012 better than baseline, 1.650', the line under every page's
+// score card -- and the same line on a weather model's Loss card, to its task's
+// 3 places (#370), '▲ 0.104 better than baseline, 1.016', as its loss is set
+// beside its baseline, each week the better of two simple guesses, as every
+// model's is beside its own
+//
+function baselineWords(gap, baseline, score, task = null) {
+    return <>{gapWords(gap, score, undefined, undefined, task)}{`, ${formatScore(baseline, score, task)}`}</>;
 }
 
 //
 // a weather model's loss against NOAA's week-2 hazards outlook (#370), as its
 // Loss card's first line says it, its arrow colored as gapWords colors one: '▲
-// 11% fewer misses than NOAA’s outlook over 3 weeks' -- see scores.js's
-// noaaWords. None where the listing gives no `noaa` to say it from
+// 12% fewer misses than NOAA’s outlook over 4 weeks' -- see scores.js's
+// noaaWords. From the averages of its `summary`, and none where they have no
+// NOAA loss, as until the api serves one, or while the summary is on its way or
+// could not be had
 //
-function noaaLine(model) {
-    const words = noaaWords(noaaOf(model));
+function noaaLine(summary) {
+    const words = noaaWords(summary);
 
     if (!words) {
         return null;
@@ -1697,6 +1739,11 @@ class ModelPage extends Component {
             // they could not be had, and their rows once they are in
             history: undefined,
             track: undefined,
+            // a weather model's summary (#370), asked for beside its reports
+            // and no other model's: undefined while on the way, null where it
+            // could not be had, and as source.js's loadSummary gives it once
+            // it is in
+            summary: undefined,
             // the other model the track record is drawn beside, and its
             // record, as the others are
             other: null,
@@ -1725,7 +1772,15 @@ class ModelPage extends Component {
             this.setState({ listing: listing });
 
             if (listing && this.model(listing)) {
-                const days = averageDays(this.model(listing));
+                const model = this.model(listing);
+
+                //
+                // a weather model's reports need no number of days (#370): its
+                // track record is weekly, and how many weeks its scores average
+                // is its summary's, asked for beside them, as no other model's is
+                //
+                const weekly = inWeeks(model);
+                const days = weekly ? null : averageDays(model);
 
                 ['history', 'track'].forEach((field) => {
                     loadReport(this.props.name, field === 'track' ? 'track-record' : field, days).then((rows) => {
@@ -1734,6 +1789,14 @@ class ModelPage extends Component {
                         }
                     });
                 });
+
+                if (weekly) {
+                    loadSummary(this.props.name).then((summary) => {
+                        if (this.alive) {
+                            this.setState({ summary: summary });
+                        }
+                    });
+                }
 
                 //
                 // the track records of the models it is set beside: asked for
@@ -1934,7 +1997,7 @@ class ModelPage extends Component {
         } else if (loading) {
             against = <PendingBar width='10rem' />;
         } else if (gap !== null) {
-            against = <>{gapWords(gap, score)}{`, ${formatScore(baseline, score)}`}</>;
+            against = baselineWords(gap, baseline, score);
         }
 
         //
@@ -2656,63 +2719,60 @@ class ModelPage extends Component {
     //
     // a weather model's three figures (#370), drawn as a home-values model's are
     // -- see monthSummary -- in weeks, with its loss first, as what it is there
-    // to show: to 3 places, over its latest 13 scored weeks from the listing,
-    // against NOAA's week-2 hazards outlook on the weeks of them NOAA issued one
-    // for, then against each simple guess's over the same weeks, from the track
-    // record's newest week. Before its first week is scored, when it will be.
-    // Then its live version, by the Monday night it went live, and its Monday
-    // nights' attempts. No hold, no place among its task's models, and nothing
-    // of loss parts, take-down checks or a fine-tune, which it hasn't
+    // to show: to 3 places, from the listing, against NOAA's week-2 hazards
+    // outlook where its summary has NOAA's loss, then against the baseline, as
+    // every model's score card says it. Before its first week is scored, when it
+    // will be. Then its live version, by the Monday night it went live, and its
+    // Monday nights' attempts. No hold, no place among its task's models, and
+    // nothing of loss parts, take-down checks or a fine-tune, which it hasn't.
+    // `model` is the listing's, with how many weeks its scores average from its
+    // summary once that is in -- see weekPage
     //
     weekSummary(model, task) {
-        const { history, track } = this.state;
+        const { history, summary } = this.state;
         const live = weekLiveFigure(model, history);
         const went = `${model.attempts.went_live} of ${model.attempts.total}`;
         const trained = trainedOn(model.live, true);
         const on = scoresOn(model);
         const value = scoreIn(on.score, DEFAULT_SCORE);
-        const stands = standing(betterBy(value, scoreIn(on.baseline, DEFAULT_SCORE), DEFAULT_SCORE), DEFAULT_SCORE, task);
+        const baseline = scoreIn(on.baseline, DEFAULT_SCORE);
+        const gap = betterBy(value, baseline, DEFAULT_SCORE);
+        const stands = standing(gap, DEFAULT_SCORE, task);
         const note = noteOf(DEFAULT_SCORE, task, null, model);
         const waiting = !on.days;
         const weeks = averageDays(model);
         const label = scoreOf(DEFAULT_SCORE).label;
         let scoreName = `${label}, no scored weeks yet`;
 
-        if (!waiting) {
+        //
+        // the weeks its loss takes in: so far, until it has the weeks its scores
+        // average, then the latest of them, as a retired model's always are. How
+        // many that is, is its summary's, so until the summary is in, or where
+        // it could not be had, the loss's name is Loss alone, with no number of
+        // weeks it doesn't have
+        //
+        if (!waiting && !weeks) {
+            scoreName = label;
+        } else if (!waiting) {
             scoreName = statusOf(model) !== 'retired' && on.days < weeks
                 ? `${label}, ${on.days} ${on.days === 1 ? 'week' : 'weeks'} so far`
                 : `${label}, last ${weeks} weeks`;
         }
 
         //
-        // how the loss stands against each simple guess's, after the list's
-        // arrow: '▲ 0.104 better than usual, 1.016', each guess's from the track
-        // record's newest week, where it is averaged over the same weeks. None
-        // while the record is on its way, or where it has no guess's average
-        //
-        const newest = Array.isArray(track) && track.length ? track[track.length - 1] : null;
-        const guesses = waiting || !newest ? [] : WEEK_GUESSES.map((guess) => {
-            const theirs = scoreIn(newest[`${guess.key}_average`], DEFAULT_SCORE);
-            const gap = betterBy(value, theirs, DEFAULT_SCORE);
-            const words = (
-                <>
-                    {gapWords(gap, DEFAULT_SCORE, ` than ${guess.name}`, `level with ${guess.name}`, task)}
-                    {`, ${formatScore(theirs, DEFAULT_SCORE, task)}`}
-                </>
-            );
-
-            return { key: guess.key, stands: standing(gap, DEFAULT_SCORE, task), words: gap === null ? null : words };
-        }).filter((guess) => guess.words);
-
-        //
         // the lines under the figure: before its first scored week, when that
-        // is; and otherwise how it did against NOAA's outlook, from the listing,
-        // then against each guess. A phone says the score's name before them, or
-        // its figure where there is neither
+        // is; and otherwise how it did against NOAA's outlook, from its summary,
+        // only where the summary has NOAA's loss, then against the baseline, as
+        // every page's score card says it: '▲ 0.104 better than baseline,
+        // 1.016'. A phone says the score's name before them, or its figure where
+        // there is neither
         //
         const said = waiting
             ? [{ key: 'first', stands: 'level', words: firstWeekLine(history) }]
-            : [noaaLine(model)].concat(guesses).filter(Boolean);
+            : [
+                noaaLine(summary),
+                gap === null ? null : { key: 'baseline', stands: stands, words: baselineWords(gap, baseline, DEFAULT_SCORE, task) },
+            ].filter(Boolean);
         const lines = said.length ? said : [{ key: 'value', stands: stands, words: formatScore(value, DEFAULT_SCORE, task) }];
         const scoreRows = [
             { key: 'weeks', name: 'Scored weeks', value: on.days ? String(on.days) : 'none yet' },
@@ -2800,18 +2860,26 @@ class ModelPage extends Component {
     //
     // a weather model's page (#370) -- see the top of this file -- laid out as a
     // home-values model's, in weeks: after its badges a tag naming its task,
-    // under its description the line of its one hold, the week after next, which
-    // no picker offers, then its cards, its track record, when its newest
-    // predictions were made beside each state's, from its history's newest night
-    // -- see states-table.jsx -- then how it works and its foot. `task` stands in
-    // for a task the listing doesn't name, so its loss's note is still its own.
+    // under its description the line of its one hold, the Monday-to-Sunday week
+    // that starts the Monday after each Monday night it runs, which no picker
+    // offers, then its cards, its track record, when its newest predictions were
+    // made beside each state's, from its history's newest night and the history
+    // itself, which says the night each week was predicted on -- see
+    // states-table.jsx -- then how it works and its foot. `task` stands in for a
+    // task the listing doesn't name, so its loss's note is still its own.
+    //
+    // How many weeks its scores average is its summary's, not the listing's, so
+    // the page draws the listing's model with them once the summary is in --
+    // see scores.js's withSummary -- and its status says how far it is through
+    // them from then on: 'New', then 'New · week 4 of 13'.
     //
     // Its track record has no hold to have no result on, so the card is handed
     // the record as it is, and says itself, from the history, when its first week
     // is scored while none is -- see track-chart.jsx's WeekTrackChart
     //
-    weekPage(model, listed) {
-        const { history, track } = this.state;
+    weekPage(listedModel, listed) {
+        const { history, summary, track } = this.state;
+        const model = withSummary(listedModel, summary);
         const task = listed || { id: model.task };
 
         //
@@ -2839,8 +2907,8 @@ class ModelPage extends Component {
                 <p className='model-hold-line'>{WEEK_LINE}</p>
                 {this.weekSummary(model, task)}
                 {this.report(track, 'track record', TRACK_CARD, () => <WeekTrackChart name={model.name} rows={track} history={history} />)}
-                <StatePicks name={model.name} night={night} />
-                <HowItWorks paragraphs={WEEK_HOW} />
+                <StatePicks name={model.name} night={night} history={history} />
+                <HowItWorks paragraphs={weekHow(summary)} />
                 <div className='model-zips-foot'>
                     {WEEK_FOOT.map((line) => <p key={line}>{line}</p>)}
                 </div>
