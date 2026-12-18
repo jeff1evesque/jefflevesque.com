@@ -65,15 +65,17 @@
  * categories don't name, is always shown, and has no badge. Before format 14 the
  * column keeps its three sets.
  * Format 14 also brings a task of Weather alerts, listed last, after Home values.
- * Its model counts weeks, and has one hold, the week after next, so its list has
- * a score picker and no hold picker, and the line under the picker says what
- * that hold is. Its rows are laid out as Home values' are, with no loss parts,
- * and their trend lines are drawn on an axis of weeks of their own, apart from
- * the days and the months. No other model predicts weather alerts, so its box is
- * never ticked either. Each model's track record is asked for averaged over its
- * own scored days -- see scores.js's averageDays -- so a weather model's averages
- * its newest weeks, as many as the listing's `average_weeks`, 13, rather than 20
- * days.
+ * Its model counts weeks, and has one hold, '2w', the Monday-to-Sunday week that
+ * starts the Monday after it runs, so its list has a score picker and no hold
+ * picker, and the line under the picker says what that hold is. Its rows are
+ * laid out as Home values' are, with no loss parts, and their trend lines are
+ * drawn on an axis of weeks of their own, apart from the days and the months. No
+ * other model predicts weather alerts, so its box is never ticked either.
+ * A weather model's summary is asked for in place of its track record, once for
+ * each: its row's trend line, each scored week's average beside the baseline's,
+ * and how many weeks its scores average, 13, which its status counts up to --
+ * see scores.js's withSummary -- so the Status filter counts and hides it by its
+ * summary once that is in. The listing gives it neither.
  *
  * Ticking two or three models of one task draws their track records on one chart
  * over the lists, on the score its list shows; see model/compare-chart.jsx. A
@@ -93,7 +95,9 @@
  *
  * Note: the listing says everything a row prints but its trend line, so the
  *       lists and the filters are drawn from it alone, and each row's
- *       track record fills its trend line in as it arrives.
+ *       track record fills its trend line in as it arrives. A weather
+ *       model's summary fills in its row's trend line, and its status too,
+ *       which the Status filter counts it by (#370).
  *
  * Note: the model api is built after this page (#243). Until it answers, the
  *       page says it has no models to show, rather than that something failed:
@@ -116,7 +120,7 @@ import { PendingBar } from './graph/pending.jsx';
 import { readLayout, writeLayout } from '../general/layout-preference.js';
 import { listSubscriptions } from '../general/account-api.js';
 import { GUIDES } from '../general/api-url.js';
-import { loadListing, loadReport } from './model/source.js';
+import { loadListing, loadReport, loadSummary } from './model/source.js';
 import {
     COMPARE_MAX,
     NAMED_HOLDS,
@@ -149,6 +153,7 @@ import {
     statusOf,
     typeName,
     typesOf,
+    withSummary,
 } from './model/scores.js';
 
 //
@@ -372,8 +377,8 @@ class ModelLayout extends Component {
         // another (#300): the store's, kept apart from a model page's. A task
         // with none is on 1 day, Home values on 1 month, '1m' (#350), 5-minute
         // moves on 5 minutes, '5m' (#361), and Option pairs on 20 days (#365).
-        // Weather alerts has one hold, the week after next, '1w', and no
-        // picker to choose another (#370)
+        // Weather alerts has one hold, '2w', the week that starts the Monday
+        // after it runs, and no picker to choose another (#370)
         //
         holds: PropTypes.objectOf(PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)])),
         onHold: PropTypes.func,
@@ -397,12 +402,17 @@ class ModelLayout extends Component {
             // could not be had, and { tasks, models, average_days,
             // format_version, types } once it is in, `types` the types of
             // model it names from format 13 on, and none before then (#365),
-            // and from format 14 its `categories` and `average_weeks` too,
-            // the weeks a weather model's scores average (#370)
+            // and from format 14 its `categories` too (#370)
             listing: undefined,
             // each model's track record by name, once it is in: its rows, or
-            // null where it could not be had. A name not here is on its way
+            // null where it could not be had. A name not here is on its way.
+            // A weather model's is never asked for: see summaries (#370)
             records: {},
+            // each weather model's summary by name, asked for in place of its
+            // track record (#370): undefined while it is on its way, null where
+            // it could not be had, and the summary once it is in -- see
+            // source.js's loadSummary
+            summaries: {},
             // the categories (#370), the tasks, the types of model (#365) and
             // the statuses unticked in the filters
             hidden_categories: [],
@@ -436,6 +446,7 @@ class ModelLayout extends Component {
         this.releaseDrag = this.releaseDrag.bind(this);
         this.toggleFilter = this.toggleFilter.bind(this);
         this.loadRecord = this.loadRecord.bind(this);
+        this.loadSummaryOf = this.loadSummaryOf.bind(this);
         this.loadSubscriptions = this.loadSubscriptions.bind(this);
     }
 
@@ -458,7 +469,7 @@ class ModelLayout extends Component {
                 }
 
                 writeCompare(picked.map((each) => each.name));
-                listing.models.forEach((model) => this.loadRecord(model));
+                listing.models.forEach((model) => (inWeeks(model) ? this.loadSummaryOf(model.name) : this.loadRecord(model)));
             });
         });
 
@@ -549,9 +560,9 @@ class ModelLayout extends Component {
     //
     // a model's track record, averaged over its own scored days (#293): the
     // listing's, which the worker gives every model, but a home-values model's
-    // 12 months (#350), and a weather model's 13 weeks, the listing's
-    // `average_weeks`, so its weekly record averages weeks (#370) -- see
-    // scores.js's averageDays. Asked for once the listing is in
+    // 12 months (#350) -- see scores.js's averageDays. Asked for once the
+    // listing is in, for every model but a weather model, whose summary is
+    // asked for in its place (#370)
     //
     loadRecord(model) {
         const { name } = model;
@@ -561,6 +572,31 @@ class ModelLayout extends Component {
                 this.setState((state) => ({ records: { ...state.records, [name]: rows } }));
             }
         });
+    }
+
+    //
+    // a weather model's summary (#370), asked for once the listing is in, in
+    // place of its track record, which its row has no use for: its trend, each
+    // scored week's average beside the baseline's, and how many weeks its
+    // scores average, which its status counts up to -- see scores.js's
+    // withSummary. Null where it could not be had
+    //
+    loadSummaryOf(name) {
+        loadSummary(name).then((summary) => {
+            if (this.alive) {
+                this.setState((state) => ({ summaries: { ...state.summaries, [name]: summary } }));
+            }
+        });
+    }
+
+    //
+    // a model's status, as its row's pill says it: a weather model's by how
+    // many weeks its summary says its scores average, once that is in (#370)
+    // -- see scores.js's withSummary -- and every other model's by the listing
+    // alone. What the Status filter counts and hides each model by
+    //
+    statusFor(model) {
+        return statusOf(withSummary(model, this.state.summaries[model.name]));
     }
 
     //
@@ -587,8 +623,8 @@ class ModelLayout extends Component {
     // model's track record, as the model's own page does (#279), and a stock
     // task's three and Combined -- or Home values' 1, 3 and 12 months (#350), or
     // the 5, 15 and 30 minutes of 5-minute moves (#361), or the 20 and 30 days
-    // of Option pairs (#365), or Weather alerts' one, the week after next, which
-    // its list names under its score picker and offers no picker for (#370). And
+    // of Option pairs (#365), or Weather alerts' one, '2w', which its list
+    // names under its score picker and offers no picker for (#370). And
     // the one it is on: the one picked for the task, where it is offered, and
     // the first otherwise, 1 day, 1 month, 5 minutes or 20 days. A hold none of
     // its models has a result on yet, `empty`, is offered grayed out until one
@@ -759,9 +795,10 @@ class ModelLayout extends Component {
     // 14 the categories, in the listing's order, at the top (#370), then the
     // tasks, in the order of their lists, Home values (#350) and Weather alerts
     // (#370) last, then from format 13 the types of model, in the listing's
-    // order (#365), and the statuses. A category or a type counts the models of
-    // it, so one with no category or type, or of one the listing doesn't name,
-    // is in no row's count, and no row hides it
+    // order (#365), and the statuses, a weather model's by its summary once
+    // that is in (#370) -- see statusFor. A category or a type counts the
+    // models of it, so one with no category or type, or of one the listing
+    // doesn't name, is in no row's count, and no row hides it
     //
     filterSets() {
         const { listing, hidden_categories, hidden_tasks, hidden_types, hidden_statuses } = this.state;
@@ -846,7 +883,7 @@ class ModelLayout extends Component {
                         {statuses.map((status) => row(
                             status.key,
                             status.label,
-                            models.filter((model) => statusOf(model) === status.key).length,
+                            models.filter((model) => this.statusFor(model) === status.key).length,
                             !hidden_statuses.includes(status.key),
                             () => this.toggleFilter('hidden_statuses', status.key),
                         ))}
@@ -938,7 +975,7 @@ class ModelLayout extends Component {
     // have the score and hold it is on (#361)
     //
     groups(shown) {
-        const { listing, records, picked, subscribed } = this.state;
+        const { listing, records, summaries, picked, subscribed } = this.state;
         const { onScore, onHold } = this.props;
         const chosen = this.chosen();
         const comparing = this.comparing(chosen);
@@ -947,17 +984,21 @@ class ModelLayout extends Component {
         // the axis every row's trend line is drawn on: the last 60 days any of
         // the track records in so far holds -- and apart from it, the last 24
         // months any home-values model's holds, which its rows are drawn on
-        // (#350), and the last 52 weeks any weather model's holds, which its
-        // rows are drawn on (#370). A month's row is keyed by its first day, and
-        // a week's by its Monday, and would otherwise have stood among the days,
-        // every daily row's line drawn up to it. Each kept under its period --
-        // see scores.js's periodOf
+        // (#350), and the last 52 weeks the trend of any weather model's
+        // summary in so far holds, which its rows are drawn on (#370): a weather
+        // model's track record is never asked for. A month's row is keyed by
+        // its first day, and a week's trend by its Monday, and would otherwise
+        // have stood among the days, every daily row's line drawn up to it. Each
+        // kept under its period -- see scores.js's periodOf
         //
         const held = { day: {}, month: {}, week: {} };
 
         listing.models.forEach((model) => {
-            if (records[model.name]) {
-                held[periodOf(model)][model.name] = records[model.name];
+            const summary = summaries[model.name];
+            const rows = inWeeks(model) ? summary && summary.trend : records[model.name];
+
+            if (rows) {
+                held[periodOf(model)][model.name] = rows;
             }
         });
 
@@ -987,9 +1028,10 @@ class ModelLayout extends Component {
             // the room #350 gives its score for the two simple guesses' lines --
             // see '.model-list-wide' in '_model.scss'. Nor for a weather model,
             // whose loss has none (#370): its list is laid out as Home values',
-            // its row with NOAA's line over the guesses'. Nor for a model of
-            // Option pairs, whose loss has none either (#365): on Loss its list
-            // is laid out as on any other score -- see scores.js's showsParts
+            // its row with NOAA's line, where its summary has one, over the
+            // baseline's. Nor for a model of Option pairs, whose loss has none
+            // either (#365): on Loss its list is laid out as on any other score
+            // -- see scores.js's showsParts
             //
             const parts = showsParts(score, task) && !months && !weeks;
             let list = 'model-list';
@@ -1004,9 +1046,10 @@ class ModelLayout extends Component {
             // a list as #300 lays it out: the task's name over what it predicts,
             // its pickers, a line saying what the hold picked is, and its rows in
             // a box of their own, with no headings over them -- each row's figures
-            // say what they are. Weather alerts has one hold, the week after
-            // next, and so no hold picker: the line under its score picker says
-            // what its hold is (#370)
+            // say what they are. Weather alerts has one hold, '2w', and so no
+            // hold picker: the line under its score picker says what its hold
+            // is (#370). A weather model's row is handed its summary, which it
+            // draws its trend line and its status from
             //
             return (
                 <TaskGroup key={task.id} task={task} index={index} count={models.length} listed={listed.length}>
@@ -1037,6 +1080,7 @@ class ModelLayout extends Component {
                                                 score={score}
                                                 hold={hold}
                                                 rows={records[model.name]}
+                                                summary={summaries[model.name]}
                                                 axis={axis}
                                                 picked={tick ? tick.slot : null}
                                                 blocked={compareBlocked(model, chosen, comparing.score, listing.tasks, comparing.compared)}
@@ -1108,7 +1152,8 @@ class ModelLayout extends Component {
     // (#365, #370). The categories and the types unticked are only ever those
     // their sets offer, so neither ever hides a model with no category or type,
     // or one of a category or a type the listing doesn't name -- and before
-    // format 14 there is no Category set to untick one
+    // format 14 there is no Category set to untick one. A weather model's
+    // status is by its summary, once that is in -- see statusFor
     //
     shown() {
         const { listing, hidden_categories, hidden_tasks, hidden_types, hidden_statuses } = this.state;
@@ -1117,7 +1162,7 @@ class ModelLayout extends Component {
             !hidden_categories.includes(model.category)
             && !hidden_tasks.includes(model.task)
             && !hidden_types.includes(model.type)
-            && !hidden_statuses.includes(statusOf(model))
+            && !hidden_statuses.includes(this.statusFor(model))
         ));
     }
 
