@@ -42,7 +42,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ErrorBoundary } from 'react-error-boundary';
 import ErrorFallback from '../../formatter/boundary-error.jsx';
 import { signedIn } from '../../general/account-api.js';
-import { StatusPill, TypePill } from './parts.jsx';
+import { CategoryPill, StatusPill, TypePill } from './parts.jsx';
 import { PendingPairs } from './pending.jsx';
 import { PendingBar } from '../graph/pending.jsx';
 import { gainWords, pastBuyDay, tickerOf } from './picks-page.jsx';
@@ -50,6 +50,7 @@ import { PICKS_FAILED, PICKS_SIGNED_OUT, loadListing, loadPairPicks } from './so
 import {
     PAIR_HOLDS,
     averageDays,
+    categoryOf,
     checkWords,
     firstResultDay,
     firstResultLine,
@@ -674,6 +675,7 @@ function PairsPage({ name }) {
                 <h4>{TITLE}</h4>
                 {model ? <StatusPill model={model} /> : <PendingBar width='5.5rem' />}
                 <TypePill name={modelTypeName(model, listing)} />
+                <CategoryPill category={categoryOf(model, listing)} />
             </div>
         </div>
     );
