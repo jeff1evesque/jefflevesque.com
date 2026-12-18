@@ -1,7 +1,8 @@
 /**
  * model-row.test.jsx: one model in /model's list (#243), and its trend line, as
  * #300 lays a row out. From #365, an option-pairs model's row, and every other
- * model's as it was with a format 13 listing.
+ * model's as it was with a format 13 listing. From #370, a model's category's
+ * badge, and a weather model's row, of weeks, beside NOAA's outlook.
  *
  * Note: the trend line is as wide as the room its row gives it, measured in the
  *       browser; under jsdom nothing measures, so it is drawn at its 132px, and
@@ -26,17 +27,19 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
-import ModelRow, { PartCells, TrendLine, monthSpan, trendSpan } from '../../../import/layout/model/model-row.jsx';
+import ModelRow, { PartCells, TrendLine, monthSpan, trendSpan, weeklySpan } from '../../../import/layout/model/model-row.jsx';
 import { ThemeModeContext } from '../../../import/general/theme-mode.jsx';
 import { COMPARE_COLORS, SCORES, chartColors, formatScore, noteOf, recentDays, shortDay } from '../../../import/layout/model/scores.js';
 import { HOME_LOSS_NOTE, TREND_MONTHS, compareBlocked } from '../../../import/layout/model/scores.js';
 import { PAIR_SCORES, hasScore, inMonths, inPairs, listedHolds, scoresFor, showsParts } from '../../../import/layout/model/scores.js';
+import { TREND_WEEKS, WEATHER_LOSS_NOTE, categoryOf, inWeeks } from '../../../import/layout/model/scores.js';
 import { holdClockOn } from '../../../test-support/pinned-clock.js';
 import { PAIRS_TASK, format12Of, format13ListingOf, pairsModelOf, pairsTrackOf } from '../../../test-support/model-fixtures.js';
 import { STOCK_SCORES, heldModelOf, heldTrackOf, tapAt } from '../../../test-support/model-fixtures.js';
 import { OPTIONS_TASK, downModelOf, modelOf, olderTrackOf, optionsModelOf, optionsTrackOf, pointAt, trackOf } from '../../../test-support/model-fixtures.js';
 import { HOUSING_TASK, housingModelOf, housingTrackOf } from '../../../test-support/model-fixtures.js';
 import { minutesListingOf, minutesTrackOf, pricesListingOf, pricesModelOf, pricesRecordsOf } from '../../../test-support/model-fixtures.js';
+import { MODEL_CATEGORIES, WEATHER_TASK, format13Of, format14ListingOf, weatherModelOf, weatherTrackOf } from '../../../test-support/model-fixtures.js';
 
 function draw(props = {}) {
     const onPick = props.onPick || jest.fn();
@@ -412,6 +415,71 @@ describe('the type badge (#368)', () => {
         const { container } = draw(props);
 
         expect(partsOf(container)).toEqual(['model-name', 'model-pill model-pill-live', 'control-tray model-bell']);
+    });
+});
+
+describe('the category badge (#370)', () => {
+    const lineOf = (container) => container.querySelector('.model-name-line');
+    const partsOf = (container) => [...lineOf(container).children].map((each) => each.className);
+    const [FINANCE, WEATHER] = MODEL_CATEGORIES;
+
+    it('comes right after the type\'s badge, before the bell, saying the category it is given', () => {
+        const { container } = draw({ type: 'GNN', category: FINANCE });
+
+        expect(partsOf(container)).toEqual([
+            'model-name',
+            'model-pill model-pill-live',
+            'model-pill model-pill-type',
+            'model-pill model-pill-category model-pill-finance',
+            'control-tray model-bell',
+        ]);
+        expect(lineOf(container).querySelector('.model-pill-category')).toHaveTextContent(/^Finance$/);
+        expect(lineOf(container).querySelector('.model-pill-category .model-pill-dot')).toBeNull();
+    });
+
+    it('is a weather model\'s, from a format 14 listing, as the list hands it', () => {
+        const listing = format14ListingOf();
+        const model = listing.models.find((each) => inWeeks(each));
+        const { container } = draw({
+            model: model,
+            task: WEATHER_TASK,
+            hold: '1w',
+            rows: weatherTrackOf(),
+            axis: weekAxisOf(weatherTrackOf()),
+            type: 'Linear regression',
+            category: categoryOf(model, listing),
+        });
+
+        expect(partsOf(container)).toEqual([
+            'model-name',
+            'model-pill model-pill-new',
+            'model-pill model-pill-type',
+            'model-pill model-pill-category model-pill-weather',
+            'control-tray model-bell',
+        ]);
+        expect(lineOf(container).querySelector('.model-pill-category')).toHaveTextContent(/^Weather$/);
+    });
+
+    it('ends the line of a formula, which has no bell, and of a retired model', () => {
+        expect(partsOf(pairsRow(pairsModelOf('tables-pairs', 'both'), { type: 'Formula', category: FINANCE }).container))
+            .toEqual(['model-name', 'model-pill model-pill-live', 'model-pill model-pill-type', 'model-pill model-pill-category model-pill-finance']);
+        expect(partsOf(draw({ model: modelOf({ retired: '2026-10-02' }), type: 'GNN', category: FINANCE }).container))
+            .toEqual(['model-name', 'model-pill model-pill-retired', 'model-pill model-pill-type', 'model-pill model-pill-category model-pill-finance']);
+    });
+
+    it('follows the status straight on where the model has no type', () => {
+        const { container } = draw({ category: WEATHER });
+
+        expect(partsOf(container)).toEqual(['model-name', 'model-pill model-pill-live', 'model-pill model-pill-category model-pill-weather', 'control-tray model-bell']);
+    });
+
+    it.each([
+        ['none', {}],
+        ['null', { category: null }],
+    ])('isn\'t there for a category of %s, and the line is as it was', (which, props) => {
+        const { container } = draw({ type: 'GNN', ...props });
+
+        expect(partsOf(container)).toEqual(['model-name', 'model-pill model-pill-live', 'model-pill model-pill-type', 'control-tray model-bell']);
     });
 });
 
@@ -1997,5 +2065,440 @@ describe('every other model\'s row with a format 13 listing (#365)', () => {
 
         expect(rowOf(listing.tasks, model, 'loss', holds.length ? holds[0] : null)).not.toContain('go-live checks');
         expect(rowOf(listing.tasks, model, 'loss', holds.length ? holds[0] : null)).not.toContain('See its pairs');
+    });
+});
+
+//
+// the axis of weeks a list's weather rows share (#370), as the page draws it:
+// the Mondays of the last 52 weeks any weather model was scored on
+//
+function weekAxisOf(rows) {
+    return recentDays({ 'linear-flood-alerts': rows }, TREND_WEEKS);
+}
+
+//
+// linear-flood-alerts' row (#370), on the weather list's one hold, the week
+// after next, its track record weatherTrackOf's 4 weeks unless a case says
+// otherwise
+//
+function drawWeather(props = {}) {
+    const rows = 'rows' in props ? props.rows : weatherTrackOf();
+
+    return draw({
+        model: weatherModelOf(),
+        task: WEATHER_TASK,
+        hold: '1w',
+        axis: weekAxisOf(rows || []),
+        ...props,
+        rows: rows,
+    });
+}
+
+//
+// its track record without the averages of one simple guess, by its key
+//
+function withoutWeekGuess(rows, key) {
+    return rows.map((row) => {
+        const kept = { ...row };
+
+        delete kept[key];
+        delete kept[`${key}_average`];
+
+        return kept;
+    });
+}
+
+//
+// the weather row's lines under its loss: NOAA's, then the guesses' one line
+//
+const weekLinesOf = (container) => [...container.querySelectorAll('.model-cell-score > .model-guesses > .model-gap')];
+const noaaLineOf = (container) => weekLinesOf(container).find((line) => !line.classList.contains('model-gap-guesses')) || null;
+const guessLineOf = (container) => container.querySelector('.model-cell-score > .model-guesses > .model-gap-guesses');
+const phrasesOf = (container) => [...guessLineOf(container).children];
+
+describe('weeklySpan (#370)', () => {
+    it('says each point is a week\'s loss, from the first week\'s Monday to the last one\'s Sunday', () => {
+        expect(weeklySpan(['2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07'])).toBe('Weekly loss, Nov 16 – Dec 13');
+    });
+
+    it('says one week, Monday to Sunday, across a new year too, and nothing for an axis of none', () => {
+        expect(weeklySpan(['2026-11-16'])).toBe('Weekly loss, Nov 16 – Nov 22');
+        expect(weeklySpan(['2026-12-28'])).toBe('Weekly loss, Dec 28 – Jan 3');
+        expect(weeklySpan([])).toBe('');
+    });
+});
+
+describe('a weather model\'s row, from format 14 (#370)', () => {
+    it('says how far it is through its first 13 weeks in its pill', () => {
+        expect(drawWeather().container.querySelector('.model-pill')).toHaveTextContent(/^New · week 4 of 13$/);
+    });
+
+    it('prints its loss to three places over the weeks it takes in, which carry its note', async () => {
+        const { container } = drawWeather();
+
+        expect(nameOf(container)).toHaveTextContent(/^Loss:$/);
+        expect(container.querySelector('.model-score-value')).toHaveTextContent(/^0\.912$/);
+        expect(daysOf(container)).toHaveTextContent(/^4 weeks so far$/);
+
+        await userEvent.hover(daysOf(container));
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(WEATHER_LOSS_NOTE);
+    });
+
+    it('sets it first beside NOAA\'s outlook, from the listing, the arrow alone colored', () => {
+        const { container } = drawWeather();
+        const noaa = noaaLineOf(container);
+
+        expect(weekLinesOf(container)[0]).toBe(noaa);
+        expect(noaa).toHaveTextContent(/^▲ 11% fewer misses than NOAA’s outlook over 3 weeks$/);
+        expect(noaa.className).toBe('model-gap model-gap-better');
+        expect(noaa.querySelector('.model-gap-arrow')).toHaveTextContent(/^▲$/);
+        expect(container.querySelector('.model-cell-score')).not.toHaveTextContent('baseline');
+    });
+
+    it('says where it had more misses than NOAA, or as many, over however many weeks', () => {
+        const worse = noaaLineOf(drawWeather({ model: weatherModelOf({ noaa: { weeks: 13, loss: 1, model_loss: 1.08 } }) }).container);
+
+        expect(worse).toHaveTextContent(/^▼ 8% more misses than NOAA’s outlook over 13 weeks$/);
+        expect(worse).toHaveClass('model-gap-worse');
+        expect(worse.querySelector('.model-gap-arrow')).toHaveTextContent(/^▼$/);
+
+        const level = noaaLineOf(drawWeather({ model: weatherModelOf({ noaa: { weeks: 13, loss: 1, model_loss: 1.004 } }) }).container);
+
+        expect(level).toHaveTextContent(/^as many misses as NOAA’s outlook over 13 weeks$/);
+        expect(level).toHaveClass('model-gap-level');
+        expect(level.querySelector('.model-gap-arrow')).toBeNull();
+
+        const one = noaaLineOf(drawWeather({ model: weatherModelOf({ noaa: { weeks: 1, loss: 1.041, model_loss: 0.981 } }) }).container);
+
+        expect(one).toHaveTextContent(/^▲ 6% fewer misses than NOAA’s outlook over 1 week$/);
+    });
+
+    it.each([
+        ['null', null],
+        ['of no weeks', { weeks: 0, loss: 1.036, model_loss: 0.9247 }],
+    ])('has no line for NOAA where the listing\'s noaa is %s, and its guesses as they were', (which, noaa) => {
+        const { container } = drawWeather({ model: weatherModelOf({ noaa: noaa }) });
+
+        expect(noaaLineOf(container)).toBeNull();
+        expect(weekLinesOf(container)).toEqual([guessLineOf(container)]);
+        expect(guessLineOf(container)).toHaveTextContent(/^▲ 0\.104 better than usual, ▲ 0\.233 better than last week$/);
+        expect(container.querySelector('.model-cell-score')).not.toHaveTextContent('NOAA');
+    });
+
+    it('sets it beside both simple guesses on one line under NOAA\'s, each phrase\'s arrow in its own color', () => {
+        const { container } = drawWeather();
+        const line = guessLineOf(container);
+
+        expect(weekLinesOf(container)[1]).toBe(line);
+        expect(line.className).toBe('model-gap model-gap-guesses');
+        expect(line).toHaveTextContent(/^▲ 0\.104 better than usual, ▲ 0\.233 better than last week$/);
+        expect(phrasesOf(container).map((phrase) => phrase.className)).toEqual(['model-gap-better', 'model-gap-better']);
+        expect(phrasesOf(container).map((phrase) => phrase.querySelector('.model-gap-arrow').textContent)).toEqual(['▲', '▲']);
+        expect(container.querySelector('.model-guesses').parentElement).toHaveClass('model-cell-score');
+    });
+
+    it('says where it is worse than a guess, or level with it, each phrase in its own color', () => {
+        const worse = drawWeather({ model: weatherModelOf({ score: { loss: 1.1 } }) }).container;
+
+        expect(guessLineOf(worse)).toHaveTextContent(/^▼ 0\.084 worse than usual, ▲ 0\.045 better than last week$/);
+        expect(phrasesOf(worse).map((phrase) => phrase.className)).toEqual(['model-gap-worse', 'model-gap-better']);
+
+        const level = drawWeather({ model: weatherModelOf({ score: { loss: 1.016 } }) }).container;
+
+        expect(guessLineOf(level)).toHaveTextContent(/^level with usual, ▲ 0\.129 better than last week$/);
+        expect(phrasesOf(level).map((phrase) => phrase.className)).toEqual(['model-gap-level', 'model-gap-better']);
+        expect(phrasesOf(level)[0].querySelector('.model-gap-arrow')).toBeNull();
+    });
+
+    it('leaves out the phrase of a guess its track record has no averages of, and the line where it has neither', () => {
+        const one = drawWeather({ rows: withoutWeekGuess(weatherTrackOf(), 'last_week') }).container;
+
+        expect(guessLineOf(one)).toHaveTextContent(/^▲ 0\.104 better than usual$/);
+        expect(phrasesOf(one)).toHaveLength(1);
+
+        const none = drawWeather({ rows: withoutWeekGuess(withoutWeekGuess(weatherTrackOf(), 'last_week'), 'usual') }).container;
+
+        expect(guessLineOf(none)).toBeNull();
+        expect(noaaLineOf(none)).toHaveTextContent(/^▲ 11% fewer misses than NOAA’s outlook over 3 weeks$/);
+    });
+
+    it('links to the table of each state\'s predictions on its page, under its description', () => {
+        const { container } = drawWeather();
+        const link = screen.getByRole('link', { name: 'See each state’s predictions ›' });
+
+        expect(link).toHaveAttribute('href', '/model/linear-flood-alerts#model-states');
+        expect(link).toHaveClass('model-picks-link');
+        expect(container.querySelector('.model-description').nextElementSibling).toBe(link);
+    });
+
+    it.each([
+        ['retired', { retired: '2027-01-04' }],
+        ['taken down', { down: { since: '2026-12-15', days: 1, in_a_row: 5 } }],
+    ])('has no link to the states\' predictions once it is %s', (which, overrides) => {
+        drawWeather({ model: weatherModelOf(overrides) });
+
+        expect(screen.queryByRole('link', { name: /See each state/ })).toBeNull();
+    });
+
+    it('says its newest scored week, Monday to Sunday, and how many states it was scored on, under the link', () => {
+        const { container } = drawWeather();
+        const cell = container.querySelector('.model-cell-model');
+
+        expect(cell.querySelector('.model-picks-link').nextElementSibling).toHaveClass('model-newest');
+        expect(cell.querySelector('.model-newest')).toHaveTextContent(/^Newest scored week: Dec 7 – Dec 13, 48 states$/);
+        expect(cell.querySelector('.model-newest').nextElementSibling).toBeNull();
+        expect(cell.querySelector('.model-credit')).toBeNull();
+    });
+
+    it('says its newest week without a count where the record gives none, and one state as one', () => {
+        const rows = weatherTrackOf();
+
+        rows[rows.length - 1].states = null;
+
+        expect(drawWeather({ rows: rows }).container.querySelector('.model-newest')).toHaveTextContent(/^Newest scored week: Dec 7 – Dec 13$/);
+
+        rows[rows.length - 1].states = 1;
+
+        expect(drawWeather({ rows: rows }).container.querySelector('.model-newest')).toHaveTextContent(/^Newest scored week: Dec 7 – Dec 13, 1 state$/);
+    });
+
+    it('shows no loss parts, whatever the list shows', () => {
+        const { container } = drawWeather({ parts: true });
+
+        expect(container.querySelector('.model-cell-parts')).toBeNull();
+        expect(cellsOf(container)).toEqual(['model-cell-compare', 'model-cell-model', 'model-cell-score', 'model-cell-trend', 'model-cell-since']);
+    });
+
+    it('says how many weeks its loss takes in as its weeks go by, and once it has retired', () => {
+        expect(daysOf(drawWeather({ model: weatherModelOf({ scored_days: 1 }) }).container)).toHaveTextContent(/^1 week so far$/);
+        expect(daysOf(drawWeather({ model: weatherModelOf({ scored_days: 13 }) }).container)).toHaveTextContent(/^last 13 weeks$/);
+        expect(daysOf(drawWeather({ model: weatherModelOf({ scored_days: 20 }) }).container)).toHaveTextContent(/^last 13 weeks$/);
+        expect(daysOf(drawWeather({ model: weatherModelOf({ retired: '2027-01-04' }) }).container)).toHaveTextContent(/^4 weeks before retiring$/);
+        expect(daysOf(drawWeather({ model: weatherModelOf({ scored_days: 13, retired: '2027-01-04' }) }).container)).toHaveTextContent(/^last 13 weeks before retiring$/);
+    });
+
+    it('reads the weeks it needs from the listing, not the site', () => {
+        const model = weatherModelOf({ average_days: 8 });
+
+        expect(daysOf(drawWeather({ model: model }).container)).toHaveTextContent(/^4 weeks so far$/);
+        expect(daysOf(drawWeather({ model: { ...model, scored_days: 8 } }).container)).toHaveTextContent(/^last 8 weeks$/);
+    });
+
+    it('titles its trend line with each week\'s loss and the weeks it spans', () => {
+        const { container } = drawWeather();
+
+        expect(container.querySelector('.model-cell-trend > .model-trend-span')).toHaveTextContent(/^Weekly loss, Nov 16 – Dec 13$/);
+        expect(screen.getByRole('img', { name: 'linear-flood-alerts\'s weekly loss, Nov 16 – Dec 13' })).toBeInTheDocument();
+    });
+
+    it('draws each week\'s loss in the line\'s blue with a dot on each week, beside usual\'s, dashed', () => {
+        const { container } = drawWeather();
+        const colors = chartColors('light');
+        const [usual, value] = container.querySelectorAll('.recharts-line-curve');
+        const dots = container.querySelectorAll('.recharts-line-dot');
+
+        expect(value).toHaveAttribute('stroke', colors.better);
+        expect(value).not.toHaveAttribute('stroke-dasharray');
+        expect(usual).toHaveAttribute('stroke', colors.baseline);
+        expect(usual).toHaveAttribute('stroke-dasharray', '5 4');
+        expect(dots).toHaveLength(4);
+        dots.forEach((dot) => {
+            expect(dot).toHaveAttribute('r', '3');
+            expect(dot).toHaveAttribute('fill', colors.better);
+        });
+    });
+
+    it('draws each week\'s own loss rather than an average, a lower loss higher, clear of the box\'s edges', () => {
+        const { container } = drawWeather();
+        const heights = [...container.querySelectorAll('.recharts-line-dot')].map((dot) => Number(dot.getAttribute('cy')));
+        const lefts = [...container.querySelectorAll('.recharts-line-dot')].map((dot) => Number(dot.getAttribute('cx')));
+
+        //
+        // 0.981, 0.874, 0.937 and 0.856: the newest the highest, then the
+        // second, the third and the first
+        //
+        expect(heights[3]).toBeLessThan(heights[1]);
+        expect(heights[1]).toBeLessThan(heights[2]);
+        expect(heights[2]).toBeLessThan(heights[0]);
+        expect(Math.min(...heights)).toBeGreaterThan(5);
+        expect(Math.max(...heights)).toBeLessThan(39);
+        expect(lefts[0]).toBe(8);
+        expect(lefts[lefts.length - 1]).toBe(124);
+    });
+
+    it('names the week under the pointer, Monday to Sunday, its loss and usual\'s', () => {
+        const { container } = drawWeather();
+
+        pointAt(container.querySelector('.recharts-wrapper'), 124, 18);
+
+        const tip = container.querySelector('.model-trend-tip');
+        const named = [...tip.querySelectorAll('.model-tip-row')].map((row) => [
+            row.querySelector('.model-tip-name').textContent,
+            row.querySelector('.model-tip-value').textContent,
+        ]);
+
+        expect(tip.querySelector('.model-tip-title')).toHaveTextContent(/^Dec 7 – Dec 13$/);
+        expect(named).toEqual([['Loss', '0.856'], ['Usual', '0.993']]);
+    });
+
+    it('gives usual\'s line a dot of its own where it has a single week', () => {
+        const { container } = drawWeather({ rows: weatherTrackOf(1) });
+        const colors = chartColors('light');
+        const fills = [...container.querySelectorAll('.recharts-line-dot')].map((dot) => dot.getAttribute('fill'));
+
+        expect(fills).toEqual([colors.baseline, colors.better]);
+        expect(container.querySelector('.model-trend-span')).toHaveTextContent(/^Weekly loss, Nov 16 – Nov 22$/);
+    });
+
+    it('holds bars for its newest week and its guesses while its track record is on its way, with NOAA\'s line from the listing', () => {
+        const { container } = drawWeather({ rows: undefined, axis: [] });
+
+        expect(container.querySelector('.model-newest .graph-pending-bar')).not.toBeNull();
+        expect(guessLineOf(container).querySelector('.graph-pending-bar')).not.toBeNull();
+        expect(noaaLineOf(container)).toHaveTextContent(/^▲ 11% fewer misses than NOAA’s outlook over 3 weeks$/);
+        expect(container.querySelector('.model-score-value')).toHaveTextContent(/^0\.912$/);
+        expect(daysOf(container)).toHaveTextContent(/^4 weeks so far$/);
+        expect(screen.getByLabelText('Loading the trend')).toHaveClass('model-trend-pending');
+    });
+
+    it('leaves its newest week and its guesses out where its track record could not be had', () => {
+        const { container } = drawWeather({ rows: null, axis: [] });
+
+        expect(container.querySelector('.model-newest')).toBeNull();
+        expect(guessLineOf(container)).toBeNull();
+        expect(noaaLineOf(container)).toHaveTextContent(/^▲ 11% fewer misses than NOAA’s outlook over 3 weeks$/);
+        expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'Could not be loaded');
+    });
+
+    it('prints a dash, and says why, where its weeks are older than the axis', () => {
+        const { container } = drawWeather({ axis: ['2028-01-03', '2028-01-10'] });
+
+        expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'Not scored in the last 52 weeks');
+    });
+
+    it('is drawn alike with no hold handed it', () => {
+        //
+        // the row as drawn, but for the id recharts gives each chart's clip path
+        //
+        const drawn = (props) => drawWeather(props).container.innerHTML.replace(/recharts\d+-clip/g, 'clip');
+
+        expect(drawn({ hold: null })).toBe(drawn({}));
+    });
+
+    describe('before its first week is scored', () => {
+        //
+        // linear-flood-alerts on its first Monday night: nothing scored, no
+        // NOAA, and its track record an empty list, as the worker hands a report
+        // with no row yet
+        //
+        const firstNight = () => weatherModelOf({ scored_days: 0, score: { loss: null }, baseline: { loss: null }, noaa: null });
+
+        it('reads New, with a dash over no scored weeks yet, and no lines under it', () => {
+            const { container } = drawWeather({ model: firstNight(), rows: [] });
+
+            expect(container.querySelector('.model-pill')).toHaveTextContent(/^New$/);
+            expect(container.querySelector('.model-score-value')).toHaveTextContent(/^–$/);
+            expect(daysOf(container)).toHaveTextContent(/^no scored weeks yet$/);
+            expect(container.querySelector('.model-guesses')).toBeNull();
+            expect(container.querySelector('.model-newest')).toBeNull();
+        });
+
+        it('prints a dash for its trend line, titled No week scored yet, with nothing over it', () => {
+            const { container } = drawWeather({ model: firstNight(), rows: [] });
+
+            expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'No week scored yet');
+            expect(container.querySelector('.model-trend-span')).toBeNull();
+        });
+
+        it('holds no bars for a week or its guesses while its track record is on its way, as the listing has none scored', () => {
+            const { container } = drawWeather({ model: firstNight(), rows: undefined, axis: [] });
+
+            expect(container.querySelector('.model-newest')).toBeNull();
+            expect(container.querySelector('.model-guesses')).toBeNull();
+        });
+
+        it('still links to the states\' predictions, which its page has from its first night', () => {
+            drawWeather({ model: firstNight(), rows: [] });
+
+            expect(screen.getByRole('link', { name: 'See each state’s predictions ›' })).toHaveAttribute('href', '/model/linear-flood-alerts#model-states');
+        });
+    });
+
+    describe('its compare box', () => {
+        it('is disabled, and says no other model predicts weather alerts, with none ticked', async () => {
+            drawWeather({ blocked: compareBlocked(weatherModelOf(), [], 'loss', [WEATHER_TASK]) });
+
+            const box = screen.getByRole('checkbox', { name: 'Compare linear-flood-alerts' });
+
+            expect(box).toBeDisabled();
+            expect(box).not.toBeChecked();
+            await userEvent.hover(box.parentElement);
+            expect(await screen.findByRole('tooltip')).toHaveTextContent(/^No other model predicts weather alerts, so there’s nothing to compare it with\.$/);
+        });
+    });
+});
+
+describe('every other model\'s row with a format 14 listing (#370)', () => {
+    holdClockOn(new Date(2027, 1, 18, 12));
+
+    //
+    // format 14's finance models, and format 13's reading of the same listing,
+    // without their categories
+    //
+    const listing = format14ListingOf();
+    const older = format13Of(listing);
+    const others = listing.models.filter((model) => !inWeeks(model));
+
+    //
+    // the row of `model`, of `listing`, on `score` and `hold`, as /model's list
+    // draws it there, with its category's badge as the listing names it: its
+    // badge's words, and the row without it
+    //
+    function rowOf(of, model, score, hold) {
+        const task = of.tasks.find((each) => each.id === model.task);
+        const { container, unmount } = draw({
+            model: model,
+            task: task,
+            score: score,
+            hold: hold,
+            rows: [],
+            parts: showsParts(score, task) && !inMonths(task),
+            category: categoryOf(model, of),
+        });
+        const pill = container.querySelector('.model-pill-category');
+        const badge = pill ? pill.textContent : null;
+
+        if (pill) {
+            pill.remove();
+        }
+
+        const drawn = container.innerHTML;
+
+        unmount();
+
+        return { badge: badge, drawn: drawn };
+    }
+
+    it('are format 13\'s twelve', () => {
+        expect(others).toHaveLength(12);
+        expect(others.map((model) => model.name).sort()).toEqual(older.models.map((model) => model.name).sort());
+    });
+
+    it.each(others.map((model) => [model.name, model]))('draws %s with a Finance badge, and otherwise as with a format 13 listing', (name, model) => {
+        const before = older.models.find((each) => each.name === name);
+        const task = listing.tasks.find((each) => each.id === model.task);
+        const holds = listedHolds(model).map((each) => each.days);
+
+        (holds.length ? holds : [null]).forEach((hold) => {
+            scoresFor(task).filter((score) => hasScore(model, score, hold)).forEach((score) => {
+                const now = rowOf(listing, model, score, hold);
+                const then = rowOf(older, before, score, hold);
+
+                expect(now.badge).toBe('Finance');
+                expect(then.badge).toBeNull();
+                expect(now.drawn).toBe(then.drawn);
+            });
+        });
     });
 });
