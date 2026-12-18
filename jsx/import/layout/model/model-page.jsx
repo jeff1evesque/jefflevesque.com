@@ -2813,7 +2813,15 @@ class ModelPage extends Component {
     weekPage(model, listed) {
         const { history, track } = this.state;
         const task = listed || { id: model.task };
-        const night = Array.isArray(history) && history.length ? history[history.length - 1] : null;
+
+        //
+        // the history's newest night, which the When card is drawn from (#370):
+        // undefined while the history is on its way, and null where it could not
+        // be had or has no night, so the card says there is none rather than
+        // wait for one -- see states-table.jsx's StatesWhen
+        //
+        const newest = Array.isArray(history) && history.length ? history[history.length - 1] : null;
+        const night = history === undefined ? undefined : newest;
 
         return (
             <>
