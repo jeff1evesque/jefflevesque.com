@@ -10,20 +10,21 @@
  * its task does, tables-gnn-prices, and that of 5-minute moves, tables-minutes,
  * show only what each predicts (#361). The option pairs models' pages, and every
  * other model's beside them, from format 13 (#365). From format 14, each page's
- * category badge, and a weather model's page, in weeks, with each state's
- * predictions for a signed-in reader (#370).
+ * category badge, and a weather model's page, in weeks, from its summary beside
+ * its two reports, with each state's predictions for a signed-in reader (#370).
  */
 
 jest.mock('recharts', () => require('../../../test-support/model-fixtures.js').sizedRecharts());
 
 //
-// the model api, and from #370 a weather model's newest prediction for each
-// state, which a signed-in reader is shown, with what source.js says in its
-// place, as zips-page.test.jsx has them
+// the model api, and from #370 a weather model's summary, and its newest
+// prediction for each state, which a signed-in reader is shown, with what
+// source.js says in its place, as zips-page.test.jsx has them
 //
 jest.mock('../../../import/layout/model/source.js', () => ({
     loadListing: jest.fn(),
     loadReport: jest.fn(),
+    loadSummary: jest.fn(),
     loadOptionPicks: jest.fn(),
     loadStatePicks: jest.fn(),
     PICKS_SIGNED_OUT: 'signed-out',
@@ -88,6 +89,7 @@ import ModelPageRoute, {
     WEEK_FOOT,
     WEEK_HOW,
     WEEK_LAG,
+    WEEK_NOAA_HOW,
     WEEK_WENT_NOTE,
     attemptRows,
     beforeRows,
@@ -105,12 +107,13 @@ import ModelPageRoute, {
     sentence,
     trainingAdds,
     weekAttemptRows,
+    weekHow,
     weekLiveFigure,
     weekLiveRows,
 } from '../../../import/layout/model/model-page.jsx';
 import { TITLE as ATTEMPTS_TITLE, WEEKLY_TITLE } from '../../../import/layout/model/attempts-chart.jsx';
 import { MONTH_TITLE } from '../../../import/layout/model/night-panel.jsx';
-import { loadListing, loadOptionPicks, loadReport, loadStatePicks } from '../../../import/layout/model/source.js';
+import { loadListing, loadOptionPicks, loadReport, loadStatePicks, loadSummary } from '../../../import/layout/model/source.js';
 import { listSubscriptions, signedIn } from '../../../import/general/account-api.js';
 import {
     HOME_LOSS_NOTE,
@@ -176,6 +179,7 @@ import {
     trackOf,
     weatherHistoryOf,
     weatherModelOf,
+    weatherSummaryOf,
     weatherTrackOf,
     wideScreen,
     withAverageDays,
@@ -266,6 +270,10 @@ async function open(name = 'pt-gnn', props = {}) {
 beforeEach(() => {
     loadListing.mockReset();
     loadReport.mockReset();
+    // a weather model's summary (#370), which no other page asks for: one that
+    // could not be had, unless a case says otherwise
+    loadSummary.mockReset();
+    loadSummary.mockResolvedValue(null);
     loadOptionPicks.mockReset();
     loadStatePicks.mockReset();
     listSubscriptions.mockReset();
@@ -5972,14 +5980,16 @@ describe('a weather model\'s page, in weeks (#370)', () => {
     const NAME = 'linear-flood-alerts';
 
     //
-    // linear-flood-alerts in a format 14 listing, 4 weeks scored of the 13 it
-    // needs before it is no longer New, its history of 7 Monday nights, Nov 2 to
-    // Dec 14, and its track record of those 4 weeks, Nov 16 to Dec 7 -- or what
-    // a case gives in their place, any of them a promise it holds back
+    // linear-flood-alerts in a format 14 listing, 4 weeks scored, its history of
+    // 6 Monday nights, Nov 9 to Dec 14, its track record of those 4 weeks, Nov 16
+    // to Dec 7, and its summary, which says its scores average 13 weeks and, as
+    // the api has none yet, has no NOAA loss -- or what a case gives in their
+    // place, any of them a promise it holds back
     //
-    function weather({ listing = format14ListingOf(), history = weatherHistoryOf(), track = weatherTrackOf() } = {}) {
+    function weather({ listing = format14ListingOf(), history = weatherHistoryOf(), track = weatherTrackOf(), summary = weatherSummaryOf() } = {}) {
         loadListing.mockResolvedValue(listing);
         loadReport.mockImplementation((name, kind) => Promise.resolve(kind === 'history' ? history : track));
+        loadSummary.mockImplementation(() => Promise.resolve(summary));
     }
 
     //
@@ -5992,10 +6002,25 @@ describe('a weather model\'s page, in weeks (#370)', () => {
     }
 
     //
-    // linear-flood-alerts before its first week is scored: nothing averaged yet,
-    // so nothing to set beside NOAA's outlook either
+    // its summary with its averages as `averages` change them: NOAA's loss
+    // beside the model's 0.912, as the api will have it, or the weeks they're
+    // over
     //
-    const unscored = () => listingWith({ scored_days: 0, score: null, baseline: null, noaa: null });
+    function summaryWith(averages) {
+        const summary = weatherSummaryOf();
+
+        return { ...summary, averages: { ...summary.averages, ...averages } };
+    }
+
+    //
+    // linear-flood-alerts before its first week is scored: nothing averaged yet,
+    // in the listing or in its summary
+    //
+    const unscored = () => listingWith({ scored_days: 0, score: null, baseline: null });
+    const unscoredSummary = () => ({
+        ...summaryWith({ days: 0, model: null, baseline: null, usual: null, last_week: null, noaa: null }),
+        trend: [],
+    });
 
     function stat(label) {
         return within(screen.getByRole('region', { name: 'Summary' }).querySelector('.model-summary-cards')).getByText(label).closest('.model-stat');
@@ -6003,14 +6028,23 @@ describe('a weather model\'s page, in weeks (#370)', () => {
 
     const labels = () => [...document.querySelectorAll('.model-summary-cards .model-stat-label')].map((label) => label.textContent);
     const details = (card) => [...card.querySelectorAll('.model-stat-detail')].map((line) => [line.textContent, line.className]);
+    const arrows = (card) => [...card.querySelectorAll('.model-stat-detail > .model-gap-arrow')].map((arrow) => arrow.textContent);
     const heading = () => document.querySelector('.model-heading');
+    const status = () => heading().querySelector('h4 + .model-pill');
     const states = () => document.getElementById('model-states');
+    const how = () => textsOf('.model-how .model-how-text');
 
     const LOSS = 'Loss, 4 weeks so far';
-    const NOAA = '▲ 11% fewer misses than NOAA’s outlook over 3 weeks';
-    const USUAL = '▲ 0.104 better than usual, 1.016';
-    const LAST_WEEK = '▲ 0.233 better than last week, 1.145';
+    const NOAA = '▲ 12% fewer misses than NOAA’s outlook over 4 weeks';
+    const BASELINE = '▲ 0.104 better than baseline, 1.016';
     const FIRST = 'Its first week is scored on Monday, Nov 23.';
+    const LAG = '2 weeks after it’s made';
+    const HOW = [
+        'Each Monday night it learns from the alerts through the Sunday before, and predicts how many alerts each of the 48 contiguous states will have in '
+        + 'the Monday-to-Sunday week that starts the following Monday. It’s scored once that week is over, on loss: lower is better.',
+        'Its baseline is, each week, the usual count for that week of the year or last week’s count, whichever was closer.',
+    ];
+    const NOAA_HOW = 'It’s also set beside NOAA’s week-2 hazards outlook, turned into a count for each state and scored the same way.';
 
     describe('its header', () => {
         it('has its status in weeks, its type\'s and its category\'s badges, a tag naming its task, then its bell', async () => {
@@ -6025,11 +6059,47 @@ describe('a weather model\'s page, in weeks (#370)', () => {
                 'model-pill model-pill-task',
                 'control-tray model-bell',
             ]);
-            expect(heading().querySelector('.model-pill-new').textContent).toBe('New · week 4 of 13');
+            expect(status().textContent).toBe('New · week 4 of 13');
             expect(heading().querySelector('.model-pill-type').textContent).toBe('Linear regression');
             expect(heading().querySelector('.model-pill-category').textContent).toBe('Weather');
             expect(heading().querySelector('.model-pill-task').textContent).toBe('Weather alerts');
             expect(document.querySelector('.model-lede').textContent).toBe(`${WEATHER_TASK.description} ${weatherModelOf().description}`);
+        });
+
+        it('says New alone, and its loss no number of weeks, until its summary says how many its scores average', async () => {
+            const summary = deferred();
+
+            weather({ summary: summary.promise });
+            await open(NAME);
+
+            expect(status()).toHaveClass('model-pill-new');
+            expect(status().textContent).toBe('New');
+            expect(labels()[0]).toBe('Loss');
+
+            await act(async () => {
+                summary.resolve(weatherSummaryOf());
+            });
+
+            expect(status()).toHaveClass('model-pill-new');
+            expect(status().textContent).toBe('New · week 4 of 13');
+            expect(labels()[0]).toBe(LOSS);
+        });
+
+        it('says New alone, and its loss no number of weeks, where its summary could not be had', async () => {
+            weather({ summary: null });
+            await open(NAME);
+
+            expect(status().textContent).toBe('New');
+            expect(labels()[0]).toBe('Loss');
+            expect(stat('Loss').querySelector('.model-stat-value').textContent).toBe('0.912');
+        });
+
+        it('takes how many weeks it needs from its summary, not the listing: Live once it has scored them', async () => {
+            weather({ listing: listingWith({ scored_days: 6 }), summary: { ...weatherSummaryOf(), average_days: 6 } });
+            await open(NAME);
+
+            expect(status()).toHaveClass('model-pill-live');
+            expect(labels()[0]).toBe('Loss, last 6 weeks');
         });
 
         it('says what its one hold is under its description, and offers no score or hold to pick', async () => {
@@ -6039,6 +6109,7 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             const line = document.querySelector('.model-page > .model-hold-line');
 
             expect(line.textContent).toBe(WEEK_LINE);
+            expect(WEEK_LINE).toBe('Made each Monday night, for the Monday-to-Sunday week that starts the following Monday, and scored once that week is over.');
             expect(line.previousElementSibling).toHaveClass('model-intro');
             expect(line.nextElementSibling).toHaveClass('model-summary');
             expect(document.querySelector('.model-page > .model-controls')).toBeNull();
@@ -6058,11 +6129,49 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             expect(stat(LOSS).querySelector('.model-stat-value').textContent).toBe('0.912');
         });
 
-        it('asks for its history and its track record over the listing\'s 13 weeks', async () => {
+        it('asks for its summary beside its history and its track record, which need no number of weeks', async () => {
             weather();
             await open(NAME);
 
-            expect(loadReport.mock.calls).toEqual([[NAME, 'history', 13], [NAME, 'track-record', 13]]);
+            expect(loadReport.mock.calls).toEqual([[NAME, 'history', null], [NAME, 'track-record', null]]);
+            expect(loadSummary.mock.calls).toEqual([[NAME]]);
+        });
+
+        it('sets nothing once it has gone, whenever its summary lands', async () => {
+            const history = deferred();
+            const summary = deferred();
+
+            weather({ history: history.promise, summary: summary.promise });
+
+            const { unmount } = await open(NAME);
+            const set = jest.spyOn(ModelPage.prototype, 'setState');
+
+            // its history, which lands while the page is up, is set
+            await act(async () => history.resolve(weatherHistoryOf()));
+
+            expect(set).toHaveBeenCalledTimes(1);
+
+            unmount();
+            await act(async () => summary.resolve(weatherSummaryOf()));
+
+            expect(loadSummary.mock.calls).toEqual([[NAME]]);
+            expect(set).toHaveBeenCalledTimes(1);
+            set.mockRestore();
+        });
+
+        it.each([
+            ['a daily model\'s', 'tables-gnn', () => historyOf(), () => twinTrackOf()],
+            ['tables-housing\'s', 'tables-housing', () => housingHistoryOf(), () => housingTrackOf()],
+            ['an option pairs model\'s', 'tables-pairs-lstm', (name) => pairsHistoryOf(name), (name) => pairsTrackOf(name, 24)],
+        ])('is the one page that asks for a summary: %s asks for none', async (page, name, historyFor, trackFor) => {
+            mockToday = '2027-02-22';
+            loadListing.mockResolvedValue(format14ListingOf());
+            loadReport.mockImplementation((asked, kind) => Promise.resolve(kind === 'history' ? historyFor(asked) : trackFor(asked)));
+            await open(name);
+
+            expect(heading().querySelector('h4').textContent).toBe(name);
+            expect(loadReport.mock.calls.slice(0, 2).map((call) => call.slice(0, 2))).toEqual([[name, 'history'], [name, 'track-record']]);
+            expect(loadSummary).not.toHaveBeenCalled();
         });
     });
 
@@ -6074,7 +6183,7 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             expect(labels()).toEqual([LOSS, 'Live version', 'Attempts that went live']);
         });
 
-        it('gives its loss to 3 places, against NOAA\'s outlook first, then against each simple guess over the same weeks', async () => {
+        it('gives its loss to 3 places against the baseline, and while its summary has no NOAA loss, against nothing else', async () => {
             weather();
             await open(NAME);
 
@@ -6082,51 +6191,95 @@ describe('a weather model\'s page, in weeks (#370)', () => {
 
             expect(card.querySelector('.model-noted')).toHaveAccessibleDescription(WEATHER_LOSS_NOTE);
             expect(card.querySelector('.model-stat-value').textContent).toBe('0.912');
-            expect(details(card)).toEqual([
-                [NOAA, 'model-stat-detail model-gap-better'],
-                [USUAL, 'model-stat-detail model-gap-better'],
-                [LAST_WEEK, 'model-stat-detail model-gap-better'],
-            ]);
-            expect([...card.querySelectorAll('.model-stat-detail > .model-gap-arrow')].map((arrow) => arrow.textContent)).toEqual(['▲', '▲', '▲']);
+            expect(details(card)).toEqual([[BASELINE, 'model-stat-detail model-gap-better']]);
+            expect(arrows(card)).toEqual(['▲']);
             expect(card.querySelector('.model-stat-scored').textContent).toBe(SCORED_LINE);
-            expect(rowsOf(card)).toEqual([['Scored weeks', '4'], ['Each result comes in', WEEK_LAG]]);
-            expect(WEEK_LAG).toBe('3 weeks after it’s made');
+            expect(rowsOf(card)).toEqual([['Scored weeks', '4'], ['Each result comes in', LAG]]);
+            expect(WEEK_LAG).toBe(LAG);
+            expect(document.querySelector('.model-page')).not.toHaveTextContent(/NOAA/);
         });
 
-        it('says how it stands against NOAA\'s outlook either way, or as many misses, and nothing of it where the listing has none', async () => {
-            const noaa = (change) => listingWith({ noaa: { ...weatherModelOf().noaa, ...change } });
+        it('says it against the baseline in the line a daily model\'s score card has', async () => {
+            const line = /^<span class="model-gap-arrow">[▲▼]<\/span> \d\.\d+ (better|worse) than baseline, \d\.\d+$/;
 
-            weather({ listing: noaa({ model_loss: 1.119 }) });
+            answer();
+
+            const view = await open();
+            const daily = screen.getByRole('region', { name: 'Summary' }).querySelector('.model-summary-cards > .model-stat:last-child .model-stat-detail');
+
+            expect(daily.innerHTML).toMatch(line);
+
+            view.unmount();
+            weather();
+            await open(NAME);
+
+            expect(stat(LOSS).querySelector('.model-stat-detail').innerHTML).toBe('<span class="model-gap-arrow">▲</span> 0.104 better than baseline, 1.016');
+            expect(stat(LOSS).querySelector('.model-stat-detail').innerHTML).toMatch(line);
+        });
+
+        it('says how it stands against NOAA\'s outlook first where its summary has NOAA\'s loss, then against the baseline', async () => {
+            weather({ summary: weatherSummaryOf({ noaa: true }) });
+            await open(NAME);
+
+            const card = stat(LOSS);
+
+            expect(details(card)).toEqual([
+                [NOAA, 'model-stat-detail model-gap-better'],
+                [BASELINE, 'model-stat-detail model-gap-better'],
+            ]);
+            expect(arrows(card)).toEqual(['▲', '▲']);
+        });
+
+        it('says how it stands against NOAA\'s outlook either way, or as many misses with no arrow, over the weeks its summary averages', async () => {
+            weather({ summary: summaryWith({ noaa: { loss: 0.845 } }) });
 
             let view = await open(NAME);
 
-            expect(details(stat(LOSS))[0]).toEqual(['▼ 8% more misses than NOAA’s outlook over 3 weeks', 'model-stat-detail model-gap-worse']);
+            expect(details(stat(LOSS))[0]).toEqual(['▼ 8% more misses than NOAA’s outlook over 4 weeks', 'model-stat-detail model-gap-worse']);
+            expect(arrows(stat(LOSS))).toEqual(['▼', '▲']);
 
             view.unmount();
-            weather({ listing: noaa({ weeks: 1, model_loss: 1.036 }) });
+            weather({ summary: summaryWith({ days: 1, noaa: { loss: 0.912 } }) });
             view = await open(NAME);
 
-            expect(details(stat(LOSS))[0]).toEqual(['as many misses as NOAA’s outlook over 1 week', 'model-stat-detail model-gap-level']);
+            expect(details(stat(LOSS))).toEqual([
+                ['as many misses as NOAA’s outlook over 1 week', 'model-stat-detail model-gap-level'],
+                [BASELINE, 'model-stat-detail model-gap-better'],
+            ]);
             expect(stat(LOSS).querySelector('.model-stat-detail').querySelector('.model-gap-arrow')).toBeNull();
-
-            view.unmount();
-            weather({ listing: listingWith({ noaa: null }) });
-            await open(NAME);
-
-            expect(details(stat(LOSS)).map(([line]) => line)).toEqual([USUAL, LAST_WEEK]);
+            expect(arrows(stat(LOSS))).toEqual(['▲']);
         });
 
-        it('says level with a guess its loss matches, and leaves out a guess the track record has no average of', async () => {
-            const track = weatherTrackOf();
-            const newest = track[track.length - 1];
+        it('says nothing of NOAA while its summary is on its way, or where it could not be had, and still sets its loss beside the baseline', async () => {
+            weather({ summary: new Promise(() => {}) });
 
-            weather({ track: track.slice(0, -1).concat([{ ...newest, usual_average: { ...newest.usual_average, loss: 0.912 }, last_week_average: null }]) });
+            const view = await open(NAME);
+
+            expect(details(stat('Loss'))).toEqual([[BASELINE, 'model-stat-detail model-gap-better']]);
+            expect(how()).toEqual(HOW);
+            expect(document.querySelector('.model-page')).not.toHaveTextContent(/NOAA/);
+
+            view.unmount();
+            weather({ summary: null });
             await open(NAME);
 
-            expect(details(stat(LOSS))).toEqual([
-                [NOAA, 'model-stat-detail model-gap-better'],
-                ['level with usual, 0.912', 'model-stat-detail model-gap-level'],
-            ]);
+            expect(details(stat('Loss'))).toEqual([[BASELINE, 'model-stat-detail model-gap-better']]);
+            expect(how()).toEqual(HOW);
+            expect(document.querySelector('.model-page')).not.toHaveTextContent(/NOAA/);
+        });
+
+        it('says level with the baseline where its loss matches it, and nothing against it where the listing has no baseline', async () => {
+            weather({ listing: listingWith({ baseline: { ...weatherModelOf().baseline, loss: 0.912 } }) });
+
+            const view = await open(NAME);
+
+            expect(details(stat(LOSS))).toEqual([['level with baseline, 0.912', 'model-stat-detail model-gap-level']]);
+
+            view.unmount();
+            weather({ listing: listingWith({ baseline: null }), summary: weatherSummaryOf({ noaa: true }) });
+            await open(NAME);
+
+            expect(details(stat(LOSS))).toEqual([[NOAA, 'model-stat-detail model-gap-better']]);
         });
 
         it('names its weeks so far, or its last 13 once it has them, as a retired model always does', async () => {
@@ -6163,11 +6316,11 @@ describe('a weather model\'s page, in weeks (#370)', () => {
         it('calls a first version its first version, and says nothing of a kind it has no words for', async () => {
             const live = (change) => listingWith({ live: { ...weatherModelOf().live, ...change } });
 
-            weather({ listing: live({ since: '2026-11-02', kind: 'first' }) });
+            weather({ listing: live({ since: '2026-11-09', kind: 'first' }) });
 
             const view = await open(NAME);
 
-            expect(stat('Live version').querySelector('.model-stat-head')).toHaveTextContent(/^Live versionNov 2its first version$/);
+            expect(stat('Live version').querySelector('.model-stat-head')).toHaveTextContent(/^Live versionNov 9its first version$/);
 
             view.unmount();
             weather({ listing: live({ kind: 'hourly' }) });
@@ -6193,7 +6346,7 @@ describe('a weather model\'s page, in weeks (#370)', () => {
 
             const card = stat('Attempts that went live');
 
-            expect(card.querySelector('.model-stat-head')).toHaveTextContent(/^Attempts that went live2 of 7one attempt each Monday night$/);
+            expect(card.querySelector('.model-stat-head')).toHaveTextContent(/^Attempts that went live2 of 6one attempt each Monday night$/);
             expect(WEEK_ATTEMPTS_LINE).toBe('one attempt each Monday night');
             expect(rowsOf(card)).toEqual([['Newest attempt', 'Dec 14, kept back']]);
         });
@@ -6217,6 +6370,29 @@ describe('a weather model\'s page, in weeks (#370)', () => {
                 expect(document.querySelector(`.model-page > ${part}`)).not.toHaveTextContent(/flood/i);
             });
         });
+
+        it('never says the week after next, which isn\'t the week it predicts, in any of its own words, NOAA\'s among them', async () => {
+            signedIn.mockResolvedValue(true);
+            loadStatePicks.mockResolvedValue(statePicksOf({ noaa: true }));
+            weather({ track: weatherTrackOf(4, { noaa: true }), summary: weatherSummaryOf({ noaa: true }) });
+            await open(NAME);
+
+            const page = document.querySelector('.model-page');
+            const own = [...page.children].filter((part) => !part.matches('.model-back, .model-intro'));
+
+            expect(own).toEqual([
+                page.querySelector(':scope > .model-hold-line'),
+                page.querySelector(':scope > .model-summary'),
+                page.querySelector(':scope > .model-track'),
+                states(),
+                page.querySelector(':scope > .model-how'),
+                page.querySelector(':scope > .model-zips-foot'),
+            ]);
+            expect(how()).toEqual(HOW.concat([NOAA_HOW]));
+            own.concat([heading()]).forEach((part) => {
+                expect(part).not.toHaveTextContent(/week after next/i);
+            });
+        });
     });
 
     describe('on a phone', () => {
@@ -6230,7 +6406,7 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             await open(NAME);
 
             expect(boxes().map(named)).toEqual(['Loss', 'Live version', 'Went live']);
-            expect(boxes().map(shown)).toEqual(['0.912', 'Nov 30', '2 of 7']);
+            expect(boxes().map(shown)).toEqual(['0.912', 'Nov 30', '2 of 6']);
             expect(boxes()[0].querySelector('.stream-focus-figure-value')).toHaveClass('stream-focus-figure-good');
             expect(labelOf(boxes()[0])).toHaveAccessibleDescription(WEATHER_LOSS_NOTE);
             expect(labelOf(boxes()[1])).toHaveAccessibleDescription('A weekly retrain.');
@@ -6238,16 +6414,23 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             expect(boxes()[1].querySelector('.stream-focus-figure-sub')).toBeNull();
         });
 
-        it('says under them how the loss stands against NOAA\'s outlook and each guess, then what it is, then the months it trained on', async () => {
+        it('says under them how the loss stands against the baseline, then what it is, then the months it trained on', async () => {
             weather();
             await open(NAME);
 
-            expect(underBoxes()).toEqual([`${LOSS}: ${NOAA}`, USUAL, LAST_WEEK, SCORED_LINE, 'model-trained-line']);
+            expect(underBoxes()).toEqual([`${LOSS}: ${BASELINE}`, SCORED_LINE, 'model-trained-line']);
             expect(document.querySelector('.model-summary-details .model-trained-line').textContent).toBe('Trained onJan 2016 – Oct 2026');
         });
 
+        it('says how it stands against NOAA\'s outlook first, where its summary has NOAA\'s loss', async () => {
+            weather({ summary: weatherSummaryOf({ noaa: true }) });
+            await open(NAME);
+
+            expect(underBoxes()).toEqual([`${LOSS}: ${NOAA}`, BASELINE, SCORED_LINE, 'model-trained-line']);
+        });
+
         it('says the loss alone while there is nothing to set it beside, and nothing it trained on where the listing has no record of it', async () => {
-            weather({ listing: listingWith({ noaa: null, live: { ...weatherModelOf().live, days: null } }), track: new Promise(() => {}) });
+            weather({ listing: listingWith({ baseline: null, live: { ...weatherModelOf().live, days: null } }) });
             await open(NAME);
 
             expect(underBoxes()).toEqual([`${LOSS}: 0.912`, SCORED_LINE]);
@@ -6258,28 +6441,28 @@ describe('a weather model\'s page, in weeks (#370)', () => {
 
     describe('before its first week is scored', () => {
         it('says New, a dash for its loss, and when its first week is scored, in its card and its track record\'s', async () => {
-            weather({ listing: unscored(), track: weatherTrackOf(0) });
+            weather({ listing: unscored(), track: [], summary: unscoredSummary() });
             await open(NAME);
 
             const card = stat('Loss, no scored weeks yet');
 
-            expect(heading().querySelector('.model-pill-new').textContent).toBe('New');
+            expect(status().textContent).toBe('New');
             expect(card.querySelector('.model-stat-value').textContent).toBe('–');
             expect(details(card)).toEqual([[FIRST, 'model-stat-detail model-gap-level']]);
-            expect(rowsOf(card)).toEqual([['Scored weeks', 'none yet'], ['Each result comes in', WEEK_LAG]]);
+            expect(rowsOf(card)).toEqual([['Scored weeks', 'none yet'], ['Each result comes in', LAG]]);
             expect(underBoxes()).toEqual([FIRST, SCORED_LINE, 'model-trained-line']);
             expect(document.querySelector('.model-track .model-fold').textContent).toBe('Track record');
             expect(document.querySelector('.model-track .model-track-none').textContent).toBe(
-                'No weeks scored yet. Its first prediction, made Monday night, Nov 2, is for Nov 16 – Nov 22, and is scored on Monday, Nov 23.',
+                'No weeks scored yet. Its first prediction, made Monday night, Nov 9, is for Nov 16 – Nov 22, and is scored on Monday night, Nov 23.',
             );
             expect(document.querySelector('.model-page')).not.toHaveTextContent(/null|undefined|NaN/);
         });
 
         it('says when without a date where its history could not be had', async () => {
-            weather({ listing: unscored(), history: null, track: [] });
+            weather({ listing: unscored(), history: null, track: [], summary: unscoredSummary() });
             await open(NAME);
 
-            expect(details(stat('Loss, no scored weeks yet'))).toEqual([['Its first week is scored 3 weeks after its first prediction.', 'model-stat-detail model-gap-level']]);
+            expect(details(stat('Loss, no scored weeks yet'))).toEqual([['Its first week is scored 2 weeks after its first prediction.', 'model-stat-detail model-gap-level']]);
             expect(document.querySelector('.model-track-none').textContent).toBe('No weeks scored yet.');
             expect(rowsOf(stat('Attempts that went live'))).toEqual([]);
         });
@@ -6309,11 +6492,36 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             await open(NAME);
 
             expect(states()).toHaveClass('model-picks-summary');
-            expect(states().querySelector('.model-picks-when')).toHaveTextContent(/Monday, Dec 14.*Dec 28 – Jan 3.*Monday, Jan 4/);
-            expect(within(states()).getByRole('heading', { name: 'Each state, Dec 28 – Jan 3' })).toBeInTheDocument();
+            expect(states().querySelector('.model-picks-when')).toHaveTextContent(/Monday, Dec 14.*Dec 21 – Dec 27.*Monday, Dec 28/);
+            expect(within(states()).getByRole('heading', { name: 'Each state, Dec 21 – Dec 27' })).toBeInTheDocument();
             expect(states().querySelectorAll('.model-zips-table tbody tr')).toHaveLength(48);
-            expect(within(states()).getByRole('columnheader', { name: 'NOAA’s risk' })).toBeInTheDocument();
+            expect(within(states()).queryByRole('columnheader', { name: 'NOAA’s risk' })).toBeNull();
             expect(loadStatePicks.mock.calls).toEqual([[NAME]]);
+        });
+
+        it('hands each state\'s predictions its history, which says the night a week was predicted on where that was no Monday night', async () => {
+            //
+            // its first run, on Saturday, Dec 19, which learned from the weeks
+            // up to Dec 7's and predicted Dec 21's, then Monday night Dec 21's,
+            // which learned from those up to Dec 14's and predicted Dec 28's --
+            // a history row's `week` is the newest it learned from -- while the
+            // newest predictions a reader is shown are still the first run's:
+            // only the history says they were made on the Saturday, rather than
+            // on the Monday night a week before their week, Dec 14
+            //
+            const history = [
+                { ...weatherHistoryOf()[0], day: '2026-12-19', week: '2026-12-07' },
+                { ...weatherHistoryOf()[1], day: '2026-12-21', week: '2026-12-14' },
+            ];
+
+            signedIn.mockResolvedValue(true);
+            loadStatePicks.mockResolvedValue(statePicksOf());
+            weather({ listing: unscored(), history: history, track: [], summary: unscoredSummary() });
+            await open(NAME);
+
+            expect(states().querySelector('.model-picks-when')).toHaveTextContent(/Saturday, Dec 19/);
+            expect(states().querySelector('.model-picks-when')).not.toHaveTextContent(/Dec 14/);
+            expect(details(stat('Loss, no scored weeks yet'))).toEqual([['Its first week is scored on Monday, Dec 28.', 'model-stat-detail model-gap-level']]);
         });
 
         it('shows a reader signed out the way to sign in in their place, beside when they were made, and asks for none', async () => {
@@ -6328,17 +6536,12 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             expect(loadStatePicks).not.toHaveBeenCalled();
         });
 
-        it('closes with how it works, in two paragraphs, then its foot', async () => {
+        it('closes with how it works, in two paragraphs while its summary has no NOAA loss, then its foot', async () => {
             weather();
             await open(NAME);
 
-            expect([...document.querySelectorAll('.model-how .model-how-text')].map((text) => text.textContent)).toEqual([
-                'Each Monday night, once the week just over is in, it predicts how many alerts each of the 48 contiguous states will have in the week after next, '
-                + 'Monday to Sunday. It’s scored once that week is over, on loss: lower is better.',
-                'It’s set beside NOAA’s week-2 hazards outlook, turned into a count for each state and scored the same way, and beside two simple guesses: '
-                + 'the usual count for that week of the year, and last week’s count carried forward.',
-            ]);
-            expect(WEEK_HOW).toHaveLength(2);
+            expect(how()).toEqual(HOW);
+            expect(WEEK_HOW).toEqual(HOW);
             expect([...document.querySelectorAll('.model-page > .model-zips-foot p')].map((line) => line.textContent)).toEqual([
                 'A prediction is a count of weather alerts for one state and one week.',
                 'The model’s guesses, not a forecast to act on.',
@@ -6346,9 +6549,26 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             expect(WEEK_FOOT).toHaveLength(2);
         });
 
+        it('says in a third paragraph what NOAA\'s outlook is, once its summary has NOAA\'s loss', async () => {
+            const summary = deferred();
+
+            weather({ summary: summary.promise });
+            await open(NAME);
+
+            expect(how()).toEqual(HOW);
+
+            await act(async () => {
+                summary.resolve(weatherSummaryOf({ noaa: true }));
+            });
+
+            expect(how()).toEqual(HOW.concat([NOAA_HOW]));
+            expect(WEEK_NOAA_HOW).toBe(NOAA_HOW);
+        });
+
         it('draws the track record\'s card under its title while it is on its way, the When card\'s bars while the history is, and says so to a screen reader', async () => {
             loadListing.mockResolvedValue(format14ListingOf());
             loadReport.mockReturnValue(new Promise(() => {}));
+            loadSummary.mockReturnValue(new Promise(() => {}));
 
             await open(NAME);
 
@@ -6371,7 +6591,7 @@ describe('a weather model\'s page, in weeks (#370)', () => {
         });
 
         it('gives the same dashes where its history has no night yet', async () => {
-            weather({ listing: unscored(), history: [], track: [] });
+            weather({ listing: unscored(), history: [], track: [], summary: unscoredSummary() });
             await open(NAME);
 
             const when = states().querySelector('.model-picks-when');
@@ -6399,7 +6619,7 @@ describe('a weather model\'s cards, piece by piece (#370)', () => {
     describe('weekLiveFigure', () => {
         it('names the Monday night its live version went live, and how it came to be live', () => {
             expect(weekLiveFigure(weatherModelOf())).toEqual({ value: 'Nov 30', detail: 'a weekly retrain' });
-            expect(weekLiveFigure(withLive({ since: '2026-11-02', kind: 'first' }))).toEqual({ value: 'Nov 2', detail: 'its first version' });
+            expect(weekLiveFigure(withLive({ since: '2026-11-09', kind: 'first' }))).toEqual({ value: 'Nov 9', detail: 'its first version' });
             expect(weekLiveFigure(withLive({ kind: null })).detail).toBe('its first version');
         });
 
@@ -6433,7 +6653,7 @@ describe('a weather model\'s cards, piece by piece (#370)', () => {
             const history = weatherHistoryOf();
 
             expect(named(weekAttemptRows(history))).toEqual([['Newest attempt', 'Dec 14, kept back']]);
-            expect(named(weekAttemptRows(history.slice(0, 5)))).toEqual([['Newest attempt', 'Nov 30, took over']]);
+            expect(named(weekAttemptRows(history.slice(0, 4)))).toEqual([['Newest attempt', 'Nov 30, took over']]);
         });
 
         it('has none without a history', () => {
@@ -6444,16 +6664,36 @@ describe('a weather model\'s cards, piece by piece (#370)', () => {
     });
 
     describe('firstWeekLine', () => {
-        it('says its first week is scored 21 days after the history\'s first Monday night', () => {
+        it('says its first week is scored on the Monday night after the week the history\'s first night predicted', () => {
             expect(firstWeekLine(weatherHistoryOf())).toBe('Its first week is scored on Monday, Nov 23.');
-            expect(firstWeekLine(weatherHistoryOf().slice(4))).toBe('Its first week is scored on Monday, Dec 21.');
-            expect(firstWeekLine(weatherHistoryOf().slice(6))).toBe('Its first week is scored on Monday, Jan 4.');
+            expect(firstWeekLine(weatherHistoryOf().slice(3))).toBe('Its first week is scored on Monday, Dec 14.');
+            expect(firstWeekLine(weatherHistoryOf().slice(5))).toBe('Its first week is scored on Monday, Dec 28.');
         });
 
-        it('says how long after its first prediction, with no date, without a night to count from', () => {
-            [undefined, null, []].forEach((history) => {
-                expect(firstWeekLine(history)).toBe('Its first week is scored 3 weeks after its first prediction.');
+        it('counts from the week the first night predicted, two after the newest it learned from, its `week`, and never from the night', () => {
+            expect(firstWeekLine([{ day: '2026-11-09', week: '2026-11-02' }])).toBe('Its first week is scored on Monday, Nov 23.');
+            expect(firstWeekLine([{ day: '2026-12-19', week: '2026-12-07' }])).toBe('Its first week is scored on Monday, Dec 28.');
+        });
+
+        it('says how long after its first prediction, with no date, without a night and its week to count from', () => {
+            [undefined, null, [], [{ day: '2026-12-14', week: null }]].forEach((history) => {
+                expect(firstWeekLine(history)).toBe('Its first week is scored 2 weeks after its first prediction.');
             });
+        });
+    });
+
+    describe('weekHow', () => {
+        it('says how it works in two paragraphs, which name no NOAA, while its summary has no NOAA loss', () => {
+            [undefined, null, weatherSummaryOf()].forEach((summary) => {
+                expect(weekHow(summary)).toBe(WEEK_HOW);
+            });
+            expect(WEEK_HOW).toHaveLength(2);
+            expect(WEEK_HOW.join(' ')).not.toMatch(/NOAA|week after next/);
+        });
+
+        it('adds what NOAA\'s outlook is where its summary has NOAA\'s loss', () => {
+            expect(weekHow(weatherSummaryOf({ noaa: true }))).toEqual(WEEK_HOW.concat([WEEK_NOAA_HOW]));
+            expect(WEEK_NOAA_HOW).toBe('It’s also set beside NOAA’s week-2 hazards outlook, turned into a count for each state and scored the same way.');
         });
     });
 });
