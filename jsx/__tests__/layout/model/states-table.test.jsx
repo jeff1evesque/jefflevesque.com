@@ -637,10 +637,10 @@ describe('signed in, where NOAA’s outlook gives risks', () => {
         answer({ picks: statePicksOf({ noaa: true }) });
     });
 
-    it('marks the box as holding NOAA’s risk, which stands the two cards one over the other below 1200px', async () => {
+    it('leaves the box as it is without NOAA’s risk, the When card over the state card at every width', async () => {
         await open();
 
-        expect(document.getElementById('model-states').className).toBe('model-picks-summary model-states-noaa');
+        expect(document.getElementById('model-states').className).toBe('model-picks-summary');
         expect(whenRows()).toEqual(WHEN);
     });
 
@@ -688,19 +688,18 @@ describe('signed in, where NOAA’s outlook gives risks', () => {
         expect(document.querySelector('.model-alerts-key-note').textContent).toBe(KEY_RISKS);
     });
 
-    it('keeps its column, its words and the box\'s mark whichever states Show leaves, so the cards don\'t move as a reader picks', async () => {
+    it('keeps its column and its words whichever states Show leaves', async () => {
         answer({ picks: onlyAbove(['WA'], statePicksOf({ noaa: true })) });
         await open();
 
         await choose('Show', 'Above usual');
 
         expect(rowsShown()).toEqual([['WA', 'Washington', '14.4', '19.9', '29', '▲ 5.5 over usual', 'Moderate']]);
-        expect(document.getElementById('model-states')).toHaveClass('model-states-noaa');
         expect(document.querySelector('.model-alerts-card .model-card-sub').textContent)
             .toBe(`${SUB_RISKS} 1 of 48 states is predicted above its usual.`);
     });
 
-    it('keeps the box\'s mark where Above usual leaves no state to show', async () => {
+    it('keeps its words in the key where Above usual leaves no state to show', async () => {
         answer({ picks: onlyAbove([], statePicksOf({ noaa: true })) });
         await open();
 
@@ -708,7 +707,6 @@ describe('signed in, where NOAA’s outlook gives risks', () => {
 
         expect(screen.queryByRole('table')).toBeNull();
         expect(screen.getByRole('status')).toHaveTextContent('No state is predicted above its usual.');
-        expect(document.getElementById('model-states')).toHaveClass('model-states-noaa');
         expect(document.querySelector('.model-alerts-key-note').textContent).toBe(KEY_RISKS);
     });
 });
