@@ -3,7 +3,7 @@
   "info": {
     "title": "Model",
     "version": "v1",
-    "description": "The models trained every night, and how each one scores: every nightly attempt to better it, and every day it predicted. From format 12, a home-values model predicts how each US ZIP code's home value changes over the next 1, 3 and 12 months, and counts months instead: its attempts are monthly retrains, and its track record has a row per predicted month. From format 13, an option-pairs model picks each night's 10 best pairs of options, a call and a put on the same stock, held 20 or 30 trading days, and the listing says what type of model each one is. From format 14, a weather model predicts each contiguous state's flood alerts in the week after next, and counts weeks instead: its attempts are made each Monday night, its track record has a row per scored week, and it is set beside NOAA's week-2 hazards outlook. The listing says what category each model is in, finance or weather. Read by /model and /model/<name>. Scores alone: an options model's nightly picks are served to signed-in readers, on /v1/private/model, and so are a home-values model's newest predictions for each ZIP code and an option-pairs model's newest pairs, as the Model API page says. From format 14, so is a weather model's newest prediction for each state. Nothing here says how a model is built."
+    "description": "The models trained every night, and how each one scores: every nightly attempt to better it, and every day it predicted. From format 12, a home-values model predicts how each US ZIP code's home value changes over the next 1, 3 and 12 months, and counts months instead: its attempts are monthly retrains, and its track record has a row per predicted month. From format 13, an option-pairs model picks each night's 10 best pairs of options, a call and a put on the same stock, held 20 or 30 trading days, and the listing says what type of model each one is. From format 14, a weather model predicts each contiguous state's flood alerts in the Monday-to-Sunday week that starts the Monday after it runs, and counts weeks instead: its attempts are made each Monday night, and its track record has a row per scored week. The listing says what category each model is in, finance or weather. Read by /model and /model/<name>. Scores alone: an options model's nightly picks are served to signed-in readers, on /v1/private/model, and so are a home-values model's newest predictions for each ZIP code and an option-pairs model's newest pairs, as the Model API page says. From format 14, so is a weather model's newest prediction for each state. Nothing here says how a model is built."
   },
   "servers": [
     {
@@ -15,7 +15,7 @@
       "get": {
         "operationId": "getModel",
         "summary": "The models, or one model's summary, history or track record",
-        "description": "Four calls on one path. With no parameters, the listing, as JSON. With a Model from the listing and a Report, one of that model's reports: summary, its summary, as JSON; or history, one row per nightly attempt, or track-record, one row per day it predicted, each as a CSV string with a header row. A home-values model's history has a row per monthly retrain, and its track record a row per predicted month. An option-pairs model's history has a row per go-live check. A weather model's history has a row per Monday night, and its track record a row per scored week. Model and Report go together: either alone is a 400. Report=picks is a 403 here: an options model's picks are for signed-in readers, on /v1/private/model, and so are a home-values model's predictions and an option-pairs model's pairs. From format 14, so is a weather model's prediction for each state.",
+        "description": "Four calls on one path. With no parameters, the listing, as JSON. With a Model from the listing and a Report, one of that model's reports: summary, its summary, as JSON; or history, one row per nightly attempt, or track-record, one row per day it predicted, each as a CSV string with a header row. A home-values model's history has a row per monthly retrain, and its track record a row per predicted month. An option-pairs model's history has a row per go-live check. A weather model's history has a row per run, one each Monday night, and its track record a row per scored week. Model and Report go together: either alone is a 400. Report=picks is a 403 here: an options model's picks are for signed-in readers, on /v1/private/model, and so are a home-values model's predictions and an option-pairs model's pairs. From format 14, so is a weather model's prediction for each state.",
         "parameters": [
           {
             "name": "Model",
@@ -31,7 +31,7 @@
             "name": "Report",
             "in": "query",
             "required": false,
-            "description": "Which of the model's reports: summary, its summary, as JSON; history, one row per nightly attempt, a home-values model's monthly retrain, an option-pairs model's go-live check, or a weather model's Monday night; or track-record, one row per day it predicted, a home-values model's month, or a weather model's scored week. Asked with Model.",
+            "description": "Which of the model's reports: summary, its summary, as JSON; history, one row per nightly attempt, a home-values model's monthly retrain, an option-pairs model's go-live check, or a weather model's run each Monday night; or track-record, one row per day it predicted, a home-values model's month, or a weather model's scored week. Asked with Model.",
             "schema": {
               "type": "string",
               "enum": [
@@ -45,7 +45,7 @@
         ],
         "responses": {
           "200": {
-            "description": "With no parameters, the listing. With Model and Report=summary, the model's summary, as an object. With Model and Report=history or track-record, a CSV string with a header row, oldest row first. Each score column is a number, or empty where a day has no such score.\n\nhistory, one row per nightly attempt: day, the night it was trained; kind, nightly for a nightly update or weekly for a weekly retrain, or from format 12, monthly, a home-values model's monthly retrain; went_live, true when it replaced the live version; attempt, the attempt's name, its night and the model's, e.g. 20261029_pt-gnn; held_out_days, the days it was tested on, the newest whose results were known, which it never trained on, each YYYY-MM-DD with a space between them; training_days, how many earlier days it trained on or used to decide when to stop, as one count; from format 8, five lists of days, each YYYY-MM-DD with a space between them, empty for attempts made before format 8: studied_days, the days it trained on; stopping_days, the days used to decide when to stop, which it never trained on; skipped_days, the trading days from its oldest day to learn from up to its last held-out day that it left out, because their data was incomplete; pending_days, the trading days after its last held-out day, up to its own night, whose results weren't in yet; and trained_again_days, the days its second run trained on, the held-out days and 3 older days drawn from studied_days, set whenever trained_again_seconds is and empty where there was no second run; from format 9, unpicked_days, the older days a nightly update's random draw left out, those of the latest 100 days with results, less the held-out ones, in neither studied_days nor stopping_days, empty for a weekly retrain, which uses them all, and for an update while there are no more older days than its draw takes, though tables-gnn-prices' lists the two days it leaves out, one before its stopping_days and one before its held_out_days; also from format 9, skipped_days counts from the first of those 100 days, the attempt's oldest day to learn from, rather than from its first day to train or stop on; for a model with holds, the lists are its 1-day hold's; from format 6, trained_again, true when the attempt beat the baseline and then trained again with its held-out days before it went live, false when it was kept back or went live as it was tested, and empty for attempts made before format 6; from format 6 too, trained_again_seconds, how long a second run trained, to one decimal, the training alone, set even where it failed its check or was stopped by the night's deadline and the version as tested went live, and empty where none trained: an attempt kept back, a night with no time left to start one, and every attempt before format 6; and stopping_tested_loss and stopping_again_loss, the first and the second run's loss on the days the first run stopped on, the check the listing's live.fine_tune reports, each empty where there was no second run; started, when the attempt began, in UTC with its offset, e.g. 2026-10-16T07:58:10+00:00; training_seconds, the time spent training, reading the days included, to one decimal; total_seconds, from started until the attempt's scores are known, so its training and then scoring the held-out days for the attempt and for the live version, to one decimal; and each score of the attempt, of the live version and of the know-nothing baseline, all on the same held-out days: attempt_<score>, live_<score> and baseline_<score>. started, training_seconds and total_seconds are empty for attempts made before 2026-10-15. From format 11, reason, after went_live: why the attempt went live or was kept back. ahead_of_baseline: it went live, its loss 0.0005 or more below the baseline's. behind_baseline: it was kept back, not ahead of the baseline. same_for_every_stock: it was kept back, though ahead of the baseline, for giving every stock the same answer. From format 12, same_for_every_zip: a home-values model's kept back, though it beat the better simple guess, for giving every ZIP code the same prediction for one of its holds. Rows from before format 11 have a reason too, worked out from their losses, and may instead have what the rule then decided: ahead_of_live, it went live for beating the live version, not the baseline; behind_live, it was kept back for losing to the live version, though ahead of the baseline; or first, a model's first version, which went live though not ahead of the baseline. From format 12, a rates model's history ends with rates, true when the night's new version reads the three rates and false when it doesn't, and then four no_rates_<score> columns: four of its attempt_<score> scores again, with the three rates hidden, set to zero as on a day without them. Each scores the same new version on the same held-out days, and is empty where rates is false. tables-gnn-rates has no_rates_loss, no_rates_auc_up, no_rates_auc_beats and no_rates_acc_up, and tables-options-rates no_rates_loss, no_rates_profit_auc, no_rates_top10_gain and no_rates_top10_wins.\n\nFrom format 12, a home-values model's history has a row per monthly retrain: a new version built from scratch on the first nightly run after a new housing market month counts, from the 20th of the month after it. Its columns are day, month, kind, went_live, reason, attempt, held_out_months, training_months, studied_months, stopping_months, started, training_seconds, total_seconds, zips, zips_3m and zips_12m, then attempt_loss, live_loss, baseline_loss, no_change_loss and carried_loss, each followed by its own _3m and _12m: attempt_loss, attempt_loss_3m, attempt_loss_12m, live_loss and so on. month is the housing market month the new version predicts from, as YYYY-MM-01: 2026-10-01 for the first. kind is always monthly. held_out_months lists its 3 test months, each YYYY-MM-01 with a space between them, and training_months, studied_months and stopping_months work as training_days, studied_days and stopping_days do, in months. zips is how many ZIP codes the 1-month hold was scored on, counted once for each test month, so about 3 times one month's count. The losses are on its test months: the new version's, the version in charge's, empty for the first, the better simple guess's, and each simple guess's. The plain ones are the 1-month hold's. The _3m columns cover only the oldest test month, July's change to October for the retrain made from October 2026's values, so zips_3m is one month's count. The _12m columns, zips_12m among them, are always empty, since no test month's 12-month change is known yet. Its reason is ahead_of_baseline where it went live, its 1-month loss on the test months below the better simple guess's; behind_baseline where it was kept back for not beating it; or same_for_every_zip.\n\nFrom format 13, an option-pairs model's history has a row per go-live check: kind is check for tables-pairs, a formula, which learns nothing, and weekly for the weekly retrains of tables-pairs-trained and tables-pairs-lstm. It has the columns above, and held_out_days are the nights its 20-day hold was checked on, and held_out_days_30d its 30-day hold's. Each attempt_, live_ and baseline_ score is the 20-day hold's, and comes again ending _30d: attempt_top10_right_30d and so on. training_days and studied_days are empty for tables-pairs.\n\nFrom format 14, a weather model's history has a row per Monday night, oldest first. Its columns are day, week, kind, went_live, reason, attempt, started, training_seconds, total_seconds, attempt_loss, live_loss, baseline_loss, usual_loss and last_week_loss. day is the Monday night it was made, once the week just over was in, and week the Monday of the week it predicts, 14 days later, as YYYY-MM-DD. kind is always weekly. The losses are on its test weeks: the new version's, the version in charge's, empty for the first, the better simple guess's, and each simple guess's. Its reason is ahead_of_baseline where it went live, its loss on the test weeks below the better simple guess's, or behind_baseline where it was kept back for not beating it.\n\ntrack-record, one row per day the model predicted, written once that day is scored: day, the day the prediction was made; version, the version that predicted it, as the history names it in attempt; each score, as <score>; and the baseline's, as baseline_<score>. A day the model was not running has no row. From format 2, down_days and down_in_a_row: the check that took the live version down, on the day whose score set it off, and empty on every other row. While a model is down it predicts nothing, so its track record has no rows until a new version goes live. From format 6, tested_<score> for each of the task's scores: where the live version trained again with its held-out days, the version as it was tested predicts each day too, and these are its scores on the day's 1-day hold, beside the live version's; empty where the live version is the one that was tested. From format 3, an options model's track record has a set of columns for each hold, each score again as <score>_1d, <score>_5d and <score>_20d, and the baseline's as baseline_<score>_1d and so on. Its plain columns repeat the 1-day hold's. Each hold's set has the two scores its loss adds up too, each lower-is-better: profit_log_loss_1d, the log loss of the chance each option makes money, and gain_pinball_1d, the pinball loss of its gain, and so on, with the baseline's as baseline_profit_log_loss_1d and so on. The plain columns have neither. A day's 5 and 20-day columns are empty until those holds' sell days are in, 6 and 21 trading days after the day. From format 5, a stock model's track record has a set of columns for each hold too. Every column it had stays, with the same values, the 1-day hold's: among them stocks, how many stocks the day scored, and all_gain, the average gain of every stock with one, what a random pick got. Then, for each hold, columns ending _1d, _5d and _20d: stocks, all_gain and each score, loss's three parts among them, with the baseline's scores as baseline_<score>_1d and so on. The _1d columns repeat the plain ones. A day's 5 and 20-day columns are empty until their results are in, 6 and 21 trading days after the day. Then Combined, in columns ending _combined: loss, up_log_loss, beats_log_loss, move_pinball, auc_up, auc_beats and acc_up, each the average of the day's 1, 5 and 20-day ones, beside the same average of the baseline's, as baseline_loss_combined and so on. They are filled in with the day's 20-day result, about a month after the day. The top 10 has no Combined: a 20-day gain and a 1-day gain aren't the same kind of number. And it has down_hold, as an options model's does: the hold, in trading days, of the check that took the live version down, beside down_days and down_in_a_row. From format 7, the 5-minute model's track record has its 5-minute hold in its plain columns: marks, how many of the day's 5-minute marks the hold scored, stocks, all_gain, each score and the baseline's. Then it has each of them again for its other two holds, ending _15m and _30m: loss_15m, baseline_loss_15m and so on. A day's row has all three holds' from the start, once the day's minutes are in. It has no Combined and no tested_<score>. From format 12, a home-values model's track record has a row per predicted month instead, keyed by month, not day, and added once its 1-month change is scored: October 2026's in the run on Tue Dec 22, 2026, for Mon Dec 21, the first after November 2026's values count, on Dec 20. Its columns are month, as YYYY-MM-01; version; zips, how many ZIP codes were scored for the month; loss; baseline_loss, the lower of the two simple guesses' losses; no_change_loss and carried_loss, each simple guess's; then the last five again, each ending _3m, and again, each ending _12m, each set empty until its hold is scored. The plain ones are the 1-month hold's. Its averages are over its latest 12 scored months, whatever average_days says, and each hold's over its own latest 12. From format 13, an option-pairs model's track record has a row per night, written once its 20-day hold has a result. Its plain scores are the 20-day hold's. Each comes again ending _20d and _30d, and so do pairs, how many pairs were graded, and all_gain, what they all made: top10_right_30d, pairs_20d, all_gain_30d and so on. A night's _30d cells fill in 10 trading days after its row is written. It has no Combined. From format 14, a weather model's track record has a row per scored week instead, keyed by week, not day, and added once that week is over, the Monday after it ends. Its columns are week, the Monday the scored week starts, as YYYY-MM-DD; version; states, how many states it was scored on, 48; loss; baseline_loss, the lower of the two simple guesses' losses; usual_loss and last_week_loss, each simple guess's; and noaa_loss, NOAA's outlook's, scored the same way, empty for a week NOAA issued no outlook for. A week predicted but not over yet has no row: the history's week names it. Its averages are over its latest average_weeks rows, and NOAA's over those of them with a noaa_loss. It has no down_days or down_in_a_row.\n\nThe scores are each task's: from format 3 the listing's tasks name them, and a task that names none has the four of the stock models, loss, auc_up, auc_beats and acc_up. Loss is lower-is-better, and an attempt goes live only when its loss is no higher than the live version's. From format 6, it goes live when its loss beats the baseline's, and a history's live_<score> columns are the live version's scores as it was tested, before it trained again, so none of the held-out days is one it learned. Loss is three scores added up for a stock model, each lower-is-better, which a history and a track record carry under every prefix they carry a score under: up_log_loss, the log loss of whether each stock went up; beats_log_loss, the log loss of whether it beat the average stock; and move_pinball, the pinball loss of the size of its move. A coin flip scores 0.693 on each of the first two. The listing carries only loss. tables-gnn-prices predicts only the last of the three, the size of the move: its up_log_loss and beats_log_loss are the baseline's, and so are its auc_up, auc_beats and acc_up, and its top10_gain and top10_wins are empty.\n\nFrom format 3 a stock model also has top10_gain, the average gain of each night's top 10, the 10 stocks it is surest will go up, bought at the 9:40 AM ask and sold at the 3:40 PM bid the same day, as a share of what they cost; and top10_wins, how many of each night's top 10 made money, 0 to 10. An options model has loss, which adds up, for each hold that is on, the log loss of its chance and the pinball loss of its gain; profit_auc, how well its chance ranks the options that made money above the ones that didn't, where 0.5 is a coin flip; and top10_gain and top10_wins, of each hold's 10 best options, bought at the 9:40 AM ask and sold at the 3:40 PM bid on the sell day. The baseline's top10_gain and top10_wins are those of everything the model could have picked: what a random pick got.\n\nFrom format 5 a stock model predicts three holds, each scored on its own, beside its own baseline: the 1-day hold, how each stock moves from 9:40 AM to 3:40 PM on the next trading day, as before; and the 5 and 20-day holds, from 9:40 AM on the next trading day to 3:40 PM 5 or 20 trading days later, the same days as an options model's holds. A hold's top10_gain and top10_wins are of its own top 10, bought at the 9:40 AM ask and sold at the 3:40 PM bid on the hold's last day. A stock model's 1-day result comes in the next trading day, its 5-day result 6 trading days after the prediction, and its 20-day result and Combined 21. An attempt is still judged on the 1-day hold alone, so a stock model's history is as it was.\n\nFrom format 7, the 5-minute model, tables-minutes, predicts every 5 minutes of the trading day whether each stock goes up and whether it beats the average stock. It has a stock model's scores. Its top 10 is the 10 stocks it is surest will go up at each 5-minute mark of the day, bought at the ask then and sold at the bid when the hold ends. Its loss is two scores added up, not three, up_log_loss and beats_log_loss, so a model that knows nothing scores about 1.39, and its reports have no move_pinball. It predicts three holds, in minutes: from each 5-minute mark to 5, 15 or 30 minutes later, from 9:35 AM to 3:55 PM for the 5-minute hold, 3:45 PM for the 15-minute hold and 3:30 PM for the 30-minute hold, on a full trading day. Here m means minutes, unlike a home-values model's 1m, 3m and 12m. All three holds' results come in once the day's minutes are in, and an attempt is judged on the 5-minute hold alone.\n\nFrom format 12, a home-values model has loss alone: how far the predicted change in each ZIP code's home value was from the real one, averaged over the ZIP codes, as a log change. 0.0042 means off by about 0.42% of the home value. It is scored against two simple guesses, not a know-nothing baseline: no change, every ZIP code's home value staying the same, and last month's change carried forward, each ZIP code changing as it did over its newest month. Its baseline is the better guess, the one with the lower loss, and an attempt goes live when its 1-month loss beats it. It predicts three holds, in months: from a month's home values to those 1, 3 or 12 months later. Here m means months, unlike the 5-minute task's 5m, 15m and 30m. A month's values count from the 20th of the month after it, and a hold's result comes in once its last month's values count. If its first version goes live, its first 1-month results come in the run on Tue Dec 22, 2026, for Mon Dec 21; its first 3-month results once January 2027 counts, from Feb 20, 2027; and its first 12-month results once October 2027 counts, from Nov 20, 2027.\n\nFrom format 13, an option-pairs model, of the task option-pairs, picks each night's 10 best pairs of S&P 500 options: a call and a put on the same stock, with the same strike and expiry, bought together at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 or 30 trading days later. It picks them from the 100 pairs with the smallest gap between the buy and sell prices. Its scores, each beside its own baseline: top10_right, how many of each night's 10 best pairs did better than the middle one of its 100, 0 to 10, beside a coin flip's 5; top10_gain, the average gain of those 10, after the gap between the buy and sell prices, 0.206 being 20.6%, beside what all 100 made; top10_wins, how many of the 10 made money, beside how many of any 10 did; and loss, how far off its chances were that each pair does better than the middle one, lower is better, beside a coin flip's 0.693. Its loss has no parts. It has two holds, 20d and 30d, each scored on its own: a night's 20-day result comes in 21 trading days after it, and its 30-day result 31, so a model's first results come 21 and 31 trading days after its started, the first night it predicted. It has no 1 or 5-day hold, and no Combined. Each version is tested on both holds, each on its newest 20 nights whose results are in, not on the newest 3 days as a stock model's is. It goes live when it beats a coin flip on both holds, over the newest 20 nights with results, and is taken down when it stays behind on either.\n\nFrom format 14, a weather model, of the task weather-alerts, predicts each Monday night how many flood alerts each of the 48 contiguous states will have in the week after next, Monday to Sunday, counting one for each event in each county or forecast zone. It has loss alone: how far its predicted counts were from the real ones, over the 48 states, lower is better. It is set beside NOAA's week-2 hazards outlook, issued on Fridays for days 8 to 14 ahead, turned into a count for each state and scored the same way, and is scored against two simple guesses, not a know-nothing baseline: the usual count for that week of the year, and last week's count carried forward. Its baseline is the better guess each week, the one with the lower loss. NOAA's outlook is not the baseline, since NOAA has weeks with no outlook. A week is predicted on the Monday night 14 days before it starts, with data up to the Sunday before, and its result comes in the Monday after it ends, 3 weeks after the prediction. It has no holds, and an attempt goes live when its loss on its test weeks beats the better simple guess's.\n\nA history and a track record carry more scores, which nothing on the site reads and none of which decides anything: going live and taking a version down go by loss. A stock model's come under the same prefixes as its other scores, and in a track record for each hold too, though not for Combined: share_up, the share of stocks that went up, which describes the days, so it is the same for the model and the baseline; up_brier, up_precision, up_recall and up_f1, the Brier score, precision, recall and F1 of whether each stock went up, a chance of 50% or more counting as a yes, with precision 0 where it said yes to none and recall 0 where none went up; beats_brier, beats_accuracy, beats_precision, beats_recall and beats_f1, the same for whether it beat the average stock, beats_accuracy being the share of those calls that were right; move_pinball_p10, move_pinball_p50 and move_pinball_p90, the pinball loss of each of its three guesses at the size of the move, the 10th, 50th and 90th percentile, whose average is move_pinball; move_inside_p10_p90, the share of moves between its 10th and 90th percentile guesses, 0.8 for a range as wide as it should be; move_auc_bigger_than_expected, how well its middle guess ranks the stocks that moved more than the options expected above the ones that didn't, where 0.5 is a coin flip; and move_rank_correlation, the rank correlation of its middle guesses and the real moves, -1 to 1. The baseline gives every stock the same chance, so it says yes to all of them or to none, and its precision and recall are the share that went up and 1, or 0 and 0. An options model's come in a history as its plain scores do, and in a track record for each hold alone: share_profit, the share of options that made money, the same for the model and the baseline; and gain_inside_p10_p90, the share of options whose gain landed between its 10th and 90th percentile guesses.",
+            "description": "With no parameters, the listing. With Model and Report=summary, the model's summary, as an object. With Model and Report=history or track-record, a CSV string with a header row, oldest row first. Each score column is a number, or empty where a day has no such score.\n\nhistory, one row per nightly attempt: day, the night it was trained; kind, nightly for a nightly update or weekly for a weekly retrain, or from format 12, monthly, a home-values model's monthly retrain; went_live, true when it replaced the live version; attempt, the attempt's name, its night and the model's, e.g. 20261029_pt-gnn; held_out_days, the days it was tested on, the newest whose results were known, which it never trained on, each YYYY-MM-DD with a space between them; training_days, how many earlier days it trained on or used to decide when to stop, as one count; from format 8, five lists of days, each YYYY-MM-DD with a space between them, empty for attempts made before format 8: studied_days, the days it trained on; stopping_days, the days used to decide when to stop, which it never trained on; skipped_days, the trading days from its oldest day to learn from up to its last held-out day that it left out, because their data was incomplete; pending_days, the trading days after its last held-out day, up to its own night, whose results weren't in yet; and trained_again_days, the days its second run trained on, the held-out days and 3 older days drawn from studied_days, set whenever trained_again_seconds is and empty where there was no second run; from format 9, unpicked_days, the older days a nightly update's random draw left out, those of the latest 100 days with results, less the held-out ones, in neither studied_days nor stopping_days, empty for a weekly retrain, which uses them all, and for an update while there are no more older days than its draw takes, though tables-gnn-prices' lists the two days it leaves out, one before its stopping_days and one before its held_out_days; also from format 9, skipped_days counts from the first of those 100 days, the attempt's oldest day to learn from, rather than from its first day to train or stop on; for a model with holds, the lists are its 1-day hold's; from format 6, trained_again, true when the attempt beat the baseline and then trained again with its held-out days before it went live, false when it was kept back or went live as it was tested, and empty for attempts made before format 6; from format 6 too, trained_again_seconds, how long a second run trained, to one decimal, the training alone, set even where it failed its check or was stopped by the night's deadline and the version as tested went live, and empty where none trained: an attempt kept back, a night with no time left to start one, and every attempt before format 6; and stopping_tested_loss and stopping_again_loss, the first and the second run's loss on the days the first run stopped on, the check the listing's live.fine_tune reports, each empty where there was no second run; started, when the attempt began, in UTC with its offset, e.g. 2026-10-16T07:58:10+00:00; training_seconds, the time spent training, reading the days included, to one decimal; total_seconds, from started until the attempt's scores are known, so its training and then scoring the held-out days for the attempt and for the live version, to one decimal; and each score of the attempt, of the live version and of the know-nothing baseline, all on the same held-out days: attempt_<score>, live_<score> and baseline_<score>. started, training_seconds and total_seconds are empty for attempts made before 2026-10-15. From format 11, reason, after went_live: why the attempt went live or was kept back. ahead_of_baseline: it went live, its loss 0.0005 or more below the baseline's. behind_baseline: it was kept back, not ahead of the baseline. same_for_every_stock: it was kept back, though ahead of the baseline, for giving every stock the same answer. From format 12, same_for_every_zip: a home-values model's kept back, though it beat the better simple guess, for giving every ZIP code the same prediction for one of its holds. Rows from before format 11 have a reason too, worked out from their losses, and may instead have what the rule then decided: ahead_of_live, it went live for beating the live version, not the baseline; behind_live, it was kept back for losing to the live version, though ahead of the baseline; or first, a model's first version, which went live though not ahead of the baseline. From format 12, a rates model's history ends with rates, true when the night's new version reads the three rates and false when it doesn't, and then four no_rates_<score> columns: four of its attempt_<score> scores again, with the three rates hidden, set to zero as on a day without them. Each scores the same new version on the same held-out days, and is empty where rates is false. tables-gnn-rates has no_rates_loss, no_rates_auc_up, no_rates_auc_beats and no_rates_acc_up, and tables-options-rates no_rates_loss, no_rates_profit_auc, no_rates_top10_gain and no_rates_top10_wins.\n\nFrom format 12, a home-values model's history has a row per monthly retrain: a new version built from scratch on the first nightly run after a new housing market month counts, from the 20th of the month after it. Its columns are day, month, kind, went_live, reason, attempt, held_out_months, training_months, studied_months, stopping_months, started, training_seconds, total_seconds, zips, zips_3m and zips_12m, then attempt_loss, live_loss, baseline_loss, no_change_loss and carried_loss, each followed by its own _3m and _12m: attempt_loss, attempt_loss_3m, attempt_loss_12m, live_loss and so on. month is the housing market month the new version predicts from, as YYYY-MM-01: 2026-10-01 for the first. kind is always monthly. held_out_months lists its 3 test months, each YYYY-MM-01 with a space between them, and training_months, studied_months and stopping_months work as training_days, studied_days and stopping_days do, in months. zips is how many ZIP codes the 1-month hold was scored on, counted once for each test month, so about 3 times one month's count. The losses are on its test months: the new version's, the version in charge's, empty for the first, the better simple guess's, and each simple guess's. The plain ones are the 1-month hold's. The _3m columns cover only the oldest test month, July's change to October for the retrain made from October 2026's values, so zips_3m is one month's count. The _12m columns, zips_12m among them, are always empty, since no test month's 12-month change is known yet. Its reason is ahead_of_baseline where it went live, its 1-month loss on the test months below the better simple guess's; behind_baseline where it was kept back for not beating it; or same_for_every_zip.\n\nFrom format 13, an option-pairs model's history has a row per go-live check: kind is check for tables-pairs, a formula, which learns nothing, and weekly for the weekly retrains of tables-pairs-trained and tables-pairs-lstm. It has the columns above, and held_out_days are the nights its 20-day hold was checked on, and held_out_days_30d its 30-day hold's. Each attempt_, live_ and baseline_ score is the 20-day hold's, and comes again ending _30d: attempt_top10_right_30d and so on. training_days and studied_days are empty for tables-pairs.\n\nFrom format 14, a weather model's history has a row per run, oldest first: one each Monday night, and its first, whatever night that was. Its columns are day, week, kind, went_live, reason, attempt, held_out_weeks, training_weeks, started, training_seconds, total_seconds, attempt_loss, baseline_loss, baseline_usual_loss and baseline_last_week_loss. day is the night it ran, named by that night's day: the run early Tuesday, Dec 22, 2026, UTC, has 2026-12-21, the Monday. week is the newest finished week it learned from, as its Monday, and it predicts the week two weeks later, week plus 14 days: that run has week 2026-12-14, and predicts the week of Dec 28. Only a history's week is the newest finished week: a track record's week, and the predictions', is the week predicted. kind is always weekly. held_out_weeks lists the weeks it was tested on, which it never trained on, each its Monday, with a space between them, and training_weeks works as training_days does, in weeks. The losses are on its held-out weeks: the new version's, the baseline's, and each simple guess's. It has no live_loss. Its reason is ahead_of_baseline where it went live, its loss on the held-out weeks below the baseline's, or behind_baseline where it was kept back for not beating it.\n\ntrack-record, one row per day the model predicted, written once that day is scored: day, the day the prediction was made; version, the version that predicted it, as the history names it in attempt; each score, as <score>; and the baseline's, as baseline_<score>. A day the model was not running has no row. From format 2, down_days and down_in_a_row: the check that took the live version down, on the day whose score set it off, and empty on every other row. While a model is down it predicts nothing, so its track record has no rows until a new version goes live. From format 6, tested_<score> for each of the task's scores: where the live version trained again with its held-out days, the version as it was tested predicts each day too, and these are its scores on the day's 1-day hold, beside the live version's; empty where the live version is the one that was tested. From format 3, an options model's track record has a set of columns for each hold, each score again as <score>_1d, <score>_5d and <score>_20d, and the baseline's as baseline_<score>_1d and so on. Its plain columns repeat the 1-day hold's. Each hold's set has the two scores its loss adds up too, each lower-is-better: profit_log_loss_1d, the log loss of the chance each option makes money, and gain_pinball_1d, the pinball loss of its gain, and so on, with the baseline's as baseline_profit_log_loss_1d and so on. The plain columns have neither. A day's 5 and 20-day columns are empty until those holds' sell days are in, 6 and 21 trading days after the day. From format 5, a stock model's track record has a set of columns for each hold too. Every column it had stays, with the same values, the 1-day hold's: among them stocks, how many stocks the day scored, and all_gain, the average gain of every stock with one, what a random pick got. Then, for each hold, columns ending _1d, _5d and _20d: stocks, all_gain and each score, loss's three parts among them, with the baseline's scores as baseline_<score>_1d and so on. The _1d columns repeat the plain ones. A day's 5 and 20-day columns are empty until their results are in, 6 and 21 trading days after the day. Then Combined, in columns ending _combined: loss, up_log_loss, beats_log_loss, move_pinball, auc_up, auc_beats and acc_up, each the average of the day's 1, 5 and 20-day ones, beside the same average of the baseline's, as baseline_loss_combined and so on. They are filled in with the day's 20-day result, about a month after the day. The top 10 has no Combined: a 20-day gain and a 1-day gain aren't the same kind of number. And it has down_hold, as an options model's does: the hold, in trading days, of the check that took the live version down, beside down_days and down_in_a_row. From format 7, the 5-minute model's track record has its 5-minute hold in its plain columns: marks, how many of the day's 5-minute marks the hold scored, stocks, all_gain, each score and the baseline's. Then it has each of them again for its other two holds, ending _15m and _30m: loss_15m, baseline_loss_15m and so on. A day's row has all three holds' from the start, once the day's minutes are in. It has no Combined and no tested_<score>. From format 12, a home-values model's track record has a row per predicted month instead, keyed by month, not day, and added once its 1-month change is scored: October 2026's in the run on Tue Dec 22, 2026, for Mon Dec 21, the first after November 2026's values count, on Dec 20. Its columns are month, as YYYY-MM-01; version; zips, how many ZIP codes were scored for the month; loss; baseline_loss, the lower of the two simple guesses' losses; no_change_loss and carried_loss, each simple guess's; then the last five again, each ending _3m, and again, each ending _12m, each set empty until its hold is scored. The plain ones are the 1-month hold's. Its averages are over its latest 12 scored months, whatever average_days says, and each hold's over its own latest 12. From format 13, an option-pairs model's track record has a row per night, written once its 20-day hold has a result. Its plain scores are the 20-day hold's. Each comes again ending _20d and _30d, and so do pairs, how many pairs were graded, and all_gain, what they all made: top10_right_30d, pairs_20d, all_gain_30d and so on. A night's _30d cells fill in 10 trading days after its row is written. It has no Combined. From format 14, a weather model's track record has a row per scored week instead, keyed by week, not day, and added once that week is over, by the run the Monday night after it ends. Its columns are week, the week predicted and scored, as its Monday, YYYY-MM-DD; version; alerts, how many flood alerts the 48 states had that week; loss; baseline_loss, the lower of the two simple guesses' losses; and baseline_usual_loss and baseline_last_week_loss, each simple guess's. A week predicted but not over yet has no row: it is a history row's week plus 14 days. It has no down_days or down_in_a_row. A later change adds noaa_loss, NOAA's outlook's loss, scored the same way, empty for a week NOAA issued no outlook for. It is not served yet.\n\nThe scores are each task's: from format 3 the listing's tasks name them, and a task that names none has the four of the stock models, loss, auc_up, auc_beats and acc_up. Loss is lower-is-better, and an attempt goes live only when its loss is no higher than the live version's. From format 6, it goes live when its loss beats the baseline's, and a history's live_<score> columns are the live version's scores as it was tested, before it trained again, so none of the held-out days is one it learned. Loss is three scores added up for a stock model, each lower-is-better, which a history and a track record carry under every prefix they carry a score under: up_log_loss, the log loss of whether each stock went up; beats_log_loss, the log loss of whether it beat the average stock; and move_pinball, the pinball loss of the size of its move. A coin flip scores 0.693 on each of the first two. The listing carries only loss. tables-gnn-prices predicts only the last of the three, the size of the move: its up_log_loss and beats_log_loss are the baseline's, and so are its auc_up, auc_beats and acc_up, and its top10_gain and top10_wins are empty.\n\nFrom format 3 a stock model also has top10_gain, the average gain of each night's top 10, the 10 stocks it is surest will go up, bought at the 9:40 AM ask and sold at the 3:40 PM bid the same day, as a share of what they cost; and top10_wins, how many of each night's top 10 made money, 0 to 10. An options model has loss, which adds up, for each hold that is on, the log loss of its chance and the pinball loss of its gain; profit_auc, how well its chance ranks the options that made money above the ones that didn't, where 0.5 is a coin flip; and top10_gain and top10_wins, of each hold's 10 best options, bought at the 9:40 AM ask and sold at the 3:40 PM bid on the sell day. The baseline's top10_gain and top10_wins are those of everything the model could have picked: what a random pick got.\n\nFrom format 5 a stock model predicts three holds, each scored on its own, beside its own baseline: the 1-day hold, how each stock moves from 9:40 AM to 3:40 PM on the next trading day, as before; and the 5 and 20-day holds, from 9:40 AM on the next trading day to 3:40 PM 5 or 20 trading days later, the same days as an options model's holds. A hold's top10_gain and top10_wins are of its own top 10, bought at the 9:40 AM ask and sold at the 3:40 PM bid on the hold's last day. A stock model's 1-day result comes in the next trading day, its 5-day result 6 trading days after the prediction, and its 20-day result and Combined 21. An attempt is still judged on the 1-day hold alone, so a stock model's history is as it was.\n\nFrom format 7, the 5-minute model, tables-minutes, predicts every 5 minutes of the trading day whether each stock goes up and whether it beats the average stock. It has a stock model's scores. Its top 10 is the 10 stocks it is surest will go up at each 5-minute mark of the day, bought at the ask then and sold at the bid when the hold ends. Its loss is two scores added up, not three, up_log_loss and beats_log_loss, so a model that knows nothing scores about 1.39, and its reports have no move_pinball. It predicts three holds, in minutes: from each 5-minute mark to 5, 15 or 30 minutes later, from 9:35 AM to 3:55 PM for the 5-minute hold, 3:45 PM for the 15-minute hold and 3:30 PM for the 30-minute hold, on a full trading day. Here m means minutes, unlike a home-values model's 1m, 3m and 12m. All three holds' results come in once the day's minutes are in, and an attempt is judged on the 5-minute hold alone.\n\nFrom format 12, a home-values model has loss alone: how far the predicted change in each ZIP code's home value was from the real one, averaged over the ZIP codes, as a log change. 0.0042 means off by about 0.42% of the home value. It is scored against two simple guesses, not a know-nothing baseline: no change, every ZIP code's home value staying the same, and last month's change carried forward, each ZIP code changing as it did over its newest month. Its baseline is the better guess, the one with the lower loss, and an attempt goes live when its 1-month loss beats it. It predicts three holds, in months: from a month's home values to those 1, 3 or 12 months later. Here m means months, unlike the 5-minute task's 5m, 15m and 30m. A month's values count from the 20th of the month after it, and a hold's result comes in once its last month's values count. If its first version goes live, its first 1-month results come in the run on Tue Dec 22, 2026, for Mon Dec 21; its first 3-month results once January 2027 counts, from Feb 20, 2027; and its first 12-month results once October 2027 counts, from Nov 20, 2027.\n\nFrom format 13, an option-pairs model, of the task option-pairs, picks each night's 10 best pairs of S&P 500 options: a call and a put on the same stock, with the same strike and expiry, bought together at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 or 30 trading days later. It picks them from the 100 pairs with the smallest gap between the buy and sell prices. Its scores, each beside its own baseline: top10_right, how many of each night's 10 best pairs did better than the middle one of its 100, 0 to 10, beside a coin flip's 5; top10_gain, the average gain of those 10, after the gap between the buy and sell prices, 0.206 being 20.6%, beside what all 100 made; top10_wins, how many of the 10 made money, beside how many of any 10 did; and loss, how far off its chances were that each pair does better than the middle one, lower is better, beside a coin flip's 0.693. Its loss has no parts. It has two holds, 20d and 30d, each scored on its own: a night's 20-day result comes in 21 trading days after it, and its 30-day result 31, so a model's first results come 21 and 31 trading days after its started, the first night it predicted. It has no 1 or 5-day hold, and no Combined. Each version is tested on both holds, each on its newest 20 nights whose results are in, not on the newest 3 days as a stock model's is. It goes live when it beats a coin flip on both holds, over the newest 20 nights with results, and is taken down when it stays behind on either.\n\nFrom format 14, a weather model, of the task weather-alerts, predicts each Monday night how many flood alerts each of the 48 contiguous states will have in the Monday-to-Sunday week that starts the following Monday, counting one for each event in each county or forecast zone. Weeks are in UTC. It learns from the alerts through the Sunday before, and its one hold, 2w, is scored once that week is over, by the run the Monday night after it ends, 2 weeks after the prediction. Here w means weeks. It has loss alone: how far its predicted counts were from the real ones, over the 48 states, lower is better. It is scored against two simple guesses, not a know-nothing baseline: the usual count for that week of the year, and last week's count carried forward, the newest finished week's when the prediction was made. Its baseline is the better guess each week, the one with the lower loss, and an attempt goes live when its loss on its held-out weeks beats the baseline's. It is never taken down. NOAA's week-2 hazards outlook is not served yet: a later change sets it beside the model, turned into a count for each state and scored the same way, and adds noaa_loss to its track record, noaa, shaped like usual, to its summary's averages, and noaa_risk to its predictions for each state.\n\nA history and a track record carry more scores, which nothing on the site reads and none of which decides anything: going live and taking a version down go by loss. A stock model's come under the same prefixes as its other scores, and in a track record for each hold too, though not for Combined: share_up, the share of stocks that went up, which describes the days, so it is the same for the model and the baseline; up_brier, up_precision, up_recall and up_f1, the Brier score, precision, recall and F1 of whether each stock went up, a chance of 50% or more counting as a yes, with precision 0 where it said yes to none and recall 0 where none went up; beats_brier, beats_accuracy, beats_precision, beats_recall and beats_f1, the same for whether it beat the average stock, beats_accuracy being the share of those calls that were right; move_pinball_p10, move_pinball_p50 and move_pinball_p90, the pinball loss of each of its three guesses at the size of the move, the 10th, 50th and 90th percentile, whose average is move_pinball; move_inside_p10_p90, the share of moves between its 10th and 90th percentile guesses, 0.8 for a range as wide as it should be; move_auc_bigger_than_expected, how well its middle guess ranks the stocks that moved more than the options expected above the ones that didn't, where 0.5 is a coin flip; and move_rank_correlation, the rank correlation of its middle guesses and the real moves, -1 to 1. The baseline gives every stock the same chance, so it says yes to all of them or to none, and its precision and recall are the share that went up and 1, or 0 and 0. An options model's come in a history as its plain scores do, and in a track record for each hold alone: share_profit, the share of options that made money, the same for the model and the baseline; and gain_inside_p10_p90, the share of options whose gain landed between its 10th and 90th percentile guesses.",
             "content": {
               "application/json": {
                 "schema": {
@@ -58,7 +58,7 @@
                       "anyOf": [
                         {
                           "type": "object",
-                          "description": "Asked with no parameters: every task, every model with its latest scores, from 2026-10-15 on, format_version, from format 4, average_days, from format 13, types, and from format 14, categories and average_weeks.",
+                          "description": "Asked with no parameters: every task, every model with its latest scores, from 2026-10-15 on, format_version, from format 4, average_days, from format 13, types, and from format 14, categories.",
                           "required": [
                             "tasks",
                             "models"
@@ -67,17 +67,12 @@
                             "format_version": {
                               "type": "integer",
                               "minimum": 0,
-                              "description": "The layout every model report follows; a listing without it is format 0. 0: the listing and the reports as first published. 1: a history's started, training_seconds and total_seconds. 2: a model's down and behind, and a track record's down_days and down_in_a_row. 3: a task's scores; the top 10's scores, profit_auc and an options model's track record's hold columns; the hold of down and of each check in behind; and the picks. 4: the listing's average_days; a down's reason, and its days and in_a_row null where no check did it; and a live version's days. 5: a stock model's track record's hold and Combined columns, and its down_hold; the hold of a stock model's down and of each check in its behind; and each model's holds. 6: training again: a history's trained_again, trained_again_seconds, stopping_tested_loss and stopping_again_loss; a track record's tested_ scores; live's fine_tune; and live's days counting both runs' days where the second run went live. 7: the 5-minute task, next-5-minutes, and its reports' columns. 8: a history's studied_days, stopping_days, skipped_days, pending_days and trained_again_days. 9: a history's unpicked_days, and its skipped_days counted from the attempt's oldest day to learn from, not its first day to train or stop on. 10: live's held_out. 11: a history's reason, and live's held_out's: why an attempt went live or was kept back, worked out for older rows. 12: the home-values task, home-values, and its model's listing entry and reports by month, with live's monthly and the reason same_for_every_zip; a rates model's rates in the listing, and rates and no_rates_<score> in its history; and a home-values model's predictions, for signed-in readers. 13: each model's type, and the listing's types; the option-pairs task, option-pairs: its models' holds 20d and 30d, its score top10_right, a history's kind check, held_out_days_30d and _30d scores, and a track record's _20d and _30d columns, pairs and all_gain; and an option-pairs model's pairs, for signed-in readers. 14: each model's category, and the listing's categories and average_weeks; the weather task, weather-alerts: its model's listing entry, with noaa, and its reports by week, a history's week, usual_loss and last_week_loss, and a track record's week, states, usual_loss, last_week_loss and noaa_loss; and a weather model's predictions for each state, for signed-in readers. It goes up with any change to the reports' keys or columns, or to what a value means, added columns included. A listing is published after every model's reports, so its format_version holds for every report read after it."
+                              "description": "The layout every model report follows; a listing without it is format 0. 0: the listing and the reports as first published. 1: a history's started, training_seconds and total_seconds. 2: a model's down and behind, and a track record's down_days and down_in_a_row. 3: a task's scores; the top 10's scores, profit_auc and an options model's track record's hold columns; the hold of down and of each check in behind; and the picks. 4: the listing's average_days; a down's reason, and its days and in_a_row null where no check did it; and a live version's days. 5: a stock model's track record's hold and Combined columns, and its down_hold; the hold of a stock model's down and of each check in its behind; and each model's holds. 6: training again: a history's trained_again, trained_again_seconds, stopping_tested_loss and stopping_again_loss; a track record's tested_ scores; live's fine_tune; and live's days counting both runs' days where the second run went live. 7: the 5-minute task, next-5-minutes, and its reports' columns. 8: a history's studied_days, stopping_days, skipped_days, pending_days and trained_again_days. 9: a history's unpicked_days, and its skipped_days counted from the attempt's oldest day to learn from, not its first day to train or stop on. 10: live's held_out. 11: a history's reason, and live's held_out's: why an attempt went live or was kept back, worked out for older rows. 12: the home-values task, home-values, and its model's listing entry and reports by month, with live's monthly and the reason same_for_every_zip; a rates model's rates in the listing, and rates and no_rates_<score> in its history; and a home-values model's predictions, for signed-in readers. 13: each model's type, and the listing's types; the option-pairs task, option-pairs: its models' holds 20d and 30d, its score top10_right, a history's kind check, held_out_days_30d and _30d scores, and a track record's _20d and _30d columns, pairs and all_gain; and an option-pairs model's pairs, for signed-in readers. 14: each model's category, and the listing's categories; the weather task, weather-alerts: its model's listing entry, with the hold 2w, and its summary and reports by week, a history's week, held_out_weeks and training_weeks, a track record's week and alerts, and in both, baseline_usual_loss and baseline_last_week_loss; and a weather model's predictions for each state, for signed-in readers. It goes up with any change to the reports' keys or columns, or to what a value means, added columns included. A listing is published after every model's reports, so its format_version holds for every report read after it."
                             },
                             "average_days": {
                               "type": "integer",
                               "minimum": 1,
-                              "description": "From format 4: how many of a model's latest scored days its score and baseline average, and how many it needs before it is no longer New. A listing before format 4 has none, and both are 20. From format 12, a home-values model averages its latest 12 scored months instead, and needs 12 before it is no longer New. From format 14, a weather model averages its latest average_weeks scored weeks instead."
-                            },
-                            "average_weeks": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "description": "From format 14: how many of a weather model's latest scored weeks its score and baseline average, and how many it needs before it is no longer New: 13. Left out before format 14."
+                              "description": "From format 4: how many of a model's latest scored days its score and baseline average, and how many it needs before it is no longer New. A listing before format 4 has none, and both are 20. From format 12, a home-values model averages its latest 12 scored months instead, and needs 12 before it is no longer New. From format 14, a weather model averages its latest 13 scored weeks instead, and needs 13 before it is no longer New: its summary's average_days, not this."
                             },
                             "updated": {
                               "type": "string",
@@ -145,7 +140,7 @@
                             },
                             "categories": {
                               "type": "array",
-                              "description": "From format 14: the categories of model there are, each an id and a name, in the order /model's Category filter lists them. Each model's category is one of the ids. Left out before format 14.",
+                              "description": "From format 14: the categories of the models it lists, each an id and a name, in the order /model's Category filter lists them. Each model's category is one of the ids. Left out before format 14.",
                               "items": {
                                 "type": "object",
                                 "required": [
@@ -317,7 +312,7 @@
                                           "object",
                                           "null"
                                         ],
-                                        "description": "From format 10: how the version did on the held-out days its go-live was decided on, which it never trained on, beside the version it replaced and the know-nothing baseline, all three scored on those days. null for a version with no row in its history. A home-values model's days are its 3 test months, and its baseline_loss the better simple guess's.",
+                                        "description": "From format 10: how the version did on the held-out days its go-live was decided on, which it never trained on, beside the version it replaced and the know-nothing baseline, all three scored on those days. null for a version with no row in its history. A home-values model's days are its 3 test months, and its baseline_loss the better simple guess's. From format 14, a weather model's days are the weeks it was tested on, each its Monday, and its baseline_loss the baseline's.",
                                         "required": [
                                           "days",
                                           "loss",
@@ -383,7 +378,7 @@
                                       "object",
                                       "null"
                                     ],
-                                    "description": "Each score averaged over the last average_days rows of its track record, or all of them while it has fewer. Null while it has none. The four stock scores are always there, null where the task does not have them, and the rest where it does. An options model's are its 1-day hold's, and from format 5 a stock model's are too: holds has each hold's. From format 12, a home-values model's has loss alone, the other three null: its 1-month hold's, averaged over its latest 12 scored months, whatever average_days says. From format 13, an option-pairs model's are its 20-day hold's. From format 14, a weather model's has loss alone, the other three null, averaged over its latest average_weeks scored weeks, whatever average_days says.",
+                                    "description": "Each score averaged over the last average_days rows of its track record, or all of them while it has fewer. Null while it has none. The four stock scores are always there, null where the task does not have them, and the rest where it does. An options model's are its 1-day hold's, and from format 5 a stock model's are too: holds has each hold's. From format 12, a home-values model's has loss alone, the other three null: its 1-month hold's, averaged over its latest 12 scored months, whatever average_days says. From format 13, an option-pairs model's are its 20-day hold's. From format 14, a weather model's are its 2w hold's: loss alone, the other three null, averaged over its latest 13 scored weeks, whatever average_days says.",
                                     "required": [
                                       "loss",
                                       "auc_up",
@@ -452,7 +447,7 @@
                                       "object",
                                       "null"
                                     ],
-                                    "description": "The know-nothing baseline's scores, averaged over the same days. Null while it has none. Its top10_gain and top10_wins are those of everything the model could have picked: what a random pick got. A home-values model's is the better of its two simple guesses: no change, and last month's change carried forward. An option-pairs model's top10_right is a coin flip's, 5, and its loss a coin flip's, 0.693; its top10_gain is what all 100 of the night's pairs made, and its top10_wins how many of any 10 of them did. A weather model's is the better of its two simple guesses each week, the lower: the usual count for that week of the year, and last week's count carried forward. NOAA's outlook is not its baseline: see noaa.",
+                                    "description": "The know-nothing baseline's scores, averaged over the same days. Null while it has none. Its top10_gain and top10_wins are those of everything the model could have picked: what a random pick got. A home-values model's is the better of its two simple guesses: no change, and last month's change carried forward. An option-pairs model's top10_right is a coin flip's, 5, and its loss a coin flip's, 0.693; its top10_gain is what all 100 of the night's pairs made, and its top10_wins how many of any 10 of them did. A weather model's is the better of its two simple guesses each week, the one with the lower loss: the usual count for that week of the year, or last week's count carried forward.",
                                     "required": [
                                       "loss",
                                       "auc_up",
@@ -518,7 +513,7 @@
                                   },
                                   "holds": {
                                     "type": "object",
-                                    "description": "From format 5: the model's scores on each of its holds, by how long each is held. A stock or options model has 1d, 5d and 20d, and a stock model combined, its three holds averaged; its own score and baseline are its 1d's. tables-gnn-prices, a stock model, predicts the 1-day hold alone, so only its 1d ever has scores. From format 7, the 5-minute model has 5m, 15m and 30m instead, held 5, 15 and 30 minutes; its own score and baseline are its 5m's. From format 12, a home-values model has 1m, 3m and 12m instead, held 1, 3 and 12 months, each with loss alone; its own score and baseline are its 1m's. From format 13, an option-pairs model has 20d and 30d instead, held 20 and 30 trading days; its own score and baseline are its 20d's. Left out before format 5, and from format 14 for a weather model, which has none.",
+                                    "description": "From format 5: the model's scores on each of its holds, by how long each is held. A stock or options model has 1d, 5d and 20d, and a stock model combined, its three holds averaged; its own score and baseline are its 1d's. tables-gnn-prices, a stock model, predicts the 1-day hold alone, so only its 1d ever has scores. From format 7, the 5-minute model has 5m, 15m and 30m instead, held 5, 15 and 30 minutes; its own score and baseline are its 5m's. From format 12, a home-values model has 1m, 3m and 12m instead, held 1, 3 and 12 months, each with loss alone; its own score and baseline are its 1m's. From format 13, an option-pairs model has 20d and 30d instead, held 20 and 30 trading days; its own score and baseline are its 20d's. From format 14, a weather model has 2w alone, the Monday-to-Sunday week that starts the Monday after the night it is made, scored 2 weeks after that night; its own score and baseline are its 2w's. Here w means weeks. Left out before format 5.",
                                     "anyOf": [
                                       {
                                         "title": "A stock or options model's holds",
@@ -1062,6 +1057,56 @@
                                             }
                                           }
                                         }
+                                      },
+                                      {
+                                        "title": "A weather model's hold, from format 14",
+                                        "required": [
+                                          "2w"
+                                        ],
+                                        "properties": {
+                                          "2w": {
+                                            "type": "object",
+                                            "description": "Its one hold: the Monday-to-Sunday week that starts the Monday after the night it is made, scored by the run the Monday night after that week ends, 2 weeks after the night it was made. Its scores are the model's own score and baseline.",
+                                            "required": [
+                                              "days",
+                                              "score",
+                                              "baseline"
+                                            ],
+                                            "properties": {
+                                              "days": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "description": "How many scored weeks it has: the weeks whose result is in."
+                                              },
+                                              "score": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "Its loss, averaged over its own latest 13 scored weeks, or all of them while it has fewer. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              },
+                                              "baseline": {
+                                                "type": [
+                                                  "object",
+                                                  "null"
+                                                ],
+                                                "description": "The baseline's loss, the better simple guess each week, averaged over the same weeks. Null before its first.",
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "number",
+                                                    "null"
+                                                  ]
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
                                       }
                                     ]
                                   },
@@ -1070,7 +1115,7 @@
                                       "object",
                                       "null"
                                     ],
-                                    "description": "From format 2: null while its live version is live. Otherwise the trainer took the live version down, and the model predicts nothing until a new version beats the baseline on the days it was tested on. From format 4, reason says why. Always null for a home-values model, which is never taken down.",
+                                    "description": "From format 2: null while its live version is live. Otherwise the trainer took the live version down, and the model predicts nothing until a new version beats the baseline on the days it was tested on. From format 4, reason says why. Always null for a home-values model, which is never taken down, and from format 14 for a weather model, which is never taken down either.",
                                     "required": [
                                       "since",
                                       "days",
@@ -1118,7 +1163,7 @@
                                   },
                                   "behind": {
                                     "type": "array",
-                                    "description": "From format 2: one entry per check, as of the newest scored day. The checks today: each day 5 days in a row, the 5-day average 10 days in a row, and the 20-day average 5 days in a row. An options model has each of them for each hold, from format 3, and a stock model from format 5, as does an option-pairs model from format 13, on its 20 and 30-day holds. Always empty for a home-values model.",
+                                    "description": "From format 2: one entry per check, as of the newest scored day. The checks today: each day 5 days in a row, the 5-day average 10 days in a row, and the 20-day average 5 days in a row. An options model has each of them for each hold, from format 3, and a stock model from format 5, as does an option-pairs model from format 13, on its 20 and 30-day holds. Always empty for a home-values model, and from format 14 for a weather model.",
                                     "items": {
                                       "type": "object",
                                       "required": [
@@ -1210,31 +1255,224 @@
                                         }
                                       }
                                     }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "description": "Asked with Model and Report=summary, from format 14, of a weather model: its summary, which /model reads for the model's row, and the model's page reads too. It counts weeks: each field named days counts weeks, and each week is its Monday, YYYY-MM-DD.",
+                          "required": [
+                            "status",
+                            "average_days",
+                            "averages",
+                            "trend"
+                          ],
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "new",
+                                "live"
+                              ],
+                              "description": "new until it has average_days scored weeks, 13, then live."
+                            },
+                            "average_days": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "description": "How many of its latest scored weeks its averages take in, and how many it needs before it is no longer New: 13."
+                            },
+                            "averages": {
+                              "type": "object",
+                              "description": "Its averages over its latest average_days scored weeks, or all of them while it has fewer. Its one hold is 2w, so 2w_days is the same as days, and each loss_2w the same as its loss.",
+                              "required": [
+                                "days",
+                                "2w_days",
+                                "model",
+                                "baseline",
+                                "usual",
+                                "last_week"
+                              ],
+                              "properties": {
+                                "days": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "description": "How many scored weeks they take in."
+                                },
+                                "2w_days": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "description": "The same, for its one hold, 2w."
+                                },
+                                "model": {
+                                  "type": "object",
+                                  "description": "The model's.",
+                                  "required": [
+                                    "loss",
+                                    "loss_2w",
+                                    "alerts"
+                                  ],
+                                  "properties": {
+                                    "loss": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ],
+                                      "description": "Its average loss. Lower is better."
+                                    },
+                                    "loss_2w": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ],
+                                      "description": "The same, on its one hold, 2w."
+                                    },
+                                    "alerts": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ],
+                                      "description": "How many flood alerts the 48 states had in an average one of those weeks."
+                                    }
+                                  }
+                                },
+                                "baseline": {
+                                  "type": "object",
+                                  "description": "The baseline's: the better simple guess each week.",
+                                  "required": [
+                                    "loss",
+                                    "loss_2w"
+                                  ],
+                                  "properties": {
+                                    "loss": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ],
+                                      "description": "Its average loss. Lower is better."
+                                    },
+                                    "loss_2w": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ],
+                                      "description": "The same, on its one hold, 2w."
+                                    }
+                                  }
+                                },
+                                "usual": {
+                                  "type": "object",
+                                  "description": "The first simple guess's: the usual count for that week of the year.",
+                                  "required": [
+                                    "loss",
+                                    "loss_2w"
+                                  ],
+                                  "properties": {
+                                    "loss": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ],
+                                      "description": "Its average loss. Lower is better."
+                                    },
+                                    "loss_2w": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ],
+                                      "description": "The same, on its one hold, 2w."
+                                    }
+                                  }
+                                },
+                                "last_week": {
+                                  "type": "object",
+                                  "description": "The second simple guess's: last week's count, carried forward.",
+                                  "required": [
+                                    "loss",
+                                    "loss_2w"
+                                  ],
+                                  "properties": {
+                                    "loss": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ],
+                                      "description": "Its average loss. Lower is better."
+                                    },
+                                    "loss_2w": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ],
+                                      "description": "The same, on its one hold, 2w."
+                                    }
+                                  }
+                                },
+                                "noaa": {
+                                  "type": "object",
+                                  "description": "Not served yet. A later change adds it: NOAA's week-2 hazards outlook's, turned into a count for each state and scored the same way, shaped like usual.",
+                                  "required": [
+                                    "loss",
+                                    "loss_2w"
+                                  ],
+                                  "properties": {
+                                    "loss": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ],
+                                      "description": "Its average loss. Lower is better."
+                                    },
+                                    "loss_2w": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ],
+                                      "description": "The same, on its one hold, 2w."
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "trend": {
+                              "type": "array",
+                              "maxItems": 52,
+                              "description": "One entry per scored week, up to 52. Each is averaged over up to 13 scored weeks, ending with that week.",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "day",
+                                  "score",
+                                  "baseline"
+                                ],
+                                "properties": {
+                                  "day": {
+                                    "type": "string",
+                                    "description": "The scored week's Monday, as YYYY-MM-DD, as a track record's week names it."
                                   },
-                                  "noaa": {
-                                    "type": [
-                                      "object",
-                                      "null"
-                                    ],
-                                    "description": "From format 14, a weather model's: NOAA's week-2 hazards outlook beside the model, on the weeks its score averages that NOAA issued an outlook for, so the two are compared on the same weeks. NOAA issues the outlook on Fridays, for days 8 to 14 ahead; it is turned into a count for each state and scored the same way as the model. null until a scored week has an outlook. Left out for every other model.",
+                                  "score": {
+                                    "type": "object",
                                     "required": [
-                                      "weeks",
-                                      "loss",
-                                      "model_loss"
+                                      "loss"
                                     ],
                                     "properties": {
-                                      "weeks": {
-                                        "type": "integer",
-                                        "minimum": 1,
-                                        "description": "How many of the weeks the model's score averages NOAA issued an outlook for."
-                                      },
                                       "loss": {
                                         "type": "number",
-                                        "description": "NOAA's average loss on those weeks. Lower is better."
-                                      },
-                                      "model_loss": {
+                                        "description": "The model's average loss."
+                                      }
+                                    }
+                                  },
+                                  "baseline": {
+                                    "type": "object",
+                                    "required": [
+                                      "loss"
+                                    ],
+                                    "properties": {
+                                      "loss": {
                                         "type": "number",
-                                        "description": "The model's average loss on the same weeks."
+                                        "description": "The baseline's, over the same weeks."
                                       }
                                     }
                                   }
@@ -1245,7 +1483,7 @@
                         },
                         {
                           "type": "object",
-                          "description": "Asked with Model and Report=summary: one model's summary. No page reads it yet, so its fields are not listed here."
+                          "description": "Asked with Model and Report=summary, of any other model: its summary. No page reads it, so its fields are not listed here."
                         },
                         {
                           "type": "string",
@@ -3179,12 +3417,11 @@
                     }
                   },
                   "list-format-14": {
-                    "summary": "Format 14 listing: each model's category, the categories there are, and linear-flood-alerts, the weather model, by week: New with 4 scored weeks of the 13 in average_weeks, beside NOAA's outlook on the 3 that had one",
+                    "summary": "Format 14 listing: each model's category, the categories of the models it lists, and linear-flood-alerts, the weather model, by week: New with 4 scored weeks, its first version still live",
                     "value": {
                       "report": {
                         "format_version": 14,
                         "average_days": 20,
-                        "average_weeks": 13,
                         "updated": "2026-12-15T10:41:26+00:00",
                         "tasks": [
                           {
@@ -3222,7 +3459,7 @@
                           {
                             "id": "weather-alerts",
                             "name": "Weather alerts",
-                            "description": "Each contiguous state’s number of flood alerts in the week after next, Monday to Sunday, one for each event in each county or forecast zone: predicted each Monday night once the week is in, scored once that week is over.",
+                            "description": "Each contiguous state’s number of flood alerts in the Monday-to-Sunday week that starts the following Monday, one for each event in each county or forecast zone: predicted each Monday night from the alerts through the Sunday before, and scored once that week is over.",
                             "scores": [
                               "loss"
                             ]
@@ -3538,23 +3775,34 @@
                             "type": "linear",
                             "category": "weather",
                             "description": "Linear regression on each state’s last 4 weeks of flood alerts and the time of year",
-                            "started": "2026-11-02",
+                            "started": "2026-11-09",
                             "retired": null,
                             "scored_days": 4,
                             "live": {
-                              "since": "2026-11-30",
-                              "kind": "weekly",
+                              "since": "2026-11-09",
+                              "kind": "first",
                               "days": {
                                 "training": 550,
                                 "stopping": 13,
                                 "first": "2016-01-04",
                                 "last": "2026-10-12"
                               },
-                              "fine_tune": null
+                              "fine_tune": null,
+                              "held_out": {
+                                "days": [
+                                  "2026-10-19",
+                                  "2026-10-26",
+                                  "2026-11-02"
+                                ],
+                                "loss": 0.947,
+                                "replaced_loss": null,
+                                "baseline_loss": 1.038,
+                                "reason": "ahead_of_baseline"
+                              }
                             },
                             "attempts": {
-                              "total": 7,
-                              "went_live": 2
+                              "total": 6,
+                              "went_live": 1
                             },
                             "score": {
                               "loss": 0.912,
@@ -3568,13 +3816,93 @@
                               "auc_beats": null,
                               "acc_up": null
                             },
-                            "noaa": {
-                              "weeks": 3,
-                              "loss": 1.036,
-                              "model_loss": 0.9247
+                            "holds": {
+                              "2w": {
+                                "days": 4,
+                                "score": {
+                                  "loss": 0.912,
+                                  "auc_up": null,
+                                  "auc_beats": null,
+                                  "acc_up": null
+                                },
+                                "baseline": {
+                                  "loss": 1.016,
+                                  "auc_up": null,
+                                  "auc_beats": null,
+                                  "acc_up": null
+                                }
+                              }
                             },
                             "down": null,
                             "behind": []
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "weather-summary": {
+                    "summary": "linear-flood-alerts summary: New, with 4 of the 13 scored weeks it needs, its averages over them, and its trend line, a running average for each week",
+                    "value": {
+                      "report": {
+                        "status": "new",
+                        "average_days": 13,
+                        "averages": {
+                          "days": 4,
+                          "2w_days": 4,
+                          "model": {
+                            "loss": 0.912,
+                            "loss_2w": 0.912,
+                            "alerts": 280.25
+                          },
+                          "baseline": {
+                            "loss": 1.016,
+                            "loss_2w": 1.016
+                          },
+                          "usual": {
+                            "loss": 1.016,
+                            "loss_2w": 1.016
+                          },
+                          "last_week": {
+                            "loss": 1.145,
+                            "loss_2w": 1.145
+                          }
+                        },
+                        "trend": [
+                          {
+                            "day": "2026-11-16",
+                            "score": {
+                              "loss": 0.981
+                            },
+                            "baseline": {
+                              "loss": 1.052
+                            }
+                          },
+                          {
+                            "day": "2026-11-23",
+                            "score": {
+                              "loss": 0.9275
+                            },
+                            "baseline": {
+                              "loss": 1.02
+                            }
+                          },
+                          {
+                            "day": "2026-11-30",
+                            "score": {
+                              "loss": 0.9307
+                            },
+                            "baseline": {
+                              "loss": 1.0237
+                            }
+                          },
+                          {
+                            "day": "2026-12-07",
+                            "score": {
+                              "loss": 0.912
+                            },
+                            "baseline": {
+                              "loss": 1.016
+                            }
                           }
                         ]
                       }
@@ -3611,9 +3939,9 @@
                     }
                   },
                   "weather-history": {
-                    "summary": "linear-flood-alerts history: its first seven Monday nights, Nov 2 to Dec 14, 2026, each for the week 14 days later, two of which went live",
+                    "summary": "linear-flood-alerts history: its first six Monday nights, Nov 9 to Dec 14, 2026, each with the newest finished week it learned from, two weeks before the week it predicts; only the first went live",
                     "value": {
-                      "report": "day,week,kind,went_live,reason,attempt,started,training_seconds,total_seconds,attempt_loss,live_loss,baseline_loss,usual_loss,last_week_loss\n2026-11-02,2026-11-16,weekly,true,ahead_of_baseline,20261102_linear-flood-alerts,2026-11-03T03:12:44+00:00,52.6,71.3,0.947,,1.038,1.038,1.192\n2026-11-09,2026-11-23,weekly,false,behind_baseline,20261109_linear-flood-alerts,2026-11-10T03:12:44+00:00,53.4,72.1,1.046,0.951,1.029,1.029,1.177\n2026-11-16,2026-11-30,weekly,false,behind_baseline,20261116_linear-flood-alerts,2026-11-17T03:12:44+00:00,54.2,72.9,1.058,0.944,1.041,1.041,1.168\n2026-11-23,2026-12-07,weekly,false,behind_baseline,20261123_linear-flood-alerts,2026-11-24T03:12:44+00:00,55.0,73.7,1.037,0.939,1.022,1.022,1.159\n2026-11-30,2026-12-14,weekly,true,ahead_of_baseline,20261130_linear-flood-alerts,2026-12-01T03:12:44+00:00,55.8,74.5,0.921,0.936,1.017,1.017,1.149\n2026-12-07,2026-12-21,weekly,false,behind_baseline,20261207_linear-flood-alerts,2026-12-08T03:12:44+00:00,56.6,75.3,1.031,0.918,1.012,1.012,1.141\n2026-12-14,2026-12-28,weekly,false,behind_baseline,20261214_linear-flood-alerts,2026-12-15T03:12:44+00:00,57.4,76.1,1.044,0.915,1.019,1.019,1.137\n"
+                      "report": "day,week,kind,went_live,reason,attempt,held_out_weeks,training_weeks,started,training_seconds,total_seconds,attempt_loss,baseline_loss,baseline_usual_loss,baseline_last_week_loss\n2026-11-09,2026-11-02,weekly,true,ahead_of_baseline,20261109_linear-flood-alerts,2026-10-19 2026-10-26 2026-11-02,563,2026-11-10T03:12:44+00:00,52.6,71.3,0.947,1.038,1.038,1.192\n2026-11-16,2026-11-09,weekly,false,behind_baseline,20261116_linear-flood-alerts,2026-10-26 2026-11-02 2026-11-09,564,2026-11-17T03:11:58+00:00,53.4,72.1,1.046,1.029,1.029,1.177\n2026-11-23,2026-11-16,weekly,false,behind_baseline,20261123_linear-flood-alerts,2026-11-02 2026-11-09 2026-11-16,565,2026-11-24T03:13:20+00:00,54.2,72.9,1.058,1.0373,1.0373,1.1857\n2026-11-30,2026-11-23,weekly,false,behind_baseline,20261130_linear-flood-alerts,2026-11-09 2026-11-16 2026-11-23,566,2026-12-01T03:12:07+00:00,55.0,73.7,1.037,1.0247,1.0247,1.1533\n2026-12-07,2026-11-30,weekly,false,behind_baseline,20261207_linear-flood-alerts,2026-11-16 2026-11-23 2026-11-30,567,2026-12-08T03:12:51+00:00,55.8,74.5,1.031,1.0237,1.0237,1.151\n2026-12-14,2026-12-07,weekly,false,behind_baseline,20261214_linear-flood-alerts,2026-11-23 2026-11-30 2026-12-07,568,2026-12-15T03:12:30+00:00,56.6,75.3,1.016,1.004,1.004,1.1253\n"
                     }
                   },
                   "track-record": {
@@ -3653,9 +3981,9 @@
                     }
                   },
                   "weather-track-record": {
-                    "summary": "linear-flood-alerts track record: its first 4 scored weeks, Nov 16 to Dec 13, 2026, beside both simple guesses and NOAA's outlook, which NOAA issued none of for the week of Nov 23",
+                    "summary": "linear-flood-alerts track record: its first 4 scored weeks, Nov 16 to Dec 13, 2026, each the week predicted, beside both simple guesses and the alerts the 48 states had",
                     "value": {
-                      "report": "week,version,states,loss,baseline_loss,usual_loss,last_week_loss,noaa_loss\n2026-11-16,20261102_linear-flood-alerts,48,0.981,1.052,1.052,1.204,1.041\n2026-11-23,20261102_linear-flood-alerts,48,0.874,0.988,0.988,1.087,\n2026-11-30,20261102_linear-flood-alerts,48,0.937,1.031,1.031,1.162,1.024\n2026-12-07,20261102_linear-flood-alerts,48,0.856,0.993,0.993,1.127,1.043\n"
+                      "report": "week,version,alerts,loss,baseline_loss,baseline_usual_loss,baseline_last_week_loss\n2026-11-16,20261109_linear-flood-alerts,312,0.981,1.052,1.052,1.204\n2026-11-23,20261109_linear-flood-alerts,268,0.874,0.988,0.988,1.087\n2026-11-30,20261109_linear-flood-alerts,290,0.937,1.031,1.031,1.162\n2026-12-07,20261109_linear-flood-alerts,251,0.856,0.993,0.993,1.127\n"
                     }
                   }
                 }
