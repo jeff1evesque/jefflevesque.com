@@ -9,7 +9,9 @@
  *
  *     When          the Monday night it was made, the week it is for, and the
  *                   Monday it is scored on. From the history's newest night,
- *                   so a reader signed out sees it too
+ *                   so a reader signed out sees it too, and once a signed-in
+ *                   reader's predictions are in, from theirs, the night the
+ *                   table beside it is of
  *     Each state    each state's predicted count, beside the usual for that
  *                   week of the year, last week's count and NOAA's risk, in the
  *                   order and of the states the reader picks. A state predicted
@@ -18,7 +20,9 @@
  * Where there are none to show, the second card says why, as the ZIP page does:
  * signed out, the way to sign in, and nothing is asked for; none yet; and
  * predictions that could not be read. While they are on their way, gray bars
- * stand where they will be.
+ * stand where they will be. The When card has bars too while the history is on
+ * its way, and a dash for each day where it could not be had or has no night,
+ * so it never stands waiting for a night that won't come.
  *
  * Note: a link to '#model-states' -- the row's on /model -- lands on the two
  *       cards once they have drawn, as Account Settings' '#email' does. The
@@ -237,16 +241,26 @@ function whenLines(night) {
  * the When card (#370), as the ZIP page's is (#350): the Monday night the newest
  * prediction was made, once the week just over was in; the week after next it
  * is for, Monday to Sunday; and the Monday it is scored on, once that week is
- * over -- each from `night`, the history's newest, { day, week }, and the same
- * for every state, so the card says them for all. While the history is on its
- * way, `night` null, each row's name stands over a bar, hidden from a screen
- * reader as the page's other bars are.
+ * over -- each from `night`, { day, week }, the same for every state, so the
+ * card says them for all. Without a night, each row's name stands alone over
+ * what is in its day's place (#370):
+ *
+ *     undefined   the night is on its way: a bar, the card hidden from a
+ *                 screen reader as the page's other bars are
+ *     null        there is none to come -- the history could not be had, or
+ *                 has no night: a dash, and no line after it, the card read
+ *                 as any other, so it doesn't stand waiting
  */
-export function StatesWhen({ night = null }) {
+export function StatesWhen({ night }) {
     const names = [{ key: 'made', name: 'Made' }, { key: 'for', name: 'For' }, { key: 'scored', name: 'Scored' }];
 
+    //
+    // whether the night is on its way, rather than none to come (#370)
+    //
+    const pending = night === undefined;
+
     return (
-        <div className='model-stat model-picks-when' aria-hidden={night ? null : 'true'}>
+        <div className='model-stat model-picks-when' aria-hidden={pending ? 'true' : null}>
             <div className='model-stat-head'>
                 <span className='model-stat-label'>When</span>
                 <div className='model-picks-when-rows'>
@@ -262,7 +276,7 @@ export function StatesWhen({ night = null }) {
                             <div key={line.key} className='model-picks-when-row'>
                                 <span className='model-picks-when-name'>{line.name}</span>
                                 <span className='model-picks-when-day'>
-                                    <PendingBar width='7.5rem' delay={(at + 1) * STAGGER} />
+                                    {pending ? <PendingBar width='7.5rem' delay={(at + 1) * STAGGER} /> : '–'}
                                 </span>
                             </div>
                         ))}
@@ -273,6 +287,10 @@ export function StatesWhen({ night = null }) {
 }
 
 StatesWhen.propTypes = {
+    //
+    // the night the newest prediction was made, { day, week }: undefined while
+    // it is on its way, and null where there is none to come (#370)
+    //
     night: PropTypes.shape({
         day: PropTypes.string,
         week: PropTypes.string,
@@ -487,17 +505,21 @@ function PendingStates() {
 
 /**
  * a weather model's newest prediction for each state, on its page (#370): the
- * When card, from `night` -- see StatesWhen -- beside the state table, for a
- * signed-in reader -- see StatesCard. A reader signed out is shown the ways to
- * sign in and up, and nothing is asked for; a signed-in reader's prediction is
- * asked for once, and what stands in its place says why there is none: none
- * yet, or that it could not be read. Bars stand in the table's place while the
- * session is looked at and the prediction is on its way.
+ * When card -- see StatesWhen -- beside the state table, for a signed-in reader
+ * -- see StatesCard. A reader signed out is shown the ways to sign in and up,
+ * and nothing is asked for; a signed-in reader's prediction is asked for once,
+ * and what stands in its place says why there is none: none yet, or that it
+ * could not be read. Bars stand in the table's place while the session is
+ * looked at and the prediction is on its way.
+ *
+ * The When card is drawn from `night`, the history's newest, until a signed-in
+ * reader's prediction is in, and from then on from the prediction's own night,
+ * as the table beside it is (#370).
  *
  * Once the second card is what it will stay, a link to '#model-states' lands
  * on the two -- see the file's notes.
  */
-export default function StatePicks({ name, night = null }) {
+export default function StatePicks({ name, night }) {
     //
     // whether a reader is signed in: null until the session has been looked at,
     // and false too once the api has refused their session
@@ -601,9 +623,19 @@ export default function StatePicks({ name, night = null }) {
         card = <StatesCard name={name} rows={Array.isArray(picks) ? picks : []} />;
     }
 
+    //
+    // the night the When card says (#370): once a signed-in reader's prediction
+    // is in, its own -- its rows are all of one night -- since the table beside
+    // it is of that night, which the history's newest need not be; until then,
+    // and where it has no rows, the night the page hands it. Only a signed-in
+    // reader's prediction is ever rows
+    //
+    const [first] = Array.isArray(picks) ? picks : [];
+    const when = first ? { day: first.day, week: first.week } : night;
+
     return (
         <div id={STATES_ID} ref={box} className='model-picks-summary'>
-            <StatesWhen night={night} />
+            <StatesWhen night={when} />
             {card}
         </div>
     );
@@ -616,7 +648,9 @@ StatePicks.propTypes = {
     name: PropTypes.string.isRequired,
     //
     // the history's newest night, { day, week }, which the When card is drawn
-    // from, or null while the history is on its way
+    // from until a signed-in reader's prediction is in: undefined while the
+    // history is on its way, and null where it could not be had or has no
+    // night (#370) -- see StatesWhen
     //
     night: PropTypes.shape({
         day: PropTypes.string,
