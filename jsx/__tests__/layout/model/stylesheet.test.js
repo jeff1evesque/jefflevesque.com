@@ -3116,32 +3116,30 @@ describe('a weather model\'s row on /model and its own page (#370)', () => {
         });
     });
 
-    describe('the When card beside the state card', () => {
-        it('stands the two a third and two thirds, as the picks page\'s are, with no margin of their own in the page\'s column', () => {
+    describe('the When card over the state card', () => {
+        it('stands the two one over the other, each across the page\'s column, with no margin of their own in it, where the picks page stands its two side by side', () => {
             const [wide] = rulesOf('.model-picks-summary');
+            const page = ruleOf('.model-page > .model-picks-summary', 'margin');
 
             expect(declared(wide, 'grid-template-columns')).toBe('minmax(0, 1fr) minmax(0, 2fr)');
-            expect(declared(ruleOf('.model-page > .model-picks-summary', 'margin'), 'margin')).toBe('0');
-            expect(states).toMatch(/<div id=\{STATES_ID\} ref=\{box\} className=\{noaa \? 'model-picks-summary model-states-noaa' : 'model-picks-summary'\}>/);
+            expect(declared(page, 'grid-template-columns')).toBe('minmax(0, 1fr)');
+            expect(declared(page, 'margin')).toBe('0');
+            expect(states).toMatch(/<div id=\{STATES_ID\} ref=\{box\} className='model-picks-summary'>/);
         });
 
-        it('stands them one over the other on a page narrower than 1000px, as the ZIP page\'s two are, where two thirds is too narrow for the table\'s six columns', () => {
-            expect(source).toMatch(/@media \(max-width: 999\.98px\) \{\s*\.model-page > \.model-picks-summary \{\s*grid-template-columns: minmax\(0, 1fr\);\s*\}\s*\}/);
+        it('sets them side by side at no width, NOAA’s risk or not, so the When card never stands over an empty column', () => {
+            expect(rulesOf('.model-page > .model-picks-summary')).toHaveLength(1);
+            expect(source).not.toMatch(/model-states-noaa/);
+            expect(states).not.toMatch(/model-states-noaa/);
         });
 
-        it('stands them one over the other on a page narrower than 1200px too where the table has NOAA’s risk, a seventh column, which two thirds is too narrow for', () => {
-            expect(source).toMatch(/@media \(max-width: 1199\.98px\) \{\s*\.model-page > \.model-states-noaa \{\s*grid-template-columns: minmax\(0, 1fr\);\s*\}\s*\}/);
-            expect(rulesOf('.model-states-noaa')).toEqual([]);
-            expect(source.indexOf('.model-page > .model-states-noaa {')).toBeGreaterThan(source.indexOf('.model-page > .model-picks-summary {'));
-        });
-
-        it('says which the box holds by whether any state has a risk, not by the table Show leaves, so the two cards don\'t move as a reader picks', () => {
-            expect(states).toMatch(/const rows = Array\.isArray\(picks\) \? picks : \[\];\s*const noaa = rows\.some\(hasRisk\);/);
+        it('asks whether any state has a risk for the table alone, not for the box, whatever Show leaves in it', () => {
             expect(states).toMatch(/const risks = rows\.some\(hasRisk\);/);
+            expect(states.match(/rows\.some\(hasRisk\)/g)).toHaveLength(1);
             expect(source).not.toMatch(/:has\(\.model-alerts-risk\)/);
         });
 
-        it('keeps each card\'s parts at its top, and runs what stands in the state card\'s place across its two thirds, with no margin of its own', () => {
+        it('keeps each card\'s parts at its top, and runs what stands in the state card\'s place across the column, with no margin of its own', () => {
             const card = ruleOf('.model-page > .model-picks-summary > .model-card', 'margin');
 
             expect(declared(card, 'align-content')).toBe('start');
@@ -3150,7 +3148,7 @@ describe('a weather model\'s row on /model and its own page (#370)', () => {
             expect(declared(ruleOf('.model-page > .model-picks-summary > .model-status', 'margin'), 'margin')).toBe('0');
         });
 
-        it('draws the When card as the mock does: each day under its name, in 12px gray capitals, and over a 13px gray line, the three 10px apart', () => {
+        it('draws the When card as the mock does: each day under its name, in 12px gray capitals, and over a 13px gray line, the three side by side, a third each, 24px apart', () => {
             const at = (part) => {
                 const found = rulesOf(`.model-page > .model-picks-summary .model-picks-when-${part}`);
 
@@ -3158,11 +3156,15 @@ describe('a weather model\'s row on /model and its own page (#370)', () => {
 
                 return found[0];
             };
+            const [rows] = rulesOf('.model-page > .model-picks-summary .model-picks-when-rows');
             const name = at('name');
             const time = at('time');
 
-            expect(declared(at('rows'), 'gap')).toBe('10px');
-            expect(declared(at('rows'), 'margin-top')).toBe('6px');
+            expect(declared(rows, 'grid-template-columns')).toBe('repeat(3, minmax(0, 1fr))');
+            expect(declared(rows, 'column-gap')).toBe('24px');
+            expect(declared(rows, 'row-gap')).toBe('10px');
+            expect(declared(rows, 'margin-top')).toBe('6px');
+            expect(declared(at('row'), 'align-content')).toBe('start');
             expect(declared(at('row'), 'grid-template-columns')).toBe('minmax(0, 1fr)');
             expect(declared(at('row'), 'row-gap')).toBe('1px');
             expect(declared(name, 'font-size')).toBe('12px');
@@ -3172,6 +3174,14 @@ describe('a weather model\'s row on /model and its own page (#370)', () => {
             expect(declared(time, 'color')).toBe('$gray-6');
             expect(declared(time, 'font-size')).toBe('13px');
             expect(declared(time, 'grid-column')).toBe('auto');
+        });
+
+        it('stands the When card\'s three days one over the other on a phone, still 10px apart', () => {
+            const found = rulesOf('.model-page > .model-picks-summary .model-picks-when-rows');
+
+            expect(found).toHaveLength(2);
+            expect(declared(found[1], 'grid-template-columns')).toBe('minmax(0, 1fr)');
+            expect(source).toMatch(/@media \(max-width: 767\.98px\) \{\s*\.model-page > \.model-picks-summary \.model-picks-when-rows \{\s*grid-template-columns: minmax\(0, 1fr\);\s*\}\s*\}/);
         });
     });
 
