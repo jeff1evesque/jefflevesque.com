@@ -9,9 +9,10 @@
  * scores it will never have, empty (#361). From format 13 the listing names the
  * types of model, and the pairs models have holds of 20 and 30 trading days, a
  * formula's go-live checks, and a file of the night's pairs (#365). From format
- * 14 it names the categories of model, and a weather model counts weeks: its
- * track record has a row per week, beside NOAA's outlook and two simple
- * guesses, and its file of predictions a row per state (#370).
+ * 14 it names the categories of model, and a weather model counts weeks: it
+ * reads the model's summary, its track record has a row per week, beside two
+ * simple guesses and, once the api has it, NOAA's outlook, and its file of
+ * predictions a row per state (#370).
  *
  * Most of the cases below drive the imported function in this process, the way
  * the stream workers' tests do: it assigns self.onmessage, and the handler is
@@ -216,17 +217,17 @@ describe('the listing', () => {
         expect(model.attempts).toEqual({ total: 0, went_live: 0 });
     });
 
-    it('answers no tasks, no models, no format_version, no average_days, no types, no categories and no average_weeks for a listing that is not one', () => {
-        [null, 'text', [], { models: 'none', format_version: 14, average_days: 30, average_weeks: 13, categories: [] }].forEach((report) => {
+    it('answers no tasks, no models, no format_version, no average_days, no types and no categories for a listing that is not one', () => {
+        [null, 'text', [], { models: 'none', format_version: 14, average_days: 30, categories: [] }].forEach((report) => {
             expect(run({ kind: 'list', report: report })).toEqual({
-                kind: 'list', name: null, tasks: null, models: null, format_version: null, average_days: null, types: null, categories: null, average_weeks: null,
+                kind: 'list', name: null, tasks: null, models: null, format_version: null, average_days: null, types: null, categories: null,
             });
         });
     });
 
     it('lists no models for an empty listing, which is not a failure', () => {
         expect(run({ kind: 'list', report: { models: [] } })).toEqual({
-            kind: 'list', name: null, tasks: [], models: [], format_version: 0, average_days: 20, types: [], categories: [], average_weeks: null,
+            kind: 'list', name: null, tasks: [], models: [], format_version: 0, average_days: 20, types: [], categories: [],
         });
     });
 
@@ -3299,21 +3300,23 @@ describe('the option-pairs models, and the types of model, from format 13 on (#3
 const WEATHER_TASK = {
     id: 'weather-alerts',
     name: 'Weather alerts',
-    description: 'Each contiguous state’s number of flood alerts in the week after next, Monday to Sunday, one for each event in each county or forecast zone: predicted each Monday night once the week is in, scored once that week is over.',
+    description: 'Each contiguous state’s number of flood alerts in the Monday-to-Sunday week that starts the Monday after it runs, one for each event in each county or forecast zone: predicted each Monday night, scored once that week is over.',
     scores: ['loss'],
 };
 const MODEL_CATEGORIES = [{ id: 'finance', name: 'Finance' }, { id: 'weather', name: 'Weather' }];
 
 //
-// how linear-flood-alerts did beside NOAA's outlook, the issue's: of its 4
-// scored weeks, NOAA issued an outlook for 3, and on them NOAA's loss was
-// 1.036 and the model's 0.9247
+// linear-flood-alerts' scores on its one hold, of 2 weeks, as a format 14
+// listing gives them (#370): over its 4 scored weeks, its loss and the
+// baseline's, as its plain scores are
 //
-const NOAA = { weeks: 3, loss: 1.036, model_loss: 0.9247 };
+const WEATHER_HELD = { days: 4, score: { loss: 0.912 }, baseline: { loss: 1.016 } };
 
 //
-// linear-flood-alerts as a format 14 listing gives it (#370), the issue's: a
-// linear regression in the weather category, 4 weeks scored, and no holds
+// linear-flood-alerts as a format 14 listing gives it (#370), as the api
+// documents it: a linear regression in the weather category, 4 weeks scored,
+// its one hold, and how its live version did on its held-out weeks, which the
+// worker reads of no model
 //
 function weatherEntry(overrides = {}) {
     return entry({
@@ -3322,13 +3325,19 @@ function weatherEntry(overrides = {}) {
         type: 'linear',
         category: 'weather',
         description: 'Linear regression on each state’s last 4 weeks of flood alerts and the time of year',
-        started: '2026-11-02',
+        started: '2026-11-09',
         scored_days: 4,
-        live: { since: '2026-11-30', kind: 'weekly', days: { training: 550, stopping: 13, first: '2016-01-04', last: '2026-10-12' }, fine_tune: null },
-        attempts: { total: 7, went_live: 2 },
+        live: {
+            since: '2026-11-30',
+            kind: 'weekly',
+            days: { training: 550, stopping: 13, first: '2016-01-04', last: '2026-10-12' },
+            fine_tune: null,
+            held_out: { days: ['2026-11-09', '2026-11-16', '2026-11-23'], loss: 0.921, replaced_loss: 0.936, baseline_loss: 1.017, reason: 'ahead_of_baseline' },
+        },
+        attempts: { total: 6, went_live: 2 },
         score: { loss: 0.912 },
         baseline: { loss: 1.016 },
-        noaa: NOAA,
+        holds: { '2w': WEATHER_HELD },
         down: null,
         behind: [],
         ...overrides,
@@ -3337,8 +3346,8 @@ function weatherEntry(overrides = {}) {
 
 //
 // a format 14 listing of `models`: the task of stock moves and the task of
-// weather alerts, the types and the categories of model, and 13 weeks, each
-// of `extra` in place of the listing's own
+// weather alerts, and the types and the categories of model, each of `extra`
+// in place of the listing's own
 //
 function fourteen(models, extra = {}) {
     return run({
@@ -3346,7 +3355,6 @@ function fourteen(models, extra = {}) {
         report: {
             format_version: 14,
             average_days: 20,
-            average_weeks: 13,
             types: MODEL_TYPES,
             categories: MODEL_CATEGORIES,
             ...listingOf(models, [{ id: 'next-day-move', name: 'Stock moves', description: '' }, WEATHER_TASK]),
@@ -3356,66 +3364,164 @@ function fourteen(models, extra = {}) {
 }
 
 //
+// a weather model's summary as the api answers it (#370): 'new', 4 scored
+// weeks of the 13 its averages take in, each average's loss, and again as its
+// one hold's, `loss_2w`, and its trend, an entry per scored week, each the
+// averages over the weeks up to it. The api has no NOAA's outlook yet
+//
+const SUMMARY = {
+    status: 'new',
+    average_days: 13,
+    averages: {
+        days: 4,
+        '2w_days': 4,
+        model: { loss: 0.912, loss_2w: 0.912, alerts: 280.25 },
+        baseline: { loss: 1.016, loss_2w: 1.016 },
+        usual: { loss: 1.016, loss_2w: 1.016 },
+        last_week: { loss: 1.145, loss_2w: 1.145 },
+    },
+    trend: [
+        { day: '2026-11-16', score: { loss: 0.981 }, baseline: { loss: 1.052 } },
+        { day: '2026-11-23', score: { loss: 0.9275 }, baseline: { loss: 1.02 } },
+        { day: '2026-11-30', score: { loss: 0.9307 }, baseline: { loss: 1.0237 } },
+        { day: '2026-12-07', score: { loss: 0.912 }, baseline: { loss: 1.016 } },
+    ],
+};
+
+//
+// the same summary as the pages get it
+//
+const SUMMARY_READ = {
+    status: 'new',
+    average_days: 13,
+    averages: {
+        days: 4,
+        model: { loss: 0.912, alerts: 280.25 },
+        baseline: { loss: 1.016 },
+        usual: { loss: 1.016 },
+        last_week: { loss: 1.145 },
+        noaa: null,
+    },
+    trend: [
+        { day: '2026-11-16', loss: 0.981, baseline: 1.052 },
+        { day: '2026-11-23', loss: 0.9275, baseline: 1.02 },
+        { day: '2026-11-30', loss: 0.9307, baseline: 1.0237 },
+        { day: '2026-12-07', loss: 0.912, baseline: 1.016 },
+    ],
+};
+
+//
+// what the worker reads off a summary with `averages` in place of its own,
+// and its own `trend`
+//
+function averagesOf(averages) {
+    return run({ kind: 'summary', report: { ...SUMMARY, averages: averages } }).summary.averages;
+}
+
+//
+// a weather model's history as the trainer writes it, from format 14 (#370):
+// a row per Monday night, each naming the newest finished week it learned
+// from, the Monday 7 days before it, the weeks it was tested on, how many it
+// trained on, and its losses on its test weeks beside the two simple guesses'.
+// Nov 9's, the first, went live, with no live version to test against, and
+// Nov 16's was kept back
+//
+const WEEK_HISTORY = ['day', 'week', 'kind', 'went_live', 'reason', 'attempt', 'held_out_weeks', 'training_weeks', 'started',
+    'training_seconds', 'total_seconds', 'attempt_loss', 'baseline_loss', 'baseline_usual_loss', 'baseline_last_week_loss'];
+const WEATHER_VERSION = '20261109_linear-flood-alerts';
+const WEATHER_NIGHTS = csv(WEEK_HISTORY, [
+    ['2026-11-09', '2026-11-02', 'weekly', 'true', 'ahead_of_baseline', WEATHER_VERSION, '2026-10-19 2026-10-26 2026-11-02', 550,
+        '2026-11-10T03:12:44+00:00', 52.6, 71.3, 0.947, 1.038, 1.038, 1.192],
+    ['2026-11-16', '2026-11-09', 'weekly', 'false', 'behind_baseline', '20261116_linear-flood-alerts', '2026-10-26 2026-11-02 2026-11-09', 551,
+        '2026-11-17T03:11:58+00:00', 53.4, 72.1, 1.058, 1.041, 1.041, 1.168],
+]);
+
+//
+// the first of them, with `cells` in place of its own, as a history of its
+// own
+//
+function firstNight(cells) {
+    const header = [...WEEK_HISTORY];
+    const row = WEATHER_NIGHTS.split('\n')[1].split(',');
+
+    Object.entries(cells).forEach(([column, cell]) => {
+        row[header.indexOf(column)] = cell;
+    });
+
+    return run({ kind: 'history', report: csv(header, [row]) }).rows[0];
+}
+
+//
 // a weather model's track record as the trainer writes it, from format 14
 // (#370): a row per scored week, keyed by the Monday it starts, with the
-// version that predicted it, how many states it was scored on, and its loss,
-// the baseline's, the two simple guesses' and NOAA's outlook's -- empty for a
-// week NOAA issued no outlook for
+// version that predicted it, the week's alerts across the 48 states, and its
+// loss, the baseline's -- the lower guess's -- and each simple guess's
 //
-const WEEK_TRACK = ['week', 'version', 'states', 'loss', 'baseline_loss', 'usual_loss', 'last_week_loss', 'noaa_loss'];
-const WEATHER_VERSION = '20261102_linear-flood-alerts';
+const WEEK_TRACK = ['week', 'version', 'alerts', 'loss', 'baseline_loss', 'baseline_usual_loss', 'baseline_last_week_loss'];
+const LIVE_VERSION = '20261130_linear-flood-alerts';
 
 //
 // the issue's 4 weeks, Nov 16 to Dec 7, 2026: the model's loss 0.912 on
-// average, usual's 1.016, the baseline's, last week's 1.145, and NOAA's 1.036
-// over the 3 weeks it issued an outlook for -- none the week of Nov 23
+// average, usual's 1.016, the baseline's, and last week's 1.145. Nov 9's
+// version predicted the first 3, and Nov 30's Dec 7's
 //
 const WEATHER_WEEKS = [
-    ['2026-11-16', WEATHER_VERSION, 48, 0.981, 1.052, 1.052, 1.204, 1.041],
-    ['2026-11-23', WEATHER_VERSION, 48, 0.874, 0.988, 0.988, 1.087, ''],
-    ['2026-11-30', WEATHER_VERSION, 48, 0.937, 1.031, 1.031, 1.162, 1.024],
-    ['2026-12-07', WEATHER_VERSION, 48, 0.856, 0.993, 0.993, 1.127, 1.043],
+    ['2026-11-16', WEATHER_VERSION, 312, 0.981, 1.052, 1.052, 1.204],
+    ['2026-11-23', WEATHER_VERSION, 268, 0.874, 0.988, 0.988, 1.087],
+    ['2026-11-30', WEATHER_VERSION, 290, 0.937, 1.031, 1.031, 1.162],
+    ['2026-12-07', LIVE_VERSION, 251, 0.856, 0.993, 0.993, 1.127],
 ];
 const WEATHER_RECORD = csv(WEEK_TRACK, WEATHER_WEEKS);
 
 //
-// a weather model's history as the trainer writes it, from format 14 (#370): a
-// row per Monday night, each naming the week it predicts, 14 days later, and
-// its losses on its test weeks beside the two simple guesses'. Nov 2's, the
-// first, went live, with no live version to test against, and Nov 9's was
-// kept back
+// the same weeks once the api has NOAA's outlook's loss, in a column of its
+// own: 1.036 on average over the 3 weeks NOAA issued an outlook for -- none
+// the week of Nov 23, whose cell is empty
 //
-const WEEK_HISTORY = ['day', 'week', 'kind', 'went_live', 'reason', 'attempt', 'started', 'training_seconds', 'total_seconds',
-    'attempt_loss', 'live_loss', 'baseline_loss', 'usual_loss', 'last_week_loss'];
-const WEATHER_NIGHTS = csv(WEEK_HISTORY, [
-    ['2026-11-02', '2026-11-16', 'weekly', 'true', 'ahead_of_baseline', WEATHER_VERSION, '2026-11-03T03:12:44+00:00', 52.6, 71.3, 0.947, '', 1.038, 1.038, 1.192],
-    ['2026-11-09', '2026-11-23', 'weekly', 'false', 'behind_baseline', '20261109_linear-flood-alerts', '2026-11-10T03:12:44+00:00', 53.4, 72.1, 1.046, 0.951, 1.029, 1.029, 1.177],
-]);
+const NOAA_TRACK = [...WEEK_TRACK, 'noaa_loss'];
+const NOAA_LOSSES = [1.041, '', 1.024, 1.043];
+const NOAA_RECORD = csv(NOAA_TRACK, WEATHER_WEEKS.map((week, at) => [...week, NOAA_LOSSES[at]]));
 
 //
 // a weather model's file of predictions, as the api answers it (#370): a row
-// per state, in no order of its own -- Washington's the issue's: usual 7.2,
-// predicted 10.1, 12 last week, and NOAA's risk moderate. Montana has no risk
-// from NOAA
+// per state, in no order of its own, each count written as the trainer writes
+// a float. Alabama's is the api's own example: usual 6.51, predicted 7.26, and
+// 17 last week, written 17.0
 //
-const STATE_HEADER = 'day,week,state,usual,predicted,last_week,noaa_risk';
+const STATE_HEADER = 'week,state,usual,predicted,last_week';
 const STATES_FILE = [
     STATE_HEADER,
-    '2026-12-14,2026-12-28,WA,7.2,10.1,12,moderate',
-    '2026-12-14,2026-12-28,AL,3.2,4.1,5,slight',
-    '2026-12-14,2026-12-28,OR,5.1,7.4,9,high',
-    '2026-12-14,2026-12-28,MT,0.5,0.4,0,',
-    '2026-12-14,2026-12-28,CO,0.2,0.2,0,none',
+    '2026-12-21,WA,14.38,19.92,29.0',
+    '2026-12-21,AL,6.51,7.26,17.0',
+    '2026-12-21,OR,10.27,14.39,21.0',
+    '2026-12-21,MT,1.07,0.91,1.0',
+    '2026-12-21,CO,0.41,0.41,0.0',
 ].join('\n');
 
 //
-// Washington's predictions as the pages get them
+// the same once the api has NOAA's risk, in a column of its own: empty where
+// there is no outlook to read for a state, as for Montana
 //
-const WA = { day: '2026-12-14', week: '2026-12-28', state: 'WA', usual: 7.2, predicted: 10.1, last_week: 12, noaa_risk: 'moderate' };
+const RISK_HEADER = `${STATE_HEADER},noaa_risk`;
+const RISKS_FILE = [
+    RISK_HEADER,
+    '2026-12-21,WA,14.38,19.92,29.0,moderate',
+    '2026-12-21,AL,6.51,7.26,17.0,slight',
+    '2026-12-21,OR,10.27,14.39,21.0,high',
+    '2026-12-21,MT,1.07,0.91,1.0,',
+    '2026-12-21,CO,0.41,0.41,0.0,none',
+].join('\n');
+
+//
+// Alabama's and Washington's predictions as the pages get them, from a file
+// with no NOAA's risk
+//
+const AL = { week: '2026-12-21', state: 'AL', usual: 6.51, predicted: 7.26, last_week: 17, noaa_risk: null };
+const WA = { week: '2026-12-21', state: 'WA', usual: 14.38, predicted: 19.92, last_week: 29, noaa_risk: null };
 
 describe('the weather model, and the categories of model, from format 14 on (#370)', () => {
     describe('in the listing', () => {
-        it('reads the weather model as the pages draw it: its category, its scored weeks\' number as its average_days, how it did beside NOAA\'s outlook, and no holds', () => {
+        it('reads the weather model as the pages draw it: its category, its one hold of 2 weeks, and no average_days, nor its held-out weeks', () => {
             const answer = fourteen([weatherEntry()]);
 
             expect(answer.tasks).toEqual([WEATHER_TASK]);
@@ -3425,30 +3531,28 @@ describe('the weather model, and the categories of model, from format 14 on (#37
                 type: 'linear',
                 category: 'weather',
                 description: 'Linear regression on each state’s last 4 weeks of flood alerts and the time of year',
-                started: '2026-11-02',
+                started: '2026-11-09',
                 retired: null,
                 scored_days: 4,
-                average_days: 13,
                 live: { since: '2026-11-30', kind: 'weekly', days: { training: 550, stopping: 13, first: '2016-01-04', last: '2026-10-12' }, fine_tune: null },
-                attempts: { total: 7, went_live: 2 },
+                attempts: { total: 6, went_live: 2 },
                 score: { loss: 0.912, ...NO_STOCK },
                 baseline: { loss: 1.016, ...NO_STOCK },
-                noaa: NOAA,
+                holds: { '2w': { days: 4, score: { loss: 0.912, ...NO_STOCK }, baseline: { loss: 1.016, ...NO_STOCK } } },
                 down: null,
                 behind: [],
             }]);
         });
 
-        it('passes the categories the listing names on, in its order, and average_weeks, and gives each model its own category', () => {
+        it('passes the categories the listing names on, in its order, and gives each model its own category, and every model but the weather one the listing\'s average_days', () => {
             const answer = fourteen([entry({ name: 'tables-gnn', task: 'next-day-move', type: 'gnn', category: 'finance' }), weatherEntry()]);
 
             expect(answer.categories).toEqual(MODEL_CATEGORIES);
-            expect(answer.average_weeks).toBe(13);
             expect(answer.average_days).toBe(20);
             expect(answer.types).toEqual(MODEL_TYPES);
             expect(answer.models.map((model) => [model.name, model.category, model.average_days])).toEqual([
                 ['tables-gnn', 'finance', 20],
-                ['linear-flood-alerts', 'weather', 13],
+                ['linear-flood-alerts', 'weather', undefined],
             ]);
         });
 
@@ -3507,76 +3611,56 @@ describe('the weather model, and the categories of model, from format 14 on (#37
             models.slice(2).forEach((model) => expect(model).not.toHaveProperty('category'));
         });
 
-        it.each([
-            [1, 1],
-            [26, 26],
-            [undefined, null],
-            [null, null],
-            ['13', null],
-            [12.5, null],
-            [0, null],
-            [-13, null],
-            [Infinity, null],
-            [{ weeks: 13 }, null],
-        ])('reads average_weeks of %p as %p', (weeks, read) => {
-            expect(fourteen([entry()], { average_weeks: weeks }).average_weeks).toBe(read);
-        });
+        it('reads no average_weeks, and gives a weather model no average_days, whatever the listing or its entry says: its summary has its number of weeks', () => {
+            const models = [
+                entry({ name: 'tables-gnn', task: 'next-day-move' }),
+                entry({ name: 'tables-housing', task: 'home-values' }),
+                weatherEntry({ average_days: 13, average_weeks: 13 }),
+            ];
+            const answer = fourteen(models, { average_weeks: 26, average_days: 30 });
 
-        it('gives a weather model the listing\'s average_weeks as its average_days, or the listing\'s average_days where it gives none, and every other model the listing\'s average_days', () => {
-            const models = [entry({ name: 'tables-gnn', task: 'next-day-move' }), entry({ name: 'tables-housing', task: 'home-values' }), weatherEntry()];
-            const days = (answer) => answer.models.map((model) => model.average_days);
-
-            expect(days(fourteen(models, { average_weeks: 26 }))).toEqual([20, 12, 26]);
-            expect(days(fourteen(models, { average_weeks: undefined, average_days: 30 }))).toEqual([30, 12, 30]);
-            expect(days(fourteen(models, { average_weeks: 'thirteen' }))).toEqual([20, 12, 20]);
+            expect(answer).not.toHaveProperty('average_weeks');
+            expect(answer.average_days).toBe(30);
+            expect(answer.models.map((model) => model.average_days)).toEqual([30, 12, undefined]);
+            expect(answer.models[2]).not.toHaveProperty('average_days');
         });
 
         it.each([
-            ['not given at all', undefined],
-            ['null, as before a scored week has an outlook', null],
+            ['how it did beside NOAA\'s outlook', { weeks: 3, loss: 1.036, model_loss: 0.9247 }],
+            ['null', null],
             ['text', 'better'],
-            ['a list', [3, 1.036, 0.9247]],
-            ['for no week', { ...NOAA, weeks: 0 }],
-            ['for part of a week', { ...NOAA, weeks: 2.5 }],
-            ['for weeks given as text', { ...NOAA, weeks: '3' }],
-            ['with no weeks', { loss: 1.036, model_loss: 0.9247 }],
-            ['with NOAA\'s loss as text', { ...NOAA, loss: '1.036' }],
-            ['with no loss of NOAA\'s', { weeks: 3, model_loss: 0.9247 }],
-            ['with an infinite loss of NOAA\'s', { ...NOAA, loss: Infinity }],
-            ['with the model\'s loss as null', { ...NOAA, model_loss: null }],
-            ['with no loss of the model\'s', { weeks: 3, loss: 1.036 }],
-        ])('reads a weather model\'s noaa %s as none', (name, noaa) => {
-            const given = weatherEntry();
+        ])('reads no noaa given as %s, on a weather model or any other', (name, noaa) => {
+            const models = fourteen([weatherEntry({ noaa: noaa }), entry({ name: 'tables-gnn', task: 'next-day-move', noaa: noaa })]).models;
 
-            if (noaa === undefined) {
-                delete given.noaa;
-            } else {
-                given.noaa = noaa;
-            }
-
-            expect(fourteen([given]).models[0].noaa).toBeNull();
+            models.forEach((model) => expect(model).not.toHaveProperty('noaa'));
         });
 
-        it('reads noaa on any model that gives it, a loss of 0 among them, and gives none to a model of another task that does not', () => {
-            const models = fourteen([
-                entry({ name: 'a', noaa: { weeks: 1, loss: 0, model_loss: 0.4 } }),
-                entry({ name: 'b', noaa: null }),
-                entry({ name: 'c' }),
+        it('reads a weather model\'s holds in its one hold of 2 weeks alone, as any model\'s, and a 2w on any other task\'s model as none of its holds', () => {
+            const held = { days: 30, score: { loss: 1.6 }, baseline: { loss: 1.66 } };
+            const [weather, stock, other] = fourteen([
+                weatherEntry({ holds: { '2w': WEATHER_HELD, '1d': held, '1w': held, '1m': held, '20d': held, combined: held } }),
+                entry({ name: 'tables-gnn', task: 'next-day-move', holds: { '1d': held, '2w': WEATHER_HELD } }),
+                entry({ name: 'b', holds: { '2w': WEATHER_HELD } }),
             ]).models;
 
-            expect(models[0].noaa).toEqual({ weeks: 1, loss: 0, model_loss: 0.4 });
-            expect(models[1].noaa).toBeNull();
-            expect(models[2]).not.toHaveProperty('noaa');
+            expect(weather.holds).toEqual({ '2w': { days: 4, score: { loss: 0.912, ...NO_STOCK }, baseline: { loss: 1.016, ...NO_STOCK } } });
+            expect(Object.keys(stock.holds)).toEqual(['1d']);
+            expect(other).not.toHaveProperty('holds');
         });
 
-        it('reads no holds for a weather model, whatever the listing gives it', () => {
-            const held = { days: 4, score: { loss: 0.912 }, baseline: { loss: 1.016 } };
-            const [model] = fourteen([weatherEntry({ holds: { '1d': held, '1w': held, '1m': held, '20d': held, combined: held } })]).models;
+        it('reads a weather model\'s hold before its first scored week, and has no holds where it gives none of 2 weeks', () => {
+            const [before, none, given] = fourteen([
+                weatherEntry({ scored_days: 0, score: null, baseline: null, holds: { '2w': { days: 0, score: null, baseline: null } } }),
+                weatherEntry({ name: 'b', holds: { '1w': WEATHER_HELD } }),
+                weatherEntry({ name: 'c', holds: undefined }),
+            ]).models;
 
-            expect(model).not.toHaveProperty('holds');
+            expect(before).toMatchObject({ scored_days: 0, score: null, baseline: null, holds: { '2w': { days: 0, score: null, baseline: null } } });
+            expect(none).not.toHaveProperty('holds');
+            expect(given).not.toHaveProperty('holds');
         });
 
-        it('reads a format 13 listing exactly as before: no categories, no average_weeks, and no model\'s category or noaa', () => {
+        it('reads a format 13 listing exactly as before: no categories, and no model\'s category, and every model\'s average_days', () => {
             const held = { days: 30, score: { loss: 1.6 }, baseline: { loss: 1.66 } };
             const models = [
                 entry({ name: 'tables-gnn', task: 'next-day-move', type: 'gnn', holds: { '1d': held, '5d': held, '20d': held, combined: held } }),
@@ -3586,7 +3670,8 @@ describe('the weather model, and the categories of model, from format 14 on (#37
             const answer = thirteen(models);
             const keys = ['attempts', 'average_days', 'baseline', 'behind', 'description', 'down', 'holds', 'live', 'name', 'retired', 'score', 'scored_days', 'started', 'task', 'type'];
 
-            expect(answer).toMatchObject({ format_version: 13, average_days: 20, types: MODEL_TYPES, categories: [], average_weeks: null });
+            expect(Object.keys(answer).sort()).toEqual(['average_days', 'categories', 'format_version', 'kind', 'models', 'name', 'tasks', 'types']);
+            expect(answer).toMatchObject({ format_version: 13, average_days: 20, types: MODEL_TYPES, categories: [] });
             answer.models.forEach((model) => expect(Object.keys(model).sort()).toEqual(keys));
             expect(answer.models.map((model) => model.average_days)).toEqual([20, 12, 20]);
             expect(fourteen(models.map((model) => ({ ...model, category: 'finance' }))).models)
@@ -3594,39 +3679,233 @@ describe('the weather model, and the categories of model, from format 14 on (#37
         });
     });
 
+    describe('its summary, the summary kind', () => {
+        it('reads a weather model\'s summary as the pages draw it, with no NOAA\'s outlook where the api has none', () => {
+            expect(run({ kind: 'summary', name: 'linear-flood-alerts', report: SUMMARY })).toEqual({
+                kind: 'summary',
+                name: 'linear-flood-alerts',
+                summary: SUMMARY_READ,
+            });
+        });
+
+        it('reads NOAA\'s outlook\'s average once the api has it', () => {
+            expect(averagesOf({ ...SUMMARY.averages, noaa: { loss: 1.036, loss_2w: 1.036 } })).toEqual({ ...SUMMARY_READ.averages, noaa: { loss: 1.036 } });
+        });
+
+        it.each([
+            [{ loss: 1.016 }, { loss: 1.016 }],
+            [{ loss_2w: 1.016 }, { loss: 1.016 }],
+            [{ loss: 1.016, loss_2w: 1.2 }, { loss: 1.016 }],
+            [{ loss: null, loss_2w: 1.2 }, { loss: 1.2 }],
+            [{ loss: '1.016', loss_2w: 1.2 }, { loss: 1.2 }],
+            [{ loss: 0 }, { loss: 0 }],
+            [{ loss: 1.016, weeks: 4 }, { loss: 1.016 }],
+            [{ loss: '1.016' }, null],
+            [{ loss: Infinity, loss_2w: NaN }, null],
+            [{}, null],
+            [null, null],
+            [[1.016], null],
+            ['1.016', null],
+            [1.016, null],
+        ])('reads an average of %p as %p, the baseline\'s, each guess\'s and NOAA\'s alike', (given, read) => {
+            ['baseline', 'usual', 'last_week', 'noaa'].forEach((set) => {
+                expect(averagesOf({ ...SUMMARY.averages, [set]: given })[set]).toEqual(read);
+            });
+        });
+
+        it.each([
+            [{ loss: 0.912, alerts: 280.25 }, { loss: 0.912, alerts: 280.25 }],
+            [{ loss_2w: 0.912, alerts: 0 }, { loss: 0.912, alerts: 0 }],
+            [{ loss: 0.912 }, { loss: 0.912, alerts: null }],
+            [{ loss: 0.912, alerts: '280' }, { loss: 0.912, alerts: null }],
+            [{ loss: 0.912, alerts: Infinity }, { loss: 0.912, alerts: null }],
+            [{ alerts: 280.25 }, null],
+            [null, null],
+        ])('reads the model\'s average of %p, with the alerts in an average week, as %p', (given, read) => {
+            expect(averagesOf({ ...SUMMARY.averages, model: given }).model).toEqual(read);
+        });
+
+        it.each([
+            [{ days: 4, '2w_days': 3 }, 4],
+            [{ '2w_days': 3 }, 3],
+            [{ days: '4', '2w_days': 3 }, 3],
+            [{ days: null, '2w_days': 0 }, 0],
+            [{ days: 0 }, 0],
+            [{ days: 13 }, 13],
+            [{ days: 4.5 }, null],
+            [{ days: -1, '2w_days': -1 }, null],
+            [{ '2w_days': '3' }, null],
+            [{}, null],
+        ])('reads how many weeks its averages take in from %p as %p: its days, or its one hold\'s where it gives none', (given, days) => {
+            expect(averagesOf({ ...SUMMARY.averages, days: undefined, '2w_days': undefined, ...given }).days).toBe(days);
+        });
+
+        it.each([
+            ['new', 'new'],
+            [' live ', 'live'],
+            ['', null],
+            [7, null],
+            [null, null],
+            [undefined, null],
+        ])('reads a status of %p as %p', (status, read) => {
+            expect(run({ kind: 'summary', report: { ...SUMMARY, status: status } }).summary.status).toBe(read);
+        });
+
+        it.each([
+            [13, 13],
+            [1, 1],
+            [26, 26],
+            [0, null],
+            ['13', null],
+            [12.5, null],
+            [-13, null],
+            [Infinity, null],
+            [null, null],
+        ])('reads how many weeks it averages, average_days, of %p as %p', (days, read) => {
+            expect(run({ kind: 'summary', report: { ...SUMMARY, average_days: days } }).summary.average_days).toBe(read);
+        });
+
+        it('reads its trend oldest first, passing over an entry with no day on the calendar or that is not an object, and keeping the later entry of a day given twice', () => {
+            const trend = [
+                SUMMARY.trend[1],
+                SUMMARY.trend[0],
+                { day: '2026-13-07', score: { loss: 0.9 }, baseline: { loss: 1 } },
+                { day: 'Nov 30', score: { loss: 0.9 }, baseline: { loss: 1 } },
+                { score: { loss: 0.9 }, baseline: { loss: 1 } },
+                null,
+                '2026-11-30',
+                ['2026-11-30'],
+                { day: ' 2026-12-07 ' },
+                { day: '2026-11-23', score: { loss_2w: 0.93 }, baseline: { loss: '1.02' } },
+            ];
+
+            expect(run({ kind: 'summary', report: { ...SUMMARY, trend: trend } }).summary.trend).toEqual([
+                { day: '2026-11-16', loss: 0.981, baseline: 1.052 },
+                { day: '2026-11-23', loss: 0.93, baseline: null },
+                { day: '2026-12-07', loss: null, baseline: null },
+            ]);
+        });
+
+        it.each([
+            ['not given', undefined],
+            ['null', null],
+            ['text', 'none'],
+            ['an object', { '2026-11-16': 0.981 }],
+            ['empty', []],
+        ])('gives an empty trend for one %s', (name, trend) => {
+            expect(run({ kind: 'summary', report: { ...SUMMARY, trend: trend } }).summary.trend).toEqual([]);
+        });
+
+        it('keeps every number and every entry as the api gives them, whatever their count, and whatever the page asks to average over', () => {
+            const week = (at) => new Date(Date.UTC(2026, 10, 16 + at * 7)).toISOString().slice(0, 10);
+            const trend = [...Array(60).keys()].map((at) => ({ day: week(at), score: { loss: 0.9 }, baseline: { loss: 1 } }));
+            const read = run({ kind: 'summary', average_days: 2, report: { ...SUMMARY, status: 'live', average_days: 26, averages: { ...SUMMARY.averages, days: 26 }, trend: trend } }).summary;
+
+            expect([read.status, read.average_days, read.averages.days, read.trend.length]).toEqual(['live', 26, 26, 60]);
+            expect(run({ kind: 'summary', average_days: 2, report: SUMMARY }).summary).toEqual(SUMMARY_READ);
+        });
+
+        it('reads a summary with nothing in it, or averages that are not an object, as nothing known', () => {
+            const nothing = { days: null, model: null, baseline: null, usual: null, last_week: null, noaa: null };
+
+            expect(run({ kind: 'summary', report: {} }).summary).toEqual({ status: null, average_days: null, averages: nothing, trend: [] });
+            [null, 'none', [SUMMARY.averages]].forEach((averages) => {
+                expect(averagesOf(averages)).toEqual(nothing);
+            });
+        });
+
+        it.each([
+            ['answered with null', null],
+            ['not answered at all', undefined],
+            ['text', 'summary'],
+            ['its json as text', JSON.stringify(SUMMARY)],
+            ['a list', [SUMMARY]],
+            ['a number', 13],
+        ])('gives no summary for one %s', (name, report) => {
+            expect(run({ kind: 'summary', name: 'linear-flood-alerts', report: report })).toEqual({ kind: 'summary', name: 'linear-flood-alerts', summary: null });
+        });
+    });
+
     describe('in the history', () => {
-        it('reads each Monday night\'s week, the Monday 14 days later, and the two simple guesses\' scores beside the baseline\'s', () => {
+        it('reads each Monday night\'s newest finished week, the weeks it was tested on, how many it trained on, and the two simple guesses\' scores beside the baseline\'s', () => {
             const [first, second] = run({ kind: 'history', name: 'linear-flood-alerts', report: WEATHER_NIGHTS }).rows;
 
             expect(first).toMatchObject({
-                day: '2026-11-02',
-                week: '2026-11-16',
+                day: '2026-11-09',
+                week: '2026-11-02',
                 kind: 'weekly',
                 went_live: true,
                 reason: 'ahead_of_baseline',
                 version: WEATHER_VERSION,
-                tested: '2026-11-02',
+                held_out: ['2026-10-19', '2026-10-26', '2026-11-02'],
+                training_weeks: 550,
+                tested: '2026-11-09',
                 from: null,
                 charge: null,
                 training_seconds: 52.6,
                 total_seconds: 71.3,
                 attempt: { loss: 0.947, ...NO_STOCK },
-                live: { loss: null, ...NO_STOCK },
                 baseline: { loss: 1.038, ...NO_STOCK },
                 usual: { loss: 1.038, ...NO_STOCK },
                 last_week: { loss: 1.192, ...NO_STOCK },
             });
-            expect(second).toMatchObject({ day: '2026-11-09', week: '2026-11-23', went_live: false, reason: 'behind_baseline', from: null, charge: '2026-11-02' });
-            expect(first).not.toHaveProperty('noaa');
+            expect(second).toMatchObject({
+                day: '2026-11-16',
+                week: '2026-11-09',
+                went_live: false,
+                reason: 'behind_baseline',
+                held_out: ['2026-10-26', '2026-11-02', '2026-11-09'],
+                training_weeks: 551,
+                from: null,
+                charge: '2026-11-09',
+            });
         });
 
-        it('reads a week that is not a day as none, and gives a night week only where the history has the column', () => {
-            const [night] = run({ kind: 'history', report: 'day,week,kind,went_live\n2026-11-02,soon,weekly,true' }).rows;
-            const [stock] = run({ kind: 'history', report: 'day,kind,went_live,attempt_loss\n2026-12-03,nightly,true,1.6' }).rows;
+        it('reads no version in charge\'s scores, the history having no live_loss, and none of the days a daily model\'s night names', () => {
+            const [night] = run({ kind: 'history', report: WEATHER_NIGHTS }).rows;
 
-            expect(night.week).toBeNull();
-            expect(stock).not.toHaveProperty('week');
-            ['usual', 'last_week', 'noaa'].forEach((set) => expect(stock).not.toHaveProperty(set));
+            expect(night.live).toEqual({ loss: null, ...NO_STOCK });
+            expect(night).toMatchObject({ held_out_days: [], training_days: null, stopping_days: [] });
+            ['noaa', 'no_change', 'carried', 'no_rates', 'month', 'held_out_months', 'training_months'].forEach((key) => expect(night).not.toHaveProperty(key));
+        });
+
+        it.each([
+            ['2026-11-09 2026-11-16 2026-11-23', ['2026-11-09', '2026-11-16', '2026-11-23']],
+            ['2026-11-23 2026-11-09  2026-11-16', ['2026-11-09', '2026-11-16', '2026-11-23']],
+            ['2026-11-09 soon 2026-11-16', ['2026-11-09', '2026-11-16']],
+            ['', []],
+            ['none', []],
+        ])('reads the weeks a night was tested on, %p, as %p', (weeks, read) => {
+            expect(firstNight({ held_out_weeks: weeks }).held_out).toEqual(read);
+        });
+
+        it.each([
+            ['550', 550],
+            ['1', 1],
+            ['550.0', 550],
+            ['', null],
+            ['0', null],
+            ['550.5', null],
+            ['many', null],
+        ])('reads how many weeks a night trained on, %p, as %p', (weeks, read) => {
+            expect(firstNight({ training_weeks: weeks }).training_weeks).toBe(read);
+        });
+
+        it('reads a week that is not a day as none', () => {
+            expect(firstNight({ week: 'soon' }).week).toBeNull();
+        });
+
+        it('reads a guess only where the history has its loss under the baseline\'s name', () => {
+            const [night] = run({ kind: 'history', report: 'day,week,usual_loss,last_week_loss,baseline_usual_loss\n2026-11-09,2026-11-02,1.1,1.2,1.038' }).rows;
+
+            expect(night.usual).toEqual({ loss: 1.038, ...NO_STOCK });
+            expect(night).not.toHaveProperty('last_week');
+        });
+
+        it('gives a night its week, its tested weeks, its training weeks and its guesses only where the history has their columns, so every other history reads as before', () => {
+            const [stock] = run({ kind: 'history', report: 'day,kind,went_live,attempt_loss,baseline_loss\n2026-12-03,nightly,true,1.6,1.66' }).rows;
+
+            ['week', 'held_out', 'training_weeks', 'usual', 'last_week', 'noaa'].forEach((key) => expect(stock).not.toHaveProperty(key));
         });
 
         it('goes by day alone, so a history whose header names a week and no day has no nights', () => {
@@ -3635,35 +3914,53 @@ describe('the weather model, and the categories of model, from format 14 on (#37
     });
 
     describe('in the track record', () => {
-        const recordOf = (report, averageDays = 13) => run({ kind: 'track-record', name: 'linear-flood-alerts', average_days: averageDays, report: report }).rows;
+        const recordOf = (report, averageDays) => run({ kind: 'track-record', name: 'linear-flood-alerts', average_days: averageDays, report: report }).rows;
 
-        it('reads a row per scored week, keyed by its Monday as its day and its week alike, with its version and how many states it was scored on', () => {
+        it('reads a row per scored week, keyed by its Monday as its day and its week alike, with its version and that week\'s alerts', () => {
             const rows = recordOf(WEATHER_RECORD);
 
-            expect(rows.map((row) => [row.day, row.week, row.version, row.states])).toEqual([
-                ['2026-11-16', '2026-11-16', WEATHER_VERSION, 48],
-                ['2026-11-23', '2026-11-23', WEATHER_VERSION, 48],
-                ['2026-11-30', '2026-11-30', WEATHER_VERSION, 48],
-                ['2026-12-07', '2026-12-07', WEATHER_VERSION, 48],
+            expect(rows.map((row) => [row.day, row.week, row.version, row.alerts])).toEqual([
+                ['2026-11-16', '2026-11-16', WEATHER_VERSION, 312],
+                ['2026-11-23', '2026-11-23', WEATHER_VERSION, 268],
+                ['2026-11-30', '2026-11-30', WEATHER_VERSION, 290],
+                ['2026-12-07', '2026-12-07', LIVE_VERSION, 251],
             ]);
             expect(rows[0]).toMatchObject({ down_days: null, down_in_a_row: null, down_hold: null });
         });
 
-        it('reads the two simple guesses\' scores and NOAA\'s outlook\'s beside the baseline\'s, NOAA\'s loss none for a week it issued no outlook for', () => {
-            const [first, second] = recordOf(WEATHER_RECORD);
+        it('reads the two simple guesses\' scores beside the baseline\'s, from the baseline\'s columns, and no NOAA\'s on any week where the record has no column of its loss', () => {
+            const rows = recordOf(WEATHER_RECORD);
 
-            expect(first).toMatchObject({
+            expect(rows[0]).toMatchObject({
                 score: { loss: 0.981, ...NO_STOCK },
                 baseline: { loss: 1.052, ...NO_STOCK },
                 usual: { loss: 1.052, ...NO_STOCK },
                 last_week: { loss: 1.204, ...NO_STOCK },
-                noaa: { loss: 1.041, ...NO_STOCK },
             });
-            expect(second.noaa).toEqual({ loss: null, ...NO_STOCK });
+            rows.forEach((row) => expect(row.noaa).toBeNull());
         });
 
-        it('averages each over the weeks so far, NOAA\'s over those with an outlook alone, as of each week', () => {
-            const rows = recordOf(WEATHER_RECORD);
+        it('reads NOAA\'s outlook\'s loss once the record has its column, as { loss }, none for a week NOAA issued no outlook for', () => {
+            const rows = recordOf(NOAA_RECORD);
+
+            expect(rows.map((row) => row.noaa)).toEqual([{ loss: 1.041 }, { loss: null }, { loss: 1.024 }, { loss: 1.043 }]);
+            expect(rows[3]).toMatchObject({ score: { loss: 0.856, ...NO_STOCK }, usual: { loss: 0.993, ...NO_STOCK }, alerts: 251 });
+        });
+
+        it.each([
+            ['1.041', 1.041],
+            ['0', 0],
+            ['', null],
+            ['n/a', null],
+            ['Infinity', null],
+        ])('reads NOAA\'s loss of %p as %p', (cell, loss) => {
+            const [row] = recordOf(`week,loss,noaa_loss\n2026-11-16,0.981,${cell}`);
+
+            expect(row.noaa).toEqual({ loss: loss });
+        });
+
+        it('averages each over the weeks so far, as of each week, NOAA\'s over those with an outlook alone', () => {
+            const rows = recordOf(NOAA_RECORD, 13);
             const last = rows[3];
 
             expect(rows.map((row) => row.average_counts.loss)).toEqual([1, 2, 3, 4]);
@@ -3673,104 +3970,101 @@ describe('the weather model, and the categories of model, from format 14 on (#37
             expect(last.last_week_average.loss).toBeCloseTo(1.145, 10);
             expect(last.noaa_average.loss).toBeCloseTo(1.036, 10);
             expect(rows[1].noaa_average.loss).toBeCloseTo(1.041, 10);
-            expect(last.noaa_average.auc_up).toBeNull();
+            expect(recordOf(WEATHER_RECORD, 13)[3]).not.toHaveProperty('noaa_average');
         });
 
-        it('averages over the newest weeks the model\'s average_days says, NOAA\'s over the weeks among them with an outlook, and none where none has one', () => {
+        it('averages over the newest weeks the message says, or over 20 where it says none, as the page asks, NOAA\'s over the weeks among them with an outlook', () => {
             const week = (at) => new Date(Date.UTC(2026, 10, 16 + at * 7)).toISOString().slice(0, 10);
-            const weeks = [...Array(15).keys()].map((at) => [week(at), WEATHER_VERSION, 48, 0.9 + at / 100, 1, 1, 1.2, at === 0 || at === 14 ? 1.1 : '']);
-            const rows = recordOf(csv(WEEK_TRACK, weeks));
-            const last = rows[14];
+            const weeks = [...Array(25).keys()].map((at) => [week(at), WEATHER_VERSION, 300, 0.9 + at / 100, 1, 1, 1.2, at === 0 || at === 24 ? 1.1 : '']);
+            const rows = recordOf(csv(NOAA_TRACK, weeks));
+            const last = rows[24];
 
-            expect(last.average_counts.loss).toBe(13);
-            expect(last.average.loss).toBeCloseTo(0.9 + 0.08, 10);
+            expect(last.average_counts.loss).toBe(20);
+            expect(last.average.loss).toBeCloseTo(0.9 + 0.145, 10);
             expect(last.noaa_average.loss).toBeCloseTo(1.1, 10);
-            expect(rows[13].noaa_average.loss).toBeNull();
+            expect(rows[23].noaa_average.loss).toBeNull();
             expect(rows[2].noaa_average.loss).toBeCloseTo(1.1, 10);
-            expect(recordOf(csv(WEEK_TRACK, weeks), 2)[14].average.loss).toBeCloseTo(1.035, 10);
+            expect(recordOf(csv(NOAA_TRACK, weeks), 2)[24].average.loss).toBeCloseTo(1.135, 10);
         });
 
         it('keeps the later row of a week written twice, passes over one with no week or not on the calendar, and keeps them in order of their weeks', () => {
-            const rows = recordOf(csv(WEEK_TRACK, [
-                WEATHER_WEEKS[1],
-                ['2026-13-02', WEATHER_VERSION, 48, 0.9, 1, 1, 1.2, 1],
-                WEATHER_WEEKS[0],
-                ['', WEATHER_VERSION, 48, 0.9, 1, 1, 1.2, 1],
-                ['2026-11-23', '20261109_linear-flood-alerts', 47, 0.875, 0.988, 0.988, 1.087, 1.012],
+            const rows = recordOf(csv(NOAA_TRACK, [
+                [...WEATHER_WEEKS[1], ''],
+                ['2026-13-02', WEATHER_VERSION, 300, 0.9, 1, 1, 1.2, 1],
+                [...WEATHER_WEEKS[0], 1.041],
+                ['', WEATHER_VERSION, 300, 0.9, 1, 1, 1.2, 1],
+                ['2026-11-23', LIVE_VERSION, 267, 0.875, 0.988, 0.988, 1.087, 1.012],
             ]));
 
-            expect(rows.map((row) => [row.week, row.version, row.states, row.noaa.loss])).toEqual([
-                ['2026-11-16', WEATHER_VERSION, 48, 1.041],
-                ['2026-11-23', '20261109_linear-flood-alerts', 47, 1.012],
+            expect(rows.map((row) => [row.week, row.version, row.alerts, row.noaa.loss])).toEqual([
+                ['2026-11-16', WEATHER_VERSION, 312, 1.041],
+                ['2026-11-23', LIVE_VERSION, 267, 1.012],
             ]);
         });
 
         it.each([
-            ['48', 48],
+            ['312', 312],
+            ['312.0', 312],
             ['0', 0],
             ['', null],
-            ['47.5', null],
+            ['312.5', null],
             ['-1', null],
-            ['all', null],
-        ])('reads a count of states of %p as %p', (states, count) => {
-            const [row] = recordOf(`week,states,loss\n2026-11-16,${states},0.981`);
+            ['many', null],
+        ])('reads a week\'s alerts of %p as %p', (alerts, count) => {
+            const [row] = recordOf(`week,alerts,loss\n2026-11-16,${alerts},0.981`);
 
-            expect(row.states).toBe(count);
+            expect(row.alerts).toBe(count);
         });
 
         it('has no holds, and nothing it was not written with', () => {
             const [row] = recordOf(WEATHER_RECORD);
+            const [outlook] = recordOf(NOAA_RECORD);
+            const keys = [
+                'alerts', 'average', 'average_counts', 'baseline', 'baseline_average', 'baseline_average_counts', 'day', 'down_days', 'down_hold', 'down_in_a_row',
+                'last_week', 'last_week_average', 'noaa', 'score', 'usual', 'usual_average', 'version', 'week',
+            ];
 
-            expect(Object.keys(row).sort()).toEqual([
-                'average', 'average_counts', 'baseline', 'baseline_average', 'baseline_average_counts', 'day', 'down_days', 'down_hold', 'down_in_a_row',
-                'last_week', 'last_week_average', 'noaa', 'noaa_average', 'score', 'states', 'usual', 'usual_average', 'version', 'week',
-            ]);
+            expect(Object.keys(row).sort()).toEqual(keys);
+            expect(Object.keys(outlook).sort()).toEqual([...keys, 'noaa_average'].sort());
             expect(heldCounts(row)).toEqual({});
         });
 
-        it('reads each guess only where the record has its loss, so a record without one reads as before', () => {
-            const [row] = recordOf('week,loss,usual_loss\n2026-11-16,0.981,1.052');
+        it('reads each guess only where the record has its loss under the baseline\'s name, so a record without one reads without it', () => {
+            const [row] = recordOf('week,loss,baseline_usual_loss,usual_loss,last_week_loss\n2026-11-16,0.981,1.052,1.1,1.2');
 
             expect(row.usual).toEqual({ loss: 1.052, ...NO_STOCK });
-            ['last_week', 'noaa', 'last_week_average', 'noaa_average', 'no_change', 'carried'].forEach((key) => expect(row).not.toHaveProperty(key));
+            expect(row.noaa).toBeNull();
+            ['last_week', 'last_week_average', 'noaa_average', 'no_change', 'carried'].forEach((key) => expect(row).not.toHaveProperty(key));
         });
 
-        it('goes by day where the header names a day too, and by month where it names a month, as before', () => {
-            const [daily] = run({ kind: 'track-record', report: 'day,week,loss\n2026-11-17,2026-11-16,0.981' }).rows;
+        it('gives NOAA\'s outlook to a record by week alone, so one by day or by month reads as before, whatever its columns', () => {
+            const [daily] = run({ kind: 'track-record', report: 'day,week,loss,noaa_loss\n2026-11-17,2026-11-16,0.981,1.041' }).rows;
             const [monthly] = run({ kind: 'track-record', report: 'month,week,loss\n2026-11-01,2026-11-16,0.981' }).rows;
 
             expect([daily.day, daily.week]).toEqual(['2026-11-17', '2026-11-16']);
             expect([monthly.day, monthly.month, monthly.week]).toEqual(['2026-11-01', '2026-11-01', '2026-11-16']);
+            [daily, monthly].forEach((row) => expect(row).not.toHaveProperty('noaa'));
         });
     });
 
     describe('a weather model\'s predictions for each state, the state-picks kind', () => {
-        it('reads every state\'s predictions, in the order of their two letters', () => {
+        it('reads every state\'s predictions, in the order of their two letters, and no NOAA\'s risk where the file has no column of it', () => {
             const answer = run({ kind: 'state-picks', name: 'linear-flood-alerts', report: STATES_FILE });
 
             expect(answer.name).toBe('linear-flood-alerts');
             expect(answer.rows.map((row) => row.state)).toEqual(['AL', 'CO', 'MT', 'OR', 'WA']);
+            expect(answer.rows[0]).toEqual(AL);
             expect(answer.rows[4]).toEqual(WA);
-            expect(answer.rows.map((row) => row.noaa_risk)).toEqual(['slight', 'none', null, 'high', 'moderate']);
+            expect(answer.rows.map((row) => row.last_week)).toEqual([17, 0, 1, 21, 29]);
+            answer.rows.forEach((row) => expect(Object.keys(row)).toEqual(['week', 'state', 'usual', 'predicted', 'last_week', 'noaa_risk']));
+            answer.rows.forEach((row) => expect(row.noaa_risk).toBeNull());
         });
 
-        it('reads a state in capitals, and passes over a row whose state is not two letters, or that predicts nothing', () => {
-            const rows = run({
-                kind: 'state-picks',
-                report: [
-                    STATE_HEADER,
-                    '2026-12-14,2026-12-28, wa ,7.2,10.1,12,moderate',
-                    '2026-12-14,2026-12-28,T1,2.8,2.5,3,none',
-                    '2026-12-14,2026-12-28,TEX,2.8,2.5,3,none',
-                    '2026-12-14,2026-12-28,,2.8,2.5,3,none',
-                    '2026-12-14,2026-12-28,ID,1.2,,2,slight',
-                    '2026-12-14,2026-12-28,KY,3.4,many,6,slight',
-                    '2026-12-14,2026-12-28,ND,0.1,0.0,0,',
-                ].join('\n'),
-            }).rows;
+        it('reads NOAA\'s risk once the file has its column, none for a state it gives no risk', () => {
+            const rows = run({ kind: 'state-picks', report: RISKS_FILE }).rows;
 
-            expect(rows.map((row) => [row.state, row.predicted])).toEqual([['ND', 0], ['WA', 10.1]]);
-            expect(rows[1]).toEqual(WA);
+            expect(rows.map((row) => row.noaa_risk)).toEqual(['slight', 'none', null, 'high', 'moderate']);
+            expect(rows[0]).toEqual({ ...AL, noaa_risk: 'slight' });
         });
 
         it.each([
@@ -3782,28 +4076,64 @@ describe('the weather model, and the categories of model, from format 14 on (#37
             ['extreme', null],
             ['3', null],
         ])('reads NOAA\'s risk of %p as %p', (risk, read) => {
-            const [row] = run({ kind: 'state-picks', report: `${STATE_HEADER}\n2026-12-14,2026-12-28,WA,7.2,10.1,12,${risk}` }).rows;
+            const [row] = run({ kind: 'state-picks', report: `${RISK_HEADER}\n2026-12-21,WA,14.38,19.92,29.0,${risk}` }).rows;
 
             expect(row.noaa_risk).toBe(read);
         });
 
-        it('reads last week\'s count as a whole number, and a cell it cannot read as none, keeping the row', () => {
+        it('reads a state in capitals, and passes over a row whose state is not two letters, or that predicts nothing', () => {
             const rows = run({
                 kind: 'state-picks',
                 report: [
                     STATE_HEADER,
-                    'Monday,soon,AL,3.2,4.1,,slight',
-                    '2026-12-14,2026-12-28,AZ,,0.3,2.5,none',
-                    '2026-12-14,2026-12-28,AR,n/a,1.6,-1,none',
-                    '2026-12-14,2026-12-28,CA,6.3,8.9',
+                    '2026-12-21, al ,6.51,7.26,17.0',
+                    '2026-12-21,T1,2.8,2.5,3.0',
+                    '2026-12-21,TEX,2.8,2.5,3.0',
+                    '2026-12-21,,2.8,2.5,3.0',
+                    '2026-12-21,ID,2.57,,4.0',
+                    '2026-12-21,KY,7.93,many,13.0',
+                    '2026-12-21,ND,0.22,0.0,0.0',
+                ].join('\n'),
+            }).rows;
+
+            expect(rows.map((row) => [row.state, row.predicted])).toEqual([['AL', 7.26], ['ND', 0]]);
+            expect(rows[0]).toEqual(AL);
+        });
+
+        it('keeps the later row of a state written twice, but not one that predicts nothing', () => {
+            const rows = run({
+                kind: 'state-picks',
+                report: [
+                    STATE_HEADER,
+                    '2026-12-21,AL,6.4,7.1,16.0',
+                    '2026-12-21,WA,14.38,19.92,29.0',
+                    '2026-12-21,al,6.51,7.26,17.0',
+                    '2026-12-21,WA,14.4,,30.0',
+                ].join('\n'),
+            }).rows;
+
+            expect(rows).toEqual([AL, WA]);
+        });
+
+        it('reads last week\'s count and the usual as numbers, 17.0 as 17, and a cell it cannot read as none, keeping the row', () => {
+            const rows = run({
+                kind: 'state-picks',
+                report: [
+                    STATE_HEADER,
+                    'Monday,AL,6.51,7.26,',
+                    '2026-12-21,AZ,,0.79,2.5',
+                    '2026-12-21,AR,n/a,3.41,seven',
+                    '2026-12-21,CA,12.64,17.47',
+                    '2026-12-21,CO,0.41,0.41,0.0',
                 ].join('\n'),
             }).rows;
 
             expect(rows).toEqual([
-                { day: null, week: null, state: 'AL', usual: 3.2, predicted: 4.1, last_week: null, noaa_risk: 'slight' },
-                { day: '2026-12-14', week: '2026-12-28', state: 'AR', usual: null, predicted: 1.6, last_week: null, noaa_risk: 'none' },
-                { day: '2026-12-14', week: '2026-12-28', state: 'AZ', usual: null, predicted: 0.3, last_week: null, noaa_risk: 'none' },
-                { day: '2026-12-14', week: '2026-12-28', state: 'CA', usual: 6.3, predicted: 8.9, last_week: null, noaa_risk: null },
+                { week: null, state: 'AL', usual: 6.51, predicted: 7.26, last_week: null, noaa_risk: null },
+                { week: '2026-12-21', state: 'AR', usual: null, predicted: 3.41, last_week: null, noaa_risk: null },
+                { week: '2026-12-21', state: 'AZ', usual: null, predicted: 0.79, last_week: 2.5, noaa_risk: null },
+                { week: '2026-12-21', state: 'CA', usual: 12.64, predicted: 17.47, last_week: null, noaa_risk: null },
+                { week: '2026-12-21', state: 'CO', usual: 0.41, predicted: 0.41, last_week: 0, noaa_risk: null },
             ]);
         });
 
@@ -3811,7 +4141,7 @@ describe('the weather model, and the categories of model, from format 14 on (#37
             ['answered with null', null],
             ['empty', ''],
             ['a header alone', STATE_HEADER],
-            ['with no row that names a state and a prediction', `${STATE_HEADER}\n2026-12-14,2026-12-28,,1.2,1.6,1,none\n2026-12-14,2026-12-28,TX,2.8,,3,none`],
+            ['with no row that names a state and a prediction', `${STATE_HEADER}\n2026-12-21,,1.2,1.6,1.0\n2026-12-21,TX,6.12,,12.0`],
             ['not text', { rows: [] }],
         ])('gives none for a file %s', (name, report) => {
             expect(run({ kind: 'state-picks', report: report }).rows).toBeNull();
@@ -4087,7 +4417,7 @@ describe('the worker as the bundle builds it', () => {
         expect(pairs.rows[0]).toEqual(MU);
     });
 
-    it('reads format 14 from its text alone, as the imported function does: the categories, the weather model\'s reports and its predictions for each state (#370)', () => {
+    it('reads format 14 from its text alone, as the imported function does: the categories, the weather model\'s summary, its reports and its predictions for each state (#370)', () => {
         const messages = [
             {
                 kind: 'list',
@@ -4098,19 +4428,33 @@ describe('the worker as the bundle builds it', () => {
                     types: MODEL_TYPES,
                     categories: [...MODEL_CATEGORIES, { id: 'weather', name: 'Again' }, { id: 'none' }, null],
                     ...listingOf([
-                        weatherEntry({ holds: { '1d': { days: 4 } } }),
-                        weatherEntry({ name: 'b', noaa: { weeks: '3', loss: 1, model_loss: 1 } }),
-                        entry({ name: 'tables-gnn', task: 'next-day-move', type: 'gnn', category: ' finance ', noaa: null }),
+                        weatherEntry({ holds: { '2w': WEATHER_HELD, '1d': { days: 4 } }, noaa: { weeks: 3, loss: 1.036, model_loss: 0.9247 } }),
+                        weatherEntry({ name: 'b', holds: { '2w': { days: 0, score: null, baseline: null } } }),
+                        entry({ name: 'tables-gnn', task: 'next-day-move', type: 'gnn', category: ' finance ', holds: { '1d': { days: 30 }, '2w': WEATHER_HELD } }),
                         entry({ name: 'c', category: 7 }),
                     ], [WEATHER_TASK]),
                 },
             },
             { kind: 'list', report: { format_version: 13, average_weeks: 0, categories: MODEL_CATEGORIES, ...listingOf([weatherEntry({ noaa: 'x' })]) } },
+            { kind: 'summary', name: 'linear-flood-alerts', report: SUMMARY },
+            {
+                kind: 'summary',
+                report: {
+                    ...SUMMARY,
+                    averages: { '2w_days': 4, model: { loss_2w: 0.912, alerts: '280' }, usual: [1.016], noaa: { loss: 1.036 } },
+                    trend: [SUMMARY.trend[1], null, { day: '2026-13-07' }, SUMMARY.trend[0], { day: '2026-11-23', score: { loss_2w: 0.93 } }],
+                },
+            },
+            { kind: 'summary', report: { status: 7, average_days: '13', averages: 'none', trend: 'none' } },
+            { kind: 'summary', report: 'summary' },
+            { kind: 'summary', report: null },
             { kind: 'history', name: 'linear-flood-alerts', report: WEATHER_NIGHTS },
-            { kind: 'track-record', name: 'linear-flood-alerts', average_days: 13, report: WEATHER_RECORD },
-            { kind: 'track-record', average_days: 2, report: `week,states,loss,noaa_loss\n2026-11-23,48.5,0.874,\n2026-11-16,48,0.981,1.041\n2026-13-01,48,1,1` },
+            { kind: 'track-record', name: 'linear-flood-alerts', report: WEATHER_RECORD },
+            { kind: 'track-record', name: 'linear-flood-alerts', report: NOAA_RECORD },
+            { kind: 'track-record', average_days: 2, report: 'week,alerts,loss,noaa_loss\n2026-11-23,268.5,0.874,\n2026-11-16,312,0.981,1.041\n2026-13-01,300,1,1' },
             { kind: 'state-picks', name: 'linear-flood-alerts', report: STATES_FILE },
-            { kind: 'state-picks', report: `${STATE_HEADER}\n2026-12-14,2026-12-28,tx,2.8,2.5,3.5,Severe\n2026-12-14,2026-12-28,T1,1,1,1,none` },
+            { kind: 'state-picks', report: RISKS_FILE },
+            { kind: 'state-picks', report: `${RISK_HEADER}\n2026-12-21,tx,6.12,5.39,12.0,Severe\n2026-12-21,T1,1,1,1.0,none\n2026-12-21,TX,6.1,5.4,12.0,none` },
             { kind: 'state-picks', report: STATE_HEADER },
             { kind: 'state-picks', report: 4 },
         ];
@@ -4120,23 +4464,26 @@ describe('the worker as the bundle builds it', () => {
         });
 
         const [listed] = runBuilt(SOURCE, messages[0]);
-        const [record] = runBuilt(SOURCE, messages[3]);
-        const [states] = runBuilt(SOURCE, messages[5]);
+        const [summarized] = runBuilt(SOURCE, messages[2]);
+        const [record] = runBuilt(SOURCE, messages[9]);
+        const [states] = runBuilt(SOURCE, messages[12]);
 
         expect(listed.categories).toEqual(MODEL_CATEGORIES);
-        expect(listed.average_weeks).toBe(13);
-        expect(listed.models.map((model) => [model.name, model.category, model.average_days, model.noaa, Object.keys(model.holds || {})])).toEqual([
-            ['linear-flood-alerts', 'weather', 13, NOAA, []],
-            ['b', 'weather', 13, null, []],
-            ['tables-gnn', 'finance', 20, null, []],
-            ['c', undefined, 20, undefined, []],
+        expect(listed).not.toHaveProperty('average_weeks');
+        expect(listed.models.map((model) => [model.name, model.category, model.average_days, Object.keys(model.holds || {})])).toEqual([
+            ['linear-flood-alerts', 'weather', undefined, ['2w']],
+            ['b', 'weather', undefined, ['2w']],
+            ['tables-gnn', 'finance', 20, ['1d']],
+            ['c', undefined, 20, []],
         ]);
-        expect(record.rows.map((row) => [row.week, row.states, row.noaa.loss])).toEqual([
-            ['2026-11-16', 48, 1.041], ['2026-11-23', 48, null], ['2026-11-30', 48, 1.024], ['2026-12-07', 48, 1.043],
+        listed.models.forEach((model) => expect(model).not.toHaveProperty('noaa'));
+        expect(summarized.summary).toEqual(SUMMARY_READ);
+        expect(record.rows.map((row) => [row.week, row.alerts, row.noaa.loss])).toEqual([
+            ['2026-11-16', 312, 1.041], ['2026-11-23', 268, null], ['2026-11-30', 290, 1.024], ['2026-12-07', 251, 1.043],
         ]);
         expect(record.rows[3].noaa_average.loss).toBeCloseTo(1.036, 10);
         expect(record.rows[3].last_week_average.loss).toBeCloseTo(1.145, 10);
-        expect(states.rows.map((row) => row.state)).toEqual(['AL', 'CO', 'MT', 'OR', 'WA']);
-        expect(states.rows[4]).toEqual(WA);
+        expect(states.rows.map((row) => [row.state, row.noaa_risk])).toEqual([['AL', 'slight'], ['CO', 'none'], ['MT', null], ['OR', 'high'], ['WA', 'moderate']]);
+        expect(states.rows[0]).toEqual({ ...AL, noaa_risk: 'slight' });
     });
 });
