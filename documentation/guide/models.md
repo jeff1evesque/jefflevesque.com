@@ -3,8 +3,9 @@
 Each night the site's models predict how S&P 500 stocks and their options will do. One of
 them, tables-minutes, predicts every 5 minutes of the trading day instead. Once a month,
 tables-housing predicts how each ZIP code's home value will change. Each Monday night,
-linear-flood-alerts predicts how many flood alerts each state will have in the week after
-next. [/model](https://www.jefflevesque.com/model) shows how well they do it.
+linear-flood-alerts predicts how many flood alerts each state will have in the week that
+starts the following Monday. [/model](https://www.jefflevesque.com/model) shows how well
+they do it.
 
 Each model is one of four types: a graph neural network, a recurrent neural network, a
 linear regression or a formula. Most are graph neural networks. On /model, the Model type
@@ -214,32 +215,38 @@ from Nov 20, 2026. A hold is graded once its last month counts.
 
 ## The weather model
 
-Each Monday night, linear-flood-alerts predicts how many flood alerts each of the 48
-contiguous states will have in the week after next. It counts one alert for each event
-in each county or forecast zone.
+linear-flood-alerts predicts how many flood alerts each of the 48 contiguous states will
+have, one week at a time. It counts one alert for each event in each county or
+forecast zone.
 
-**The week after next:** the Monday-to-Sunday week that starts 14 days after the Monday
-night it predicts on. It predicts once the week just over is in, with data up to that
-Sunday. A prediction made on Monday night, Nov 2, 2026, is for Nov 16 – Nov 22.
+**Which week it predicts:** each Monday night, it learns from the alerts through the
+Sunday before, and predicts the Monday-to-Sunday week that starts the following Monday.
+Its weeks are in UTC. The run on Monday night, Dec 21, 2026, reads the alerts through
+Sunday, Dec 20, and predicts Dec 28 – Jan 3.
 
-**When it's graded:** the Monday after that week ends, 3 weeks after the prediction:
-Monday, Nov 23, for that one.
+**When it's graded:** once that week is over, by the next Monday night's run, two weeks
+after the prediction. The prediction for Dec 28 – Jan 3 is graded on Monday night, Jan 4.
+
+Its first run is on Saturday, Dec 19, 2026. It predicts Dec 21 – Dec 27, and that week
+is graded on Monday night, Dec 28.
 
 **Its loss:** how far its predicted counts were from the real ones, over the 48 states.
-Lower is better.
+Lower is better. Its score averages its last 13 graded weeks, and it's New until it
+has 13.
 
-**NOAA's outlook:** NOAA issues a week-2 hazards outlook on Fridays, for days 8 to 14
-ahead. It's turned into a count for each state and graded the same way. It's the main
-comparison, so the model's row and its page show how it did against NOAA first. A week
-NOAA issued no outlook for leaves NOAA out, and isn't counted in NOAA's average.
+**Its baseline:** each week, the usual count for that week of the year or last week's
+count, whichever was closer to the real counts. Like every other model, it's shown
+against this one baseline.
 
-**Its baseline:** the better of two simple guesses each week: the usual count for that
-week of the year, and last week's count carried forward. NOAA's outlook isn't the
-baseline, since some weeks have none, and a baseline needs every week.
+**NOAA's outlook** comes later: the site isn't given it yet. Once it is, the model's row
+and page will also show how it did against NOAA's week-2 hazards outlook. NOAA issues
+that outlook on Fridays, for days 8 to 14 ahead. It's turned into a count for each state
+and graded the same way. A week with no outlook is left out of that comparison.
 
-Its page shows each graded week against NOAA and the two guesses. Its newest prediction
-for each state is on its page too, for signed-in readers: the predicted count beside the
-state's usual count, last week's count and NOAA's risk for those days.
+Its page shows each graded week against the baseline, and against NOAA's outlook once
+it's there. Its newest prediction for each state is on its page too, for signed-in
+readers: the predicted count beside the state's usual count for that week of the year
+and last week's count.
 
 ## What they read
 
@@ -337,7 +344,7 @@ one a week. It's tested on both holds, each on its newest 20 nights whose result
 and goes live if it beats a coin flip on both. tables-pairs never gets a new version.
 
 **The weather model's weekly versions:** linear-flood-alerts gets one each Monday night.
-It goes live if its loss on its test weeks beats the better of the two simple guesses.
+It goes live if its loss on its test weeks beats its baseline.
 
 ## When a model is taken down
 
@@ -359,7 +366,8 @@ A live version is also taken down if it went live without beating its baseline, 
 track record shows nothing better than the baseline. A model's page says which of these
 took it down.
 
-tables-housing is never taken down, because these checks count trading days.
+tables-housing is never taken down, because these checks count trading days. Neither is
+linear-flood-alerts.
 
 ## New models
 
