@@ -5,9 +5,10 @@
  * Each Monday night a weather model learns from the alerts through the Sunday
  * before, and predicts how many alerts each state will have in the
  * Monday-to-Sunday week that starts the following Monday. The model api serves
- * the newest prediction, a row for each state, to a signed-in reader alone --
- * see source.js's loadStatePicks. Two cards, one over the other, each across
- * the page:
+ * its predictions, a row for each state and week -- format 14's file the
+ * newest week alone, format 15's the newest 53 -- to a signed-in reader alone
+ * -- see source.js's loadStatePicks. Two cards, one over the other, each across
+ * the page, of the newest week -- see newestOf:
  *
  *     When          the night it was made, the week it is for, and the Monday
  *                   night it is scored on. From the history's newest night, so
@@ -15,10 +16,14 @@
  *                   reader's predictions are in, from the week they are for,
  *                   the week the table under it is of
  *     Each state    each state's predicted count, beside the usual for that
- *                   week of the year and last week's count, and NOAA's risk
- *                   where its outlook gives any, in the order and of the states
- *                   the reader picks. A state predicted above its usual is
- *                   tinted the weather badge's color
+ *                   week of the year and last week's count, and NOAA's risk,
+ *                   in NOAA's words, once the page shows NOAA's outlook and it
+ *                   gives any, in the order and of the states the reader
+ *                   picks. A state predicted above its usual is tinted the
+ *                   weather badge's color
+ *
+ * Under the two, each state's weeks, from every week of a signed-in reader's
+ * predictions -- see state-weeks.jsx.
  *
  * Where there are none to show, the second card says why, as the ZIP page does:
  * signed out, the way to sign in, and nothing is asked for; none yet; and
@@ -42,6 +47,7 @@ import { PendingBar } from '../graph/pending.jsx';
 import { PICKS_FAILED, PICKS_SIGNED_OUT, loadStatePicks } from './source.js';
 import { RISKS, madeDay, predictedWeek, riskWords, weekScored, weekSpan, weeksAfter } from './scores.js';
 import { stateName } from './zips-page.jsx';
+import StateWeeks from './state-weeks.jsx';
 
 //
 // the id the two cards are found by (#370): the row's link on /model leads to
@@ -153,11 +159,26 @@ export function overWords(row) {
     return over < 0 ? `${tenthsWords(-over)} under` : 'same';
 }
 
+/**
+ * the rows of the newest week among a weather model's predictions (#370), as
+ * the worker reads them -- see worker/model/report.js's state-picks -- which
+ * the state card and the When card are of: format 14's file has one week, and
+ * format 15's the newest 53, newest first. The newest is found by its Monday,
+ * whatever order the rows come in, and its rows keep theirs; a row that names
+ * no week is passed over, and where none names one, every row is kept.
+ */
+export function newestOf(rows) {
+    const weeks = rows.map((row) => row.week).filter(Boolean).sort();
+    const newest = weeks[weeks.length - 1];
+
+    return newest ? rows.filter((row) => row.week === newest) : rows;
+}
+
 //
 // whether NOAA's outlook gives a state a risk (#370), one of RISKS -- 'none'
-// being one -- rather than nothing: where it gives no state one, as until the
-// model api serves NOAA's outlook, the table has no column for it, and its
-// line and key don't name it
+// being one -- rather than nothing: where it gives no state one, as format
+// 14's file doesn't, nor format 15's for a week NOAA issued no outlook for, the
+// table has no column for it, and its line and key don't name it
 //
 function hasRisk(row) {
     return RISKS.includes(row.noaa_risk);
@@ -411,12 +432,14 @@ Message.propTypes = {
  *     Predicted      the model's count
  *     Last week      the newest week's count when it was made
  *     (over)         how far over or under its usual it is predicted
- *     NOAA's risk    from NOAA's newest outlook for those days, only where it
+ *     NOAA's risk    the strongest area NOAA's outlook marks on any part of the
+ *                    state, in NOAA's words -- see scores.js's riskWords --
+ *                    only where the page shows NOAA's outlook, `noaa`, and it
  *                    gives any state a risk -- see hasRisk
  *
  * and the key under it. With no rows, it says `name` hasn't published any.
  */
-export function StatesCard({ name, rows }) {
+export function StatesCard({ name, rows, noaa = false }) {
     const [sort, setSort] = useState(STATE_SORTS[0].key);
     const [show, setShow] = useState('all');
     const sorted = useMemo(() => sortStates(rows, sort), [rows, sort]);
@@ -432,10 +455,10 @@ export function StatesCard({ name, rows }) {
     //
     // the week they are for, the same in every row, and whether NOAA's outlook
     // gives any state a risk, which its column and the words naming it are
-    // drawn for
+    // drawn for -- only where the page shows NOAA's outlook at all, `noaa`
     //
     const { week } = rows[0];
-    const risks = rows.some(hasRisk);
+    const risks = noaa && rows.some(hasRisk);
     const title = `Each state, ${weekSpan(week)}`;
     const shown = show === 'above' ? sorted.filter(aboveUsual) : sorted;
     const beside = risks
@@ -495,7 +518,7 @@ export function StatesCard({ name, rows }) {
                     Predicted above usual
                 </span>
                 <span className='model-alerts-key-note'>
-                    {`Usual: the average for this week of the year. Last week: ${weekSpan(weeksAfter(week, -2))}’s count, the newest in when it was made.${risks ? ' NOAA’s risk: its newest week-2 outlook for those days.' : ''}`}
+                    {`Usual: the average for this week of the year. Last week: ${weekSpan(weeksAfter(week, -2))}’s count, the newest in when it was made.${risks ? ' NOAA’s risk: the strongest area its outlook marks on any part of the state.' : ''}`}
                 </span>
             </div>
         </section>
@@ -508,10 +531,17 @@ StatesCard.propTypes = {
     //
     name: PropTypes.string.isRequired,
     //
-    // the newest prediction, a row for each state as the worker reads them --
-    // see worker/model/report.js's state-picks -- each for the same week,
-    // `week`, its Monday, and `noaa_risk` null in every row until the model
-    // api serves NOAA's outlook
+    // whether the page shows NOAA's outlook (#370): only once the summary's
+    // NOAA loss is a number -- see scores.js's noaaOf. Without it, the table has
+    // no NOAA's risk, whatever the rows give
+    //
+    noaa: PropTypes.bool,
+    //
+    // the newest week's predictions, a row for each state as the worker reads
+    // them -- see worker/model/report.js's state-picks, and newestOf -- each
+    // for the same week, `week`, its Monday, and `noaa_risk` one of RISKS, or
+    // null where NOAA's outlook gives the state none, as in every row of
+    // format 14's file
     //
     rows: PropTypes.arrayOf(PropTypes.shape({
         week: PropTypes.string,
@@ -555,7 +585,11 @@ function PendingStates() {
 /**
  * a weather model's newest prediction for each state, on its page (#370): the
  * When card -- see StatesWhen -- over the state table, for a signed-in reader
- * -- see StatesCard. A reader signed out is shown the ways to sign in and up,
+ * -- see StatesCard -- both of the newest week the predictions have -- see
+ * newestOf -- and NOAA's risk in the table only where the page shows NOAA's
+ * outlook, `noaa`. Under the two, each state's weeks, handed every week of a
+ * signed-in reader's predictions -- see state-weeks.jsx. A reader signed out
+ * is shown the ways to sign in and up,
  * and nothing is asked for; a signed-in reader's prediction is asked for once,
  * and what stands in its place says why there is none: none yet, or that it
  * could not be read. Bars stand in the table's place while the session is
@@ -573,7 +607,7 @@ function PendingStates() {
  * Once the second card is what it will stay, a link to '#model-states' lands
  * on the two -- see the file's notes.
  */
-export default function StatePicks({ name, night, history = null, since = null }) {
+export default function StatePicks({ name, night, history = null, since = null, noaa = false }) {
     //
     // whether a reader is signed in: null until the session has been looked at,
     // and false too once the api has refused their session
@@ -581,8 +615,9 @@ export default function StatePicks({ name, night, history = null, since = null }
     const [reader, setReader] = useState(null);
 
     //
-    // the newest prediction: undefined while on its way, its rows, or what
-    // source.js says in their place -- see loadStatePicks
+    // the predictions: undefined while on their way, their rows -- every week
+    // the file has -- or what source.js says in their place -- see
+    // loadStatePicks
     //
     const [picks, setPicks] = useState(undefined);
 
@@ -612,8 +647,8 @@ export default function StatePicks({ name, night, history = null, since = null }
     }, []);
 
     //
-    // once a reader is signed in: the newest prediction, asked for once -- a
-    // reader signed out is asked for nothing
+    // once a reader is signed in: the predictions, asked for once -- a reader
+    // signed out is asked for nothing
     //
     useEffect(() => {
         if (reader !== true) {
@@ -654,10 +689,13 @@ export default function StatePicks({ name, night, history = null, since = null }
     }, [drawn]);
 
     //
-    // the newest prediction's rows, none until a signed-in reader's are in --
-    // only theirs is ever rows
+    // the predictions' rows, none until a signed-in reader's are in -- only
+    // theirs is ever rows: format 14's of one week, format 15's of the newest
+    // 53 -- and the newest week's alone, which the state card and the When
+    // card are of -- see newestOf
     //
     const rows = Array.isArray(picks) ? picks : [];
+    const current = newestOf(rows);
 
     let card;
 
@@ -680,20 +718,20 @@ export default function StatePicks({ name, night, history = null, since = null }
         //
         // the rows, or none: NO_PICKS, or a file with no rows
         //
-        card = <StatesCard name={name} rows={rows} />;
+        card = <StatesCard name={name} rows={current} noaa={noaa} />;
     }
 
     //
     // the week the When card says (#370): once a signed-in reader's prediction
-    // is in, the week it is for -- its rows are all of one week -- since the
-    // table under it is of that week, which the history's newest night's need
-    // not be; until then, and where it has no rows, the week the newest night
-    // predicts, two weeks after its own `week`, the newest whose alerts it
-    // learned from -- see scores.js's predictedWeek. Undefined while the
-    // history is on its way, and null where it has no night, or a night with
-    // no week
+    // is in, the week it is for -- the newest week's rows, all of one week --
+    // since the table under it is of that week, which the history's newest
+    // night's need not be; until then, and where it has no rows, the week the
+    // newest night predicts, two weeks after its own `week`, the newest whose
+    // alerts it learned from -- see scores.js's predictedWeek. Undefined while
+    // the history is on its way, and null where it has no night, or a night
+    // with no week
     //
-    const [first] = rows;
+    const [first] = current;
     let week = night ? predictedWeek(night) : night;
 
     if (first) {
@@ -706,11 +744,19 @@ export default function StatePicks({ name, night, history = null, since = null }
     //
     const made = week && night !== undefined ? madeDay(week, history, since) : undefined;
 
+    //
+    // each state's weeks under the two cards, for the signed-in reader whose
+    // predictions are in -- see state-weeks.jsx, which draws nothing until a
+    // week of them is scored
+    //
     return (
-        <div id={STATES_ID} ref={box} className='model-picks-summary'>
-            <StatesWhen week={week} made={made} />
-            {card}
-        </div>
+        <>
+            <div id={STATES_ID} ref={box} className='model-picks-summary'>
+                <StatesWhen week={week} made={made} />
+                {card}
+            </div>
+            {rows.length ? <StateWeeks rows={rows} noaa={noaa} /> : null}
+        </>
     );
 }
 
@@ -747,4 +793,9 @@ StatePicks.propTypes = {
     // Friday, does (#370) -- see scores.js's madeDay
     //
     since: PropTypes.string,
+    //
+    // whether the page shows NOAA's outlook (#370): only once the summary's
+    // NOAA loss is a number -- see scores.js's noaaOf
+    //
+    noaa: PropTypes.bool,
 };
