@@ -565,12 +565,13 @@ function PendingStates() {
  * signed-in reader's prediction is in, and from then on the week the
  * prediction is for, as the table beside it is (#370). The night it was made
  * is the history's for that week, out of `history` -- see scores.js's madeDay
- * -- so it waits for the history, as `night` does.
+ * -- so it waits for the history, as `night` does, and is never before
+ * `started`, the listing's first night the model predicted on.
  *
  * Once the second card is what it will stay, a link to '#model-states' lands
  * on the two -- see the file's notes.
  */
-export default function StatePicks({ name, night, history = null }) {
+export default function StatePicks({ name, night, history = null, started = null }) {
     //
     // whether a reader is signed in: null until the session has been looked at,
     // and false too once the api has refused their session
@@ -706,7 +707,7 @@ export default function StatePicks({ name, night, history = null }) {
     // the night it was made: the history's, once it is in -- see the function's
     // notes
     //
-    const made = week && night !== undefined ? madeDay(week, history) : undefined;
+    const made = week && night !== undefined ? madeDay(week, history, started) : undefined;
 
     return (
         <div id={STATES_ID} ref={box} className={noaa ? 'model-picks-summary model-states-noaa' : 'model-picks-summary'}>
@@ -742,4 +743,10 @@ StatePicks.propTypes = {
         day: PropTypes.string,
         week: PropTypes.string,
     })),
+    //
+    // the listing's first night the model predicted on, 'YYYY-MM-DD', before
+    // which no prediction was made: where the history has no night for the
+    // week, the When card's is never before it (#370) -- see madeDay
+    //
+    started: PropTypes.string,
 };
