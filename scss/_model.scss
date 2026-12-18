@@ -1391,6 +1391,89 @@ $model-parts-inset: clamp(0px, calc((100% - 21rem) / 2), 20%);
 }
 
 //
+// a model's category, in a badge after its type's (#370) -- see parts.jsx's
+// CategoryPill: the pill's shape with no dot, its name a step heavier and in a
+// color of the category's own, its ink on a light wash of it inside a rule of
+// it -- Finance in a plum, and Weather in a deep cyan. Neither is a color the
+// charts draw in, so a badge never reads as better, worse, live, the baseline or
+// a guess carried forward.
+//
+// Each color a pair, as a validation day's box is -- see '.model-day-stopping':
+// at night a deep wash of the same hue, as far off the dark page as the wash an
+// error sits on is, '$dark-red-3', under a light ink of it. The ink stands at
+// 7.7:1 and 8.2:1 on its wash, where by day it stands at 8:1 and 5.9:1
+//
+$finance-ink: #7d2a5f;
+$finance-fill: #fbf0f6;
+$finance-edge: #e7c3d9;
+$dark-finance-ink: #ecacd4;
+$dark-finance-fill: #411f35;
+$dark-finance-edge: #6d3b5b;
+$weather-ink: #0d6680;
+$weather-fill: #ebf6fa;
+$weather-edge: #b5dbe8;
+$dark-weather-ink: #94d1e6;
+$dark-weather-fill: #11313b;
+$dark-weather-edge: #275768;
+
+.model-pill-category {
+  font-weight: 600;
+}
+
+.model-pill-finance {
+  background-color: $finance-fill;
+  border-color: $finance-edge;
+  color: $finance-ink;
+
+  @include dark {
+    background-color: $dark-finance-fill;
+    border-color: $dark-finance-edge;
+    color: $dark-finance-ink;
+  }
+}
+
+.model-pill-weather {
+  background-color: $weather-fill;
+  border-color: $weather-edge;
+  color: $weather-ink;
+
+  @include dark {
+    background-color: $dark-weather-fill;
+    border-color: $dark-weather-edge;
+    color: $dark-weather-ink;
+  }
+}
+
+//
+// a category's dot in its row of the filters (#370), between the box and the
+// name, as the mock draws it -- see model.jsx's Category set: the ink of the
+// category's badge, so the dot and the badge read as one, in either theme. The
+// row's 0.6rem gap sets it off from both
+//
+.model-filter-dot {
+  border-radius: 50%;
+  flex: none;
+  height: 0.5rem;
+  width: 0.5rem;
+}
+
+.model-filter-dot-finance {
+  background-color: $finance-ink;
+
+  @include dark {
+    background-color: $dark-finance-ink;
+  }
+}
+
+.model-filter-dot-weather {
+  background-color: $weather-ink;
+
+  @include dark {
+    background-color: $dark-weather-ink;
+  }
+}
+
+//
 // a chart, in a card: its title, the line under it, its legend, the chart and
 // the table of its numbers
 //
@@ -4583,6 +4666,18 @@ $day-fold-key: #8a8a8a;
 }
 
 //
+// a note under a chart's readout (#370): under a weather model's track record,
+// when NOAA's outlook is issued and what the model predicts, in the 13px muted
+// gray of a card's notes -- see '.model-checks-note'
+//
+.model-chart-note {
+  color: $gray-6;
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0;
+}
+
+//
 // the months' buttons over their names under the chart, laid out as the
 // attempts' nights are -- see '.model-nights' -- each a little rounder
 //
@@ -5729,5 +5824,208 @@ $dark-pairs-priced: #6f7b88;
     letter-spacing: 0.06em;
     margin-bottom: 0.1rem;
     text-transform: uppercase;
+  }
+}
+
+//
+// a weather model's row on /model, and the Weather alerts list it sits in
+// (#370): a home-values model's row (#350), in weeks. Under its description, the
+// link to each state's predictions and its newest scored week; in its score's
+// place, its loss over two lines -- how it stands against NOAA's outlook, then
+// against the two simple guesses -- and the weeks it takes in. Its list is laid
+// out as Home values' is, and a phone's card as a home-values model's -- see
+// '.model-list-wide' and '.model-guesses' -- so the row needs one rule of its own
+//
+
+//
+// the guesses' one line: '▲ 0.104 better than usual, ▲ 0.233 better than last
+// week', each phrase kept whole, so where the row is too narrow for both, the
+// second goes whole under the first rather than breaking across two lines. In a
+// gap line's 13px gray, each phrase's arrow in its own color -- see
+// '.model-gap-arrow'
+//
+.model-gap-guesses > span {
+  white-space: nowrap;
+}
+
+//
+// a weather model's own page (#370) -- see model-page.jsx's weekPage: a
+// home-values model's page, in weeks, with no picker. Under its track record,
+// when its newest predictions were made beside each state's -- see
+// states-table.jsx -- then how it works, and the ZIP page's foot
+//
+
+//
+// the When card beside the state card, a third and two thirds, as the picks
+// page's two cards are (#290), with no margin of their own in the page's
+// column, and one over the other on a page narrower than 1000px, where two
+// thirds of it is too narrow for the table's seven columns, as the ZIP page's
+// two are (#350). Each card's parts keep to its top however tall the other
+// stands, and what stands in the state card's place -- the way to sign in, or
+// that the predictions could not be read -- runs across its two thirds
+//
+.model-page > .model-picks-summary {
+  margin: 0;
+}
+
+.model-page > .model-picks-summary > .model-card {
+  align-content: start;
+  margin: 0;
+  max-width: none;
+}
+
+.model-page > .model-picks-summary > .model-status {
+  margin: 0;
+}
+
+@media (max-width: 999.98px) {
+  .model-page > .model-picks-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+//
+// the When card as the mock draws it: each of its three days under its name, in
+// 12px gray capitals, and over what happens on it, in a 13px gray, the three
+// 10px apart. A name stands over its day rather than in the picks page's column
+// beside it, which 'Scored' runs past
+//
+.model-page > .model-picks-summary .model-picks-when-rows {
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.model-page > .model-picks-summary .model-picks-when-row {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 1px;
+}
+
+.model-page > .model-picks-summary .model-picks-when-name {
+  font-size: 12px;
+  font-weight: normal;
+  letter-spacing: 0.04em;
+}
+
+.model-page > .model-picks-summary .model-picks-when-day {
+  font-size: 14px;
+}
+
+.model-page > .model-picks-summary .model-picks-when-time {
+  color: $gray-6;
+  font-size: 13px;
+  grid-column: auto;
+}
+
+//
+// each state's card -- see states-table.jsx's StatesCard: under its title and
+// the line under it, the Sort and Show pickers, 12px over the table with no
+// margin of their own, as the mock draws them, then the table in a box at most
+// 34rem tall, which scrolls within itself, down and sideways, rather than the
+// page, and under it the key -- see '.model-zips-key' -- or, where Above usual
+// shows no state, the line saying so
+//
+.model-alerts-card > .model-controls,
+.model-alerts-card > .model-status {
+  margin: 0;
+}
+
+.model-alerts-scroll {
+  border: 1px solid $gray-2;
+  border-radius: 6px;
+  max-height: 34rem;
+  overflow: auto;
+}
+
+//
+// the table is a ZIP code list's -- see '.model-zips-table' -- laid out by its
+// cells, as the mock's is, rather than in the lists' fixed columns, so no column
+// is narrower than its heading or its widest cell. Its heads are held at the
+// box's top on the card's own color while its rows scroll under them. The
+// state's two letters in the figures' ink, its name in the page's dark gray
+// taking what is left, the three counts read from the right in digits of one
+// width, the predicted one in the figures' ink, how far over or under its usual
+// read from the right in the muted gray, and NOAA's risk in words, as the name
+// is. Each column given the mock's width, NOAA's risk a little more than its
+// heading needs, and any wider where what it holds is, so the name's column
+// takes all the room left
+//
+// Note: the box's class and the cell's, so each rule outranks the ZIP lists'
+//       own for every cell, which set its words at the left
+//
+.model-alerts-scroll table {
+  table-layout: auto;
+}
+
+.model-alerts-scroll thead th {
+  background-color: $white-1;
+  position: sticky;
+  top: 0;
+}
+
+.model-alerts-scroll .model-alerts-state {
+  width: 44px;
+}
+
+.model-alerts-scroll td.model-alerts-state {
+  color: $gray-9;
+  font-weight: 600;
+}
+
+.model-alerts-scroll .model-alerts-name {
+  color: $gray-7;
+}
+
+.model-alerts-scroll .model-alerts-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  width: 96px;
+}
+
+.model-alerts-scroll td.model-alerts-predicted {
+  color: $gray-9;
+  font-weight: 600;
+}
+
+.model-alerts-scroll .model-alerts-vs {
+  color: $gray-6;
+  text-align: right;
+  width: 120px;
+}
+
+.model-alerts-scroll .model-alerts-risk {
+  color: $gray-7;
+  width: 104px;
+}
+
+//
+// a state predicted above its usual: its row tinted with the Weather badge's
+// wash, and how far over in the badge's ink, a step heavier, in either theme --
+// see '.model-pill-weather' -- so each word on the wash reads at 4.5:1 or more.
+// The key's swatch is the badge's wash inside its rule
+//
+.model-alerts-above td {
+  background-color: $weather-fill;
+
+  @include dark {
+    background-color: $dark-weather-fill;
+  }
+}
+
+.model-alerts-above td.model-alerts-vs {
+  color: $weather-ink;
+  font-weight: 600;
+
+  @include dark {
+    color: $dark-weather-ink;
+  }
+}
+
+.model-zips-swatch-above {
+  background-color: $weather-fill;
+  border: 1px solid $weather-edge;
+
+  @include dark {
+    background-color: $dark-weather-fill;
+    border-color: $dark-weather-edge;
   }
 }
