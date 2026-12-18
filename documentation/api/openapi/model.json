@@ -1334,7 +1334,7 @@
                                         "number",
                                         "null"
                                       ],
-                                      "description": "How many flood alerts the 48 states had in an average one of those weeks."
+                                      "description": "The average, over the same scored weeks the losses average, of each week's total flood alerts in the 48 states together, the track record's alerts: 900 for weeks of 900, 1,200 and 600. Null before the first scored week."
                                     }
                                   }
                                 },
