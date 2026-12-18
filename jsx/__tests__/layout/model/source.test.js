@@ -3,7 +3,8 @@
  * api's listing and a model's two reports, each read in a worker, an options
  * model's picks, asked as the signed-in reader on its private path (#290), a
  * home-values model's predictions for every ZIP code, asked the same way (#350),
- * and a pairs model's pairs for every stock, asked as those are (#365).
+ * a pairs model's pairs for every stock, asked as those are (#365), and a
+ * weather model's predictions for every state, asked as those are too (#370).
  *
  * fetch is replaced, so each case says what the api answers. The worker is the
  * real one, run in this process: WorkerBuilder is replaced by a stand-in that
@@ -67,12 +68,13 @@ import {
     loadOptionPicks,
     loadPairPicks,
     loadReport,
+    loadStatePicks,
     loadZipPicks,
     readInWorker,
 } from '../../../import/layout/model/source.js';
 import { ENDPOINTS, MODEL_PICKS } from '../../../import/general/api-url.js';
 import amplifyCurrentUser from '../../../import/general/currentUser.js';
-import { listingOf } from '../../../test-support/model-fixtures.js';
+import { MODEL_CATEGORIES, WEATHER_TASK, listingOf } from '../../../test-support/model-fixtures.js';
 
 const TOKEN = 'header.payload.signature';
 
@@ -189,12 +191,48 @@ describe('the listing', () => {
 
         const listing = await loadListing();
 
-        expect(Object.keys(listing).sort()).toEqual(['average_days', 'format_version', 'models', 'tasks', 'types']);
+        expect(Object.keys(listing).sort()).toEqual(['average_days', 'average_weeks', 'categories', 'format_version', 'models', 'tasks', 'types']);
         expect(listing).toMatchObject({ format_version: 12, types: [] });
         listing.models.forEach((model) => expect(model).not.toHaveProperty('type'));
 
         answers({ report: listingOf() });
         expect(await loadListing()).toMatchObject({ format_version: 0, types: [] });
+    });
+
+    it('resolves to the categories of model it names from format 14, each model\'s category, and average_weeks, which a weather model carries as its average_days (#370)', async () => {
+        const report = listingOf(null, 14);
+
+        report.categories = MODEL_CATEGORIES;
+        report.average_weeks = 13;
+        report.tasks = report.tasks.concat([WEATHER_TASK]);
+        report.models = report.models.map((model) => ({ ...model, category: 'finance' }))
+            .concat([{ ...report.models[0], name: 'linear-flood-alerts', task: WEATHER_TASK.id, category: 'weather', noaa: { weeks: 3, loss: 1.036, model_loss: 0.9247 } }]);
+        answers({ report: report });
+
+        const listing = await loadListing();
+
+        expect(listing).toMatchObject({ format_version: 14, categories: MODEL_CATEGORIES, average_weeks: 13, average_days: 20 });
+        expect(listing.models.map((model) => [model.name, model.category, model.average_days])).toEqual([
+            ['pt-gnn', 'finance', 20],
+            ['tables', 'finance', 20],
+            ['fresh', 'finance', 20],
+            ['beater', 'finance', 20],
+            ['linear-flood-alerts', 'weather', 13],
+        ]);
+        expect(listing.models[4].noaa).toEqual({ weeks: 3, loss: 1.036, model_loss: 0.9247 });
+        expect(listing.tasks.map((task) => task.id)).toEqual(['direction', 'beats', 'weather-alerts']);
+    });
+
+    it('resolves to no categories and no average_weeks for a listing before format 14, and its models with no category (#370)', async () => {
+        answers({ report: { ...listingOf(null, 13), categories: MODEL_CATEGORIES, average_weeks: 'thirteen' } });
+
+        const listing = await loadListing();
+
+        expect(listing).toMatchObject({ format_version: 13, categories: [], average_weeks: null });
+        listing.models.forEach((model) => {
+            expect(model).not.toHaveProperty('category');
+            expect(model).not.toHaveProperty('noaa');
+        });
     });
 });
 
@@ -558,6 +596,96 @@ describe('a pairs model\'s pairs for every stock, for a signed-in reader (#365)'
         await loadPairPicks('tables-pairs', 'https://example.test/model');
 
         expect(asked()).toEqual(['https://example.test/model?Model=tables-pairs&Report=picks']);
+    });
+});
+
+describe('a weather model\'s predictions for every state, for a signed-in reader (#370)', () => {
+    //
+    // three states, in no order of their own: Washington, the most predicted,
+    // over its usual and NOAA's risk moderate; Montana, under it, with no risk
+    // from NOAA; and Alabama, over it
+    //
+    const CSV = [
+        'day,week,state,usual,predicted,last_week,noaa_risk',
+        '2026-12-14,2026-12-28,WA,7.2,10.1,12,moderate',
+        '2026-12-14,2026-12-28,MT,0.5,0.4,0,',
+        '2026-12-14,2026-12-28,AL,3.2,4.1,5,slight',
+    ].join('\n');
+
+    it('are asked of the model api\'s private path by the model\'s name, with no Ticker, as tables-housing\'s predictions are', async () => {
+        answers({ report: CSV });
+
+        await loadStatePicks('linear-flood-alerts');
+
+        expect(asked()).toEqual([`${MODEL_PICKS}?Model=linear-flood-alerts&Report=picks`]);
+        expect(global.fetch.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    });
+
+    it('resolve to their rows, read as state-picks: in the order of the states\' two letters, a risk NOAA did not give as none', async () => {
+        answers({ report: CSV });
+
+        const rows = await loadStatePicks('linear-flood-alerts');
+
+        expect(rows.map((row) => row.state)).toEqual(['AL', 'MT', 'WA']);
+        expect(rows[2]).toEqual({ day: '2026-12-14', week: '2026-12-28', state: 'WA', usual: 7.2, predicted: 10.1, last_week: 12, noaa_risk: 'moderate' });
+        expect(rows[1]).toMatchObject({ usual: 0.5, predicted: 0.4, last_week: 0, noaa_risk: null });
+    });
+
+    it('are not asked for at all signed out, and are signed out where the api no longer takes the session', async () => {
+        amplifyCurrentUser.mockResolvedValue(null);
+        answers({ report: CSV });
+
+        expect(await loadStatePicks('linear-flood-alerts')).toBe(PICKS_SIGNED_OUT);
+        expect(global.fetch).not.toHaveBeenCalled();
+
+        amplifyCurrentUser.mockResolvedValue(TOKEN);
+        answers({ message: 'Unauthorized' }, false, 401);
+
+        expect(await loadStatePicks('linear-flood-alerts')).toBe(PICKS_SIGNED_OUT);
+    });
+
+    it('are none, and say why, while the api answers a 404, as it does until the model\'s first predictions', async () => {
+        answers({ report: { error: 'No predictions for linear-flood-alerts yet.' } }, false, 404);
+
+        expect(await loadStatePicks('linear-flood-alerts')).toBe(NO_PICKS);
+        expect(logged).toHaveBeenCalledWith(`Error: ${MODEL_PICKS} Model=linear-flood-alerts Report=picks returned status 404`);
+    });
+
+    it('are none where the answer holds none, or no row with a state and a prediction', async () => {
+        answers({ report: null });
+        expect(await loadStatePicks('linear-flood-alerts')).toBe(NO_PICKS);
+
+        answers({ report: 'day,week,state,usual,predicted\n2026-12-14,2026-12-28,,1.2,1.6\n2026-12-14,2026-12-28,TX,2.8,' });
+        expect(await loadStatePicks('linear-flood-alerts')).toBe(NO_PICKS);
+    });
+
+    it('failed where the request never lands, the api fails, or the worker cannot read what it answered', async () => {
+        global.fetch = jest.fn(() => Promise.reject(new TypeError('offline')));
+        expect(await loadStatePicks('linear-flood-alerts')).toBe(PICKS_FAILED);
+
+        answers({ report: { error: 'The predictions of linear-flood-alerts could not be read.' } }, false, 502);
+        expect(await loadStatePicks('linear-flood-alerts')).toBe(PICKS_FAILED);
+
+        answers({ report: CSV });
+        global.__model_worker_fails = true;
+        expect(await loadStatePicks('linear-flood-alerts')).toBe(PICKS_FAILED);
+        expect(logged).toHaveBeenCalledWith(`Error: ${MODEL_PICKS} Model=linear-flood-alerts Report=picks returned what the worker could not read`);
+    });
+
+    it('failed, and nothing is asked, for no model at all, which the url refuses', async () => {
+        answers({ report: CSV });
+
+        expect(await loadStatePicks('')).toBe(PICKS_FAILED);
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(logged.mock.calls[0][0]).toMatch(/Report=picks returned Error: modelPicksUrl/);
+    });
+
+    it('can be asked of another base', async () => {
+        answers({ report: CSV });
+
+        await loadStatePicks('linear-flood-alerts', 'https://example.test/model');
+
+        expect(asked()).toEqual(['https://example.test/model?Model=linear-flood-alerts&Report=picks']);
     });
 });
 
