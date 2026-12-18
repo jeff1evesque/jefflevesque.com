@@ -6028,3 +6028,46 @@ $dark-pairs-priced: #6f7b88;
     border-color: $dark-weather-edge;
   }
 }
+
+//
+// each state's weeks, under the state card -- see state-weeks.jsx: drawn as the
+// track record is, by its classes, so its chart needs no rule of its own. Its
+// State menu stands over the legend, named in the state table's small capitals,
+// and is a menu at every width -- the state table's Sort and Show are buttons on
+// a computer, but 48 states are too many for buttons: 240px wide on a computer,
+// as the mock draws it, and across the card on a phone. A phone shows no legend,
+// as on the track record, and this one has no note to keep, so the list goes
+// too, rather than stand empty in the card's gap
+//
+.model-state-weeks-pick > .model-score-menu {
+  display: flex;
+  width: 240px;
+}
+
+.model-state-weeks-pick select {
+  width: 100%;
+}
+
+@media (max-width: 767.98px) {
+  .model-state-weeks-pick > .model-score-menu {
+    width: auto;
+  }
+
+  .model-page .model-state-weeks > .model-legend {
+    display: none;
+  }
+}
+
+//
+// its numbers: the count predicted in the figures' ink, a step heavier, as the
+// state table's is, and what a week has none of -- NOAA's count, or its alerts
+// before they are in -- in the muted gray
+//
+.model-state-weeks-predicted {
+  color: $gray-9;
+  font-weight: 600;
+}
+
+.model-state-weeks-none {
+  color: $gray-6;
+}
