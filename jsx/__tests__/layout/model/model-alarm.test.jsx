@@ -14,9 +14,9 @@
  * retired model's page says it is retired, and every other model's page reads with
  * a format 13 listing as with a format 12 one (#365).
  *
- * A weather model's page says what sets it off in weeks, against both simple
- * guesses, as a home-values model's does in months, and every other model's page
- * reads with a format 14 listing as with a format 13 one (#370).
+ * A weather model's page says what sets it off in weeks, against the baseline,
+ * as its pages name it, and every other model's page reads with a format 14
+ * listing as with a format 13 one (#370).
  *
  * Note: 'general/account-api.js' is mocked, as alarm.test.jsx mocks it, and each call
  *       is pending by default -- so a case that does not care sees the page as it
@@ -706,8 +706,10 @@ describe('every other model with a format 13 listing (#365)', () => {
 describe('a weather model, which counts weeks (#370)', () => {
     //
     // format 14's listing: linear-flood-alerts, of Weather alerts, beside format
-    // 13's twelve models -- see test-support/model-fixtures.js. Its baseline is
-    // the better of its two simple guesses each week, as a home-values model's is
+    // 13's twelve models -- see test-support/model-fixtures.js. Its baseline is,
+    // each week, the usual count or last week's, whichever was closer, and a
+    // version of it goes live only ahead of the baseline, on its held-out weeks,
+    // each named by its Monday
     //
     const WEATHER = 'linear-flood-alerts';
 
@@ -718,18 +720,20 @@ describe('a weather model, which counts weeks (#370)', () => {
         loadListing.mockResolvedValue(format14ListingOf());
     });
 
-    it('says what sets the alarm off on the weeks it was tested on, against both simple guesses, as a home-values model\'s does', async () => {
+    it('says what sets the alarm off on the weeks it was tested on, against the baseline, as its pages name it', async () => {
         await openAlarm(WEATHER);
 
-        expect(firstParagraph()).toBe('It emails you when a new version of linear-flood-alerts goes live ahead of its previous version: on the weeks it was tested on, which it was not trained on, its loss is lower than both the version it replaced and both simple guesses’. Lower is better.');
+        expect(firstParagraph()).toBe('It emails you when a new version of linear-flood-alerts goes live ahead of its previous version: on the weeks it was tested on, which it was not trained on, its loss is lower than both the version it replaced and the baseline’s. Lower is better.');
     });
 
-    it('says nothing of days, months, the baseline or NOAA\'s outlook, and the rest as every model does', async () => {
+    it('says nothing of days, months, simple guesses, a know-nothing baseline or NOAA\'s outlook, and the rest as every model does', async () => {
         await openAlarm(WEATHER);
 
         expect(about()).not.toHaveTextContent(/\b(days?|months?)\b/);
-        expect(about()).not.toHaveTextContent('baseline');
+        expect(about()).not.toHaveTextContent(/guess/);
+        expect(about()).not.toHaveTextContent('know-nothing');
         expect(about()).not.toHaveTextContent('NOAA');
+        expect(about()).not.toHaveTextContent('week after next');
         expect(about()).toHaveTextContent('Not every new version that goes live beats both, so it goes off less often than a model goes live. A model’s first version never sets it off: it has no live version to beat.');
     });
 
