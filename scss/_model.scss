@@ -5831,22 +5831,13 @@ $dark-pairs-priced: #6f7b88;
 // a weather model's row on /model, and the Weather alerts list it sits in
 // (#370): a home-values model's row (#350), in weeks. Under its description, the
 // link to each state's predictions and its newest scored week; in its score's
-// place, its loss over two lines -- how it stands against NOAA's outlook, then
-// against the two simple guesses -- and the weeks it takes in. Its list is laid
-// out as Home values' is, and a phone's card as a home-values model's -- see
-// '.model-list-wide' and '.model-guesses' -- so the row needs one rule of its own
+// place, its loss and the weeks it takes in, with how it stands against the
+// baseline, as every row's does -- and once the api serves NOAA's outlook, how
+// it stands against that over the baseline's line, the two held together as a
+// home-values model's guesses' lines are. Its list is laid out as Home values'
+// is, and a phone's card as a home-values model's -- see '.model-list-wide' and
+// '.model-guesses' -- so the row needs no rule of its own
 //
-
-//
-// the guesses' one line: '▲ 0.104 better than usual, ▲ 0.233 better than last
-// week', each phrase kept whole, so where the row is too narrow for both, the
-// second goes whole under the first rather than breaking across two lines. In a
-// gap line's 13px gray, each phrase's arrow in its own color -- see
-// '.model-gap-arrow'
-//
-.model-gap-guesses > span {
-  white-space: nowrap;
-}
 
 //
 // a weather model's own page (#370) -- see model-page.jsx's weekPage: a
@@ -5859,7 +5850,7 @@ $dark-pairs-priced: #6f7b88;
 // the When card beside the state card, a third and two thirds, as the picks
 // page's two cards are (#290), with no margin of their own in the page's
 // column, and one over the other on a page narrower than 1000px, where two
-// thirds of it is too narrow for the table's seven columns, as the ZIP page's
+// thirds of it is too narrow for the table's six columns, as the ZIP page's
 // two are (#350). Each card's parts keep to its top however tall the other
 // stands, and what stands in the state card's place -- the way to sign in, or
 // that the predictions could not be read -- runs across its two thirds
@@ -5880,6 +5871,22 @@ $dark-pairs-priced: #6f7b88;
 
 @media (max-width: 999.98px) {
   .model-page > .model-picks-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+//
+// one over the other on a page narrower than 1200px too, where NOAA's outlook
+// gives a state a risk, so the table has a seventh column, NOAA's risk: seven
+// columns at the widths below want about 700px, and two thirds of a page under
+// 1200px leaves the table 583px, where it would squeeze its counts' columns and
+// break Last week and NOAA's risk over two lines. Six want about 596px, near
+// enough to stay beside the When card from 1000px with each heading on one
+// line -- see states-table.jsx's StatePicks, whose box says which it holds,
+// whatever Show leaves in the table
+//
+@media (max-width: 1199.98px) {
+  .model-page > .model-states-noaa {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -5944,10 +5951,12 @@ $dark-pairs-priced: #6f7b88;
 // state's two letters in the figures' ink, its name in the page's dark gray
 // taking what is left, the three counts read from the right in digits of one
 // width, the predicted one in the figures' ink, how far over or under its usual
-// read from the right in the muted gray, and NOAA's risk in words, as the name
-// is. Each column given the mock's width, NOAA's risk a little more than its
-// heading needs, and any wider where what it holds is, so the name's column
-// takes all the room left
+// read from the right in the muted gray, and, where the table has it, NOAA's
+// risk in words, as the name is. Each column given the mock's width, NOAA's
+// risk a little more than its heading needs, and any wider where what it holds
+// is, so the name's column takes all the room left. Each column is ruled by its
+// own class, none by its place in the row, so the table reads the same with
+// NOAA's risk or without it, the name taking the room NOAA's risk leaves
 //
 // Note: the box's class and the cell's, so each rule outranks the ZIP lists'
 //       own for every cell, which set its words at the left
