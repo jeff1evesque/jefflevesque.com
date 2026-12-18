@@ -32,13 +32,14 @@
  *
  * From format 14 every model is of a category the listing names, Finance or
  * Weather (#370) -- see categoryOf -- and one task counts weeks: weather alerts,
- * each contiguous state's count of them in the week after next, predicted each
- * Monday night and scored once that week is over. Its one hold is that week --
- * see WEEK_HOLDS -- its scores average the listing's `average_weeks`, and it is
- * set beside NOAA's outlook, scored the same way -- see noaaWords -- and beside
- * two simple guesses, as home values are -- see WEEK_GUESSES. Its loss prints to
- * 3 places, and no other model is compared with it. Which period a task counts
- * in, days, months or weeks, is one table -- see periodOf.
+ * each contiguous state's count of them in the Monday-to-Sunday week that starts
+ * the Monday after each Monday night's run, scored once that week is over. Its
+ * one hold is that week -- see WEEK_HOLDS -- its scores average the weeks its
+ * own summary gives -- see withSummary -- and its baseline is, each week, the
+ * better of two simple guesses -- see baselineGuess. Once the api serves NOAA's
+ * outlook, it is set beside that too, scored the same way -- see noaaWords. Its
+ * loss prints to 3 places, and no other model is compared with it. Which period
+ * a task counts in, days, months or weeks, is one table -- see periodOf.
  *
  * The api scores the stock models four ways, which a listing before format 3
  * gives every task:
@@ -139,42 +140,82 @@ export const HOME_LOSS_NOTE = 'Loss is how far the predicted change was from the
 //
 // what loss is for a weather model (#370), in place of the stock models' note --
 // see noteOf: how far its counts of alerts were from the real ones, over the 48
-// contiguous states, set beside NOAA's outlook, scored as the model is, and two
-// simple guesses rather than one baseline. It names the alerts no more closely
-// than the task does, so it stays true of any weather model
+// contiguous states, and what its baseline is, each week the better of two simple
+// guesses -- see baselineGuess. It names the alerts no more closely than the task
+// does, so it stays true of any weather model, and names no NOAA, whose outlook a
+// page shows only where the api gives it -- see noaaOf
 //
-export const WEATHER_LOSS_NOTE = 'Loss is how far its predicted counts were from the real ones, over the 48 states. Lower is better. It’s set beside NOAA’s outlook, scored the same way, and two simple guesses: the usual count for that week of the year, and last week’s count carried forward.';
+export const WEATHER_LOSS_NOTE = 'Loss is how far its predicted counts were from the real ones, over the 48 states. Lower is better. Its baseline is, each week, the usual count for that week of the year or last week’s count, whichever was closer.';
 
 //
 // NOAA's week-2 hazards outlook as the pages name it (#370), in a legend, a
-// readout or a line of words: the forecast a weather model is set beside first,
-// turned into a count for each state and scored as the model is
+// readout or a line of words: the forecast a weather model is set beside once
+// the api serves it, turned into a count for each state and scored as the model
+// is
 //
 export const NOAA_NAME = 'NOAA’s outlook';
 
 //
-// the note under a weather model's chart (#370): NOAA's outlook and the model
-// don't look at quite the same days, and a reader comparing the two should know
-// by how much
+// the note under a weather model's chart where the chart draws NOAA's outlook
+// (#370), before WEEK_NOTE: NOAA's outlook and the model don't look at quite the
+// same days, and a reader comparing the two should know by how much
 //
-export const NOAA_NOTE = 'NOAA’s outlook is issued on Fridays for days 8 to 14 ahead. This model predicts the Monday-to-Sunday week after next, with data up to the Sunday before.';
+export const NOAA_NOTE = 'NOAA’s outlook is issued on Fridays for days 8 to 14 ahead.';
 
 //
-// the two simple guesses a weather model is set beside (#370), as home values'
-// are, after NOAA's outlook, each by the key of its loss in a weekly track record
-// -- `usual` and `last_week`, as the worker reads `usual_loss` and
-// `last_week_loss` -- the name a line of words gives it, '0.104 better than
-// usual', and the label of its line in a chart's legend:
+// the note under a weather model's chart (#370), after NOAA_NOTE where the chart
+// draws NOAA's outlook, and alone where it doesn't: which alerts each Monday
+// night's run learns from, and which week it predicts -- see weekMade and
+// weekScored
+//
+export const WEEK_NOTE = 'This model learns from alerts through the Sunday before it runs on Monday night, and predicts the Monday-to-Sunday week that starts the following Monday.';
+
+//
+// a weather model's baseline as its chart's legend names it (#370): each week,
+// the better of the two simple guesses -- see baselineGuess
+//
+export const WEEK_BASELINE = 'Baseline: the usual count or last week’s, whichever was closer';
+
+//
+// the two simple guesses a weather model's baseline is the better of each week
+// (#370), by the key of each one's loss in its weekly track record and history --
+// `usual` and `last_week`, as the worker reads `baseline_usual_loss` and
+// `baseline_last_week_loss` -- with how a readout names the one its baseline was
+// that week, 'baseline 0.993 (the usual count)':
 //
 //     usual        the average count for that week of the year
-//     last_week    the newest week's count, carried forward
+//     last_week    the newest finished week's count, carried forward
 //
 // The listing's `baseline` is the better of the two each week, the lower loss
 //
-export const WEEK_GUESSES = [
-    { key: 'usual', name: 'usual', label: 'Usual for the time of year' },
-    { key: 'last_week', name: 'last week', label: 'Last week’s count carried forward' },
-];
+const GUESS_WORDS = {
+    usual: 'the usual count',
+    last_week: 'last week’s count',
+};
+
+/**
+ * which of the two simple guesses a weather model's baseline was in a week
+ * (#370), from each one's loss that week, `usual` and `lastWeek`: 'usual' or
+ * 'last_week', whichever has the lower loss, the closer guess, and 'usual' where
+ * the two tie. Null where either loss is no number, as for a week whose record
+ * gives neither guess.
+ */
+export function baselineGuess(usual, lastWeek) {
+    if (!finite(usual) || !finite(lastWeek)) {
+        return null;
+    }
+
+    return lastWeek < usual ? 'last_week' : 'usual';
+}
+
+/**
+ * one of the two simple guesses by its key, as a weather model's readout names
+ * the one its baseline was (#370) -- see baselineGuess: 'the usual count' for
+ * `usual`, 'last week’s count' for `last_week`, and null for any other key.
+ */
+export function guessWords(key) {
+    return hasEntry(GUESS_WORDS, key) ? GUESS_WORDS[key] : null;
+}
 
 //
 // the risks NOAA's outlook gives a state for the days a weather model's newest
@@ -391,9 +432,9 @@ export const PAIR_SCORES = ['top10_right', 'top10_gain', 'top10_wins', 'loss'];
 
 //
 // the task whose models count weeks where the others count days (#370): Weather
-// alerts, how many weather alerts each contiguous state will have in the week
-// after next. It names loss alone, as a stock task could, so it is known by its
-// id -- see inWeeks
+// alerts, how many weather alerts each contiguous state will have in the
+// Monday-to-Sunday week that starts the Monday after each run. It names loss
+// alone, as a stock task could, so it is known by its id -- see inWeeks
 //
 export const WEATHER_ALERTS = 'weather-alerts';
 
@@ -537,37 +578,40 @@ const FIVE_MINUTES = MINUTE_HOLDS[0].days;
 export const PAIR_HOLDS = HOLDS.filter((hold) => hold.days === 20).concat([{ days: 30, label: '30 days' }]);
 
 //
-// the weather task's one hold (#370): the week after next, Monday to Sunday,
-// which each Monday night's prediction is of. The listing gives a weather model
-// no `holds`, so its scores on it are its own, and the pages draw no Hold picker
-// for it -- but it is a hold, kept by its name, so every function that takes a
-// hold has one for it. The `w` is weeks
+// the weather task's one hold (#370): next week, the Monday-to-Sunday week that
+// starts the Monday after each Monday night's run, which each run's prediction is
+// of. The listing gives a weather model's scores on it in its `holds`, as any
+// model's, under the key the trainer gives it, '2w': the second week after the
+// Sunday whose alerts a run reads last, days 8 to 14 after it, as NOAA's week-2
+// outlook counts them. The pages draw no Hold picker for it -- but it is a hold,
+// kept by its name, so every function that takes a hold has one for it. The `w`
+// is weeks
 //
-export const WEEK_HOLDS = [{ days: '1w', label: 'Week after next' }];
+export const WEEK_HOLDS = [{ days: '2w', label: 'Next week' }];
 
-const ONE_WEEK = WEEK_HOLDS[0].days;
+const NEXT_WEEK = WEEK_HOLDS[0].days;
 
 //
-// how many weeks ahead a weather model predicts (#370): each Monday night's
-// prediction is of the week that starts 14 days later, the week after next, and
-// its result comes in the Monday after that week ends, a week later -- see
-// weekMade and weekScored
+// how many weeks after the Monday night it runs a weather model's predicted week
+// starts (#370): each run's prediction is of the week that starts the following
+// Monday, 7 days later, and is scored on the Monday night after that week ends,
+// 7 days after it starts -- see weekMade and weekScored
 //
-const WEEKS_AHEAD = 2;
+const WEEKS_AHEAD = 1;
 
 //
 // the hold each kind of task opens on, whose scores are the listing's own: 1 day,
-// 1 month (#350), 5 minutes (#361) or the week after next (#370). The option
-// pairs open on 20 days (#365), whose scores are their listing's own too, but a
-// stock model's 20 days are not, so a hold of 20 days is always named
+// 1 month (#350), 5 minutes (#361) or next week (#370). The option pairs open on
+// 20 days (#365), whose scores are their listing's own too, but a stock model's
+// 20 days are not, so a hold of 20 days is always named
 //
-const FIRST_HOLDS = [DEFAULT_HOLD, ONE_MONTH, FIVE_MINUTES, ONE_WEEK];
+const FIRST_HOLDS = [DEFAULT_HOLD, ONE_MONTH, FIVE_MINUTES, NEXT_WEEK];
 
 //
 // every hold a stock task's picker can offer, in its order -- never a month hold
-// (#350), a minute hold (#361), the option pairs' 30 days (#365) or the week
-// after next (#370) -- and every hold the pages know, the pairs' 30 days after
-// 20, and the week after next last
+// (#350), a minute hold (#361), the option pairs' 30 days (#365) or next week
+// (#370) -- and every hold the pages know, the pairs' 30 days after 20, and next
+// week last
 //
 const DAY_HOLDS = HOLDS.concat([COMBINED_HOLD]);
 const PAIRS_OWN = PAIR_HOLDS.filter((hold) => !HOLDS.includes(hold));
@@ -575,9 +619,9 @@ const ALL_HOLDS = HOLDS.concat(PAIRS_OWN, [COMBINED_HOLD], MONTH_HOLDS, MINUTE_H
 
 //
 // the holds kept by a name rather than a number of days (#361): Combined, the
-// month holds, the minute holds and the week after next, '1w' (#370). A picker
-// hands one up as it is, and every other as a number, and a component that
-// takes a hold takes a number or one of these
+// month holds, the minute holds and next week, '2w' (#370). A picker hands one
+// up as it is, and every other as a number, and a component that takes a hold
+// takes a number or one of these
 //
 export const NAMED_HOLDS = ALL_HOLDS.map((hold) => hold.days).filter((days) => typeof days !== 'number');
 
@@ -830,8 +874,7 @@ export function categoryOf(model, listing) {
 /**
  * whether a value is a hold the pages know: 1, 5 or 20 days, Combined, a
  * home-values model's 1, 3 or 12 months, '3m' (#350), 5, 15 or 30 minutes,
- * '15m' (#361), the option pairs' 30 days (#365), or the week after next, '1w'
- * (#370).
+ * '15m' (#361), the option pairs' 30 days (#365), or next week, '2w' (#370).
  */
 export function isHold(hold) {
     return ALL_HOLDS.some((each) => each.days === hold);
@@ -888,8 +931,8 @@ export function monthsIn(hold) {
 }
 
 /**
- * whether a hold is the weather task's, the week after next (#370): '1w', and
- * never a month hold or a minute hold.
+ * whether a hold is the weather task's, next week (#370): '2w', and never a
+ * month hold or a minute hold.
  */
 export function isWeekHold(hold) {
     return WEEK_HOLDS.some((each) => each.days === hold);
@@ -943,7 +986,8 @@ export function inWeeks(source) {
 /**
  * the key a hold's scores are given under (#300): '5d', or 'combined' -- the
  * listing's `holds` keys them so -- and a month hold by itself, '3m' (#350), as a
- * minute hold is, '15m' (#361), and the week after next, '1w' (#370).
+ * minute hold is, '15m' (#361), and next week, '2w' (#370), as the listing's
+ * `holds` keys a weather model's.
  */
 export function holdKey(hold) {
     return NAMED_HOLDS.includes(hold) ? hold : `${hold}d`;
@@ -953,11 +997,11 @@ export function holdKey(hold) {
  * the column a score is in for a hold (#279): 'top10_gain_5d', or from format
  * 5 'loss_combined' (#300), or the score's own for no hold. A home-values
  * model's 1-month hold's are its own too, and its others' 'loss_3m' (#350), as
- * the 5-minute hold's are, and the 15-minute's 'loss_15m' (#361) -- and the week
- * after next's are a weather model's own, its one hold (#370).
+ * the 5-minute hold's are, and the 15-minute's 'loss_15m' (#361) -- and next
+ * week's are a weather model's own, its one hold (#370).
  */
 export function columnOf(key, hold = null) {
-    return hold && hold !== ONE_MONTH && hold !== FIVE_MINUTES && hold !== ONE_WEEK ? `${key}_${holdKey(hold)}` : key;
+    return hold && hold !== ONE_MONTH && hold !== FIVE_MINUTES && hold !== NEXT_WEEK ? `${key}_${holdKey(hold)}` : key;
 }
 
 /**
@@ -1027,8 +1071,8 @@ export function holdsAmong(models) {
  * are its 1, 3 and 12 months (#350), and 5-minute moves' its 5, 15 and 30
  * minutes (#361), which no task of days is offered. The option pairs' are their
  * 20 and 30 days (#365), with no Combined: they trade no options, and are no
- * stocks either. Weather alerts' is the week after next alone (#370), which its
- * list offers no picker for.
+ * stocks either. Weather alerts' is next week alone (#370), which its list
+ * offers no picker for.
  */
 export function holdsFor(task) {
     if (inMonths(task)) {
@@ -1053,13 +1097,13 @@ export function holdsFor(task) {
 /**
  * a hold as the pages name it: '5-day hold', or 'combined' in a line of text
  * (#300) -- its picker's button is 'Combined' -- or '3-month hold' (#350), or
- * '15-minute hold' (#361). The weather task's is 'week after next' (#370), its
- * label in a line of text, as Combined's is: it is no length of time a pick is
- * held for, but the week a prediction is of.
+ * '15-minute hold' (#361). The weather task's is 'next week' (#370), its label
+ * in a line of text, as Combined's is: it is no length of time a pick is held
+ * for, but the week a prediction is of.
  */
 export function holdName(hold) {
     if (isWeekHold(hold)) {
-        return 'week after next';
+        return 'next week';
     }
 
     return hold === COMBINED ? COMBINED : `${lengthOf(hold)} hold`;
@@ -1092,7 +1136,7 @@ export function holdLabel(hold) {
  * another hold is picked; a model's page names it, beside its picker. A
  * home-values model's 1-month hold is left unnamed as the 1-day hold is (#350),
  * and so is the 5-minute hold (#361): its scores are the listing's own. So are a
- * weather model's on the week after next, its one hold (#370).
+ * weather model's on next week, its one hold (#370).
  */
 export function namedHold(hold, quiet = false) {
     return hold && !(quiet && FIRST_HOLDS.includes(hold)) ? `, ${holdName(hold)}` : '';
@@ -1124,8 +1168,8 @@ export function scoreOnHold(score, hold) {
  * A home-values model's come in by month, not trading days (#350): this many
  * months after its prediction, 1, 3 or 12 -- see monthResultDay for the day.
  * Those of 5-minute moves are all in the same day, once its minutes are: 0 (#361).
- * A weather model's come in by week (#370): 3 weeks after its prediction, on the
- * Monday after the week it predicts -- see weekScored for the day.
+ * A weather model's come in by week (#370): 2 weeks after its prediction, on the
+ * Monday night after the week it predicts -- see weekScored for the day.
  */
 export function resultDays(task, hold) {
     if (hold === COMBINED) {
@@ -1158,7 +1202,7 @@ const MINUTES_IN = 'once the day’s minutes are in';
  * 'the prediction', where a line names no one prediction. A home-values model's
  * by month (#350): 'a month after its prediction', '3 months after the
  * prediction'. One of 5-minute moves', 'once the day’s minutes are in' (#361).
- * A weather model's by week (#370): '3 weeks after its prediction'.
+ * A weather model's by week (#370): '2 weeks after its prediction'.
  */
 export function comesIn(task, hold, whose = 'its') {
     const days = resultDays(task, hold);
@@ -1191,9 +1235,8 @@ export function comesInLine(task, hold) {
  * the same in fewer words, where a row names what it is (#300): 'the next
  * trading day', '6 trading days later', or Combined's 'with the 20-day result'
  * -- or a month hold's '1 month later', '3 months later' (#350), or a minute
- * hold's 'once the day’s minutes are in' (#361). The week after next's says
- * after what, as a weather model's page has it (#370): '3 weeks after it’s
- * made'.
+ * hold's 'once the day’s minutes are in' (#361). Next week's says after what, as
+ * a weather model's page has it (#370): '2 weeks after it’s made'.
  */
 export function resultLag(task, hold) {
     const days = resultDays(task, hold);
@@ -1270,12 +1313,12 @@ export function onThe(hold) {
 }
 
 //
-// what the weather task's one hold is (#370), the week after next, as the line
-// under a weather model's name says it on its page and on /model's list alike:
-// which week each Monday night's prediction is of, and when its result comes in
-// -- see weekMade and weekScored
+// what the weather task's one hold is (#370), next week, as the line under a
+// weather model's name says it on its page and on /model's list alike: when each
+// prediction is made, which week it is of, and when it's scored -- see weekMade
+// and weekScored
 //
-export const WEEK_LINE = 'Week after next: predicted each Monday night for the Monday-to-Sunday week that starts 14 days later. Each result comes in the Monday after that week ends, 3 weeks after the prediction.';
+export const WEEK_LINE = 'Made each Monday night, for the Monday-to-Sunday week that starts the following Monday, and scored once that week is over.';
 
 /**
  * what a stock model's hold is, and when its results come in, as the line
@@ -1289,9 +1332,9 @@ export const WEEK_LINE = 'Week after next: predicted each Monday night for the M
  * over the next 3 months. Each result comes in 3 months later.' One of 5-minute
  * moves' says which minutes of the day it runs over -- see minuteLine (#361) --
  * and one of the option pairs' when the call and the put are bought and sold --
- * see pairLine (#365). The weather task's one hold says which week each Monday
- * night's prediction is of, and when its result comes in, WEEK_LINE (#370), for
- * no hold too, as its page draws no picker.
+ * see pairLine (#365). The weather task's one hold says when each prediction is
+ * made, which week it is of, and when it's scored, WEEK_LINE (#370), for no hold
+ * too, as its page draws no picker.
  */
 export function holdLine(task, hold) {
     if (inWeeks(task) || isWeekHold(hold)) {
@@ -1356,7 +1399,7 @@ function pairLine(hold) {
  * values to those 3 months later. Each result comes in once that month’s values
  * are in, about the 20th of the month after it.' And the minute holds of 5-minute
  * moves as their model's page does (#361), as are the option pairs' (#365) and
- * the weather task's week after next, WEEK_LINE (#370).
+ * the weather task's next week, WEEK_LINE (#370).
  */
 export function listLine(task, hold) {
     if (inWeeks(task) || isWeekHold(hold)) {
@@ -1433,8 +1476,8 @@ export function holdNote(task, grayed = false) {
  * a model's scores on a hold (#300): the listing's `holds` entry's, `score`,
  * `baseline` and `days`, with `hold` the one they are of -- or, for no hold, or
  * one the listing gives none of, as a listing before format 5, its own scores
- * and scored days, of no hold. A weather model's on its one hold, '1w', are its
- * own (#370): the listing gives it no `holds`.
+ * and scored days, of no hold. A weather model's on its one hold, '2w', are its
+ * `holds` entry's, as any model's (#370).
  */
 export function scoresOn(model, hold = null) {
     const held = hold && model.holds ? model.holds[holdKey(hold)] : null;
@@ -1471,13 +1514,14 @@ export function emptyHolds(model, rows, holds) {
  * baseline's beside it, and how many days the hold has scored, as the listing's
  * `holds` will have them. `pending` while the record is on its way, and none
  * where it could not be had or has no columns for the hold. A weather model's on
- * the week after next are the listing's own, its plain scores (#370), as the
- * 1-day hold's and the 5-minute hold's are.
+ * next week are the listing's `holds` entry's, as any hold's, or where it gives
+ * none its plain scores (#370), as the 1-day hold's and the 5-minute hold's are:
+ * its track record has no columns of a hold.
  */
 export function scoresAt(model, hold, rows) {
     const on = scoresOn(model, hold);
 
-    if (on.hold || !hold || hold === DEFAULT_HOLD || hold === FIVE_MINUTES || hold === ONE_WEEK) {
+    if (on.hold || !hold || hold === DEFAULT_HOLD || hold === FIVE_MINUTES || hold === NEXT_WEEK) {
         return on;
     }
 
@@ -1509,12 +1553,11 @@ export function scoresAt(model, hold, rows) {
  * scored once their minutes are in, on every hold (#361).
  *
  * A weather model's goes by week (#370), each scored once its week is over,
- * beside NOAA's outlook and the two simple guesses -- for no hold too, as its
- * page names none.
+ * beside its baseline -- for no hold too, as its page names none.
  */
 export function trackLine(task, hold) {
     if (inWeeks(task) || isWeekHold(hold)) {
-        return 'Each Monday’s prediction, scored once its week is over, beside NOAA’s outlook and the two simple guesses.';
+        return 'Each Monday’s prediction, scored once its week is over, beside the baseline.';
     }
 
     if (!hold) {
@@ -1608,7 +1651,7 @@ export function predictsLine(model, today) {
  * result comes in (#350), so its first result on a month hold came in on the
  * morning monthResultDay gives for its first month scored on it. A weather
  * model's has a row a week, each its week's Monday (#370), so its first came
- * in the Monday after its first week scored -- see weekScored.
+ * in on the Monday night after its first week scored -- see weekScored.
  *
  * An option pairs model's record has a night's row only once its 20-day result
  * is in (#365), so the row of the night its first result came in is written
@@ -1809,10 +1852,11 @@ const TOOK_AGAIN = { light: '#0b5f58', dark: '#7fdcc8' };
 const CARRIED = { light: '#4a3aa7', dark: '#a99cf0' };
 
 //
-// NOAA's outlook, which a weather model is set beside first (#370), drawn solid
-// in a rust of its own: neither better, worse nor the baseline, so it reads as
-// a forecast of its own. Checked apart from the model's blue, the usual's amber
-// and last week's purple in both themes, and under each kind of colorblindness
+// NOAA's outlook, which a weather model is set beside once the api serves it
+// (#370), drawn solid in a rust of its own: neither better, worse nor the
+// baseline, so it reads as a forecast of its own. Checked apart from the model's
+// blue, the baseline's amber and the carried-forward purple in both themes, and
+// under each kind of colorblindness
 //
 const NOAA = { light: '#a3501d', dark: '#d8684a' };
 
@@ -2032,7 +2076,7 @@ export function scoreIn(scores, key) {
 // 0.0042 is off by about 0.42% of a home's value, and at three places its
 // months, and it and the simple guesses, would print alike. A weather task's
 // or model's loss is near 1, so it prints to three, as the stock models' does
-// (#370): 0.912 beside NOAA's 1.036
+// (#370): 0.912 beside its baseline's 1.016
 //
 function printOf(key, task) {
     const score = scoreOf(key);
@@ -2185,59 +2229,64 @@ export function standing(gap, key, task = null) {
     return gap > 0 ? 'better' : 'worse';
 }
 
-//
-// a model's `noaa` where it can be read (#370): of some weeks, a whole number of
-// at least one, with NOAA's loss and the model's on them both numbers -- or null
-//
-function usableNoaa(noaa) {
-    return Boolean(noaa) && Number.isInteger(noaa.weeks) && noaa.weeks >= 1 && finite(noaa.loss) && finite(noaa.model_loss)
-        ? noaa
-        : null;
-}
-
 /**
- * how a weather model did beside NOAA's outlook (#370), from the listing's
- * `noaa`: { weeks, loss, model_loss } -- of the weeks its score averages, how many
- * NOAA issued an outlook for, NOAA's average loss on them, and the model's on
- * the same weeks. Null for a model without one, as until a scored week has an
- * outlook, and for one with no weeks, or a loss that is no number.
+ * how a weather model did beside NOAA's outlook (#370), from its summary's
+ * `averages`, as the worker reads them: { loss, model, days } -- NOAA's average
+ * loss, `averages.noaa.loss`, the model's, `averages.model.loss`, and how many
+ * scored weeks the averages take in, `averages.days`, or null where the summary
+ * gives no whole number of at least one. Null where either loss is no number:
+ * for a summary without NOAA's, as until the api serves it, and for no summary,
+ * as while it is on its way or where it could not be had.
  */
-export function noaaOf(model) {
-    return model ? usableNoaa(model.noaa) : null;
-}
+export function noaaOf(summary) {
+    const averages = summary ? summary.averages : null;
+    const noaa = averages && averages.noaa ? averages.noaa.loss : null;
+    const model = averages && averages.model ? averages.model.loss : null;
 
-/**
- * a weather model's `noaa` in words (#370), as its row's first line and its
- * page's Loss card say it: { stands, arrow, text }, where `text` is how many
- * fewer misses, as a percent of NOAA's loss, the model had than NOAA's outlook,
- * over the weeks both were scored on -- '11% fewer misses than NOAA’s outlook
- * over 3 weeks', better, ▲ -- or more, '8% more misses than NOAA’s outlook over
- * 13 weeks', worse, ▼ -- or, where the percent rounds to none, 'as many misses
- * as NOAA’s outlook over 1 week', level, with no arrow. The arrow is the
- * caller's to draw before `text`, in the color `stands` gives it.
- *
- * The percent is rounded as a size, so a model as far ahead as another is
- * behind reads the same percent either way. Null where `noaa` can't be read --
- * see noaaOf -- and for NOAA's loss of none, which no percent can be of.
- */
-export function noaaWords(noaa) {
-    const usable = usableNoaa(noaa);
-
-    if (!usable || !(usable.loss > 0)) {
+    if (!finite(noaa) || !finite(model)) {
         return null;
     }
 
-    const share = (100 * (usable.loss - usable.model_loss)) / usable.loss;
+    const days = Number.isInteger(averages.days) && averages.days >= 1 ? averages.days : null;
+
+    return { loss: noaa, model: model, days: days };
+}
+
+/**
+ * a weather model beside NOAA's outlook in words (#370), from its summary -- see
+ * noaaOf -- as its row's NOAA line and its page's Loss card say it: { stands,
+ * arrow, text }, where `text` is how many fewer misses, as a percent of NOAA's
+ * loss, the model had than NOAA's outlook over the weeks its summary averages --
+ * '12% fewer misses than NOAA’s outlook over 13 weeks', better, ▲ -- or more,
+ * '12% more misses than NOAA’s outlook over 13 weeks', worse, ▼ -- or, where the
+ * percent rounds to none, 'as many misses as NOAA’s outlook over 1 week', level,
+ * with no arrow. Where the summary doesn't say over how many weeks, the words
+ * stop before ' over'. The arrow is the caller's to draw before `text`, in the
+ * color `stands` gives it.
+ *
+ * The percent is rounded as a size, so a model as far ahead as another is
+ * behind reads the same percent either way. Null where the summary gives no
+ * NOAA's loss to set the model's beside -- see noaaOf -- and for NOAA's loss of
+ * none, which no percent can be of.
+ */
+export function noaaWords(summary) {
+    const noaa = noaaOf(summary);
+
+    if (!noaa || !(noaa.loss > 0)) {
+        return null;
+    }
+
+    const share = (100 * (noaa.loss - noaa.model)) / noaa.loss;
     const percent = Math.round(Math.abs(share));
-    const over = `over ${usable.weeks} ${usable.weeks === 1 ? 'week' : 'weeks'}`;
+    const over = noaa.days === null ? '' : ` over ${noaa.days} ${noaa.days === 1 ? 'week' : 'weeks'}`;
 
     if (percent === 0) {
-        return { stands: 'level', arrow: null, text: `as many misses as ${NOAA_NAME} ${over}` };
+        return { stands: 'level', arrow: null, text: `as many misses as ${NOAA_NAME}${over}` };
     }
 
     return share > 0
-        ? { stands: 'better', arrow: '▲', text: `${percent}% fewer misses than ${NOAA_NAME} ${over}` }
-        : { stands: 'worse', arrow: '▼', text: `${percent}% more misses than ${NOAA_NAME} ${over}` };
+        ? { stands: 'better', arrow: '▲', text: `${percent}% fewer misses than ${NOAA_NAME}${over}` }
+        : { stands: 'worse', arrow: '▼', text: `${percent}% more misses than ${NOAA_NAME}${over}` };
 }
 
 /**
@@ -2363,9 +2412,11 @@ export function showsParts(score, task = null) {
  * worker gives the listing and every model in it, or WINDOW for one without it.
  * A home-values model's are months, always its latest MONTHS (#350).
  *
- * A weather model's are weeks (#370): its own `average_days`, which the worker
- * gives it from the listing's `average_weeks`, 13, so the number is the
- * listing's and none of the site's.
+ * A weather model's are weeks (#370): its own `average_days`, 13, which the
+ * listing doesn't give it but its summary does -- see withSummary -- so the
+ * number is the api's and none of the site's. Null where it has none, as while
+ * its summary is on its way: the listing's `average_days` are days, and no
+ * weather model's number.
  */
 export function averageDays(source) {
     if (inMonths(source)) {
@@ -2373,15 +2424,36 @@ export function averageDays(source) {
     }
 
     const days = source ? source.average_days : null;
+    const whole = Number.isInteger(days) && days >= 1;
 
-    return Number.isInteger(days) && days >= 1 ? days : WINDOW;
+    if (inWeeks(source)) {
+        return whole ? days : null;
+    }
+
+    return whole ? days : WINDOW;
+}
+
+/**
+ * a weather model as its row and its page show it once its summary is in
+ * (#370): a copy of `model` with the summary's `average_days`, how many scored
+ * weeks its scores average and it needs to be Live, which the listing doesn't
+ * give it -- see averageDays -- so its pill can say 'New · week 4 of 13'.
+ * `model` itself where the summary gives no whole number of at least one, and
+ * where there is no summary, as while it is on its way or where it could not be
+ * had, and for no model.
+ */
+export function withSummary(model, summary) {
+    const days = summary ? summary.average_days : null;
+
+    return model && Number.isInteger(days) && days >= 1 ? { ...model, average_days: days } : model;
 }
 
 /**
  * a model's status: Retired once it has stopped being trained, Behind baseline
  * while the trainer has its live version down for doing worse than the baseline
  * (#263), New while it has fewer scored days than its scores average (#293), and
- * Live otherwise.
+ * Live otherwise. A weather model is New while it has no number of weeks to
+ * average (#370), as while its summary is on its way -- see averageDays.
  */
 export function statusOf(model) {
     if (model.retired) {
@@ -2392,7 +2464,9 @@ export function statusOf(model) {
         return 'down';
     }
 
-    return model.scored_days < averageDays(model) ? 'new' : 'live';
+    const days = averageDays(model);
+
+    return days === null || model.scored_days < days ? 'new' : 'live';
 }
 
 /**
@@ -2400,13 +2474,17 @@ export function statusOf(model) {
  * it needs to be Live (#293), 'New · day 5 of 20', and is only 'New' before its
  * first day is scored -- or a home-values model's months, 'New · month 5 of 12'
  * (#350), or a weather model's weeks, 'New · week 4 of 13' (#370), each by the
- * period its task counts in -- see periodOf.
+ * period its task counts in -- see periodOf. A weather model with no number of
+ * weeks to average, as while its summary is on its way, is only 'New', never
+ * 'of 20', which are days.
  */
 export function statusLabel(model) {
     const status = statusOf(model);
 
     if (status === 'new') {
-        return model.scored_days ? `New · ${periodOf(model)} ${model.scored_days} of ${averageDays(model)}` : 'New';
+        const days = averageDays(model);
+
+        return model.scored_days && days !== null ? `New · ${periodOf(model)} ${model.scored_days} of ${days}` : 'New';
     }
 
     return STATUSES.find((each) => each.key === status).label;
@@ -2679,6 +2757,23 @@ function noonOf(day) {
     return new Date(`${day}T12:00:00Z`);
 }
 
+//
+// whether a value is a day of the api's, 'YYYY-MM-DD', and one the calendar has
+// (#370): '2026-12-14', but never '2026-02-30', which a Date would take for Mar 2,
+// a day with a time, or a number
+//
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+function isDay(value) {
+    if (typeof value !== 'string' || !DAY.test(value)) {
+        return false;
+    }
+
+    const noon = noonOf(value);
+
+    return !Number.isNaN(noon.getTime()) && noon.toISOString().slice(0, 10) === value;
+}
+
 /**
  * a day as an axis or a row names it: 'Oct 14'.
  */
@@ -2730,6 +2825,20 @@ export function nightName(day) {
     }
 
     return `${noonOf(day).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })} ${shortDay(day)}`;
+}
+
+/**
+ * the night a weather model's run made a prediction on (#370), as a sentence
+ * names it: 'Monday night, Nov 30', its weekday in full -- 'Saturday night, Dec
+ * 19' for the first run, on a Saturday -- see madeDay. Nothing where there is
+ * none. Not nightName's 'Mon Nov 30', which the attempts name a morning by.
+ */
+export function nightWords(day) {
+    if (!day) {
+        return '';
+    }
+
+    return `${noonOf(day).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })} night, ${shortDay(day)}`;
 }
 
 /**
@@ -2893,20 +3002,63 @@ export function weeksAfter(week, count) {
 }
 
 /**
- * the Monday night a weather model's prediction for `week` was made (#370),
- * 'YYYY-MM-DD': two weeks before the week starts, 14 days, as each Monday night
- * predicts the week after next -- '2026-11-02' for the week of Nov 16. Nothing
- * for no week.
+ * the Monday night a weather model's prediction for `week` was made on (#370),
+ * 'YYYY-MM-DD', where its history doesn't say -- see madeDay: the Monday before
+ * the week starts, 7 days, as each Monday night's run predicts the week that
+ * starts the following Monday -- '2026-11-09' for the week of Nov 16. Nothing for
+ * no week.
  */
 export function weekMade(week) {
     return weeksAfter(week, -WEEKS_AHEAD);
 }
 
+//
+// how many weeks the week a weather model's run predicts starts after the newest
+// finished week the run learned from (#370): the run of Monday night, Dec 21
+// learns through the week of Dec 14 and predicts the week of Dec 28 -- see
+// predictedWeek
+//
+const WEEKS_PAST_LEARNED = 2;
+
 /**
- * the Monday a weather model's result for `week` comes in (#370), 'YYYY-MM-DD':
- * the Monday after its Sunday, once the week is over, 7 days after it starts --
- * '2026-11-23' for the week of Nov 16, 3 weeks after its prediction was made.
- * Nothing for no week.
+ * the Monday of the week a weather model's night in its history predicts (#370),
+ * 'YYYY-MM-DD': two weeks after the row's `week`, 14 days. The history names by
+ * its `week` the newest finished week the night's attempt learned from, and not
+ * the week it predicts, as the track record and the picks do: the run of Monday
+ * night, Dec 21 has the `week` of Dec 14 and predicts the week of Dec 28, and the
+ * first run, on Saturday, Dec 19, the `week` of Dec 7 and the week of Dec 21.
+ * Null for no row, or one whose `week` is no day.
+ */
+export function predictedWeek(row) {
+    const week = row ? row.week : null;
+
+    return isDay(week) ? weeksAfter(week, WEEKS_PAST_LEARNED) : null;
+}
+
+/**
+ * the night a weather model's prediction for `week`, the week predicted, as the
+ * track record and the picks name it, was made on (#370), 'YYYY-MM-DD': the `day`
+ * of the newest night in its `history` that predicted it -- see predictedWeek --
+ * the night that run ran, as the first run's, on Saturday, Dec 19, for the week
+ * of Dec 21. Where its history has none, as /model's list has no history, or
+ * while it is on its way, the Monday night before the week starts -- see
+ * weekMade. Nothing for a week that is no day.
+ */
+export function madeDay(week, history) {
+    if (!isDay(week)) {
+        return '';
+    }
+
+    const nights = Array.isArray(history) ? history.filter((row) => predictedWeek(row) === week && Boolean(row.day)) : [];
+
+    return nights.length ? nights.map((row) => row.day).sort()[nights.length - 1] : weekMade(week);
+}
+
+/**
+ * the Monday night a weather model's prediction for `week` is scored on (#370),
+ * 'YYYY-MM-DD': the Monday after its Sunday, once the week is over, 7 days after
+ * it starts -- '2026-11-23' for the week of Nov 16, 2 weeks after its prediction
+ * was made. Nothing for no week.
  */
 export function weekScored(week) {
     return weeksAfter(week, 1);
