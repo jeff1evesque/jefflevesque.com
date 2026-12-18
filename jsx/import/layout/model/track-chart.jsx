@@ -1115,8 +1115,8 @@ function alertsWords(alerts) {
  * it -- 'Its first version made it.' Where its result is not in yet, `waiting`,
  * the night it is scored, and of a week left out, that it wasn't.
  */
-export function weekLine(point, name, waiting = false, history = null, noaa = false, started = null) {
-    const made = `Made ${nightWords(madeDay(point.week, history, started))}, for ${weekSpan(point.week)}`;
+export function weekLine(point, name, waiting = false, history = null, noaa = false, since = null) {
+    const made = `Made ${nightWords(madeDay(point.week, history, since))}, for ${weekSpan(point.week)}`;
 
     if (point.model === null) {
         return waiting
@@ -1571,10 +1571,12 @@ function monthPeriod(name, hold, task) {
 // NOAA's outlook's where the chart has NOAA, `noaa`, then the baseline's -- the
 // better of the two simple guesses each week, dashed as every model's baseline
 // is -- each printed to three places. Without NOAA nothing on the card names
-// it: no line, name, column or note. `started` is the listing's first night the
-// model predicted on, before which no week was made -- see scores.js's madeDay
+// it: no line, name, column or note. `since` is the listing's night its live
+// version went live, the first run's while its first version is live, the
+// night of the first week's prediction where the history has none -- see
+// scores.js's madeDay
 //
-function weekPeriod(name, history, noaa, started) {
+function weekPeriod(name, history, noaa, since) {
     const nights = nightsWith(history, 'week');
     const outlook = noaa ? [{ key: 'noaa', style: 'outlook', label: NOAA_NAME, end: NOAA_END, missing: 'no outlook' }] : [];
 
@@ -1599,10 +1601,10 @@ function weekPeriod(name, history, noaa, started) {
         describe: (scored) => `Weekly loss of ${noaa ? `${name}, ${NOAA_NAME}` : name} and the baseline, for ${weeksSpan(scored[0].week, scored[scored.length - 1].week)}. Lower is better. The numbers are in the table below.`,
         buttons: 'Weeks the predictions were for',
         button: (week) => `Prediction for ${weekSpan(week)}`,
-        line: (point, waiting) => weekLine(point, name, waiting, history, noaa, started),
+        line: (point, waiting) => weekLine(point, name, waiting, history, noaa, since),
         note: noaa ? `${NOAA_NOTE} ${WEEK_NOTE}` : WEEK_NOTE,
         numbers: 'Loss, track record',
-        made: { label: 'Made', cell: (week) => shortDay(madeDay(week, history, started)) },
+        made: { label: 'Made', cell: (week) => shortDay(madeDay(week, history, since)) },
         against: { label: 'Week scored', cell: weekSpan },
         count: { key: 'alerts', label: 'Alerts' },
         fitEnds: true,
@@ -1904,11 +1906,11 @@ MonthTrackChart.propTypes = {
  *
  * Where no week is scored, the card says when the first is, from its history.
  */
-export function WeekTrackChart({ name, rows, history = null, started = null }) {
+export function WeekTrackChart({ name, rows, history = null, since = null }) {
     const points = weekPoints(rows, history);
     const noaa = points.some((point) => Number.isFinite(point.noaa));
 
-    return <PeriodChart period={weekPeriod(name, history, noaa, started)} points={points} />;
+    return <PeriodChart period={weekPeriod(name, history, noaa, since)} points={points} />;
 }
 
 WeekTrackChart.propTypes = {
@@ -1928,11 +1930,12 @@ WeekTrackChart.propTypes = {
     //
     history: PropTypes.array,
     //
-    // the listing's first night the model predicted on, 'YYYY-MM-DD', before
-    // which no week was made: while the history is on its way, or where it
-    // could not be had, the first week's night is this one -- see madeDay
+    // the listing's night its live version went live, 'YYYY-MM-DD', its
+    // `live.since`: while the history is on its way, or where it could not be
+    // had, the night a week was made on where it falls in the week before it,
+    // as the first run's, a Friday, does -- see scores.js's madeDay
     //
-    started: PropTypes.string,
+    since: PropTypes.string,
 };
 
 //
