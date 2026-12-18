@@ -6524,6 +6524,19 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             expect(details(stat('Loss, no scored weeks yet'))).toEqual([['Its first week is scored on Monday, Dec 28.', 'model-stat-detail model-gap-level']]);
         });
 
+        it('hands the week chart and the state cards the listing\'s first night: the first week is the Saturday\'s where the history could not be had', async () => {
+            const [row] = weatherTrackOf(1);
+
+            signedIn.mockResolvedValue(true);
+            loadStatePicks.mockResolvedValue(statePicksOf());
+            weather({ listing: listingWith({ started: '2026-12-19' }), history: null, track: [{ ...row, day: '2026-12-21', week: '2026-12-21' }] });
+            await open(NAME);
+
+            expect(document.querySelector('.model-month-readout')).toHaveTextContent(/^Made Saturday night, Dec 19, for Dec 21 – Dec 27: /);
+            expect(states().querySelector('.model-picks-when')).toHaveTextContent(/Saturday, Dec 19/);
+            expect(states().querySelector('.model-picks-when')).not.toHaveTextContent(/Dec 14/);
+        });
+
         it('shows a reader signed out the way to sign in in their place, beside when they were made, and asks for none', async () => {
             weather();
             await open(NAME);
