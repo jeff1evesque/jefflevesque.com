@@ -2829,9 +2829,9 @@ export function nightName(day) {
 
 /**
  * the night a weather model's run made a prediction on (#370), as a sentence
- * names it: 'Monday night, Nov 30', its weekday in full -- 'Saturday night, Dec
- * 19' for the first run, on a Saturday -- see madeDay. Nothing where there is
- * none. Not nightName's 'Mon Nov 30', which the attempts name a morning by.
+ * names it: 'Monday night, Nov 30', its weekday in full -- 'Friday night, Dec
+ * 18' for the first run, the night of a Friday -- see madeDay. Nothing where
+ * there is none. Not nightName's 'Mon Nov 30', which the attempts name a morning by.
  */
 export function nightWords(day) {
     if (!day) {
@@ -3039,14 +3039,17 @@ export function predictedWeek(row) {
  * the night a weather model's prediction for `week`, the week predicted, as the
  * track record and the picks name it, was made on (#370), 'YYYY-MM-DD': the `day`
  * of the newest night in its `history` that predicted it -- see predictedWeek --
- * the night that run ran, as the first run's, on Saturday, Dec 19, for the week
- * of Dec 21. Where its history has none, as /model's list has no history, or
+ * the night that run ran, as the first run's, the night of Friday, Dec 18, for
+ * the week of Dec 21. Where its history has none, as /model's list has no history, or
  * while it is on its way, the Monday night before the week starts -- see
- * weekMade -- but never before `started`, the listing's first night the model
- * predicted on, where it gives one: the first run's week, Dec 21, was made on
- * Saturday, Dec 19, not on the Monday before. Nothing for a week that is no day.
+ * weekMade -- or, where `since`, the listing's night its live version went live,
+ * falls after that Monday and before the week starts, that night: the first
+ * run's, the night of Friday, Dec 18, made the week of Dec 21 and went live
+ * that night, while the Monday before was Dec 14. Never the listing's
+ * `started`, a date from the trainer's settings, before its first run. Nothing
+ * for a week that is no day.
  */
-export function madeDay(week, history, started = null) {
+export function madeDay(week, history, since = null) {
     if (!isDay(week)) {
         return '';
     }
@@ -3059,7 +3062,7 @@ export function madeDay(week, history, started = null) {
 
     const monday = weekMade(week);
 
-    return isDay(started) && started > monday ? started : monday;
+    return isDay(since) && since > monday && since < week ? since : monday;
 }
 
 /**
