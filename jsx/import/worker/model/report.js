@@ -1694,8 +1694,8 @@ export default () => {
     // model expects in the state that week, `predicted`, beside the average
     // count for that week of the year, `usual`, and the newest week's count
     // when it was made, `last_week`, a whole number; and NOAA's risk for those
-    // days, `noaa_risk`, one of RISKS, in capitals or not, or null where NOAA
-    // issued no outlook for them, or the cell is anything else
+    // days, `noaa_risk`, one of RISKS, in capitals or not, or null where there
+    // is no outlook to read for that state, or the cell is anything else
     //
     function statePicks(csv) {
         const rows = rowsOf(csv)
