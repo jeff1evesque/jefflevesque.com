@@ -379,6 +379,20 @@ describe('the week the When card says (#370)', () => {
         expect(document.querySelector('.model-picks-when')).not.toHaveAttribute('aria-hidden');
     });
 
+    it('is never made before the listing\'s first night where the history could not be had: the first run\'s Saturday, not the Monday before', async () => {
+        answer();
+        await open({ night: null, history: null, started: '2026-12-19' });
+
+        expect(whenRows()).toEqual(SATURDAY_WHEN);
+    });
+
+    it('is made the Monday night before it where the listing\'s first night came earlier', async () => {
+        answer();
+        await open({ night: null, history: null, started: '2026-11-09' });
+
+        expect(whenRows()).toEqual(WHEN);
+    });
+
     it.each([
         ['signed out', { reader: false }],
         ['the api no longer takes the session', { picks: PICKS_SIGNED_OUT }],
