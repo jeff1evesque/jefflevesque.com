@@ -9,24 +9,38 @@
  * model's holds and Combined (#300). The page of a model that predicts less than
  * its task does, tables-gnn-prices, and that of 5-minute moves, tables-minutes,
  * show only what each predicts (#361). The option pairs models' pages, and every
- * other model's beside them, from format 13 (#365).
+ * other model's beside them, from format 13 (#365). From format 14, each page's
+ * category badge, and a weather model's page, in weeks, with each state's
+ * predictions for a signed-in reader (#370).
  */
 
 jest.mock('recharts', () => require('../../../test-support/model-fixtures.js').sizedRecharts());
+
+//
+// the model api, and from #370 a weather model's newest prediction for each
+// state, which a signed-in reader is shown, with what source.js says in its
+// place, as zips-page.test.jsx has them
+//
 jest.mock('../../../import/layout/model/source.js', () => ({
     loadListing: jest.fn(),
     loadReport: jest.fn(),
     loadOptionPicks: jest.fn(),
+    loadStatePicks: jest.fn(),
+    PICKS_SIGNED_OUT: 'signed-out',
+    NO_PICKS: 'none',
+    PICKS_FAILED: 'failed',
 }));
 
 //
-// the reader's subscriptions, for the bell beside the name (#255). Signed out
-// unless a case says otherwise -- and the api's session reader imports Amplify,
-// which jest cannot load unmocked
+// the reader's subscriptions, for the bell beside the name (#255), and their
+// session, for a weather model's state table (#370). Signed out unless a case
+// says otherwise -- and the api's session reader imports Amplify, which jest
+// cannot load unmocked
 //
 jest.mock('../../../import/general/account-api.js', () => ({
     __esModule: true,
     listSubscriptions: jest.fn(),
+    signedIn: jest.fn(),
 }));
 
 //
@@ -70,9 +84,15 @@ import ModelPageRoute, {
     PICKS_MORE,
     RatesCard,
     SCORED_LINE,
+    WEEK_ATTEMPTS_LINE,
+    WEEK_FOOT,
+    WEEK_HOW,
+    WEEK_LAG,
+    WEEK_WENT_NOTE,
     attemptRows,
     beforeRows,
     checksOf,
+    firstWeekLine,
     liveFigure,
     liveLine,
     liveRows,
@@ -84,12 +104,25 @@ import ModelPageRoute, {
     rankOverDays,
     sentence,
     trainingAdds,
+    weekAttemptRows,
+    weekLiveFigure,
+    weekLiveRows,
 } from '../../../import/layout/model/model-page.jsx';
 import { TITLE as ATTEMPTS_TITLE, WEEKLY_TITLE } from '../../../import/layout/model/attempts-chart.jsx';
 import { MONTH_TITLE } from '../../../import/layout/model/night-panel.jsx';
-import { loadListing, loadOptionPicks, loadReport } from '../../../import/layout/model/source.js';
-import { listSubscriptions } from '../../../import/general/account-api.js';
-import { HOME_LOSS_NOTE, SCORES, formatGap, formatScore, noResultsYet, noteOf, scoreOf } from '../../../import/layout/model/scores.js';
+import { loadListing, loadOptionPicks, loadReport, loadStatePicks } from '../../../import/layout/model/source.js';
+import { listSubscriptions, signedIn } from '../../../import/general/account-api.js';
+import {
+    HOME_LOSS_NOTE,
+    SCORES,
+    WEATHER_LOSS_NOTE,
+    WEEK_LINE,
+    formatGap,
+    formatScore,
+    noResultsYet,
+    noteOf,
+    scoreOf,
+} from '../../../import/layout/model/scores.js';
 import {
     HOUSING_TASK,
     OPTIONS_TASK,
@@ -97,11 +130,14 @@ import {
     RATES,
     STOCK_TASK,
     TASKS,
+    WEATHER_TASK,
     behindOf,
     downModelOf,
     format12ListingOf,
     format12Of,
     format13ListingOf,
+    format13Of,
+    format14ListingOf,
     historyOf,
     housingHistoryOf,
     housingModelOf,
@@ -135,8 +171,12 @@ import {
     pricesModelOf,
     pricesRecordsOf,
     ptGnnHistory,
+    statePicksOf,
     timedHistoryOf,
     trackOf,
+    weatherHistoryOf,
+    weatherModelOf,
+    weatherTrackOf,
     wideScreen,
     withAverageDays,
     withTop10,
@@ -227,8 +267,11 @@ beforeEach(() => {
     loadListing.mockReset();
     loadReport.mockReset();
     loadOptionPicks.mockReset();
+    loadStatePicks.mockReset();
     listSubscriptions.mockReset();
     listSubscriptions.mockResolvedValue(null);
+    signedIn.mockReset();
+    signedIn.mockResolvedValue(false);
     // the charts a case folds are kept, as a reader's are (#253)
     window.localStorage.clear();
     mockToday = '2027-01-07';
@@ -5834,5 +5877,560 @@ describe('the cards\' rows of a formula (#365)', () => {
         expect(liveFigure(pairsModelOf(), pairsHistoryOf())).toEqual({ value: 'Mon Dec 14', detail: '' });
         expect(liveFigure(pairsModelOf('tables-pairs-trained', 'none', { live: { ...pairsModelOf('tables-pairs-trained').live, kind: 'first' } }), pairsHistoryOf('tables-pairs-trained')).detail)
             .toBe('its first version, not yet beaten');
+    });
+});
+
+describe('the category badge in a model page\'s title (#370)', () => {
+    const heading = () => document.querySelector('.model-heading');
+    const parts = () => [...heading().children].map((part) => (part.tagName === 'H4' ? 'name' : part.className));
+    const badges = () => [...heading().querySelectorAll('.model-pill-category')].map((badge) => badge.textContent);
+
+    //
+    // the page over `listing`, with each model's history and track record as
+    // `historyFor` and `trackFor` give them, by its name
+    //
+    function reports(listing, historyFor, trackFor) {
+        loadListing.mockResolvedValue(listing);
+        loadReport.mockImplementation((name, kind) => Promise.resolve(kind === 'history' ? historyFor(name) : trackFor(name)));
+    }
+
+    it('comes right after the type\'s badge and before the bell on a daily model\'s page, as Finance', async () => {
+        reports(format14ListingOf(), () => historyOf(), () => twinTrackOf());
+        await open('tables-gnn');
+
+        expect(parts()).toEqual([
+            'name',
+            'model-pill model-pill-live',
+            'model-pill model-pill-type',
+            'model-pill model-pill-category model-pill-finance',
+            'control-tray model-bell',
+        ]);
+        expect(badges()).toEqual(['Finance']);
+        expect(heading().querySelector('.model-pill-category .model-pill-dot')).toBeNull();
+    });
+
+    it('comes between the type\'s badge and the Home values pill on tables-housing\'s page', async () => {
+        reports(format14ListingOf(), () => housingHistoryOf(), () => housingTrackOf());
+        await open('tables-housing');
+
+        expect(parts()).toEqual([
+            'name',
+            expect.stringMatching(/^model-pill model-pill-(live|new)$/),
+            'model-pill model-pill-type',
+            'model-pill model-pill-category model-pill-finance',
+            'model-pill model-pill-task',
+            'control-tray model-bell',
+        ]);
+        expect(badges()).toEqual(['Finance']);
+    });
+
+    it('comes after the type\'s badge on an option pairs model\'s page', async () => {
+        mockToday = '2027-02-22';
+        reports(format14ListingOf(), (name) => pairsHistoryOf(name), (name) => pairsTrackOf(name, 24));
+        await open('tables-pairs-lstm');
+
+        expect(parts()).toEqual([
+            'name',
+            'model-pill model-pill-live',
+            'model-pill model-pill-type',
+            'model-pill model-pill-category model-pill-finance',
+            'control-tray model-bell',
+        ]);
+        expect(badges()).toEqual(['Finance']);
+    });
+
+    it('says Weather on a weather model\'s page, between its type\'s badge and its task\'s tag', async () => {
+        reports(format14ListingOf(), () => weatherHistoryOf(), () => weatherTrackOf());
+        await open('linear-flood-alerts');
+
+        expect(parts().slice(2, 5)).toEqual([
+            'model-pill model-pill-type',
+            'model-pill model-pill-category model-pill-weather',
+            'model-pill model-pill-task',
+        ]);
+        expect(badges()).toEqual(['Weather']);
+    });
+
+    it('isn\'t there at format 13, whose title is as it was', async () => {
+        reports(format13Of(format14ListingOf()), () => historyOf(), () => twinTrackOf());
+        await open('tables-gnn');
+
+        expect(badges()).toEqual([]);
+        expect(parts()).toEqual(['name', 'model-pill model-pill-live', 'model-pill model-pill-type', 'control-tray model-bell']);
+    });
+
+    it('isn\'t there on tables-housing\'s page at format 13', async () => {
+        reports(format13Of(format14ListingOf()), () => housingHistoryOf(), () => housingTrackOf());
+        await open('tables-housing');
+
+        expect(badges()).toEqual([]);
+        expect(heading().querySelector('.model-pill-type + .model-pill-task')).not.toBeNull();
+    });
+});
+
+describe('a weather model\'s page, in weeks (#370)', () => {
+    const NAME = 'linear-flood-alerts';
+
+    //
+    // linear-flood-alerts in a format 14 listing, 4 weeks scored of the 13 it
+    // needs before it is no longer New, its history of 7 Monday nights, Nov 2 to
+    // Dec 14, and its track record of those 4 weeks, Nov 16 to Dec 7 -- or what
+    // a case gives in their place, any of them a promise it holds back
+    //
+    function weather({ listing = format14ListingOf(), history = weatherHistoryOf(), track = weatherTrackOf() } = {}) {
+        loadListing.mockResolvedValue(listing);
+        loadReport.mockImplementation((name, kind) => Promise.resolve(kind === 'history' ? history : track));
+    }
+
+    //
+    // a format 14 listing with linear-flood-alerts as `overrides` make it
+    //
+    function listingWith(overrides) {
+        const listing = format14ListingOf();
+
+        return { ...listing, models: listing.models.map((model) => (model.name === NAME ? { ...model, ...overrides } : model)) };
+    }
+
+    //
+    // linear-flood-alerts before its first week is scored: nothing averaged yet,
+    // so nothing to set beside NOAA's outlook either
+    //
+    const unscored = () => listingWith({ scored_days: 0, score: null, baseline: null, noaa: null });
+
+    function stat(label) {
+        return within(screen.getByRole('region', { name: 'Summary' }).querySelector('.model-summary-cards')).getByText(label).closest('.model-stat');
+    }
+
+    const labels = () => [...document.querySelectorAll('.model-summary-cards .model-stat-label')].map((label) => label.textContent);
+    const details = (card) => [...card.querySelectorAll('.model-stat-detail')].map((line) => [line.textContent, line.className]);
+    const heading = () => document.querySelector('.model-heading');
+    const states = () => document.getElementById('model-states');
+
+    const LOSS = 'Loss, 4 weeks so far';
+    const NOAA = '▲ 11% fewer misses than NOAA’s outlook over 3 weeks';
+    const USUAL = '▲ 0.104 better than usual, 1.016';
+    const LAST_WEEK = '▲ 0.233 better than last week, 1.145';
+    const FIRST = 'Its first week is scored on Monday, Nov 23.';
+
+    describe('its header', () => {
+        it('has its status in weeks, its type\'s and its category\'s badges, a tag naming its task, then its bell', async () => {
+            weather();
+            await open(NAME);
+
+            expect([...heading().children].map((part) => (part.tagName === 'H4' ? part.textContent : part.className))).toEqual([
+                NAME,
+                'model-pill model-pill-new',
+                'model-pill model-pill-type',
+                'model-pill model-pill-category model-pill-weather',
+                'model-pill model-pill-task',
+                'control-tray model-bell',
+            ]);
+            expect(heading().querySelector('.model-pill-new').textContent).toBe('New · week 4 of 13');
+            expect(heading().querySelector('.model-pill-type').textContent).toBe('Linear regression');
+            expect(heading().querySelector('.model-pill-category').textContent).toBe('Weather');
+            expect(heading().querySelector('.model-pill-task').textContent).toBe('Weather alerts');
+            expect(document.querySelector('.model-lede').textContent).toBe(`${WEATHER_TASK.description} ${weatherModelOf().description}`);
+        });
+
+        it('says what its one hold is under its description, and offers no score or hold to pick', async () => {
+            weather();
+            await open(NAME);
+
+            const line = document.querySelector('.model-page > .model-hold-line');
+
+            expect(line.textContent).toBe(WEEK_LINE);
+            expect(line.previousElementSibling).toHaveClass('model-intro');
+            expect(line.nextElementSibling).toHaveClass('model-summary');
+            expect(document.querySelector('.model-page > .model-controls')).toBeNull();
+            expect(screen.queryByRole('group', { name: 'Score' })).toBeNull();
+            expect(screen.queryByRole('group', { name: 'Hold' })).toBeNull();
+        });
+
+        it('has no tag where the listing doesn\'t name its task, and its loss keeps its own note', async () => {
+            const listing = format14ListingOf();
+
+            weather({ listing: { ...listing, tasks: listing.tasks.filter((task) => task.id !== WEATHER_TASK.id) } });
+            await open(NAME);
+
+            expect(heading().querySelector('.model-pill-task')).toBeNull();
+            expect(document.querySelector('.model-lede').textContent).toBe(weatherModelOf().description);
+            expect(stat(LOSS).querySelector('.model-noted')).toHaveAccessibleDescription(WEATHER_LOSS_NOTE);
+            expect(stat(LOSS).querySelector('.model-stat-value').textContent).toBe('0.912');
+        });
+
+        it('asks for its history and its track record over the listing\'s 13 weeks', async () => {
+            weather();
+            await open(NAME);
+
+            expect(loadReport.mock.calls).toEqual([[NAME, 'history', 13], [NAME, 'track-record', 13]]);
+        });
+    });
+
+    describe('its summary', () => {
+        it('has its loss\'s card first, then its live version\'s, then its attempts\'', async () => {
+            weather();
+            await open(NAME);
+
+            expect(labels()).toEqual([LOSS, 'Live version', 'Attempts that went live']);
+        });
+
+        it('gives its loss to 3 places, against NOAA\'s outlook first, then against each simple guess over the same weeks', async () => {
+            weather();
+            await open(NAME);
+
+            const card = stat(LOSS);
+
+            expect(card.querySelector('.model-noted')).toHaveAccessibleDescription(WEATHER_LOSS_NOTE);
+            expect(card.querySelector('.model-stat-value').textContent).toBe('0.912');
+            expect(details(card)).toEqual([
+                [NOAA, 'model-stat-detail model-gap-better'],
+                [USUAL, 'model-stat-detail model-gap-better'],
+                [LAST_WEEK, 'model-stat-detail model-gap-better'],
+            ]);
+            expect([...card.querySelectorAll('.model-stat-detail > .model-gap-arrow')].map((arrow) => arrow.textContent)).toEqual(['▲', '▲', '▲']);
+            expect(card.querySelector('.model-stat-scored').textContent).toBe(SCORED_LINE);
+            expect(rowsOf(card)).toEqual([['Scored weeks', '4'], ['Each result comes in', WEEK_LAG]]);
+            expect(WEEK_LAG).toBe('3 weeks after it’s made');
+        });
+
+        it('says how it stands against NOAA\'s outlook either way, or as many misses, and nothing of it where the listing has none', async () => {
+            const noaa = (change) => listingWith({ noaa: { ...weatherModelOf().noaa, ...change } });
+
+            weather({ listing: noaa({ model_loss: 1.119 }) });
+
+            let view = await open(NAME);
+
+            expect(details(stat(LOSS))[0]).toEqual(['▼ 8% more misses than NOAA’s outlook over 3 weeks', 'model-stat-detail model-gap-worse']);
+
+            view.unmount();
+            weather({ listing: noaa({ weeks: 1, model_loss: 1.036 }) });
+            view = await open(NAME);
+
+            expect(details(stat(LOSS))[0]).toEqual(['as many misses as NOAA’s outlook over 1 week', 'model-stat-detail model-gap-level']);
+            expect(stat(LOSS).querySelector('.model-stat-detail').querySelector('.model-gap-arrow')).toBeNull();
+
+            view.unmount();
+            weather({ listing: listingWith({ noaa: null }) });
+            await open(NAME);
+
+            expect(details(stat(LOSS)).map(([line]) => line)).toEqual([USUAL, LAST_WEEK]);
+        });
+
+        it('says level with a guess its loss matches, and leaves out a guess the track record has no average of', async () => {
+            const track = weatherTrackOf();
+            const newest = track[track.length - 1];
+
+            weather({ track: track.slice(0, -1).concat([{ ...newest, usual_average: { ...newest.usual_average, loss: 0.912 }, last_week_average: null }]) });
+            await open(NAME);
+
+            expect(details(stat(LOSS))).toEqual([
+                [NOAA, 'model-stat-detail model-gap-better'],
+                ['level with usual, 0.912', 'model-stat-detail model-gap-level'],
+            ]);
+        });
+
+        it('names its weeks so far, or its last 13 once it has them, as a retired model always does', async () => {
+            weather({ listing: listingWith({ scored_days: 1 }) });
+
+            let view = await open(NAME);
+
+            expect(labels()[0]).toBe('Loss, 1 week so far');
+
+            view.unmount();
+            weather({ listing: listingWith({ scored_days: 13 }) });
+            view = await open(NAME);
+
+            expect(labels()[0]).toBe('Loss, last 13 weeks');
+            expect(heading().querySelector('.model-pill-live')).not.toBeNull();
+
+            view.unmount();
+            weather({ listing: listingWith({ retired: '2027-01-04' }) });
+            await open(NAME);
+
+            expect(labels()[0]).toBe('Loss, last 13 weeks');
+        });
+
+        it('says the Monday night its live version went live, a weekly retrain, the months it trained on and when it predicts', async () => {
+            weather();
+            await open(NAME);
+
+            const card = stat('Live version');
+
+            expect(card.querySelector('.model-stat-head')).toHaveTextContent(/^Live versionNov 30a weekly retrain$/);
+            expect(rowsOf(card)).toEqual([['Trained on', 'Jan 2016 – Oct 2026'], ['Predicts', 'each Monday night']]);
+        });
+
+        it('calls a first version its first version, and says nothing of a kind it has no words for', async () => {
+            const live = (change) => listingWith({ live: { ...weatherModelOf().live, ...change } });
+
+            weather({ listing: live({ since: '2026-11-02', kind: 'first' }) });
+
+            const view = await open(NAME);
+
+            expect(stat('Live version').querySelector('.model-stat-head')).toHaveTextContent(/^Live versionNov 2its first version$/);
+
+            view.unmount();
+            weather({ listing: live({ kind: 'hourly' }) });
+            await open(NAME);
+
+            expect(stat('Live version').querySelector('.model-stat-head')).toHaveTextContent(/^Live versionNov 30$/);
+            expect(stat('Live version').querySelector('.model-stat-detail')).toBeNull();
+        });
+
+        it('says a retired model\'s live version as every other page does, and no longer when it predicts', async () => {
+            weather({ listing: listingWith({ retired: '2027-01-04' }) });
+            await open(NAME);
+
+            const card = stat('Live version');
+
+            expect(card.querySelector('.model-stat-value').textContent).toBe('Retired Jan 4');
+            expect(rowsOf(card)).toEqual([['Trained on', 'Jan 2016 – Oct 2026']]);
+        });
+
+        it('counts its attempts, one each Monday night, and says what became of the newest', async () => {
+            weather();
+            await open(NAME);
+
+            const card = stat('Attempts that went live');
+
+            expect(card.querySelector('.model-stat-head')).toHaveTextContent(/^Attempts that went live2 of 7one attempt each Monday night$/);
+            expect(WEEK_ATTEMPTS_LINE).toBe('one attempt each Monday night');
+            expect(rowsOf(card)).toEqual([['Newest attempt', 'Dec 14, kept back']]);
+        });
+
+        it('leaves out loss parts, the fine-tune and take-down checks, and any place among its task\'s models', async () => {
+            weather();
+            await open(NAME);
+
+            const summary = screen.getByRole('region', { name: 'Summary' });
+
+            expect(summary.querySelector('.model-parts, .model-checks, .model-fine-tune-line')).toBeNull();
+            expect(summary).not.toHaveTextContent(/Fine-tune check|part by part|Among |New version/);
+            expect(document.querySelector('.model-page')).not.toHaveTextContent(/null|undefined|NaN/);
+        });
+
+        it('says alerts in its own words, never flood alerts: only the listing\'s descriptions and the name do', async () => {
+            weather();
+            await open(NAME);
+
+            ['.model-hold-line', '.model-summary', '.model-how', '.model-zips-foot'].forEach((part) => {
+                expect(document.querySelector(`.model-page > ${part}`)).not.toHaveTextContent(/flood/i);
+            });
+        });
+    });
+
+    describe('on a phone', () => {
+        const boxes = () => [...screen.getByRole('region', { name: 'Summary' }).querySelectorAll('.model-summary-boxes .stream-focus-figure')];
+        const labelOf = (box) => box.querySelector('.stream-focus-figure-label');
+        const named = (box) => (labelOf(box).querySelector('.stream-focus-short') || labelOf(box)).textContent;
+        const shown = (box) => box.querySelector('.stream-focus-figure-value').textContent;
+
+        it('draws the three figures as boxes in the cards\' order, its loss first, each note saying what its figure is', async () => {
+            weather();
+            await open(NAME);
+
+            expect(boxes().map(named)).toEqual(['Loss', 'Live version', 'Went live']);
+            expect(boxes().map(shown)).toEqual(['0.912', 'Nov 30', '2 of 7']);
+            expect(boxes()[0].querySelector('.stream-focus-figure-value')).toHaveClass('stream-focus-figure-good');
+            expect(labelOf(boxes()[0])).toHaveAccessibleDescription(WEATHER_LOSS_NOTE);
+            expect(labelOf(boxes()[1])).toHaveAccessibleDescription('A weekly retrain.');
+            expect(labelOf(boxes()[2])).toHaveAccessibleDescription(WEEK_WENT_NOTE);
+            expect(boxes()[1].querySelector('.stream-focus-figure-sub')).toBeNull();
+        });
+
+        it('says under them how the loss stands against NOAA\'s outlook and each guess, then what it is, then the months it trained on', async () => {
+            weather();
+            await open(NAME);
+
+            expect(underBoxes()).toEqual([`${LOSS}: ${NOAA}`, USUAL, LAST_WEEK, SCORED_LINE, 'model-trained-line']);
+            expect(document.querySelector('.model-summary-details .model-trained-line').textContent).toBe('Trained onJan 2016 – Oct 2026');
+        });
+
+        it('says the loss alone while there is nothing to set it beside, and nothing it trained on where the listing has no record of it', async () => {
+            weather({ listing: listingWith({ noaa: null, live: { ...weatherModelOf().live, days: null } }), track: new Promise(() => {}) });
+            await open(NAME);
+
+            expect(underBoxes()).toEqual([`${LOSS}: 0.912`, SCORED_LINE]);
+            expect(details(stat(LOSS))).toEqual([]);
+            expect(rowsOf(stat('Live version'))).toEqual([['Predicts', 'each Monday night']]);
+        });
+    });
+
+    describe('before its first week is scored', () => {
+        it('says New, a dash for its loss, and when its first week is scored, in its card and its track record\'s', async () => {
+            weather({ listing: unscored(), track: weatherTrackOf(0) });
+            await open(NAME);
+
+            const card = stat('Loss, no scored weeks yet');
+
+            expect(heading().querySelector('.model-pill-new').textContent).toBe('New');
+            expect(card.querySelector('.model-stat-value').textContent).toBe('–');
+            expect(details(card)).toEqual([[FIRST, 'model-stat-detail model-gap-level']]);
+            expect(rowsOf(card)).toEqual([['Scored weeks', 'none yet'], ['Each result comes in', WEEK_LAG]]);
+            expect(underBoxes()).toEqual([FIRST, SCORED_LINE, 'model-trained-line']);
+            expect(document.querySelector('.model-track .model-fold').textContent).toBe('Track record');
+            expect(document.querySelector('.model-track .model-track-none').textContent).toBe(
+                'No weeks scored yet. Its first prediction, made Monday night, Nov 2, is for Nov 16 – Nov 22, and is scored on Monday, Nov 23.',
+            );
+            expect(document.querySelector('.model-page')).not.toHaveTextContent(/null|undefined|NaN/);
+        });
+
+        it('says when without a date where its history could not be had', async () => {
+            weather({ listing: unscored(), history: null, track: [] });
+            await open(NAME);
+
+            expect(details(stat('Loss, no scored weeks yet'))).toEqual([['Its first week is scored 3 weeks after its first prediction.', 'model-stat-detail model-gap-level']]);
+            expect(document.querySelector('.model-track-none').textContent).toBe('No weeks scored yet.');
+            expect(rowsOf(stat('Attempts that went live'))).toEqual([]);
+        });
+    });
+
+    describe('its cards', () => {
+        it('draws its track record by week, then each state\'s predictions beside when they were made, how it works, and its foot', async () => {
+            weather();
+            await open(NAME);
+
+            const page = document.querySelector('.model-page');
+            const track = page.querySelector('.model-track');
+
+            expect(track.querySelector('.model-fold').textContent).toBe('Track record');
+            expect(track.previousElementSibling).toHaveClass('model-summary');
+            expect(track.nextElementSibling).toBe(states());
+            expect(states().nextElementSibling).toHaveClass('model-how');
+            expect(page.lastElementChild).toHaveClass('model-zips-foot');
+            expect(page.lastElementChild.previousElementSibling).toHaveClass('model-how');
+            expect(page.querySelector('.model-attempts, .model-month-attempts, .model-by-hold, .model-when, .model-rates, .model-against')).toBeNull();
+        });
+
+        it('shows a signed-in reader each state\'s predictions, beside when its newest were made', async () => {
+            signedIn.mockResolvedValue(true);
+            loadStatePicks.mockResolvedValue(statePicksOf());
+            weather();
+            await open(NAME);
+
+            expect(states()).toHaveClass('model-picks-summary');
+            expect(states().querySelector('.model-picks-when')).toHaveTextContent(/Monday, Dec 14.*Dec 28 – Jan 3.*Monday, Jan 4/);
+            expect(within(states()).getByRole('heading', { name: 'Each state, Dec 28 – Jan 3' })).toBeInTheDocument();
+            expect(states().querySelectorAll('.model-zips-table tbody tr')).toHaveLength(48);
+            expect(within(states()).getByRole('columnheader', { name: 'NOAA’s risk' })).toBeInTheDocument();
+            expect(loadStatePicks.mock.calls).toEqual([[NAME]]);
+        });
+
+        it('shows a reader signed out the way to sign in in their place, beside when they were made, and asks for none', async () => {
+            weather();
+            await open(NAME);
+
+            expect(within(states()).getByRole('heading', { name: 'Sign in to see the predictions' })).toBeInTheDocument();
+            expect(within(states()).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+            expect(within(states()).getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/register');
+            expect(states().querySelector('.model-picks-when')).toHaveTextContent(/Monday, Dec 14/);
+            expect(states().querySelector('.model-zips-table')).toBeNull();
+            expect(loadStatePicks).not.toHaveBeenCalled();
+        });
+
+        it('closes with how it works, in two paragraphs, then its foot', async () => {
+            weather();
+            await open(NAME);
+
+            expect([...document.querySelectorAll('.model-how .model-how-text')].map((text) => text.textContent)).toEqual([
+                'Each Monday night, once the week just over is in, it predicts how many alerts each of the 48 contiguous states will have in the week after next, '
+                + 'Monday to Sunday. It’s scored once that week is over, on loss: lower is better.',
+                'It’s set beside NOAA’s week-2 hazards outlook, turned into a count for each state and scored the same way, and beside two simple guesses: '
+                + 'the usual count for that week of the year, and last week’s count carried forward.',
+            ]);
+            expect(WEEK_HOW).toHaveLength(2);
+            expect([...document.querySelectorAll('.model-page > .model-zips-foot p')].map((line) => line.textContent)).toEqual([
+                'A prediction is a count of weather alerts for one state and one week.',
+                'The model’s guesses, not a forecast to act on.',
+            ]);
+            expect(WEEK_FOOT).toHaveLength(2);
+        });
+
+        it('draws the track record\'s card under its title while it is on its way, the When card\'s bars while the history is, and says so to a screen reader', async () => {
+            loadListing.mockResolvedValue(format14ListingOf());
+            loadReport.mockReturnValue(new Promise(() => {}));
+
+            await open(NAME);
+
+            expect(screen.getAllByRole('status').map((line) => line.textContent)).toEqual(['Loading the track record…']);
+            expect([...document.querySelectorAll('.model-card .model-fold')].map((title) => title.textContent)).toEqual(['Track record', 'How it works']);
+            expect(rowsOf(stat('Attempts that went live'))).toEqual([]);
+            expect(states().querySelector('.model-picks-when')).toHaveAttribute('aria-hidden', 'true');
+        });
+
+        it('says the track record could not be loaded where it could not be had', async () => {
+            weather({ track: null });
+            await open(NAME);
+
+            expect(screen.getByText('The track record could not be loaded.')).toBeInTheDocument();
+            expect(document.querySelector('.model-track')).toBeNull();
+            expect(document.querySelector('.model-page > .model-zips-foot')).not.toBeNull();
+        });
+    });
+});
+
+describe('a weather model\'s cards, piece by piece (#370)', () => {
+    const named = (rows) => rows.map((row) => [row.name, row.value]);
+    const withLive = (change) => weatherModelOf({ live: { ...weatherModelOf().live, ...change } });
+
+    describe('weekLiveFigure', () => {
+        it('names the Monday night its live version went live, and how it came to be live', () => {
+            expect(weekLiveFigure(weatherModelOf())).toEqual({ value: 'Nov 30', detail: 'a weekly retrain' });
+            expect(weekLiveFigure(withLive({ since: '2026-11-02', kind: 'first' }))).toEqual({ value: 'Nov 2', detail: 'its first version' });
+            expect(weekLiveFigure(withLive({ kind: null })).detail).toBe('its first version');
+        });
+
+        it('says nothing of a kind it has no words for, and has a dash for no day', () => {
+            expect(weekLiveFigure(withLive({ since: null, kind: 'hourly' }))).toEqual({ value: '–', detail: '' });
+        });
+
+        it('says a retired model\'s, and one taken down, as every other page does', () => {
+            const retired = weatherModelOf({ retired: '2027-01-04' });
+            const down = weatherModelOf({ down: downModelOf().down });
+
+            expect(weekLiveFigure(retired, weatherHistoryOf())).toEqual(liveFigure(retired, weatherHistoryOf()));
+            expect(weekLiveFigure(down)).toEqual(liveFigure(down));
+        });
+    });
+
+    describe('weekLiveRows', () => {
+        it('says the months its live version trained on, and that it predicts each Monday night', () => {
+            expect(named(weekLiveRows(weatherModelOf()))).toEqual([['Trained on', 'Jan 2016 – Oct 2026'], ['Predicts', 'each Monday night']]);
+        });
+
+        it('leaves out what it trained on where the listing has no record of it, and when it predicts once nothing does', () => {
+            expect(named(weekLiveRows(withLive({ days: null })))).toEqual([['Predicts', 'each Monday night']]);
+            expect(named(weekLiveRows(weatherModelOf({ retired: '2027-01-04' }))).map(([name]) => name)).toEqual(['Trained on']);
+            expect(named(weekLiveRows(weatherModelOf({ down: downModelOf().down }))).map(([name]) => name)).toEqual(['Trained on']);
+        });
+    });
+
+    describe('weekAttemptRows', () => {
+        it('says what became of the newest attempt, by the Monday night it was made', () => {
+            const history = weatherHistoryOf();
+
+            expect(named(weekAttemptRows(history))).toEqual([['Newest attempt', 'Dec 14, kept back']]);
+            expect(named(weekAttemptRows(history.slice(0, 5)))).toEqual([['Newest attempt', 'Nov 30, took over']]);
+        });
+
+        it('has none without a history', () => {
+            [undefined, null, []].forEach((history) => {
+                expect(weekAttemptRows(history)).toEqual([]);
+            });
+        });
+    });
+
+    describe('firstWeekLine', () => {
+        it('says its first week is scored 21 days after the history\'s first Monday night', () => {
+            expect(firstWeekLine(weatherHistoryOf())).toBe('Its first week is scored on Monday, Nov 23.');
+            expect(firstWeekLine(weatherHistoryOf().slice(4))).toBe('Its first week is scored on Monday, Dec 21.');
+            expect(firstWeekLine(weatherHistoryOf().slice(6))).toBe('Its first week is scored on Monday, Jan 4.');
+        });
+
+        it('says how long after its first prediction, with no date, without a night to count from', () => {
+            [undefined, null, []].forEach((history) => {
+                expect(firstWeekLine(history)).toBe('Its first week is scored 3 weeks after its first prediction.');
+            });
+        });
     });
 });
