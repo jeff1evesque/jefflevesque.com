@@ -4062,6 +4062,29 @@ describe('the night each of a weather model\'s predictions was made on (#370)', 
         expect(nightWords(madeDay('2026-12-21', []))).toBe('Monday night, Dec 14');
     });
 
+    it('is never before the listing\'s first night where the history has no night for the week: the first run\'s Saturday, not the Monday before', () => {
+        [undefined, null, []].forEach((history) => {
+            expect(madeDay('2026-12-21', history, '2026-12-19')).toBe('2026-12-19');
+        });
+        expect(nightWords(madeDay('2026-12-21', null, '2026-12-19'))).toBe('Saturday night, Dec 19');
+
+        //
+        // each week after the first was made on the Monday night before it
+        //
+        expect(madeDay('2026-12-28', null, '2026-12-19')).toBe('2026-12-21');
+        expect(madeDay('2027-01-04', null, '2026-12-19')).toBe('2026-12-28');
+
+        //
+        // the history's night wherever it has one, and the Monday before where
+        // the first night is none, or no day
+        //
+        expect(madeDay('2026-12-21', [{ day: '2026-12-19', week: '2026-12-07' }], '2026-12-20')).toBe('2026-12-19');
+        [null, '', 'Dec 19', '2026-13-40'].forEach((started) => {
+            expect(madeDay('2026-12-21', null, started)).toBe('2026-12-14');
+        });
+        expect(madeDay('no day', null, '2026-12-19')).toBe('');
+    });
+
     it('is the first run\'s, and then each Monday night\'s, as the history has them from Dec 19', () => {
         const history = [
             { day: '2026-12-19', week: '2026-12-07', kind: 'weekly' },
