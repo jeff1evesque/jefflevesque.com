@@ -40,9 +40,10 @@
  *
  * A weather model's record goes by week (#370) -- see WeekTrackChart: the month
  * chart made to take a period, so one chart draws both -- see PeriodChart. Each
- * week's loss is set beside NOAA's outlook's, a line that breaks at a week NOAA
- * issued no outlook for, and the two simple guesses', and a light band lies over
- * the weeks predicted but not over yet.
+ * week's loss is set beside the baseline's, as every other model's is, and
+ * beside NOAA's outlook's where the record has it, a line that breaks at a week
+ * NOAA issued no outlook for; a light band lies over the weeks predicted but not
+ * over yet, and the chart runs the whole width of its card.
  *
  * A rates model's page sets its record beside the model it adds the rates to
  * (#350) -- see AgainstCard: each one's average over the days both were scored,
@@ -102,9 +103,11 @@ import {
     NOAA_NOTE,
     PAGE_DASH,
     WEATHER_ALERTS,
-    WEEK_GUESSES,
+    WEEK_BASELINE,
+    WEEK_NOTE,
     WINDOW,
     alignDays,
+    baselineGuess,
     betterBy,
     chartColors,
     checkWords,
@@ -115,15 +118,19 @@ import {
     formatScore,
     formatSignedTick,
     formatTick,
+    guessWords,
     holdsOf,
     isMonthHold,
     longDay,
+    madeDay,
     monthResultDay,
     monthsAfter,
     monthsIn,
     namedHold,
     nightName,
+    nightWords,
     onThe,
+    predictedWeek,
     resultName,
     roundAxis,
     scoreIn,
@@ -132,7 +139,6 @@ import {
     shortMonth,
     standing,
     trackLine,
-    weekMade,
     weekScored,
     weekSpan,
     weeksAfter,
@@ -774,8 +780,7 @@ const MONTH_TICK_ROOM = 30;
 // the two simple guesses' lines, beside the model's (#350): no change dashed as
 // the baseline's line is, and last month's change carried forward dotted with
 // round ends -- and on their legend's shorter marks, shorter dashes. A week's
-// two are drawn the same (#370): its usual count dashed, and last week's count
-// carried forward dotted
+// baseline is dashed as no change is (#370): the better of its two guesses
 //
 const DOTTED_DASH = '2 4';
 const DASHED_MARK = '6 4';
@@ -790,8 +795,10 @@ const PICKED_OPACITY = 0.08;
 
 //
 // the name at the end of each line (#350): how far it stands from the line's
-// last dot, and from the next name over or under it, and the room the chart
-// keeps at its right for them on a wide screen, past the longest name, in px
+// last dot, and from the next name over or under it, and the room the month
+// chart keeps at its right for them on a wide screen, past the longest name, in
+// px. The week chart keeps none (#370): its names stand only where they fit in
+// its plot -- see MonthEnds
 //
 const END_GAP = 10;
 const END_SPACING = 15;
@@ -799,7 +806,8 @@ const END_ROOM = 12;
 
 //
 // the chart's right margin where no name stands past its lines: the track
-// record's own
+// record's own, and every other chart's on the page, so the week chart runs as
+// wide as they do (#370)
 //
 const RIGHT_MARGIN = 12;
 
@@ -825,13 +833,13 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const WEATHER = { id: WEATHER_ALERTS };
 
 //
-// the week chart's words (#370): the line under its title, the caption of its
-// axis, under its weeks' names, and NOAA's outlook's name at the end of its
+// the week chart's words (#370): the caption of its axis, under its weeks'
+// names, and NOAA's outlook's name and the baseline's at the end of each one's
 // line and over its column of numbers
 //
-const WEEK_ABOUT = `Each Monday’s prediction, scored once its week is over, beside ${NOAA_NAME} and the two simple guesses. Pick a week to see its numbers.`;
 const WEEK_CAPTION = 'Week scored, Monday to Sunday';
 const NOAA_END = 'NOAA';
+const BASELINE_END = 'Baseline';
 
 //
 // how big the dot is that NOAA's outlook's line draws at a week standing alone
@@ -912,25 +920,30 @@ export function monthPoints(rows, hold, history = null) {
 /**
  * each week of a weather model's track record as its chart draws it (#370),
  * oldest first: every week from the first scored to the newest its history has
- * a Monday night's prediction for, each by its Monday, `week`, with its loss,
- * `model`, NOAA's outlook's, `noaa`, and the two simple guesses', `usual` and
- * `lastWeek`, how many states it was scored over, `states`, and the version
- * that made its prediction, `version`. A week not scored has none of them, and
- * a week NOAA issued no outlook for no `noaa`. None for a record with no weeks.
+ * a prediction for -- each night's predicted week, two weeks after the newest
+ * week it learned from, its `week` -- see scores.js's predictedWeek -- each by
+ * its Monday, `week`, with its loss, `model`, NOAA's outlook's, `noaa`, the
+ * baseline's, `baseline`, and the two simple guesses' the baseline is the
+ * better of, `usual` and `lastWeek` -- not drawn, but named in the line under
+ * the chart -- how many alerts the 48 states had that week, `alerts`, and the
+ * version that made its prediction, `version`. A week not scored has none of
+ * them, and a week NOAA issued no outlook for, or any week of a record with no
+ * NOAA, no `noaa`. None for a record with no weeks.
  */
 export function weekPoints(rows, history = null) {
     const nights = nightsWith(history, 'week');
 
-    return periodSpan(rows, nights.map((night) => night.week), (week) => weeksAfter(week, 1)).map((week) => {
+    return periodSpan(rows, nights.map((night) => predictedWeek(night)), (week) => weeksAfter(week, 1)).map((week) => {
         const row = rows.find((each) => each.day === week);
 
         return {
             week: week,
             model: row ? scoreIn(row.score, 'loss') : null,
             noaa: row ? scoreIn(row.noaa, 'loss') : null,
+            baseline: row ? scoreIn(row.baseline, 'loss') : null,
             usual: row ? scoreIn(row.usual, 'loss') : null,
             lastWeek: row ? scoreIn(row.last_week, 'loss') : null,
-            states: row && Number.isFinite(row.states) ? row.states : null,
+            alerts: row && Number.isFinite(row.alerts) ? row.alerts : null,
             version: row && row.version ? row.version : null,
         };
     });
@@ -1054,30 +1067,17 @@ export function monthLine(point, name, hold, task = null, waiting = false) {
 }
 
 //
-// one of a weather model's two simple guesses (#370), by the key of its loss in
-// the track record -- see scores.js's WEEK_GUESSES -- and its name as a line's
-// end and its column of numbers say it: 'Usual', 'Last week'
-//
-function weekGuess(key) {
-    return WEEK_GUESSES.find((guess) => guess.key === key);
-}
-
-function guessEnd(key) {
-    const { name } = weekGuess(key);
-
-    return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
-}
-
-//
 // which version made a week's prediction, `point`, as the line under the week
 // chart says it (#370): its first version -- the first night in its history,
 // `nights`, oldest first, that went live -- and otherwise as the line under the
 // month chart says it, whether the night the prediction was made went live or
-// was kept back. Nothing where the history has no such night
+// was kept back: the newest night that predicted its week, the one the line
+// dates it by -- see scores.js's madeDay and predictedWeek. Nothing where the
+// history has no such night
 //
 function versionWords(point, nights) {
     const first = nights.find((night) => night.went_live === true);
-    const night = nights.find((each) => each.week === point.week);
+    const night = nights.filter((each) => predictedWeek(each) === point.week).pop();
 
     if (first && (point.version ? point.version === first.version : night === first)) {
         return ' Its first version made it.';
@@ -1090,52 +1090,68 @@ function versionWords(point, nights) {
     return night.went_live ? ' A new version went live that night.' : ' The version in charge made it: that night’s attempt was kept back.';
 }
 
+//
+// how many alerts the 48 states had in a week, `alerts`, as the line under the
+// week chart says it (#370): ' The 48 states had 251 alerts that week.' --
+// nothing for a week whose count the record doesn't give
+//
+function alertsWords(alerts) {
+    if (alerts === null) {
+        return '';
+    }
+
+    return ` The 48 states had ${alerts.toLocaleString('en-US')} ${alerts === 1 ? 'alert' : 'alerts'} that week.`;
+}
+
 /**
  * what the line under the week chart says of the week picked, `point` (#370):
- * the Monday night its prediction was made and the week it was for; its loss,
- * NOAA's outlook's and the two simple guesses', each to three places, over how
- * many states; that NOAA issued no outlook for a week it has none for; and which
- * version made it, from the model's `history` -- 'Its first version made it.'
- * Where its result is not in yet, `waiting`, the Monday it is scored, and of a
- * week left out, that it wasn't.
+ * the night its prediction was made, from the model's `history` -- 'Monday
+ * night, Nov 30', or the first run's 'Saturday night, Dec 19' -- see
+ * scores.js's madeDay and nightWords -- and the week it was for; its loss,
+ * NOAA's outlook's on a chart with NOAA, `noaa`, and the baseline's, each to
+ * three places, with which simple guess the baseline was that week, '(the usual
+ * count)'; on a chart with NOAA, that NOAA issued no outlook for a week it has
+ * none for; how many alerts the 48 states had that week; and which version made
+ * it -- 'Its first version made it.' Where its result is not in yet, `waiting`,
+ * the night it is scored, and of a week left out, that it wasn't.
  */
-export function weekLine(point, name, waiting = false, history = null) {
-    const made = `Made Monday night, ${shortDay(weekMade(point.week))}, for ${weekSpan(point.week)}`;
+export function weekLine(point, name, waiting = false, history = null, noaa = false) {
+    const made = `Made ${nightWords(madeDay(point.week, history))}, for ${weekSpan(point.week)}`;
 
     if (point.model === null) {
         return waiting
-            ? `${made}: not in yet. It’s scored on Monday, ${shortDay(weekScored(point.week))}, once that week is over.`
+            ? `${made}: not in yet. It’s scored on ${nightWords(weekScored(point.week))}, once that week is over.`
             : `${made}: not scored.`;
     }
 
     const loss = (value) => formatScore(value, 'loss', WEATHER);
+    const guess = guessWords(baselineGuess(point.usual, point.lastWeek));
     const scores = [
         `${name} ${loss(point.model)}`,
-        point.noaa === null ? null : `${NOAA_NAME} ${loss(point.noaa)}`,
-        point.usual === null ? null : `${weekGuess('usual').name} ${loss(point.usual)}`,
-        point.lastWeek === null ? null : `${weekGuess('last_week').name} ${loss(point.lastWeek)}`,
+        noaa && point.noaa !== null ? `${NOAA_NAME} ${loss(point.noaa)}` : null,
+        point.baseline === null ? null : `baseline ${loss(point.baseline)}${guess ? ` (${guess})` : ''}`,
     ].filter(Boolean).join(', ');
-    const states = point.states === null ? '' : `, over ${point.states.toLocaleString('en-US')} states`;
-    const outlook = point.noaa === null ? ' NOAA issued no outlook for that week.' : '';
+    const outlook = noaa && point.noaa === null ? ' NOAA issued no outlook for that week.' : '';
 
-    return `${made}: ${scores}${states}.${outlook}${versionWords(point, nightsWith(history, 'week'))}`;
+    return `${made}: ${scores}.${outlook}${alertsWords(point.alerts)}${versionWords(point, nightsWith(history, 'week'))}`;
 }
 
 //
 // what the week chart says in place of its chart before any week is scored
-// (#370): the Monday night its first prediction was made -- that of the first
-// night in its history, `nights`, oldest first, whose version went live, as the
-// page's Loss card dates it -- the week it is for, and the Monday it is scored;
-// or, without such a night, that no week is scored yet
+// (#370), from the first night in its history, `nights`, oldest first, as the
+// page's Loss card says when its first week is scored: the night it ran, the
+// week it predicts -- see scores.js's predictedWeek -- and the night that week
+// is scored; or, without a night, that no week is scored yet
 //
 function firstWeekLine(nights) {
-    const first = nights.find((night) => night.went_live === true);
-
-    if (!first) {
+    if (!nights.length) {
         return 'No weeks scored yet.';
     }
 
-    return `No weeks scored yet. Its first prediction, made Monday night, ${shortDay(weekMade(first.week))}, is for ${weekSpan(first.week)}, and is scored on Monday, ${shortDay(weekScored(first.week))}.`;
+    const [first] = nights;
+    const week = predictedWeek(first);
+
+    return `No weeks scored yet. Its first prediction, made ${nightWords(first.day)}, is for ${weekSpan(week)}, and is scored on ${nightWords(weekScored(week))}.`;
 }
 
 /**
@@ -1332,8 +1348,9 @@ MonthAxis.propTypes = {
 
 //
 // a line of a chart by month or week as its legend draws it (#350, #370): the
-// model's, with its dot; a simple guess's, dashed or dotted, its dashes shorter
-// on the shorter mark; and NOAA's outlook's, solid in a color of its own
+// model's, with its dot; a simple guess's, dashed or dotted, or a week's
+// baseline, dashed, its dashes shorter on the shorter mark; and NOAA's
+// outlook's, solid in a color of its own
 //
 function GuessMark({ kind, colors }) {
     const shapes = {
@@ -1362,8 +1379,9 @@ GuessMark.propTypes = {
 
 //
 // the order a chart by month or week draws its lines in, by how each is drawn,
-// the lowest first (#370): the simple guesses at the back, NOAA's outlook over
-// them, beside the model's, and the model's over every other
+// the lowest first (#370): the simple guesses, or a week's baseline, at the
+// back, NOAA's outlook over them, beside the model's, and the model's over
+// every other
 //
 const DRAWN = ['dashed', 'dotted', 'outlook', 'model'];
 
@@ -1380,9 +1398,10 @@ function standsAlone(points, key, at) {
 
 //
 // one of a chart's lines, `line`, as it is drawn (#350, #370): the model's with
-// a dot each month or week; a simple guess's, dashed or dotted; each joined
-// across a point it has no value at -- but NOAA's outlook's, which breaks at a
-// week NOAA issued no outlook for, with a dot at a week standing alone
+// a dot each month or week; a simple guess's, dashed or dotted, or a week's
+// baseline, dashed; each joined across a point it has no value at -- but NOAA's
+// outlook's, which breaks at a week NOAA issued no outlook for, with a dot at a
+// week standing alone
 //
 function drawnLine(line, colors, points) {
     const styles = {
@@ -1414,9 +1433,13 @@ function drawnLine(line, colors, points) {
  * little past its line's last dot, and no nearer the next one over or under it
  * than a line of text. Recharts hands it where it drew each line, in
  * `formattedGraphicalItems`; a line with no value that month has no name. The
- * week chart's are the model's, 'NOAA', 'Usual' and 'Last week' (#370).
+ * week chart's are the model's, 'NOAA' where it has NOAA, and 'Baseline'
+ * (#370), and with `fit` each stands only where it ends before the plot's right
+ * edge, from the plot's box recharts hands it, `offset`: the week chart keeps
+ * no room past its plot for them, so it runs as wide as the page's other charts.
  */
-export function MonthEnds({ formattedGraphicalItems = [], ends, at, color }) {
+export function MonthEnds({ formattedGraphicalItems = [], ends, at, color, fit = false, offset = null }) {
+    const edge = fit && offset ? offset.left + offset.width : null;
     const spots = ends
         .map((end) => {
             const drawn = formattedGraphicalItems.find((item) => item.item.props.dataKey === end.key);
@@ -1424,7 +1447,7 @@ export function MonthEnds({ formattedGraphicalItems = [], ends, at, color }) {
 
             return spot && Number.isFinite(spot.y) ? { key: end.key, label: end.label, x: spot.x, y: spot.y } : null;
         })
-        .filter(Boolean)
+        .filter((spot) => spot && (edge === null || spot.x + END_GAP + spot.label.length * LABEL_CHAR <= edge))
         .sort((a, b) => a.y - b.y);
     const placed = spots.reduce((done, spot) => {
         const over = done[done.length - 1];
@@ -1451,6 +1474,11 @@ MonthEnds.propTypes = {
     })).isRequired,
     at: PropTypes.number.isRequired,
     color: PropTypes.string.isRequired,
+    fit: PropTypes.bool,
+    offset: PropTypes.shape({
+        left: PropTypes.number,
+        width: PropTypes.number,
+    }),
 };
 
 //
@@ -1481,8 +1509,13 @@ MonthEnds.propTypes = {
 //     line        what the line under the chart says of the point picked,
 //                 line(point, waiting); and note, a line under it, or none
 //     numbers     its table's name; made and against, its first two columns,
-//                 each a label and a cell(key); and count, its column of how
-//                 many places each was scored over, by its field
+//                 each a label and a cell(key); and count, its last, by its
+//                 field: how many places each was scored over, or a week's
+//                 alerts
+//     fitEnds     whether its lines' names stand only where they fit in its
+//                 plot, which keeps the right margin of every other chart on
+//                 the page, rather than in room kept for them at its right: the
+//                 week chart's (#370) -- see MonthEnds
 //
 
 //
@@ -1534,11 +1567,15 @@ function monthPeriod(name, hold, task) {
 }
 
 //
-// a weather model's weeks (#370), from its `history`, each a week's loss and
-// NOAA's outlook's, then the two simple guesses', each printed to three places
+// a weather model's weeks (#370), from its `history`, each a week's loss, then
+// NOAA's outlook's where the chart has NOAA, `noaa`, then the baseline's -- the
+// better of the two simple guesses each week, dashed as every model's baseline
+// is -- each printed to three places. Without NOAA nothing on the card names
+// it: no line, name, column or note
 //
-function weekPeriod(name, history) {
+function weekPeriod(name, history, noaa) {
     const nights = nightsWith(history, 'week');
+    const outlook = noaa ? [{ key: 'noaa', style: 'outlook', label: NOAA_NAME, end: NOAA_END, missing: 'no outlook' }] : [];
 
     return {
         id: WEATHER_ALERTS,
@@ -1546,12 +1583,11 @@ function weekPeriod(name, history) {
         className: 'model-week-track',
         title: TITLE,
         none: () => firstWeekLine(nights),
-        about: WEEK_ABOUT,
+        about: `Each Monday’s prediction, scored once its week is over, beside ${noaa ? `${NOAA_NAME} and ` : ''}the baseline. Pick a week to see its numbers.`,
         lines: [
             { key: 'model', style: 'model', label: `${name}, each week`, end: name },
-            { key: 'noaa', style: 'outlook', label: NOAA_NAME, end: NOAA_END, missing: 'no outlook' },
-            { key: 'usual', style: 'dashed', label: weekGuess('usual').label, end: guessEnd('usual') },
-            { key: 'lastWeek', style: 'dotted', label: weekGuess('last_week').label, end: guessEnd('last_week') },
+            ...outlook,
+            { key: 'baseline', style: 'dashed', label: WEEK_BASELINE, end: BASELINE_END },
         ],
         step: WEEK_LOSS_STEP,
         format: (value) => formatScore(value, 'loss', WEATHER),
@@ -1559,15 +1595,16 @@ function weekPeriod(name, history) {
         Tick: WeekTick,
         tickName: shortDay,
         caption: WEEK_CAPTION,
-        describe: (scored) => `Weekly loss of ${name}, ${NOAA_NAME} and the two simple guesses, for ${weeksSpan(scored[0].week, scored[scored.length - 1].week)}. Lower is better. The numbers are in the table below.`,
+        describe: (scored) => `Weekly loss of ${noaa ? `${name}, ${NOAA_NAME}` : name} and the baseline, for ${weeksSpan(scored[0].week, scored[scored.length - 1].week)}. Lower is better. The numbers are in the table below.`,
         buttons: 'Weeks the predictions were for',
         button: (week) => `Prediction for ${weekSpan(week)}`,
-        line: (point, waiting) => weekLine(point, name, waiting, history),
-        note: NOAA_NOTE,
+        line: (point, waiting) => weekLine(point, name, waiting, history, noaa),
+        note: noaa ? `${NOAA_NOTE} ${WEEK_NOTE}` : WEEK_NOTE,
         numbers: 'Loss, track record',
-        made: { label: 'Made', cell: (week) => shortDay(weekMade(week)) },
+        made: { label: 'Made', cell: (week) => shortDay(madeDay(week, history)) },
         against: { label: 'Week scored', cell: weekSpan },
-        count: { key: 'states', label: 'States' },
+        count: { key: 'alerts', label: 'Alerts' },
+        fitEnds: true,
     };
 }
 
@@ -1656,11 +1693,13 @@ function PeriodChart({ period, points }) {
 
     //
     // each line's name at its end, on a wide screen, in room kept for the
-    // longest at the chart's right -- see MonthEnds. A phone's chart, narrow,
+    // longest at the chart's right -- see MonthEnds -- or, on the week chart,
+    // which keeps none so it runs the width of its card as the page's other
+    // charts do (#370), where each fits in its plot. A phone's chart, narrow,
     // names them in the line under it
     //
     const ends = period.lines.map((line) => ({ key: line.key, label: line.end }));
-    const right = phone ? RIGHT_MARGIN : END_ROOM + Math.ceil(Math.max(...ends.map((end) => end.label.length)) * LABEL_CHAR);
+    const right = phone || period.fitEnds ? RIGHT_MARGIN : END_ROOM + Math.ceil(Math.max(...ends.map((end) => end.label.length)) * LABEL_CHAR);
 
     return (
         <section className={`model-card model-track ${period.className}`} aria-labelledby='model-track-title'>
@@ -1750,7 +1789,7 @@ function PeriodChart({ period, points }) {
                                             shape={(props) => <MonthWentLiveTick {...props} color={colors.live} />}
                                         />
                                     ))}
-                                    {phone ? null : <Customized component={<MonthEnds ends={ends} at={points.indexOf(newest)} color={colors.ink} />} />}
+                                    {phone ? null : <Customized component={<MonthEnds ends={ends} at={points.indexOf(newest)} color={colors.ink} fit={Boolean(period.fitEnds)} />} />}
                                 </ComposedChart>
                             </ResponsiveContainer>
                         </div>
@@ -1849,21 +1888,26 @@ MonthTrackChart.propTypes = {
 /**
  * a weather model's track record, by week, on its own page (#370): the month
  * chart on a period of weeks -- see PeriodChart and weekPeriod -- titled
- * 'Track record'. Each week's loss is a line with a dot, beside NOAA's outlook's
- * line, solid in a color of its own, which breaks at a week NOAA issued no
- * outlook for, and the two simple guesses', the usual count dashed and last
- * week's count dotted, on an axis of the weeks scored, each by its Monday, from
- * the first scored to the newest its history has a prediction for. The weeks
- * predicted but not over yet lie under a light band, 'Not in yet'. The week
- * picked -- the newest scored, until the reader points at, taps or tabs to
- * another -- is tinted, and the line under the chart gives its numbers, each
- * loss to three places, with a note under it of the days NOAA's outlook and the
- * model each look at -- see scores.js's NOAA_NOTE.
+ * 'Track record'. Each week's loss is a line with a dot, beside the baseline's,
+ * dashed, the better of the two simple guesses each week, as every other model's
+ * is, and where any week of its record has NOAA's outlook, NOAA's line, solid in
+ * a color of its own, which breaks at a week NOAA issued no outlook for -- on an
+ * axis of the weeks scored, each by its Monday, from the first scored to the
+ * newest its history has a prediction for. The weeks predicted but not over yet
+ * lie under a light band, 'Not in yet'. The week picked -- the newest scored,
+ * until the reader points at, taps or tabs to another -- is tinted, and the line
+ * under the chart gives its numbers, each loss to three places, with a note
+ * under it of the weeks the model learns from and predicts, and the days NOAA's
+ * outlook is for where it has NOAA -- see scores.js's WEEK_NOTE and NOAA_NOTE.
+ * The chart runs the whole width of its card, as the page's other charts do.
  *
  * Where no week is scored, the card says when the first is, from its history.
  */
 export function WeekTrackChart({ name, rows, history = null }) {
-    return <PeriodChart period={weekPeriod(name, history)} points={weekPoints(rows, history)} />;
+    const points = weekPoints(rows, history);
+    const noaa = points.some((point) => Number.isFinite(point.noaa));
+
+    return <PeriodChart period={weekPeriod(name, history, noaa)} points={points} />;
 }
 
 WeekTrackChart.propTypes = {
@@ -1874,10 +1918,12 @@ WeekTrackChart.propTypes = {
     //
     rows: PropTypes.array.isRequired,
     //
-    // its history, a row per Monday night, oldest first, for the weeks
-    // predicted but not scored yet and the version that made each week's
-    // prediction: undefined while it is on its way, and null where it could
-    // not be had
+    // its history, a row per night it ran -- each Monday night, and its first
+    // run on a Saturday -- oldest first, each night's `week` the newest week it
+    // learned from: for the weeks predicted but not scored yet, the night each
+    // week's prediction was made and the version that made it -- see
+    // scores.js's predictedWeek and madeDay. Undefined while it is on its way,
+    // and null where it could not be had
     //
     history: PropTypes.array,
 };
