@@ -14,8 +14,10 @@
  * cards' titles run (#320), about an options model's two parts in /model's list
  * (#322), about when a night started, kept whole in its popup (#327), about the
  * rates models' three cards, tables-housing's row and page by month, and its ZIP
- * page, on a phone too (#350), and about a strip of months and the loss parts of
- * a model that predicts only one of them (#361), read out of the partial.
+ * page, on a phone too (#350), about a strip of months and the loss parts of a
+ * model that predicts only one of them (#361), and about a model's category, its
+ * badge and its dot in the filters, and a weather model's row and page, its state
+ * table and where a link to it lands on a phone (#370), read out of the partial.
  *
  * jsdom lays nothing out and resolves no stylesheet, so no suite can see where a
  * cell lands. What can be held is what each rule says: a wide row's cells side
@@ -2841,6 +2843,479 @@ describe('a home-values model\'s ZIP page: its two lists and By state (#350)', (
         it('gives a state\'s name 128px, its count under it where the two don\'t fit, and its change 56px', () => {
             expect(declared(phone('.model-zips-state'), 'grid-template-columns')).toBe('128px minmax(40px, 1fr) 56px');
             expect(rulesOf('.model-zips-state')).toHaveLength(2);
+        });
+    });
+});
+
+describe('a model\'s category: its badge after its type\'s, and its dot in the filters (#370)', () => {
+    const CATEGORIES = ['finance', 'weather'];
+
+    //
+    // a color the partial names, '$weather-ink', as the hex it is set to, or
+    // null where it sets none
+    //
+    const hex = (name) => {
+        const found = name ? source.match(new RegExp(`\\${name}: (#[0-9a-f]{6});`)) : null;
+
+        return found ? found[1] : null;
+    };
+
+    //
+    // what a rule read whole declares at night: its '@include dark' block's own
+    //
+    const atNight = (rule) => {
+        const found = rule.body.match(/@include dark \{([^{}]*)\}/);
+
+        return { selectors: rule.selectors, body: found ? found[1] : '' };
+    };
+
+    //
+    // the WCAG relative luminance of '#rrggbb', and the ratio of two
+    //
+    const luminance = (color) => {
+        const [r, g, b] = [1, 3, 5].map((at) => {
+            const c = parseInt(color.slice(at, at + 2), 16) / 255;
+
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a, b) => {
+        const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+
+        return (light + 0.05) / (dark + 0.05);
+    };
+
+    //
+    // a color's hue, 0 to 360 degrees, as HSL has it, and how far apart two are
+    // around the wheel
+    //
+    const hue = (color) => {
+        const [r, g, b] = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16) / 255);
+        const high = Math.max(r, g, b);
+        const span = high - Math.min(r, g, b);
+        let turn = 0;
+
+        if (span && high === r) {
+            turn = ((g - b) / span) % 6;
+        } else if (span && high === g) {
+            turn = ((b - r) / span) + 2;
+        } else if (span) {
+            turn = ((r - g) / span) + 4;
+        }
+
+        return ((turn * 60) + 360) % 360;
+    };
+    const apart = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+
+    //
+    // a category's badge by day and at night: its ink, its wash and its rule, as
+    // the hexes the partial's names for them are set to
+    //
+    const badge = (id) => {
+        const pill = whole(`.model-pill-${id}`);
+        const colors = (rule) => ({
+            ink: hex(declared(rule, 'color')),
+            fill: hex(declared(rule, 'background-color')),
+            edge: hex(declared(rule, 'border-color')),
+        });
+
+        return { light: colors(pill), dark: colors(atNight(pill)) };
+    };
+
+    describe('the badge', () => {
+        it('keeps the pill\'s shape, with no dot, its name a step heavier', () => {
+            const [category] = rulesOf('.model-pill-category');
+
+            expect(rulesOf('.model-pill-category')).toHaveLength(1);
+            expect(declared(category, 'font-weight')).toBe('600');
+            ['border', 'border-radius', 'padding', 'font-size', 'display'].forEach((property) => {
+                expect(declared(category, property)).toBeNull();
+            });
+        });
+
+        it('tints Finance in the issue\'s plum and Weather in its deep cyan by day, an ink on a light wash inside a rule', () => {
+            expect(badge('finance').light).toEqual({ ink: '#7d2a5f', fill: '#fbf0f6', edge: '#e7c3d9' });
+            expect(badge('weather').light).toEqual({ ink: '#0d6680', fill: '#ebf6fa', edge: '#b5dbe8' });
+        });
+
+        it('gives each a pair of its own at night: a deep wash of the same hue under a light ink of it', () => {
+            CATEGORIES.forEach((id) => {
+                const { light, dark } = badge(id);
+                const colors = Object.values(light).concat(Object.values(dark));
+
+                expect(Object.values(dark).every(Boolean)).toBe(true);
+                expect(Object.values(dark)).not.toEqual(Object.values(light));
+                expect(luminance(light.fill)).toBeGreaterThan(luminance(light.ink));
+                expect(luminance(dark.fill)).toBeLessThan(luminance(dark.ink));
+                colors.forEach((color) => {
+                    expect({ id, color, apart: apart(hue(color), hue(light.ink)) < 8 }).toEqual({ id, color, apart: true });
+                });
+            });
+        });
+
+        it('reads its name at 4.5:1 or more on its wash, in either theme', () => {
+            CATEGORIES.forEach((id) => {
+                ['light', 'dark'].forEach((theme) => {
+                    const { ink, fill } = badge(id)[theme];
+
+                    expect({ id, theme, reads: contrast(ink, fill) >= 4.5 }).toEqual({ id, theme, reads: true });
+                });
+            });
+        });
+
+        it('sets its wash as far off the dark page as the wash an error sits on, \'$dark-red-3\'', () => {
+            const variables = fs.readFileSync(path.resolve(__dirname, '../../../../scss/_variables.scss'), 'utf8');
+            const page = themeColors('dark')['white-1'];
+            const error = variables.match(/\$dark-red-3: (#[0-9a-f]{6});/)[1];
+
+            CATEGORIES.forEach((id) => {
+                expect(contrast(badge(id).dark.fill, page)).toBeCloseTo(contrast(error, page), 1);
+            });
+        });
+
+        it('draws in none of the colors the charts draw better, worse, live, the baseline, a guess carried forward or NOAA\'s outlook in', () => {
+            const taken = ['light', 'dark'].flatMap((theme) => {
+                const colors = chartColors(theme);
+
+                return [colors.better, colors.worse, colors.live, colors.baseline, colors.carried, colors.noaa]
+                    .filter(Boolean)
+                    .map((color) => color.toLowerCase());
+            });
+
+            expect(taken.length).toBeGreaterThanOrEqual(10);
+            CATEGORIES.forEach((id) => {
+                const { light, dark } = badge(id);
+
+                Object.values(light).concat(Object.values(dark)).forEach((color) => {
+                    expect(taken).not.toContain(color);
+                });
+            });
+        });
+    });
+
+    describe('the dot in the filters', () => {
+        it('is 0.5rem round, kept at its size beside the row\'s words', () => {
+            const dot = ruleOf('.model-filter-dot', 'width');
+
+            expect(declared(dot, 'width')).toBe('0.5rem');
+            expect(declared(dot, 'height')).toBe('0.5rem');
+            expect(declared(dot, 'border-radius')).toBe('50%');
+            expect(declared(dot, 'flex')).toBe('none');
+            expect(declared(dot, 'margin')).toBeNull();
+        });
+
+        it('is filled with its badge\'s ink, by day and at night', () => {
+            CATEGORIES.forEach((id) => {
+                const dot = whole(`.model-filter-dot-${id}`);
+                const pill = whole(`.model-pill-${id}`);
+
+                expect(declared(dot, 'background-color')).toBe(declared(pill, 'color'));
+                expect(declared(atNight(dot), 'background-color')).toBe(declared(atNight(pill), 'color'));
+                expect(hex(declared(atNight(dot), 'background-color'))).toBe(badge(id).dark.ink);
+            });
+        });
+
+        it('sits between the box and the name, as the mock draws it, the row\'s 0.6rem gap setting it off from both', () => {
+            const list = fs.readFileSync(path.resolve(__dirname, '../../../import/layout/model.jsx'), 'utf8');
+            const row = list.slice(list.indexOf('className=\'model-filter-box\''));
+
+            expect(row.indexOf('model-filter-dot')).toBeGreaterThan(0);
+            expect(row.indexOf('model-filter-dot')).toBeLessThan(row.indexOf('className=\'model-filter-name\''));
+            expect(declared(whole('.model-filter'), 'gap')).toBe('0.6rem');
+        });
+    });
+});
+
+describe('a weather model\'s row on /model and its own page (#370)', () => {
+    const states = fs.readFileSync(path.resolve(__dirname, '../../../import/layout/model/states-table.jsx'), 'utf8');
+
+    //
+    // a color the partial names, '$weather-fill', as the hex it is set to
+    //
+    const hex = (name) => {
+        const found = name ? source.match(new RegExp(`\\${name}: (#[0-9a-f]{6});`)) : null;
+
+        return found ? found[1] : null;
+    };
+
+    //
+    // what a rule read whole declares at night: its '@include dark' block's own
+    //
+    const atNight = (rule) => {
+        const found = rule.body.match(/@include dark \{([^{}]*)\}/);
+
+        return { selectors: rule.selectors, body: found ? found[1] : '' };
+    };
+
+    //
+    // the WCAG relative luminance of '#rgb' or '#rrggbb', and the ratio of two
+    //
+    const luminance = (color) => {
+        const digits = color.slice(1);
+        const full = digits.length === 3 ? digits.replace(/./g, '$&$&') : digits;
+        const [r, g, b] = [0, 2, 4].map((at) => {
+            const c = parseInt(full.slice(at, at + 2), 16) / 255;
+
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a, b) => {
+        const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+
+        return (light + 0.05) / (dark + 0.05);
+    };
+
+    describe('its row', () => {
+        it('keeps each of the guesses\' two phrases whole on their one line, so the line wraps between the two', () => {
+            expect(declared(ruleOf('.model-gap-guesses > span', 'white-space'), 'white-space')).toBe('nowrap');
+        });
+
+        it('draws that line in a gap line\'s 13px gray, with no size or color of its own', () => {
+            expect(rulesOf('.model-gap-guesses')).toEqual([]);
+            expect(declared(ruleOf('.model-gap', 'font-size'), 'font-size')).toBe('13px');
+            expect(declared(ruleOf('.model-gap', 'color'), 'color')).toBe('$gray-6');
+        });
+    });
+
+    describe('its track record', () => {
+        const chart = fs.readFileSync(path.resolve(__dirname, '../../../import/layout/model/track-chart.jsx'), 'utf8');
+
+        it('wears the month chart\'s rules and no others: no rule for its card, its weeks\' names, its caption or NOAA\'s lone dots, as none is for the month chart\'s card or names', () => {
+            expect(source).not.toMatch(/\.model-(week-track|week-tick|axis-caption|lone-dot|month-track|month-tick)\b/);
+            ['.model-chart-frame', '.model-chart', '.model-nights', '.model-month-readout', '.model-chart-note'].forEach((selector) => {
+                expect(rulesOf(selector).length).toBeGreaterThan(0);
+            });
+            expect(chart).toMatch(/className: 'model-week-track'/);
+            expect(chart).toMatch(/<section className=\{`model-card model-track \$\{period\.className\}`\}/);
+        });
+
+        it('draws its weeks\' names, its caption and NOAA\'s lone dots in the chart\'s own colors, as the month chart draws its months\' names', () => {
+            expect(chart).toMatch(/className='model-month-tick'>\s*<text [^>]*\bfill=\{/);
+            expect(chart).toMatch(/className='model-week-tick'>\s*<text [^>]*\bfill=\{/);
+            expect(chart).toMatch(/<text className='model-axis-caption' [^>]*\bfill=\{/);
+            expect(chart).toMatch(/<circle [^>]*className='model-lone-dot'[^>]*\bfill=\{colors\.noaa\}/);
+        });
+
+        it('says its note under the readout in the 13px muted gray of a card\'s notes, the card\'s own gap over it', () => {
+            const note = ruleOf('.model-chart-note', 'color');
+
+            expect(declared(note, 'color')).toBe('$gray-6');
+            expect(declared(note, 'font-size')).toBe('13px');
+            expect(declared(note, 'line-height')).toBe('1.45');
+            expect(declared(note, 'margin')).toBe('0');
+            expect(source.indexOf('.model-chart-note {')).toBeGreaterThan(source.indexOf('.model-month-readout {'));
+        });
+    });
+
+    describe('the When card beside the state card', () => {
+        it('stands the two a third and two thirds, as the picks page\'s are, with no margin of their own in the page\'s column', () => {
+            const [wide] = rulesOf('.model-picks-summary');
+
+            expect(declared(wide, 'grid-template-columns')).toBe('minmax(0, 1fr) minmax(0, 2fr)');
+            expect(declared(ruleOf('.model-page > .model-picks-summary', 'margin'), 'margin')).toBe('0');
+            expect(states).toMatch(/<div id=\{STATES_ID\} ref=\{box\} className='model-picks-summary'>/);
+        });
+
+        it('stands them one over the other on a page narrower than 1000px, as the ZIP page\'s two are, where two thirds is too narrow for the table', () => {
+            expect(source).toMatch(/@media \(max-width: 999\.98px\) \{\s*\.model-page > \.model-picks-summary \{\s*grid-template-columns: minmax\(0, 1fr\);\s*\}\s*\}/);
+        });
+
+        it('keeps each card\'s parts at its top, and runs what stands in the state card\'s place across its two thirds, with no margin of its own', () => {
+            const card = ruleOf('.model-page > .model-picks-summary > .model-card', 'margin');
+
+            expect(declared(card, 'align-content')).toBe('start');
+            expect(declared(card, 'margin')).toBe('0');
+            expect(declared(card, 'max-width')).toBe('none');
+            expect(declared(ruleOf('.model-page > .model-picks-summary > .model-status', 'margin'), 'margin')).toBe('0');
+        });
+
+        it('draws the When card as the mock does: each day under its name, in 12px gray capitals, and over a 13px gray line, the three 10px apart', () => {
+            const at = (part) => {
+                const found = rulesOf(`.model-page > .model-picks-summary .model-picks-when-${part}`);
+
+                expect(found).toHaveLength(1);
+
+                return found[0];
+            };
+            const name = at('name');
+            const time = at('time');
+
+            expect(declared(at('rows'), 'gap')).toBe('10px');
+            expect(declared(at('rows'), 'margin-top')).toBe('6px');
+            expect(declared(at('row'), 'grid-template-columns')).toBe('minmax(0, 1fr)');
+            expect(declared(at('row'), 'row-gap')).toBe('1px');
+            expect(declared(name, 'font-size')).toBe('12px');
+            expect(declared(name, 'font-weight')).toBe('normal');
+            expect(declared(name, 'letter-spacing')).toBe('0.04em');
+            expect(declared(at('day'), 'font-size')).toBe('14px');
+            expect(declared(time, 'color')).toBe('$gray-6');
+            expect(declared(time, 'font-size')).toBe('13px');
+            expect(declared(time, 'grid-column')).toBe('auto');
+        });
+    });
+
+    describe('the state card and its table', () => {
+        //
+        // the rule for one of the table's cells, the box's class before its own
+        //
+        const cell = (selector) => RULES.find((each) => each.selectors.join() === `.model-alerts-scroll ${selector}`);
+
+        it('sets the pickers 12px over the table, and the line where Above usual shows no state, with no margin of their own', () => {
+            expect(declared(ruleOf('.model-alerts-card > .model-controls,.model-alerts-card > .model-status', 'margin'), 'margin')).toBe('0');
+            expect(declared(ruleOf('.model-page .model-card', 'gap'), 'gap')).toBe('12px');
+            expect(states).toMatch(/<section className='model-card model-alerts-card'/);
+        });
+
+        it('holds the table in a box at most 34rem tall, inside a light rule, that scrolls within itself rather than the page', () => {
+            const scroll = ruleOf('.model-alerts-scroll', 'max-height');
+
+            expect(declared(scroll, 'max-height')).toBe('34rem');
+            expect(declared(scroll, 'overflow')).toBe('auto');
+            expect(declared(scroll, 'border')).toBe('1px solid $gray-2');
+            expect(declared(scroll, 'border-radius')).toBe('6px');
+            expect(states).toMatch(/<div className='model-alerts-scroll'>\s*<table className='model-zips-table'/);
+        });
+
+        it('lays the table out by its cells, as the mock\'s is, leaving the ZIP lists\' own columns fixed', () => {
+            expect(declared(ruleOf('.model-alerts-scroll table', 'table-layout'), 'table-layout')).toBe('auto');
+            expect(declared(whole('.model-zips-table'), 'table-layout')).toBe('fixed');
+        });
+
+        it('holds its heads at the box\'s top on the card\'s own color while its rows scroll under them', () => {
+            const head = ruleOf('.model-alerts-scroll thead th', 'position');
+
+            expect(declared(head, 'position')).toBe('sticky');
+            expect(declared(head, 'top')).toBe('0');
+            expect(declared(head, 'background-color')).toBe('$white-1');
+            expect(declared(ruleOf('.model-card', 'background-color'), 'background-color')).toBe('$white-1');
+        });
+
+        it('gives each column the mock\'s width, NOAA\'s risk a little more than its heading needs, the name the rest, and reads the counts and how far over from the right', () => {
+            expect(declared(cell('.model-alerts-state'), 'width')).toBe('44px');
+            expect(declared(cell('.model-alerts-name'), 'width')).toBeNull();
+            expect(declared(cell('.model-alerts-num'), 'width')).toBe('96px');
+            expect(declared(cell('.model-alerts-num'), 'text-align')).toBe('right');
+            expect(declared(cell('.model-alerts-num'), 'font-variant-numeric')).toBe('tabular-nums');
+            expect(declared(cell('.model-alerts-vs'), 'width')).toBe('120px');
+            expect(declared(cell('.model-alerts-vs'), 'text-align')).toBe('right');
+            expect(declared(cell('.model-alerts-risk'), 'width')).toBe('104px');
+            expect(declared(cell('.model-alerts-risk'), 'text-align')).toBeNull();
+        });
+
+        it('sets the state and the predicted count in the figures\' ink, a step heavier, the name and NOAA\'s risk in the page\'s dark gray, and how far over in the muted gray', () => {
+            ['td.model-alerts-state', 'td.model-alerts-predicted'].forEach((selector) => {
+                expect(declared(cell(selector), 'color')).toBe('$gray-9');
+                expect(declared(cell(selector), 'font-weight')).toBe('600');
+            });
+            expect(declared(cell('.model-alerts-name'), 'color')).toBe('$gray-7');
+            expect(declared(cell('.model-alerts-risk'), 'color')).toBe('$gray-7');
+            expect(declared(cell('.model-alerts-vs'), 'color')).toBe('$gray-6');
+        });
+
+        it('scopes every cell\'s rule by the box, so it outranks the ZIP lists\' rules for each \'th\' and \'td\', which set its words at the left', () => {
+            const mine = RULES.filter((each) => each.selectors.some((selector) => /\.model-alerts-(state|name|num|predicted|vs|risk)\b/.test(selector)));
+
+            expect(mine.length).toBeGreaterThanOrEqual(7);
+            mine.forEach((each) => {
+                each.selectors.forEach((selector) => {
+                    expect(selector).toMatch(/^\.model-alerts-(scroll|above) /);
+                });
+            });
+            expect(whole('.model-zips-table').body).toMatch(/th,\s*td \{[^}]*text-align: left;/);
+        });
+    });
+
+    describe('a state predicted above its usual', () => {
+        const pill = whole('.model-pill-weather');
+        const tint = whole('.model-alerts-above td');
+        const over = whole('.model-alerts-above td.model-alerts-vs');
+
+        it('is tinted with the Weather badge\'s wash, by day and at night', () => {
+            expect(declared(tint, 'background-color')).toBe(declared(pill, 'background-color'));
+            expect(hex(declared(tint, 'background-color'))).toBe('#ebf6fa');
+            expect(declared(atNight(tint), 'background-color')).toBe(declared(atNight(pill), 'background-color'));
+        });
+
+        it('says how far over in the badge\'s ink, a step heavier, by day and at night, outranking the muted gray of a state under it', () => {
+            expect(declared(over, 'color')).toBe(declared(pill, 'color'));
+            expect(hex(declared(over, 'color'))).toBe('#0d6680');
+            expect(declared(over, 'font-weight')).toBe('600');
+            expect(declared(atNight(over), 'color')).toBe(declared(atNight(pill), 'color'));
+            expect(source.indexOf('.model-alerts-above td.model-alerts-vs {')).toBeGreaterThan(source.indexOf('.model-alerts-scroll .model-alerts-vs {'));
+        });
+
+        it('reads every word on the tint at 4.5:1 or more, in either theme: the state, its name, its counts, how far over, and NOAA\'s risk', () => {
+            const variables = fs.readFileSync(path.resolve(__dirname, '../../../../scss/_variables.scss'), 'utf8');
+            const body = {
+                light: variables.match(/\$body-text: (#[0-9a-f]{6});/)[1],
+                dark: variables.match(/\$dark-body-text: (#[0-9a-f]{6});/)[1],
+            };
+            const gray = (name, theme) => themeColors(theme)[name.slice(1)];
+            const cellColor = (selector) => declared(RULES.find((each) => each.selectors.join() === `.model-alerts-scroll ${selector}`), 'color');
+
+            ['light', 'dark'].forEach((theme) => {
+                const rule = theme === 'dark' ? atNight(tint) : tint;
+                const fill = hex(declared(rule, 'background-color'));
+                const words = {
+                    state: gray(cellColor('td.model-alerts-state'), theme),
+                    name: gray(cellColor('.model-alerts-name'), theme),
+                    counts: body[theme],
+                    predicted: gray(cellColor('td.model-alerts-predicted'), theme),
+                    over: hex(declared(theme === 'dark' ? atNight(over) : over, 'color')),
+                    risk: gray(cellColor('.model-alerts-risk'), theme),
+                };
+
+                Object.entries(words).forEach(([what, color]) => {
+                    expect({ theme, what, reads: contrast(color, fill) >= 4.5 }).toEqual({ theme, what, reads: true });
+                });
+            });
+        });
+
+        it('is keyed by a swatch of the badge\'s wash inside its rule, by day and at night, at the key\'s swatch size', () => {
+            const swatch = whole('.model-zips-swatch-above');
+
+            expect(declared(swatch, 'background-color')).toBe(declared(pill, 'background-color'));
+            expect(declared(swatch, 'border')).toBe(`1px solid ${declared(pill, 'border-color')}`);
+            expect(declared(atNight(swatch), 'background-color')).toBe(declared(atNight(pill), 'background-color'));
+            expect(declared(atNight(swatch), 'border-color')).toBe(declared(atNight(pill), 'border-color'));
+            expect(declared(swatch, 'width')).toBeNull();
+            expect(states).toMatch(/className='model-zips-swatch model-zips-swatch-above'/);
+        });
+    });
+
+    describe('on a phone', () => {
+        const anonymous = fs.readFileSync(path.resolve(__dirname, '../../../../scss/_navigation_anonymous.scss'), 'utf8')
+            .replace(/\/\/.*$/gm, '');
+
+        //
+        // the text between the braces of the first block `head` opens in `text`
+        //
+        const block = (text, head) => {
+            const open = text.indexOf('{', text.indexOf(head));
+            let depth = 0;
+            let at = open;
+
+            for (; at < text.length; at += 1) {
+                depth += { '{': 1, '}': -1 }[text[at]] || 0;
+
+                if (!depth) {
+                    break;
+                }
+            }
+
+            return text.slice(open + 1, at);
+        };
+
+        it('lands a link to the two cards below the pinned header, as the views that scroll themselves into sight land', () => {
+            const phone = block(anonymous, '.small-viewport {');
+
+            expect(phone).toMatch(/> \.menu-container:has\(\.phone-header\) \{\s*position: sticky;/);
+            expect(phone).toMatch(/#model-states,\s*\.stream-layout,\s*\.data-listing,\s*\.cube-rows \{\s*scroll-margin-top: calc\(57px \+ 1\.5rem\);\s*\}/);
+            expect(states).toMatch(/const STATES_ID = 'model-states';/);
         });
     });
 });
