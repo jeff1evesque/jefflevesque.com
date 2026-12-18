@@ -68,7 +68,9 @@
  * Beside the name, its bell leads to its alarm page, and rings for a reader who
  * holds the alarm (#255); a retired model has none. See parts.jsx's AlarmBell.
  * From format 13, its type's badge is between its status and its bell, in the
- * words of /model's filters (#368) -- see parts.jsx's TypePill.
+ * words of /model's filters (#368) -- see parts.jsx's TypePill -- and from
+ * format 14 its category's, Finance or Weather, right after it, on every page's
+ * layout (#370) -- see parts.jsx's CategoryPill.
  *
  * A rates model, tables-gnn or tables-options with three interest rates added,
  * has three cards more once its history says which nights' versions read them
@@ -116,6 +118,21 @@
  * as tables-housing's does. A pairs model is set beside pairs models alone, and
  * no other model beside one.
  *
+ * A weather model, the Weather alerts task's, counts weeks where the others
+ * count days (#370) -- see scores.js's inWeeks. Its page is laid out as
+ * tables-housing's, in weeks: a tag naming its task after its badges, then under
+ * its description the line of its one hold, the week after next, which no picker
+ * offers, and its three cards, its loss's first. Its loss, to 3 places, is set
+ * first beside NOAA's week-2 hazards outlook, the forecast it is there to beat,
+ * scored the same way on the weeks NOAA issued one for, and then beside two
+ * simple guesses. Its track record is by week -- see track-chart.jsx's
+ * WeekTrackChart -- and under it, when its newest predictions were made and when
+ * they are scored, beside each state's predictions for a signed-in reader and a
+ * way to sign in for anyone else -- see states-table.jsx's StatePicks. How it
+ * works and a foot, as the ZIP page's, close the page. What doesn't apply to it
+ * isn't drawn: pickers, an attempts chart, loss's parts, the fine-tune and
+ * take-down checks, and Scores by hold.
+ *
  * Note: the model api is built after this page (#243). Until it answers, the
  *       page says it has no models to show, as /model does.
  */
@@ -128,9 +145,10 @@ import ErrorFallback from '../../formatter/boundary-error.jsx';
 import FigureBoxes from '../../general/figure-boxes.jsx';
 import InfoNote from '../../general/info-note.jsx';
 import AttemptsChart, { HEIGHT as ATTEMPTS_HEIGHT, TITLE as ATTEMPTS_TITLE, TookValue, WEEKLY_TITLE } from './attempts-chart.jsx';
-import TrackChart, { AgainstCard, HEIGHT as TRACK_HEIGHT, MonthTrackChart, TITLE as TRACK_TITLE, TrackNone, trackTitle } from './track-chart.jsx';
+import TrackChart, { AgainstCard, HEIGHT as TRACK_HEIGHT, MonthTrackChart, TITLE as TRACK_TITLE, TrackNone, WeekTrackChart, trackTitle } from './track-chart.jsx';
 import { AttemptsByMonth, MONTH_TITLE } from './night-panel.jsx';
-import { AlarmBell, FoldTitle, HoldPicker, ScorePicker, StatusPill, TypePill, gapWords, modelsHeld, partGap, useFolds } from './parts.jsx';
+import { AlarmBell, CategoryPill, FoldTitle, HoldPicker, ScorePicker, StatusPill, TypePill, gapWords, modelsHeld, partGap, useFolds } from './parts.jsx';
+import StatePicks from './states-table.jsx';
 import { loadListing, loadReport } from './source.js';
 import { gainWords } from './picks-page.jsx';
 import { PendingChart, PendingLines, PendingPicker, PendingSummary, STAGGER } from './pending.jsx';
@@ -148,11 +166,14 @@ import {
     PAIR_HOLDS,
     PAIR_SCORES,
     RATES_CREDIT,
+    WEEK_GUESSES,
+    WEEK_LINE,
     attemptSeconds,
     averageDays,
     averageOver,
     besideModel,
     betterBy,
+    categoryOf,
     checkWords,
     checksNote,
     checksTable,
@@ -181,6 +202,7 @@ import {
     inMinutes,
     inMonths,
     inPairs,
+    inWeeks,
     isFormula,
     isMonthHold,
     isWeekly,
@@ -194,6 +216,8 @@ import {
     nextBusinessDay,
     nightName,
     noResultsYet,
+    noaaOf,
+    noaaWords,
     noteOf,
     oneHold,
     onlyWords,
@@ -220,6 +244,8 @@ import {
     trainedDays,
     trainedOn,
     twoPasses,
+    weekScored,
+    weeksAfter,
     whenRows,
     withoutRates,
 } from './scores.js';
@@ -1499,6 +1525,136 @@ export function trainingAdds(name, twin, score) {
     ].join(' ');
 }
 
+//
+// a weather model's Attempts card (#370): the line under its figure, as it makes
+// one attempt each Monday night, each a new version built from scratch, and a
+// phone's note on its box
+//
+export const WEEK_ATTEMPTS_LINE = 'one attempt each Monday night';
+export const WEEK_WENT_NOTE = 'Of every Monday night’s attempt, how many went live and replaced the version in charge.';
+
+//
+// when each of a weather model's results comes in (#370), its Loss card's row:
+// the Monday after its week ends, 3 weeks after the Monday night it was made
+//
+export const WEEK_LAG = '3 weeks after it’s made';
+
+//
+// how a weather model works, closing its page as tables-housing's does (#370):
+// when it predicts, for which week, and how it's scored, then what it's set
+// beside. In words of alerts, not of any one kind, so they hold for every
+// weather model
+//
+export const WEEK_HOW = [
+    'Each Monday night, once the week just over is in, it predicts how many alerts each of the 48 contiguous states will have in the week after next, Monday to Sunday. It’s scored once that week is over, on loss: lower is better.',
+    'It’s set beside NOAA’s week-2 hazards outlook, turned into a count for each state and scored the same way, and beside two simple guesses: the usual count for that week of the year, and last week’s count carried forward.',
+];
+
+//
+// the foot a weather model's page closes on, under a rule, as the ZIP page
+// closes on its own (#370): what a prediction is, and that it's no forecast to
+// act on
+//
+export const WEEK_FOOT = [
+    'A prediction is a count of weather alerts for one state and one week.',
+    'The model’s guesses, not a forecast to act on.',
+];
+
+/**
+ * a weather model's live version, as its Live version card says it (#370): the
+ * Monday night it went live, 'Nov 30', as each of its weeks is named by its
+ * Monday, and how it came to be live, in /model's row's words: 'its first
+ * version', or 'a weekly retrain', each version built from scratch, as a
+ * home-values model's monthly retrain is named. Nothing for a kind the site has
+ * no words for. One retired, or taken down, as liveFigure says it.
+ */
+export function weekLiveFigure(model, history = null) {
+    if (['retired', 'down'].includes(statusOf(model))) {
+        return liveFigure(model, history);
+    }
+
+    const kind = model.live.kind;
+    const named = liveKind(kind);
+    let detail = 'its first version';
+
+    if (kind && kind !== 'first') {
+        detail = named ? `a ${named}` : '';
+    }
+
+    return { value: shortDay(model.live.since) || '–', detail: detail };
+}
+
+/**
+ * a weather model's Live version card's rows on a wide screen (#370), as
+ * monthLiveRows gives a home-values model's:
+ *
+ *     Trained on          the weeks it learned from, by their months and
+ *                         years: 'Jan 2016 – Oct 2026' -- see scores.js's
+ *                         trainedOn
+ *     Predicts            when it does, 'each Monday night', while a version
+ *                         does: not once it is retired or taken down
+ *
+ * A row with nothing to say is left out, as Trained on where the listing says
+ * nothing of it.
+ */
+export function weekLiveRows(model) {
+    return [
+        { key: 'trained', name: 'Trained on', value: trainedOn(model.live, true) },
+        { key: 'predicts', name: 'Predicts', value: ['retired', 'down'].includes(statusOf(model)) ? '' : 'each Monday night' },
+    ].filter((row) => row.value);
+}
+
+/**
+ * a weather model's Attempts card's rows on a wide screen (#370): what became
+ * of its newest attempt, by the Monday night it was made, in the words of a
+ * home-values model's card -- 'Dec 14, kept back' or 'took over'. None where
+ * there is no history.
+ */
+export function weekAttemptRows(history) {
+    if (!Array.isArray(history) || !history.length) {
+        return [];
+    }
+
+    const last = history[history.length - 1];
+
+    return [{ key: 'last', name: 'Newest attempt', value: `${shortDay(last.day)}, ${last.went_live ? 'took over' : 'kept back'}` }];
+}
+
+/**
+ * when a weather model's first week is scored (#370), its Loss card's line while
+ * no week is: 21 days after its history's first Monday night, the Monday after
+ * the week that night predicted, as its track record's card says it too -- 'Its
+ * first week is scored on Monday, Nov 23.' -- or, while the history is on its
+ * way, could not be had or has no night, how long after its first prediction.
+ */
+export function firstWeekLine(history) {
+    const first = Array.isArray(history) && history.length ? history[0] : null;
+
+    return first
+        ? `Its first week is scored on Monday, ${shortDay(weekScored(weeksAfter(first.day, 2)))}.`
+        : 'Its first week is scored 3 weeks after its first prediction.';
+}
+
+//
+// a weather model's loss against NOAA's week-2 hazards outlook (#370), as its
+// Loss card's first line says it, its arrow colored as gapWords colors one: '▲
+// 11% fewer misses than NOAA’s outlook over 3 weeks' -- see scores.js's
+// noaaWords. None where the listing gives no `noaa` to say it from
+//
+function noaaLine(model) {
+    const words = noaaWords(noaaOf(model));
+
+    if (!words) {
+        return null;
+    }
+
+    return {
+        key: 'noaa',
+        stands: words.stands,
+        words: words.arrow ? <><span className='model-gap-arrow'>{words.arrow}</span>{` ${words.text}`}</> : words.text,
+    };
+}
+
 class ModelPage extends Component {
     static propTypes = {
         //
@@ -2474,6 +2630,7 @@ class ModelPage extends Component {
                         <h4>{model.name}</h4>
                         <StatusPill model={model} />
                         <TypePill name={modelTypeName(model, this.state.listing)} />
+                        <CategoryPill category={categoryOf(model, this.state.listing)} />
                         {listed ? <span className='model-pill model-pill-task'>{listed.name}</span> : null}
                         <AlarmBell model={model} held={this.state.held} />
                     </div>
@@ -2492,6 +2649,193 @@ class ModelPage extends Component {
                 {this.report(history, 'monthly retrains', MONTH_ATTEMPTS_CARD, () => <AttemptsByMonth rows={history} task={task} />)}
                 {this.report(track, 'track record', TRACK_CARD, () => this.monthRecord(model, task, hold))}
                 <HowItWorks />
+            </>
+        );
+    }
+
+    //
+    // a weather model's three figures (#370), drawn as a home-values model's are
+    // -- see monthSummary -- in weeks, with its loss first, as what it is there
+    // to show: to 3 places, over its latest 13 scored weeks from the listing,
+    // against NOAA's week-2 hazards outlook on the weeks of them NOAA issued one
+    // for, then against each simple guess's over the same weeks, from the track
+    // record's newest week. Before its first week is scored, when it will be.
+    // Then its live version, by the Monday night it went live, and its Monday
+    // nights' attempts. No hold, no place among its task's models, and nothing
+    // of loss parts, take-down checks or a fine-tune, which it hasn't
+    //
+    weekSummary(model, task) {
+        const { history, track } = this.state;
+        const live = weekLiveFigure(model, history);
+        const went = `${model.attempts.went_live} of ${model.attempts.total}`;
+        const trained = trainedOn(model.live, true);
+        const on = scoresOn(model);
+        const value = scoreIn(on.score, DEFAULT_SCORE);
+        const stands = standing(betterBy(value, scoreIn(on.baseline, DEFAULT_SCORE), DEFAULT_SCORE), DEFAULT_SCORE, task);
+        const note = noteOf(DEFAULT_SCORE, task, null, model);
+        const waiting = !on.days;
+        const weeks = averageDays(model);
+        const label = scoreOf(DEFAULT_SCORE).label;
+        let scoreName = `${label}, no scored weeks yet`;
+
+        if (!waiting) {
+            scoreName = statusOf(model) !== 'retired' && on.days < weeks
+                ? `${label}, ${on.days} ${on.days === 1 ? 'week' : 'weeks'} so far`
+                : `${label}, last ${weeks} weeks`;
+        }
+
+        //
+        // how the loss stands against each simple guess's, after the list's
+        // arrow: '▲ 0.104 better than usual, 1.016', each guess's from the track
+        // record's newest week, where it is averaged over the same weeks. None
+        // while the record is on its way, or where it has no guess's average
+        //
+        const newest = Array.isArray(track) && track.length ? track[track.length - 1] : null;
+        const guesses = waiting || !newest ? [] : WEEK_GUESSES.map((guess) => {
+            const theirs = scoreIn(newest[`${guess.key}_average`], DEFAULT_SCORE);
+            const gap = betterBy(value, theirs, DEFAULT_SCORE);
+            const words = (
+                <>
+                    {gapWords(gap, DEFAULT_SCORE, ` than ${guess.name}`, `level with ${guess.name}`, task)}
+                    {`, ${formatScore(theirs, DEFAULT_SCORE, task)}`}
+                </>
+            );
+
+            return { key: guess.key, stands: standing(gap, DEFAULT_SCORE, task), words: gap === null ? null : words };
+        }).filter((guess) => guess.words);
+
+        //
+        // the lines under the figure: before its first scored week, when that
+        // is; and otherwise how it did against NOAA's outlook, from the listing,
+        // then against each guess. A phone says the score's name before them, or
+        // its figure where there is neither
+        //
+        const said = waiting
+            ? [{ key: 'first', stands: 'level', words: firstWeekLine(history) }]
+            : [noaaLine(model)].concat(guesses).filter(Boolean);
+        const lines = said.length ? said : [{ key: 'value', stands: stands, words: formatScore(value, DEFAULT_SCORE, task) }];
+        const scoreRows = [
+            { key: 'weeks', name: 'Scored weeks', value: on.days ? String(on.days) : 'none yet' },
+            { key: 'in', name: 'Each result comes in', value: WEEK_LAG },
+        ];
+
+        //
+        // its loss's card first on a wide screen, then its live version's and its
+        // attempts', and on a phone its boxes in the same order, the lines under
+        // the loss's card under them, then what the live version trained on
+        //
+        return (
+            <section className='model-summary' aria-label='Summary'>
+                <div className='model-summary-cards'>
+                    <div className='model-stat'>
+                        <div className='model-stat-head'>
+                            <InfoNote note={note} className='model-stat-label model-noted'>{scoreName}</InfoNote>
+                            <span className='model-stat-value'>{formatScore(value, DEFAULT_SCORE, task)}</span>
+                            {said.map((each) => (
+                                <span key={each.key} className={`model-stat-detail model-gap-${each.stands}`}>{each.words}</span>
+                            ))}
+                            <span className='model-stat-scored'>{SCORED_LINE}</span>
+                        </div>
+                        <CardRows rows={scoreRows} />
+                    </div>
+                    <div className='model-stat'>
+                        <div className='model-stat-head'>
+                            <span className='model-stat-label'>Live version</span>
+                            <span className='model-stat-value'>{live.value}</span>
+                            {live.detail ? <span className='model-stat-detail'>{live.detail}</span> : null}
+                        </div>
+                        <CardRows rows={weekLiveRows(model)} />
+                    </div>
+                    <div className='model-stat'>
+                        <div className='model-stat-head'>
+                            <span className='model-stat-label'>Attempts that went live</span>
+                            <span className='model-stat-value'>{went}</span>
+                            <span className='model-stat-detail'>{WEEK_ATTEMPTS_LINE}</span>
+                        </div>
+                        <CardRows rows={weekAttemptRows(history)} />
+                    </div>
+                </div>
+                <div className='model-summary-boxes'>
+                    <FigureBoxes
+                        figures={[
+                            {
+                                key: 'score',
+                                label: scoreName,
+                                short: label,
+                                note: note,
+                                value: formatScore(value, DEFAULT_SCORE, task),
+                                tone: { better: 'good', worse: 'bad' }[stands],
+                            },
+                            {
+                                key: 'live',
+                                label: 'Live version',
+                                note: sentence(live.detail),
+                                value: live.value,
+                            },
+                            {
+                                key: 'went',
+                                label: 'Attempts that went live',
+                                short: 'Went live',
+                                note: WEEK_WENT_NOTE,
+                                value: went,
+                                tone: 'total',
+                            },
+                        ]}
+                    />
+                    <div className='model-summary-details'>
+                        {lines.map((each, at) => (
+                            <p key={each.key} className={`model-score-line model-gap-${each.stands}`}>
+                                {waiting || at ? null : `${scoreName}: `}
+                                {each.words}
+                            </p>
+                        ))}
+                        <p className='model-score-scored'>{SCORED_LINE}</p>
+                        {trained ? <PhoneLine name='Trained on' value={trained} /> : null}
+                    </div>
+                </div>
+            </section>
+        );
+    }
+
+    //
+    // a weather model's page (#370) -- see the top of this file -- laid out as a
+    // home-values model's, in weeks: after its badges a tag naming its task,
+    // under its description the line of its one hold, the week after next, which
+    // no picker offers, then its cards, its track record, when its newest
+    // predictions were made beside each state's, from its history's newest night
+    // -- see states-table.jsx -- then how it works and its foot. `task` stands in
+    // for a task the listing doesn't name, so its loss's note is still its own.
+    //
+    // Its track record has no hold to have no result on, so the card is handed
+    // the record as it is, and says itself, from the history, when its first week
+    // is scored while none is -- see track-chart.jsx's WeekTrackChart
+    //
+    weekPage(model, listed) {
+        const { history, track } = this.state;
+        const task = listed || { id: model.task };
+        const night = Array.isArray(history) && history.length ? history[history.length - 1] : null;
+
+        return (
+            <>
+                <div className='model-intro'>
+                    <div className='model-heading'>
+                        <h4>{model.name}</h4>
+                        <StatusPill model={model} />
+                        <TypePill name={modelTypeName(model, this.state.listing)} />
+                        <CategoryPill category={categoryOf(model, this.state.listing)} />
+                        {listed ? <span className='model-pill model-pill-task'>{listed.name}</span> : null}
+                        <AlarmBell model={model} held={this.state.held} />
+                    </div>
+                    <span className='model-lede'>{ledeOf(listed, model)}</span>
+                </div>
+                <p className='model-hold-line'>{WEEK_LINE}</p>
+                {this.weekSummary(model, task)}
+                {this.report(track, 'track record', TRACK_CARD, () => <WeekTrackChart name={model.name} rows={track} history={history} />)}
+                <StatePicks name={model.name} night={night} />
+                <HowItWorks paragraphs={WEEK_HOW} />
+                <div className='model-zips-foot'>
+                    {WEEK_FOOT.map((line) => <p key={line}>{line}</p>)}
+                </div>
             </>
         );
     }
@@ -2520,6 +2864,7 @@ class ModelPage extends Component {
                         <h4>{model.name}</h4>
                         <StatusPill model={model} />
                         <TypePill name={modelTypeName(model, this.state.listing)} />
+                        <CategoryPill category={categoryOf(model, this.state.listing)} />
                         <AlarmBell model={model} held={this.state.held} />
                     </div>
                     <span className='model-lede'>{ledeOf(listed, model)}</span>
@@ -2603,6 +2948,10 @@ class ModelPage extends Component {
             return this.monthPage(model, task);
         }
 
+        if (inWeeks(model)) {
+            return this.weekPage(model, task);
+        }
+
         if (inPairs(model)) {
             return this.pairsPage(model, task);
         }
@@ -2640,6 +2989,7 @@ class ModelPage extends Component {
                         <h4>{model.name}</h4>
                         <StatusPill model={model} />
                         <TypePill name={modelTypeName(model, this.state.listing)} />
+                        <CategoryPill category={categoryOf(model, this.state.listing)} />
                         <AlarmBell model={model} held={this.state.held} />
                     </div>
                     <span className='model-lede'>{ledeOf(task, model)}</span>
