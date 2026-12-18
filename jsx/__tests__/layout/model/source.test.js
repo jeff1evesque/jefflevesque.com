@@ -253,10 +253,16 @@ describe('a weather model\'s summary (#370)', () => {
         expect(await loadSummary('linear-flood-alerts')).toEqual(weatherSummaryOf());
     });
 
-    it('resolves to NOAA\'s outlook\'s average once the api has it', async () => {
+    it('resolves to NOAA\'s outlook\'s average from format 15: its loss, how many weeks it takes in, and the model\'s loss over those same weeks', async () => {
         answers({ report: weatherSummaryReport({ noaa: true }) });
 
-        expect((await loadSummary('linear-flood-alerts')).averages.noaa).toEqual({ loss: 1.036 });
+        expect((await loadSummary('linear-flood-alerts')).averages.noaa).toEqual({ loss: 1.036, weeks: 3, model_loss: 0.9247 });
+    });
+
+    it('resolves to no NOAA\'s average while format 15\'s has no loss, as before any week of it is scored', async () => {
+        answers({ report: weatherSummaryReport({ noaa: true, count: 0 }) });
+
+        expect((await loadSummary('linear-flood-alerts')).averages.noaa).toBeNull();
     });
 
     it('resolves to an empty summary as one with nothing known yet, which is not a failure', async () => {
@@ -683,16 +689,21 @@ describe('a pairs model\'s pairs for every stock, for a signed-in reader (#365)'
 
 describe('a weather model\'s predictions for every state, for a signed-in reader (#370)', () => {
     //
-    // three states, in no order of their own, each count written as the
-    // trainer writes a float: Washington, the most predicted, over its usual
-    // and NOAA's risk moderate; Montana, under it, with no risk from NOAA; and
-    // Alabama, over it, the api's own example
+    // format 15's file, in no order of its own, each count written as the
+    // trainer writes a float: the newest week, Dec 21, of three states --
+    // Washington, the most predicted, over its usual, NOAA's risk flooding
+    // possible; Montana, under it, with nothing from NOAA; and Alabama, over
+    // it, the api's own example -- and two older weeks of Alabama's. Neither
+    // the newest week nor the one before it is over, so neither has alerts:
+    // Dec 7 is the newest that does, 17, the newest week's last_week
     //
     const CSV = [
-        'week,state,usual,predicted,last_week,noaa_risk',
-        '2026-12-21,WA,14.38,19.92,29.0,moderate',
-        '2026-12-21,MT,1.07,0.91,1.0,',
-        '2026-12-21,AL,6.51,7.26,17.0,slight',
+        'week,state,usual,predicted,last_week,alerts,noaa,noaa_risk',
+        '2026-12-21,WA,14.38,19.92,29.0,,23.1,flooding possible',
+        '2026-12-07,AL,6.12,6.82,9.0,17.0,6.1,heavy precipitation',
+        '2026-12-21,MT,1.07,0.91,1.0,,,',
+        '2026-12-14,AL,6.31,7.04,8.0,,7.0,heavy precipitation',
+        '2026-12-21,AL,6.51,7.26,17.0,,8.0,heavy precipitation',
     ].join('\n');
 
     it('are asked of the model api\'s private path by the model\'s name, with no Ticker, as tables-housing\'s predictions are', async () => {
@@ -704,20 +715,25 @@ describe('a weather model\'s predictions for every state, for a signed-in reader
         expect(global.fetch.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${TOKEN}`);
     });
 
-    it('resolve to their rows, read as state-picks: in the order of the states\' two letters, a risk NOAA did not give as none', async () => {
+    it('resolve to their rows, read as state-picks: every week\'s, the newest first, then in the order of the states\' two letters, with the alerts of a week that is over and NOAA\'s count and risk', async () => {
         answers({ report: CSV });
 
         const rows = await loadStatePicks('linear-flood-alerts');
 
-        expect(rows.map((row) => row.state)).toEqual(['AL', 'MT', 'WA']);
-        expect(rows[2]).toEqual({ week: '2026-12-21', state: 'WA', usual: 14.38, predicted: 19.92, last_week: 29, noaa_risk: 'moderate' });
-        expect(rows[1]).toMatchObject({ usual: 1.07, predicted: 0.91, last_week: 1, noaa_risk: null });
+        expect(rows.map((row) => [row.week, row.state])).toEqual([
+            ['2026-12-21', 'AL'], ['2026-12-21', 'MT'], ['2026-12-21', 'WA'], ['2026-12-14', 'AL'], ['2026-12-07', 'AL'],
+        ]);
+        expect(rows[2]).toEqual({ week: '2026-12-21', state: 'WA', usual: 14.38, predicted: 19.92, last_week: 29, alerts: null, noaa: 23.1, noaa_risk: 'flooding possible' });
+        expect(rows[1]).toMatchObject({ usual: 1.07, predicted: 0.91, last_week: 1, alerts: null, noaa: null, noaa_risk: null });
+        expect(rows[4]).toEqual({ week: '2026-12-07', state: 'AL', usual: 6.12, predicted: 6.82, last_week: 9, alerts: 17, noaa: 6.1, noaa_risk: 'heavy precipitation' });
     });
 
-    it('resolve to rows with no NOAA\'s risk from a file with no column of it', async () => {
+    it('resolve to rows with no alerts and nothing of NOAA\'s from format 14\'s file, which has no columns of them', async () => {
         answers({ report: 'week,state,usual,predicted,last_week\n2026-12-21,AL,6.51,7.26,17.0' });
 
-        expect(await loadStatePicks('linear-flood-alerts')).toEqual([{ week: '2026-12-21', state: 'AL', usual: 6.51, predicted: 7.26, last_week: 17, noaa_risk: null }]);
+        expect(await loadStatePicks('linear-flood-alerts')).toEqual([
+            { week: '2026-12-21', state: 'AL', usual: 6.51, predicted: 7.26, last_week: 17, alerts: null, noaa: null, noaa_risk: null },
+        ]);
     });
 
     it('are not asked for at all signed out, and are signed out where the api no longer takes the session', async () => {
