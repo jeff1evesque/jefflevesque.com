@@ -2,20 +2,23 @@
  * states-table.jsx: a weather model's newest prediction for each of the 48
  * contiguous states, on its own page, for signed-in readers (#370).
  *
- * Each Monday night a weather model predicts how many alerts each state will
- * have in the week after next, and the model api serves the newest prediction,
- * a row for each state, to a signed-in reader alone -- see source.js's
- * loadStatePicks. Two cards side by side, as the ZIP page's are (#350):
+ * Each Monday night a weather model learns from the alerts through the Sunday
+ * before, and predicts how many alerts each state will have in the
+ * Monday-to-Sunday week that starts the following Monday. The model api serves
+ * the newest prediction, a row for each state, to a signed-in reader alone --
+ * see source.js's loadStatePicks. Two cards side by side, as the ZIP page's are
+ * (#350):
  *
- *     When          the Monday night it was made, the week it is for, and the
- *                   Monday it is scored on. From the history's newest night,
- *                   so a reader signed out sees it too, and once a signed-in
- *                   reader's predictions are in, from theirs, the night the
- *                   table beside it is of
+ *     When          the night it was made, the week it is for, and the Monday
+ *                   night it is scored on. From the history's newest night, so
+ *                   a reader signed out sees it too, and once a signed-in
+ *                   reader's predictions are in, from the week they are for,
+ *                   the week the table beside it is of
  *     Each state    each state's predicted count, beside the usual for that
- *                   week of the year, last week's count and NOAA's risk, in the
- *                   order and of the states the reader picks. A state predicted
- *                   above its usual is tinted the weather badge's color
+ *                   week of the year and last week's count, and NOAA's risk
+ *                   where its outlook gives any, in the order and of the states
+ *                   the reader picks. A state predicted above its usual is
+ *                   tinted the weather badge's color
  *
  * Where there are none to show, the second card says why, as the ZIP page does:
  * signed out, the way to sign in, and nothing is asked for; none yet; and
@@ -37,7 +40,7 @@ import { signedIn } from '../../general/account-api.js';
 import { PendingLines, STAGGER } from './pending.jsx';
 import { PendingBar } from '../graph/pending.jsx';
 import { PICKS_FAILED, PICKS_SIGNED_OUT, loadStatePicks } from './source.js';
-import { riskWords, weekScored, weekSpan, weeksAfter } from './scores.js';
+import { RISKS, madeDay, predictedWeek, riskWords, weekScored, weekSpan, weeksAfter } from './scores.js';
 import { stateName } from './zips-page.jsx';
 
 //
@@ -81,8 +84,9 @@ function showsOf(count) {
 }
 
 //
-// a count in tenths, as the table prints it to one place (#370): 16 for 1.6, so
-// two counts that print alike are alike. Null where there is none
+// a count in tenths, as the table prints it to one place (#370): 16 for 1.6,
+// and 73 for 7.26, so two counts that print alike are alike. Null where there
+// is none
 //
 function tenthsOf(value) {
     return Number.isFinite(value) ? Math.round(value * 10) : null;
@@ -99,11 +103,12 @@ function tenthsWords(tenths) {
 }
 
 //
-// a whole count as the table prints it (#370), last week's: '2', '1,204', and a
-// dash for none
+// last week's count as the table prints it (#370): whole where it is a whole
+// number, '17' for the trainer's 17.0 and '1,204' for 1204, and to one place
+// where it isn't, '2.5', as the other counts are. A dash for none
 //
-function wholeWords(value) {
-    return Number.isFinite(value) ? Math.round(value).toLocaleString('en-US') : '–';
+function lastWeekWords(value) {
+    return Number.isInteger(value) ? value.toLocaleString('en-US') : tenthsWords(tenthsOf(value));
 }
 
 //
@@ -130,8 +135,9 @@ export function aboveUsual(row) {
 
 /**
  * how far over or under its usual a state is predicted (#370), as its row says
- * it: '▲ 0.4 over usual', '0.3 under', 'same' where the two print alike, and a
- * dash where either is missing.
+ * it, the predicted count less the usual one, to one place as the two print:
+ * '▲ 0.4 over usual', '0.3 under', 'same' where the two print alike, and a dash
+ * where either is missing.
  */
 export function overWords(row) {
     const over = overTenths(row);
@@ -145,6 +151,16 @@ export function overWords(row) {
     }
 
     return over < 0 ? `${tenthsWords(-over)} under` : 'same';
+}
+
+//
+// whether NOAA's outlook gives a state a risk (#370), one of RISKS -- 'none'
+// being one -- rather than nothing: where it gives no state one, as until the
+// model api serves NOAA's outlook, the table has no column for it, and its
+// line and key don't name it
+//
+function hasRisk(row) {
+    return RISKS.includes(row.noaa_risk);
 }
 
 //
@@ -203,8 +219,9 @@ function aboveLine(above, count) {
 
 //
 // a day as the When card names it (#370): 'Monday, Dec 14', its weekday spelled
-// out, as the weather page names the Monday a week is scored on. Nothing where
-// there is none
+// out, as the weather page names the Monday a week is scored on, and 'Saturday,
+// Dec 19' for a night that was no Monday, as the model's first was. Nothing
+// where there is none
 //
 function dayWords(day) {
     if (!day) {
@@ -220,66 +237,86 @@ function dayWords(day) {
 }
 
 //
-// the When card's three rows (#370), each its name, the day or the week, and
-// what happens then, from the night the prediction was made, `night`. The week
-// just over when it was made is the one before that night
+// the When card's three rows (#370), each its name, its day or week, and what
+// happens then, for the week the prediction is for, `week`, its Monday, made the
+// night `made`. It learns from the alerts through the Sunday before it runs, so
+// the newest week in when it was made is the one two weeks before `week`, Dec 7
+// to Dec 13 for the week of Dec 21. A day undefined is on its way, `made` while
+// the history is; without a week, each row's name stands alone over a bar while
+// the week is on its way, and over a dash where there is none to come
 //
-function whenLines(night) {
+function whenLines(week, made) {
+    if (!week) {
+        const day = week === undefined ? undefined : '–';
+
+        return [
+            { key: 'made', name: 'Made', day: day },
+            { key: 'for', name: 'For', day: day },
+            { key: 'scored', name: 'Scored', day: day },
+        ];
+    }
+
     return [
         {
             key: 'made',
             name: 'Made',
-            day: dayWords(night.day),
-            time: `at night, once ${weekSpan(weeksAfter(night.day, -1))}’s alerts were in`,
+            day: made === undefined ? undefined : dayWords(made),
+            time: `at night, once ${weekSpan(weeksAfter(week, -2))}’s alerts were in`,
         },
-        { key: 'for', name: 'For', day: weekSpan(night.week), time: 'Monday to Sunday, the week after next' },
-        { key: 'scored', name: 'Scored', day: dayWords(weekScored(night.week)), time: 'once that week is over' },
+        {
+            key: 'for',
+            name: 'For',
+            day: weekSpan(week),
+            time: 'Monday to Sunday, the week that starts the following Monday',
+        },
+        {
+            key: 'scored',
+            name: 'Scored',
+            day: dayWords(weekScored(week)),
+            time: 'at night, once that week is over',
+        },
     ];
 }
 
 /**
- * the When card (#370), as the ZIP page's is (#350): the Monday night the newest
- * prediction was made, once the week just over was in; the week after next it
- * is for, Monday to Sunday; and the Monday it is scored on, once that week is
- * over -- each from `night`, { day, week }, the same for every state, so the
- * card says them for all. Without a night, each row's name stands alone over
- * what is in its day's place (#370):
+ * the When card (#370), as the ZIP page's is (#350): the night the newest
+ * prediction was made, `made`, once the week before last was in; the week it is
+ * for, `week`, Monday to Sunday, the week that starts the Monday after it was
+ * made; and the Monday night it is scored on, once that week is over -- the
+ * same for every state, so the card says them for all. By what it is handed:
  *
- *     undefined   the night is on its way: a bar, the card hidden from a
- *                 screen reader as the page's other bars are
- *     null        there is none to come -- the history could not be had, or
- *                 has no night: a dash, and no line after it, the card read
- *                 as any other, so it doesn't stand waiting
+ *     week undefined   the week is on its way: each row's name over a bar
+ *     week null        there is none to come -- the history could not be had,
+ *                      or has no night: each row's name over a dash, and no
+ *                      line after it, so it doesn't stand waiting
+ *     made undefined   the night it was made is on its way, as the history is:
+ *                      a bar in its place, beside the week's two rows
+ *
+ * While any of its bars stands, the card is hidden from a screen reader, as the
+ * page's other bars are.
  */
-export function StatesWhen({ night }) {
-    const names = [{ key: 'made', name: 'Made' }, { key: 'for', name: 'For' }, { key: 'scored', name: 'Scored' }];
+export function StatesWhen({ week, made }) {
+    const lines = whenLines(week, made);
 
     //
-    // whether the night is on its way, rather than none to come (#370)
+    // whether any of its days is on its way (#370)
     //
-    const pending = night === undefined;
+    const pending = lines.some((line) => line.day === undefined);
 
     return (
         <div className='model-stat model-picks-when' aria-hidden={pending ? 'true' : null}>
             <div className='model-stat-head'>
                 <span className='model-stat-label'>When</span>
                 <div className='model-picks-when-rows'>
-                    {night
-                        ? whenLines(night).map((line) => (
-                            <div key={line.key} className='model-picks-when-row'>
-                                <span className='model-picks-when-name'>{line.name}</span>
-                                <span className='model-picks-when-day'>{line.day || '–'}</span>
-                                <span className='model-picks-when-time'>{line.time}</span>
-                            </div>
-                        ))
-                        : names.map((line, at) => (
-                            <div key={line.key} className='model-picks-when-row'>
-                                <span className='model-picks-when-name'>{line.name}</span>
-                                <span className='model-picks-when-day'>
-                                    {pending ? <PendingBar width='7.5rem' delay={(at + 1) * STAGGER} /> : '–'}
-                                </span>
-                            </div>
-                        ))}
+                    {lines.map((line, at) => (
+                        <div key={line.key} className='model-picks-when-row'>
+                            <span className='model-picks-when-name'>{line.name}</span>
+                            <span className='model-picks-when-day'>
+                                {line.day === undefined ? <PendingBar width='7.5rem' delay={(at + 1) * STAGGER} /> : line.day || '–'}
+                            </span>
+                            {line.time ? <span className='model-picks-when-time'>{line.time}</span> : null}
+                        </div>
+                    ))}
                 </div>
             </div>
         </div>
@@ -288,13 +325,15 @@ export function StatesWhen({ night }) {
 
 StatesWhen.propTypes = {
     //
-    // the night the newest prediction was made, { day, week }: undefined while
-    // it is on its way, and null where there is none to come (#370)
+    // the Monday of the week the newest prediction is for, 'YYYY-MM-DD':
+    // undefined while it is on its way, and null where there is none to come
+    // (#370)
     //
-    night: PropTypes.shape({
-        day: PropTypes.string,
-        week: PropTypes.string,
-    }),
+    week: PropTypes.string,
+    //
+    // the night it was made, 'YYYY-MM-DD': undefined while it is on its way
+    //
+    made: PropTypes.string,
 };
 
 //
@@ -372,7 +411,8 @@ Message.propTypes = {
  *     Predicted      the model's count
  *     Last week      the newest week's count when it was made
  *     (over)         how far over or under its usual it is predicted
- *     NOAA's risk    from NOAA's newest outlook for those days
+ *     NOAA's risk    from NOAA's newest outlook for those days, only where it
+ *                    gives any state a risk -- see hasRisk
  *
  * and the key under it. With no rows, it says `name` hasn't published any.
  */
@@ -389,16 +429,25 @@ export function StatesCard({ name, rows }) {
         );
     }
 
-    const [first] = rows;
-    const title = `Each state, ${weekSpan(first.week)}`;
+    //
+    // the week they are for, the same in every row, and whether NOAA's outlook
+    // gives any state a risk, which its column and the words naming it are
+    // drawn for
+    //
+    const { week } = rows[0];
+    const risks = rows.some(hasRisk);
+    const title = `Each state, ${weekSpan(week)}`;
     const shown = show === 'above' ? sorted.filter(aboveUsual) : sorted;
+    const beside = risks
+        ? 'beside the usual for that week of the year, last week’s count and NOAA’s risk'
+        : 'beside the usual for that week of the year and last week’s count';
 
     return (
         <section className='model-card model-alerts-card' aria-labelledby='model-states-title'>
             <div className='model-card-head'>
                 <h5 id='model-states-title'>{title}</h5>
                 <p className='model-card-sub'>
-                    {`The alerts it expects in each of the 48 contiguous states, beside the usual for that week of the year, last week’s count and NOAA’s risk. ${aboveLine(rows.filter(aboveUsual).length, rows.length)}`}
+                    {`The alerts it expects in each of the 48 contiguous states, ${beside}. ${aboveLine(rows.filter(aboveUsual).length, rows.length)}`}
                 </p>
             </div>
             <div className='model-controls'>
@@ -421,7 +470,7 @@ export function StatesCard({ name, rows }) {
                                     <th scope='col' className='model-alerts-vs'>
                                         <span className='visually-hidden'>Over or under usual</span>
                                     </th>
-                                    <th scope='col' className='model-alerts-risk'>NOAA’s risk</th>
+                                    {risks ? <th scope='col' className='model-alerts-risk'>NOAA’s risk</th> : null}
                                 </tr>
                             </thead>
                             <tbody>
@@ -431,9 +480,9 @@ export function StatesCard({ name, rows }) {
                                         <td className='model-alerts-name'>{stateName(row.state)}</td>
                                         <td className='model-alerts-num'>{tenthsWords(tenthsOf(row.usual))}</td>
                                         <td className='model-alerts-num model-alerts-predicted'>{tenthsWords(tenthsOf(row.predicted))}</td>
-                                        <td className='model-alerts-num'>{wholeWords(row.last_week)}</td>
+                                        <td className='model-alerts-num'>{lastWeekWords(row.last_week)}</td>
                                         <td className='model-alerts-vs'>{overWords(row)}</td>
-                                        <td className='model-alerts-risk'>{riskWords(row.noaa_risk)}</td>
+                                        {risks ? <td className='model-alerts-risk'>{riskWords(row.noaa_risk)}</td> : null}
                                     </tr>
                                 ))}
                             </tbody>
@@ -446,7 +495,7 @@ export function StatesCard({ name, rows }) {
                     Predicted above usual
                 </span>
                 <span className='model-alerts-key-note'>
-                    {`Usual: the average for this week of the year. Last week: ${weekSpan(weeksAfter(first.day, -1))}’s count, the newest in when it was made. NOAA’s risk: its newest week-2 outlook for those days.`}
+                    {`Usual: the average for this week of the year. Last week: ${weekSpan(weeksAfter(week, -2))}’s count, the newest in when it was made.${risks ? ' NOAA’s risk: its newest week-2 outlook for those days.' : ''}`}
                 </span>
             </div>
         </section>
@@ -460,11 +509,11 @@ StatesCard.propTypes = {
     name: PropTypes.string.isRequired,
     //
     // the newest prediction, a row for each state as the worker reads them --
-    // see worker/model/report.js's state-picks -- each made the same night,
-    // `day`, for the same week, `week`
+    // see worker/model/report.js's state-picks -- each for the same week,
+    // `week`, its Monday, and `noaa_risk` null in every row until the model
+    // api serves NOAA's outlook
     //
     rows: PropTypes.arrayOf(PropTypes.shape({
-        day: PropTypes.string,
         week: PropTypes.string,
         state: PropTypes.string.isRequired,
         usual: PropTypes.number,
@@ -512,14 +561,16 @@ function PendingStates() {
  * could not be read. Bars stand in the table's place while the session is
  * looked at and the prediction is on its way.
  *
- * The When card is drawn from `night`, the history's newest, until a signed-in
- * reader's prediction is in, and from then on from the prediction's own night,
- * as the table beside it is (#370).
+ * The When card says the week `night`, the history's newest, predicts until a
+ * signed-in reader's prediction is in, and from then on the week the
+ * prediction is for, as the table beside it is (#370). The night it was made
+ * is the history's for that week, out of `history` -- see scores.js's madeDay
+ * -- so it waits for the history, as `night` does.
  *
  * Once the second card is what it will stay, a link to '#model-states' lands
  * on the two -- see the file's notes.
  */
-export default function StatePicks({ name, night }) {
+export default function StatePicks({ name, night, history = null }) {
     //
     // whether a reader is signed in: null until the session has been looked at,
     // and false too once the api has refused their session
@@ -599,6 +650,17 @@ export default function StatePicks({ name, night }) {
         }
     }, [drawn]);
 
+    //
+    // the newest prediction's rows, none until a signed-in reader's are in --
+    // only theirs is ever rows -- and whether NOAA's outlook gives any state a
+    // risk, so the table has its seventh column, which needs the page's whole
+    // width on a narrower page than its six do -- see '.model-states-noaa' in
+    // _model.scss. The box says it whichever states Show leaves in the table,
+    // so the two cards don't move as the reader picks (#370)
+    //
+    const rows = Array.isArray(picks) ? picks : [];
+    const noaa = rows.some(hasRisk);
+
     let card;
 
     if (!drawn) {
@@ -620,22 +682,35 @@ export default function StatePicks({ name, night }) {
         //
         // the rows, or none: NO_PICKS, or a file with no rows
         //
-        card = <StatesCard name={name} rows={Array.isArray(picks) ? picks : []} />;
+        card = <StatesCard name={name} rows={rows} />;
     }
 
     //
-    // the night the When card says (#370): once a signed-in reader's prediction
-    // is in, its own -- its rows are all of one night -- since the table beside
-    // it is of that night, which the history's newest need not be; until then,
-    // and where it has no rows, the night the page hands it. Only a signed-in
-    // reader's prediction is ever rows
+    // the week the When card says (#370): once a signed-in reader's prediction
+    // is in, the week it is for -- its rows are all of one week -- since the
+    // table beside it is of that week, which the history's newest night's need
+    // not be; until then, and where it has no rows, the week the newest night
+    // predicts, two weeks after its own `week`, the newest whose alerts it
+    // learned from -- see scores.js's predictedWeek. Undefined while the
+    // history is on its way, and null where it has no night, or a night with
+    // no week
     //
-    const [first] = Array.isArray(picks) ? picks : [];
-    const when = first ? { day: first.day, week: first.week } : night;
+    const [first] = rows;
+    let week = night ? predictedWeek(night) : night;
+
+    if (first) {
+        week = first.week;
+    }
+
+    //
+    // the night it was made: the history's, once it is in -- see the function's
+    // notes
+    //
+    const made = week && night !== undefined ? madeDay(week, history) : undefined;
 
     return (
-        <div id={STATES_ID} ref={box} className='model-picks-summary'>
-            <StatesWhen night={when} />
+        <div id={STATES_ID} ref={box} className={noaa ? 'model-picks-summary model-states-noaa' : 'model-picks-summary'}>
+            <StatesWhen week={week} made={made} />
             {card}
         </div>
     );
@@ -647,13 +722,24 @@ StatePicks.propTypes = {
     //
     name: PropTypes.string.isRequired,
     //
-    // the history's newest night, { day, week }, which the When card is drawn
-    // from until a signed-in reader's prediction is in: undefined while the
-    // history is on its way, and null where it could not be had or has no
-    // night (#370) -- see StatesWhen
+    // the history's newest night, its row: `day`, the night it ran, and
+    // `week`, the newest week whose alerts it learned from, two weeks before
+    // the week it predicts, which the When card says until a signed-in
+    // reader's prediction is in. Undefined while the history is on its way,
+    // and null where it could not be had or has no night (#370) -- see
+    // StatesWhen
     //
     night: PropTypes.shape({
         day: PropTypes.string,
         week: PropTypes.string,
     }),
+    //
+    // the history's rows, oldest first, in which the night a week's prediction
+    // was made is found -- see scores.js's madeDay -- or null where there are
+    // none to look in (#370)
+    //
+    history: PropTypes.arrayOf(PropTypes.shape({
+        day: PropTypes.string,
+        week: PropTypes.string,
+    })),
 };
