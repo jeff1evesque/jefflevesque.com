@@ -3367,8 +3367,10 @@ function weeksLoss(weeks, set) {
  * and again as `loss_2w` -- the model's, `model`, with the alerts across the
  * 48 states in an average week, `alerts`; the baseline's, the better guess
  * each week; and each guess's, `usual` and `last_week`. With `noaa`, NOAA's
- * outlook's too, `noaa`, over the weeks among them it issued an outlook for;
- * without, none. Its `trend` has an entry for each of its newest 52 weeks,
+ * outlook's too, as format 15 gives it, `noaa`: its loss over the weeks among
+ * them it issued an outlook for, `loss` and `loss_2w`; how many weeks that is,
+ * `weeks`; and the model's loss over those same weeks, `model_loss`. Without,
+ * none. Its `trend` has an entry for each of its newest 52 weeks,
  * oldest first: the week's Monday, `day`, and the model's and the baseline's
  * averages over the 13 weeks up to it, `score` and `baseline`.
  */
@@ -3385,7 +3387,9 @@ export function weatherSummaryReport({ noaa = false, count = 4 } = {}) {
     };
 
     if (noaa) {
-        averages.noaa = weeksLoss(newest, 'noaa');
+        const outlooked = weeks.filter((week) => week.noaa !== null).slice(-WEATHER_AVERAGE);
+
+        averages.noaa = { ...weeksLoss(outlooked, 'noaa'), weeks: outlooked.length, model_loss: weeksLoss(outlooked, 'loss').loss };
     }
 
     return {
@@ -3410,8 +3414,9 @@ export function weatherSummaryReport({ noaa = false, count = 4 } = {}) {
  * default 'new', of 4 scored weeks of the 13 its averages take in, its
  * `average_days`: the model's loss 0.912, with 280.25 alerts in an average
  * week, against the baseline's 1.016, usual's, the better guess each week, and
- * last week's 1.145. NOAA's is 1.036 with `noaa`, over the 3 of the 4 weeks it
- * issued an outlook for, and null without. Its trend, Nov 16 to Dec 7, each
+ * last week's 1.145. With `noaa`, NOAA's is { loss: 1.036, weeks: 3,
+ * model_loss: 0.9247 }: over the 3 of the 4 weeks it issued an outlook for,
+ * the model's 0.9247 over those same weeks. Null without. Its trend, Nov 16 to Dec 7, each
  * week's average over the weeks up to it: the model's 0.981, 0.9275, 0.9307
  * and 0.912, and the baseline's 1.052, 1.02, 1.0237 and 1.016.
  */
@@ -3611,25 +3616,25 @@ const STATES_WEEK = '2026-12-21';
 // OR, KY, TN, AL, GA, MS, WV, NC, ID and NV, by 0.13. CO, DE, SD and WY are
 // predicted at their usual, and the other 32 below it, AZ by 0.07 to TX by
 // 0.73, no two by as much. No two states are predicted alike. NOAA's risk is
-// high in OR, moderate in CA and WA, slight in 7 states, none in 36, and
-// missing in MT and ND
+// flooding likely in OR, flooding possible in CA and WA, heavy precipitation in
+// 7 states, none in 36, and missing in MT and ND
 //
 const STATE_PICKS = [
-    ['AL', 6.51, 7.26, 17, 'slight'],
+    ['AL', 6.51, 7.26, 17, 'heavy precipitation'],
     ['AR', 3.92, 3.41, 7, 'none'],
     ['AZ', 0.86, 0.79, 0, 'none'],
-    ['CA', 12.64, 17.47, 24, 'moderate'],
+    ['CA', 12.64, 17.47, 24, 'flooding possible'],
     ['CO', 0.41, 0.41, 0, 'none'],
     ['CT', 1.94, 1.62, 2, 'none'],
     ['DE', 0.63, 0.63, 1, 'none'],
     ['FL', 2.38, 1.71, 6, 'none'],
-    ['GA', 5.74, 6.42, 8, 'slight'],
+    ['GA', 5.74, 6.42, 8, 'heavy precipitation'],
     ['IA', 1.29, 0.93, 1, 'none'],
-    ['ID', 2.57, 2.81, 4, 'slight'],
+    ['ID', 2.57, 2.81, 4, 'heavy precipitation'],
     ['IL', 4.21, 3.78, 8, 'none'],
     ['IN', 3.47, 3.09, 3, 'none'],
     ['KS', 0.68, 0.49, 0, 'none'],
-    ['KY', 7.93, 10.24, 13, 'slight'],
+    ['KY', 7.93, 10.24, 13, 'heavy precipitation'],
     ['LA', 4.57, 3.96, 9, 'none'],
     ['MA', 2.19, 1.97, 2, 'none'],
     ['MD', 1.74, 1.54, 2, 'none'],
@@ -3637,7 +3642,7 @@ const STATE_PICKS = [
     ['MI', 1.96, 1.78, 2, 'none'],
     ['MN', 0.44, 0.29, 0, 'none'],
     ['MO', 3.68, 3.27, 5, 'none'],
-    ['MS', 5.16, 5.73, 7, 'slight'],
+    ['MS', 5.16, 5.73, 7, 'heavy precipitation'],
     ['MT', 1.07, 0.91, 1, null],
     ['NC', 4.12, 4.48, 5, 'none'],
     ['ND', 0.22, 0.09, 0, null],
@@ -3649,28 +3654,29 @@ const STATE_PICKS = [
     ['NY', 4.76, 4.37, 8, 'none'],
     ['OH', 5.03, 4.61, 8, 'none'],
     ['OK', 1.97, 1.53, 2, 'none'],
-    ['OR', 10.27, 14.39, 21, 'high'],
+    ['OR', 10.27, 14.39, 21, 'flooding likely'],
     ['PA', 5.48, 4.83, 10, 'none'],
     ['RI', 0.67, 0.43, 0, 'none'],
     ['SC', 2.61, 2.36, 2, 'none'],
     ['SD', 0.27, 0.27, 0, 'none'],
-    ['TN', 6.88, 8.34, 11, 'slight'],
+    ['TN', 6.88, 8.34, 11, 'heavy precipitation'],
     ['TX', 6.12, 5.39, 12, 'none'],
     ['UT', 0.88, 0.62, 0, 'none'],
     ['VA', 3.06, 2.78, 3, 'none'],
     ['VT', 1.73, 1.46, 2, 'none'],
-    ['WA', 14.38, 19.92, 29, 'moderate'],
+    ['WA', 14.38, 19.92, 29, 'flooding possible'],
     ['WI', 1.11, 0.82, 1, 'none'],
-    ['WV', 4.39, 4.82, 6, 'slight'],
+    ['WV', 4.39, 4.82, 6, 'heavy precipitation'],
     ['WY', 0.38, 0.38, 0, 'none'],
 ];
 
 //
-// the weather model's picks' columns (#370), as the api documents them, and
-// the one NOAA's risk is to come in
+// the weather model's picks' columns (#370), as the api documents them: format
+// 14's, and the three format 15 adds after them, each state's alerts that week,
+// NOAA's count and NOAA's risk
 //
 const STATE_PICKS_COLUMNS = ['week', 'state', 'usual', 'predicted', 'last_week'];
-const NOAA_RISK_COLUMN = 'noaa_risk';
+const FORMAT_15_COLUMNS = ['alerts', 'noaa', 'noaa_risk'];
 
 //
 // a number as python's csv module writes a float (#370): 6.51 as '6.51', and a
@@ -3682,17 +3688,61 @@ function floatIn(value) {
 }
 
 //
-// the weather model's newest predictions as their csv's cells, in the order of
-// the states' two letters (#370), and an empty cell where NOAA gave no risk
+// one state's week `back` weeks before the newest (#370), made up from its
+// newest: its usual and prediction a little lower each week back, and, for a
+// week that is over -- every one but the two newest -- its alerts. The week
+// two back, Dec 7, has the counts the newest's last week carries forward, as
+// the newest was made once that week was in; the others a count near its
+// prediction. Each week's last week is the state's alerts two weeks before
+// it, as a real file's are. NOAA's count is near the prediction too, but for
+// the week three back, Nov 30, which NOAA issued no outlook for, as no state
+// has a count or a risk that week, and for MT and ND, which no week has NOAA
+// data for, as an empty risk means
 //
-function statePickCells() {
-    return STATE_PICKS.map(([state, usual, predicted, lastWeek, risk]) => ({
-        week: STATES_WEEK,
+function statePickWeek([state, usual, predicted, lastWeek, risk], back, at) {
+    const shrink = (value) => Math.round(value * (1 - back * 0.03) * 100) / 100;
+    const outlook = back !== 3 && risk !== null;
+    const alertsAt = (weeksBack) => {
+        if (weeksBack < 2) {
+            return null;
+        }
+
+        return weeksBack === 2 ? lastWeek : Math.max(0, Math.round(predicted + ((at + weeksBack) % 5) - 2));
+    };
+
+    return {
+        week: weeksAfter(STATES_WEEK, -back),
         state: state,
-        usual: floatIn(usual),
-        predicted: floatIn(predicted),
-        last_week: floatIn(lastWeek),
-        noaa_risk: textIn(risk),
+        usual: shrink(usual),
+        predicted: shrink(predicted),
+        last_week: alertsAt(back + 2),
+        alerts: alertsAt(back),
+        noaa: outlook ? Math.round(shrink(predicted) * (1.1 - ((at + back) % 3) * 0.1) * 10) / 10 : null,
+        noaa_risk: outlook ? risk : null,
+    };
+}
+
+//
+// the weather model's predictions as their csv's cells (#370): `weeks` weeks
+// of them, the newest first, then in the order of the states' two letters,
+// as format 15 writes them, the newest week's as STATE_PICKS gives them. An
+// empty cell where a number or NOAA's risk is null, and with no `noaa`, none
+// of NOAA's at all
+//
+function statePickCells(weeks, noaa) {
+    return Array.from({ length: weeks }, (unused, back) => back).flatMap((back) => STATE_PICKS.map((pick, at) => {
+        const row = statePickWeek(pick, back, at);
+
+        return {
+            week: row.week,
+            state: row.state,
+            usual: floatIn(back === 0 ? pick[1] : row.usual),
+            predicted: floatIn(back === 0 ? pick[2] : row.predicted),
+            last_week: row.last_week === null ? '' : floatIn(row.last_week),
+            alerts: row.alerts === null ? '' : floatIn(row.alerts),
+            noaa: noaa && row.noaa !== null ? floatIn(row.noaa) : '',
+            noaa_risk: noaa ? textIn(row.noaa_risk) : '',
+        };
     }));
 }
 
@@ -3709,24 +3759,34 @@ function statePickCells() {
  * 0.13; CO, DE, SD and WY at it; and the other 32 below it, AZ by 0.07 to TX by
  * 0.73. Last week's counts add up to 251, Dec 7's alerts in the track record.
  *
- * With `noaa`, the file has NOAA's risk too, `noaa_risk`: 'high' in OR,
- * 'moderate' in CA and WA, 'slight' in AL, GA, ID, KY, MS, TN and WV, 'none' in
- * 36 states, and null in MT and ND, which NOAA gave no risk. Without, it has no
- * such column, and every state's `noaa_risk` is null.
+ * By default, format 14's file: that week alone, and no `alerts`, `noaa` or
+ * `noaa_risk`, each null on every row. With `noaa` or more than one of `weeks`,
+ * format 15's: the newest `weeks` weeks, newest first, then by state -- see
+ * statePickWeek -- each row's `alerts` null for the two newest weeks, which
+ * aren't over, and its `last_week` the state's alerts two weeks before it.
+ * With `noaa`, it has NOAA's count, `noaa`, and NOAA's risk, `noaa_risk`, on
+ * every week but Nov 30: 'flooding likely' in OR, 'flooding possible' in CA
+ * and WA, 'heavy precipitation' in AL, GA, ID, KY, MS, TN and WV, and 'none'
+ * in 36 states. MT and ND have neither, as NOAA gave them no data.
+ * AL's NOAA count is 8 the newest week, and 6.1 Dec 7's, when it had 17
+ * alerts. Without, each is null.
  */
-export function statePicksOf({ noaa = false } = {}) {
-    return workerAnswer({ kind: 'state-picks', report: statePicksCsv({ noaa: noaa }), name: WEATHER }).rows;
+export function statePicksOf({ noaa = false, weeks = 1 } = {}) {
+    return workerAnswer({ kind: 'state-picks', report: statePicksCsv({ noaa: noaa, weeks: weeks }), name: WEATHER }).rows;
 }
 
 /**
- * the csv linear-flood-alerts' newest predictions are read from (#370):
- * statePicksOf's rows as the api answers them, from the same `noaa`, in the
- * order of the states' two letters. The line for AL reads
- * `2026-12-21,AL,6.51,7.26,17.0`, and with `noaa`
- * `2026-12-21,AL,6.51,7.26,17.0,slight`.
+ * the csv linear-flood-alerts' predictions are read from (#370): statePicksOf's
+ * rows as the api answers them, from the same `noaa` and `weeks`, the newest
+ * week first, then in the order of the states' two letters. The line for AL
+ * reads `2026-12-21,AL,6.51,7.26,17.0` in format 14's, and with `noaa`
+ * `2026-12-21,AL,6.51,7.26,17.0,,8.0,heavy precipitation` in format 15's.
  */
-export function statePicksCsv({ noaa = false } = {}) {
-    return csvOf(noaa ? STATE_PICKS_COLUMNS.concat([NOAA_RISK_COLUMN]) : STATE_PICKS_COLUMNS, statePickCells());
+export function statePicksCsv({ noaa = false, weeks = 1 } = {}) {
+    const format15 = noaa || weeks > 1;
+    const cells = statePickCells(weeks, noaa);
+
+    return csvOf(format15 ? STATE_PICKS_COLUMNS.concat(FORMAT_15_COLUMNS) : STATE_PICKS_COLUMNS, cells);
 }
 
 /**
