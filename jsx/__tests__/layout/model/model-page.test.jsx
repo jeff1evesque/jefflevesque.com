@@ -117,9 +117,11 @@ import { loadListing, loadOptionPicks, loadReport, loadStatePicks, loadSummary }
 import { listSubscriptions, signedIn } from '../../../import/general/account-api.js';
 import {
     HOME_LOSS_NOTE,
+    NOAA_NOTE,
     SCORES,
     WEATHER_LOSS_NOTE,
     WEEK_LINE,
+    WEEK_NOTE,
     formatGap,
     formatScore,
     noResultsYet,
@@ -5983,8 +5985,8 @@ describe('a weather model\'s page, in weeks (#370)', () => {
     // linear-flood-alerts in a format 14 listing, 4 weeks scored, its history of
     // 6 Monday nights, Nov 9 to Dec 14, its track record of those 4 weeks, Nov 16
     // to Dec 7, and its summary, which says its scores average 13 weeks and, as
-    // the api has none yet, has no NOAA loss -- or what a case gives in their
-    // place, any of them a promise it holds back
+    // format 14's, has no NOAA loss -- or what a case gives in their place, any
+    // of them a promise it holds back
     //
     function weather({ listing = format14ListingOf(), history = weatherHistoryOf(), track = weatherTrackOf(), summary = weatherSummaryOf() } = {}) {
         loadListing.mockResolvedValue(listing);
@@ -6002,14 +6004,24 @@ describe('a weather model\'s page, in weeks (#370)', () => {
     }
 
     //
-    // its summary with its averages as `averages` change them: NOAA's loss
-    // beside the model's 0.912, as the api will have it, or the weeks they're
-    // over
+    // its summary with its averages as `averages` change them
     //
     function summaryWith(averages) {
         const summary = weatherSummaryOf();
 
         return { ...summary, averages: { ...summary.averages, ...averages } };
+    }
+
+    //
+    // its format 15 summary with NOAA's averages as `noaa` changes them: NOAA's
+    // loss over the 3 weeks of the 4 it issued an outlook for, 1.036, and the
+    // model's over those same weeks, 0.9247 -- not its own 0.912 over all 4,
+    // which its Loss card's figure is
+    //
+    function noaaWith(noaa) {
+        const summary = weatherSummaryOf({ noaa: true });
+
+        return { ...summary, averages: { ...summary.averages, noaa: { ...summary.averages.noaa, ...noaa } } };
     }
 
     //
@@ -6035,7 +6047,7 @@ describe('a weather model\'s page, in weeks (#370)', () => {
     const how = () => textsOf('.model-how .model-how-text');
 
     const LOSS = 'Loss, 4 weeks so far';
-    const NOAA = '▲ 12% fewer misses than NOAA’s outlook over 4 weeks';
+    const NOAA = '▲ 11% fewer misses than NOAA’s outlook over 3 weeks';
     const BASELINE = '▲ 0.104 better than baseline, 1.016';
     const FIRST = 'Its first week is scored on Monday, Nov 23.';
     const LAG = '2 weeks after it’s made';
@@ -6217,12 +6229,17 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             expect(stat(LOSS).querySelector('.model-stat-detail').innerHTML).toMatch(line);
         });
 
-        it('says how it stands against NOAA\'s outlook first where its summary has NOAA\'s loss, then against the baseline', async () => {
+        it('says how it stands against NOAA\'s outlook first where its summary has NOAA\'s loss, from format 15, then against the baseline', async () => {
             weather({ summary: weatherSummaryOf({ noaa: true }) });
             await open(NAME);
 
             const card = stat(LOSS);
 
+            //
+            // the model's 0.9247 over the 3 weeks NOAA has, against NOAA's
+            // 1.036, under its own 0.912 over all 4
+            //
+            expect(card.querySelector('.model-stat-value').textContent).toBe('0.912');
             expect(details(card)).toEqual([
                 [NOAA, 'model-stat-detail model-gap-better'],
                 [BASELINE, 'model-stat-detail model-gap-better'],
@@ -6230,16 +6247,16 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             expect(arrows(card)).toEqual(['▲', '▲']);
         });
 
-        it('says how it stands against NOAA\'s outlook either way, or as many misses with no arrow, over the weeks its summary averages', async () => {
-            weather({ summary: summaryWith({ noaa: { loss: 0.845 } }) });
+        it('says how it stands against NOAA\'s outlook either way, or as many misses with no arrow, over the weeks NOAA\'s averages take in', async () => {
+            weather({ summary: noaaWith({ loss: 0.845, model_loss: 0.912 }) });
 
             let view = await open(NAME);
 
-            expect(details(stat(LOSS))[0]).toEqual(['▼ 8% more misses than NOAA’s outlook over 4 weeks', 'model-stat-detail model-gap-worse']);
+            expect(details(stat(LOSS))[0]).toEqual(['▼ 8% more misses than NOAA’s outlook over 3 weeks', 'model-stat-detail model-gap-worse']);
             expect(arrows(stat(LOSS))).toEqual(['▼', '▲']);
 
             view.unmount();
-            weather({ summary: summaryWith({ days: 1, noaa: { loss: 0.912 } }) });
+            weather({ summary: noaaWith({ loss: 0.912, weeks: 1, model_loss: 0.912 }) });
             view = await open(NAME);
 
             expect(details(stat(LOSS))).toEqual([
@@ -6248,6 +6265,30 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             ]);
             expect(stat(LOSS).querySelector('.model-stat-detail').querySelector('.model-gap-arrow')).toBeNull();
             expect(arrows(stat(LOSS))).toEqual(['▲']);
+        });
+
+        it('works NOAA\'s line out from the model\'s loss over the weeks NOAA has, never its own average', async () => {
+            //
+            // its own 0.912 is under NOAA's 1.036, but over NOAA's weeks it had
+            // 1.1: more misses, beside its loss and its baseline's line as they
+            // were
+            //
+            weather({ summary: noaaWith({ model_loss: 1.1 }) });
+            await open(NAME);
+
+            expect(stat(LOSS).querySelector('.model-stat-value').textContent).toBe('0.912');
+            expect(details(stat(LOSS))).toEqual([
+                ['▼ 6% more misses than NOAA’s outlook over 3 weeks', 'model-stat-detail model-gap-worse'],
+                [BASELINE, 'model-stat-detail model-gap-better'],
+            ]);
+            expect(document.querySelector('.model-page')).not.toHaveTextContent(/beat/i);
+        });
+
+        it('says over no number of weeks where NOAA\'s averages give none', async () => {
+            weather({ summary: noaaWith({ weeks: null }) });
+            await open(NAME);
+
+            expect(details(stat(LOSS))[0]).toEqual(['▲ 11% fewer misses than NOAA’s outlook', 'model-stat-detail model-gap-better']);
         });
 
         it('says nothing of NOAA while its summary is on its way, or where it could not be had, and still sets its loss beside the baseline', async () => {
@@ -6628,6 +6669,71 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             expect(document.querySelector('.model-page > .model-zips-foot')).not.toBeNull();
         });
     });
+
+    describe('NOAA\'s outlook, only once its summary has NOAA\'s loss, from format 15', () => {
+        //
+        // its page for a signed-in reader, its track record and its newest
+        // predictions with NOAA's in them, as format 15's are, and its summary
+        // as `summary`
+        //
+        async function withNoaa(summary) {
+            signedIn.mockResolvedValue(true);
+            loadStatePicks.mockResolvedValue(statePicksOf({ noaa: true }));
+            weather({ track: weatherTrackOf(4, { noaa: true }), summary: summary });
+
+            return open(NAME);
+        }
+
+        const page = () => document.querySelector('.model-page');
+        const track = () => page().querySelector('.model-week-track');
+        const keyed = () => within(within(track()).getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((item) => item.textContent);
+        const risks = () => within(states()).queryByRole('columnheader', { name: 'NOAA’s risk' });
+
+        it.each([
+            ['format 14\'s, with no NOAA averages', () => weatherSummaryOf()],
+            ['format 15\'s with no loss of NOAA\'s yet', () => noaaWith({ loss: null })],
+            ['format 15\'s with no loss of the model\'s over NOAA\'s weeks, though it has its own average', () => noaaWith({ model_loss: null })],
+        ])('shows nothing of NOAA\'s anywhere where its summary is %s, whatever NOAA\'s its track record and predictions have', async (which, summaryOf) => {
+            await withNoaa(summaryOf());
+
+            //
+            // its Loss card, on a wide screen and on a phone
+            //
+            expect(details(stat(LOSS))).toEqual([[BASELINE, 'model-stat-detail model-gap-better']]);
+            expect(underBoxes()).toEqual([`${LOSS}: ${BASELINE}`, SCORED_LINE, 'model-trained-line']);
+
+            //
+            // its chart: no NOAA's line, and the week's note alone
+            //
+            expect(keyed()).not.toContain('NOAA’s outlook');
+            expect(track().querySelector('.model-chart-note').textContent).toBe(WEEK_NOTE);
+
+            //
+            // How it works, and the state table, which has every state but no
+            // NOAA's risk
+            //
+            expect(how()).toEqual(HOW);
+            expect(states().querySelectorAll('.model-zips-table tbody tr')).toHaveLength(48);
+            expect(risks()).toBeNull();
+            expect(page()).not.toHaveTextContent(/NOAA/);
+            expect(page().querySelector('[aria-label*="NOAA"]')).toBeNull();
+        });
+
+        it('shows NOAA\'s everywhere it goes once its summary has NOAA\'s loss', async () => {
+            await withNoaa(weatherSummaryOf({ noaa: true }));
+
+            expect(details(stat(LOSS))).toEqual([
+                [NOAA, 'model-stat-detail model-gap-better'],
+                [BASELINE, 'model-stat-detail model-gap-better'],
+            ]);
+            expect(underBoxes()).toEqual([`${LOSS}: ${NOAA}`, BASELINE, SCORED_LINE, 'model-trained-line']);
+            expect(keyed()).toContain('NOAA’s outlook');
+            expect(track().querySelectorAll('.model-chart-note')).toHaveLength(1);
+            expect(track().querySelector('.model-chart-note').textContent).toBe(NOAA_NOTE);
+            expect(how()).toEqual(HOW.concat([NOAA_HOW]));
+            expect(risks()).toBeInTheDocument();
+        });
+    });
 });
 
 describe('a weather model\'s cards, piece by piece (#370)', () => {
@@ -6702,14 +6808,17 @@ describe('a weather model\'s cards, piece by piece (#370)', () => {
 
     describe('weekHow', () => {
         it('says how it works in two paragraphs, which name no NOAA, while its summary has no NOAA loss', () => {
-            [undefined, null, weatherSummaryOf()].forEach((summary) => {
+            const format15 = weatherSummaryOf({ noaa: true });
+            const without = (noaa) => ({ ...format15, averages: { ...format15.averages, noaa: { ...format15.averages.noaa, ...noaa } } });
+
+            [undefined, null, weatherSummaryOf(), without({ loss: null }), without({ model_loss: null })].forEach((summary) => {
                 expect(weekHow(summary)).toBe(WEEK_HOW);
             });
             expect(WEEK_HOW).toHaveLength(2);
             expect(WEEK_HOW.join(' ')).not.toMatch(/NOAA|week after next/);
         });
 
-        it('adds what NOAA\'s outlook is where its summary has NOAA\'s loss', () => {
+        it('adds what NOAA\'s outlook is where its summary has NOAA\'s loss, from format 15', () => {
             expect(weekHow(weatherSummaryOf({ noaa: true }))).toEqual(WEEK_HOW.concat([WEEK_NOAA_HOW]));
             expect(WEEK_NOAA_HOW).toBe('It’s also set beside NOAA’s week-2 hazards outlook, turned into a count for each state and scored the same way.');
         });
