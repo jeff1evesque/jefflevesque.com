@@ -2,12 +2,17 @@
 
 Each night the site's models predict how S&P 500 stocks and their options will do. One of
 them, tables-minutes, predicts every 5 minutes of the trading day instead. Once a month,
-tables-housing predicts how each ZIP code's home value will change.
-[/model](https://www.jefflevesque.com/model) shows how well they do it.
+tables-housing predicts how each ZIP code's home value will change. Each Monday night,
+linear-flood-alerts predicts how many flood alerts each state will have in the week after
+next. [/model](https://www.jefflevesque.com/model) shows how well they do it.
 
 Each model is one of four types: a graph neural network, a recurrent neural network, a
 linear regression or a formula. Most are graph neural networks. On /model, the Model type
 filter shows or hides each type's models.
+
+Each model also has a category, Finance or Weather, shown in a badge after its type.
+linear-flood-alerts is the one Weather model. The Category filter, at the top of /model's
+filters, shows or hides each category's models.
 
 ## The stock models
 
@@ -207,6 +212,35 @@ Its predictions for each ZIP code are on a page of their own, for signed-in read
 for a month. A housing market month counts from the 20th of the next month: October 2026
 from Nov 20, 2026. A hold is graded once its last month counts.
 
+## The weather model
+
+Each Monday night, linear-flood-alerts predicts how many flood alerts each of the 48
+contiguous states will have in the week after next. It counts one alert for each event
+in each county or forecast zone.
+
+**The week after next:** the Monday-to-Sunday week that starts 14 days after the Monday
+night it predicts on. It predicts once the week just over is in, with data up to that
+Sunday. A prediction made on Monday night, Nov 2, 2026, is for Nov 16 – Nov 22.
+
+**When it's graded:** the Monday after that week ends, 3 weeks after the prediction:
+Monday, Nov 23, for that one.
+
+**Its loss:** how far its predicted counts were from the real ones, over the 48 states.
+Lower is better.
+
+**NOAA's outlook:** NOAA issues a week-2 hazards outlook on Fridays, for days 8 to 14
+ahead. It's turned into a count for each state and graded the same way. It's the main
+comparison, so the model's row and its page show how it did against NOAA first. A week
+NOAA issued no outlook for leaves NOAA out, and isn't counted in NOAA's average.
+
+**Its baseline:** the better of two simple guesses each week: the usual count for that
+week of the year, and last week's count carried forward. NOAA's outlook isn't the
+baseline, since some weeks have none, and a baseline needs every week.
+
+Its page shows each graded week against NOAA and the two guesses. Its newest prediction
+for each state is on its page too, for signed-in readers: the predicted count beside the
+state's usual count, last week's count and NOAA's risk for those days.
+
 ## What they read
 
 Each night they read the day's [knowledge graph](https://www.jefflevesque.com/graph),
@@ -255,13 +289,14 @@ carried forward.
 
 ## How a new version is trained
 
-Each night the trainer makes a new version of every model but five:
+Each night the trainer makes a new version of every model but six:
 [tables-gnn-prices](#the-prices-model) and two of the [pairs models](#the-pairs-models)
-get one a week, tables-housing one a month, and tables-pairs, a formula, none. Each
-version but a pairs model's is tested on the newest 3 days with results, or the newest 3
-months for tables-housing, and never trains on them. A version that beats the baseline on
-them goes live and makes the next predictions. On a model's page, the panel under its
-attempts says how each version started.
+get one a week, [linear-flood-alerts](#the-weather-model) one each Monday night,
+tables-housing one a month, and tables-pairs, a formula, none. Each version but a pairs
+model's or linear-flood-alerts' is tested on the newest 3 days with results, or the
+newest 3 months for tables-housing, and never trains on them. A version that beats the
+baseline on them goes live and makes the next predictions. On a model's page, the panel
+under its attempts says how each version started.
 
 **Nightly update** ("Started from the version that took over Thu Oct 29."): most nights.
 It starts with the live version's weights, the numbers that version learned, and keeps
@@ -301,6 +336,9 @@ and is tested on Jul–Sep 2026.
 one a week. It's tested on both holds, each on its newest 20 nights whose results are in,
 and goes live if it beats a coin flip on both. tables-pairs never gets a new version.
 
+**The weather model's weekly versions:** linear-flood-alerts gets one each Monday night.
+It goes live if its loss on its test weeks beats the better of the two simple guesses.
+
 ## When a model is taken down
 
 Every night the trainer checks each model against its baseline, looking back three ways:
@@ -330,3 +368,6 @@ A model is New until it has 20 graded days, and its pill counts them: "New · da
 
 tables-housing is New until it has 12 graded months, and its pill counts them: "New ·
 month 5 of 12".
+
+linear-flood-alerts is New until it has 13 graded weeks, and its pill counts them: "New ·
+week 4 of 13". Until then, its scores average the weeks it has.
