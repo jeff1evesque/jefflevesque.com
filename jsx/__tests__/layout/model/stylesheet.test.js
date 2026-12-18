@@ -17,7 +17,8 @@
  * page, on a phone too (#350), about a strip of months and the loss parts of a
  * model that predicts only one of them (#361), and about a model's category, its
  * badge and its dot in the filters, and a weather model's row and page, its state
- * table and where a link to it lands on a phone (#370), read out of the partial.
+ * table, with NOAA's risk or without it, and where a link to it lands on a phone
+ * (#370), read out of the partial.
  *
  * jsdom lays nothing out and resolves no stylesheet, so no suite can see where a
  * cell lands. What can be held is what each rule says: a wide row's cells side
@@ -3070,14 +3071,18 @@ describe('a weather model\'s row on /model and its own page (#370)', () => {
     };
 
     describe('its row', () => {
-        it('keeps each of the guesses\' two phrases whole on their one line, so the line wraps between the two', () => {
-            expect(declared(ruleOf('.model-gap-guesses > span', 'white-space'), 'white-space')).toBe('nowrap');
+        const row = fs.readFileSync(path.resolve(__dirname, '../../../import/layout/model/model-row.jsx'), 'utf8');
+
+        it('wears no rule of its own, now it draws no line of guesses: none is left in the partial, nor its class in the row', () => {
+            expect(source).not.toMatch(/\.model-gap-guesses\b/);
+            expect(row).not.toMatch(/model-gap-guesses/);
         });
 
-        it('draws that line in a gap line\'s 13px gray, with no size or color of its own', () => {
-            expect(rulesOf('.model-gap-guesses')).toEqual([]);
+        it('draws its lines in a gap line\'s 13px gray, NOAA\'s over the baseline\'s held together as a home-values model\'s guesses\' lines are', () => {
             expect(declared(ruleOf('.model-gap', 'font-size'), 'font-size')).toBe('13px');
             expect(declared(ruleOf('.model-gap', 'color'), 'color')).toBe('$gray-6');
+            expect(rulesOf('.model-guesses').length).toBeGreaterThan(0);
+            expect(row).toMatch(/<span className='model-guesses'>/);
         });
     });
 
@@ -3117,11 +3122,23 @@ describe('a weather model\'s row on /model and its own page (#370)', () => {
 
             expect(declared(wide, 'grid-template-columns')).toBe('minmax(0, 1fr) minmax(0, 2fr)');
             expect(declared(ruleOf('.model-page > .model-picks-summary', 'margin'), 'margin')).toBe('0');
-            expect(states).toMatch(/<div id=\{STATES_ID\} ref=\{box\} className='model-picks-summary'>/);
+            expect(states).toMatch(/<div id=\{STATES_ID\} ref=\{box\} className=\{noaa \? 'model-picks-summary model-states-noaa' : 'model-picks-summary'\}>/);
         });
 
-        it('stands them one over the other on a page narrower than 1000px, as the ZIP page\'s two are, where two thirds is too narrow for the table', () => {
+        it('stands them one over the other on a page narrower than 1000px, as the ZIP page\'s two are, where two thirds is too narrow for the table\'s six columns', () => {
             expect(source).toMatch(/@media \(max-width: 999\.98px\) \{\s*\.model-page > \.model-picks-summary \{\s*grid-template-columns: minmax\(0, 1fr\);\s*\}\s*\}/);
+        });
+
+        it('stands them one over the other on a page narrower than 1200px too where the table has NOAA’s risk, a seventh column, which two thirds is too narrow for', () => {
+            expect(source).toMatch(/@media \(max-width: 1199\.98px\) \{\s*\.model-page > \.model-states-noaa \{\s*grid-template-columns: minmax\(0, 1fr\);\s*\}\s*\}/);
+            expect(rulesOf('.model-states-noaa')).toEqual([]);
+            expect(source.indexOf('.model-page > .model-states-noaa {')).toBeGreaterThan(source.indexOf('.model-page > .model-picks-summary {'));
+        });
+
+        it('says which the box holds by whether any state has a risk, not by the table Show leaves, so the two cards don\'t move as a reader picks', () => {
+            expect(states).toMatch(/const rows = Array\.isArray\(picks\) \? picks : \[\];\s*const noaa = rows\.some\(hasRisk\);/);
+            expect(states).toMatch(/const risks = rows\.some\(hasRisk\);/);
+            expect(source).not.toMatch(/:has\(\.model-alerts-risk\)/);
         });
 
         it('keeps each card\'s parts at its top, and runs what stands in the state card\'s place across its two thirds, with no margin of its own', () => {
@@ -3204,6 +3221,27 @@ describe('a weather model\'s row on /model and its own page (#370)', () => {
             expect(declared(cell('.model-alerts-vs'), 'text-align')).toBe('right');
             expect(declared(cell('.model-alerts-risk'), 'width')).toBe('104px');
             expect(declared(cell('.model-alerts-risk'), 'text-align')).toBeNull();
+        });
+
+        it('rules six columns or seven alike, each by its own class and none by its place in a row, so the name takes the room NOAA’s risk leaves', () => {
+            const placed = /:(nth|first|last|only)-(child|of-type)|:nth-last-/;
+            const mine = RULES.filter((each) => each.selectors.some((selector) => /\.model-alerts-/.test(selector)));
+
+            expect(mine.length).toBeGreaterThanOrEqual(9);
+            mine.forEach((each) => {
+                each.selectors.forEach((selector) => {
+                    expect(selector).not.toMatch(placed);
+                });
+            });
+            expect(whole('.model-zips-table').body).not.toMatch(placed);
+            expect(declared(cell('.model-alerts-name'), 'width')).toBeNull();
+            expect(declared(ruleOf('.model-alerts-scroll table', 'table-layout'), 'table-layout')).toBe('auto');
+        });
+
+        it('draws NOAA’s risk\'s heading and cells only where a state has a risk, its six other columns either way', () => {
+            expect(states).toMatch(/\{risks \? <th scope='col' className='model-alerts-risk'>NOAA’s risk<\/th> : null\}/);
+            expect(states).toMatch(/\{risks \? <td className='model-alerts-risk'>\{riskWords\(row\.noaa_risk\)\}<\/td> : null\}/);
+            expect(states.match(/<th scope='col' className='model-alerts-(state|name|num|vs)'>/g)).toHaveLength(6);
         });
 
         it('sets the state and the predicted count in the figures\' ink, a step heavier, the name and NOAA\'s risk in the page\'s dark gray, and how far over in the muted gray', () => {
