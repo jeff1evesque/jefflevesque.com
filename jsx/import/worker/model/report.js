@@ -376,11 +376,11 @@ export default () => {
     const STATE = /^[A-Z]{2}$/;
 
     //
-    // NOAA's risk in a state, as a weather model's picks give it (#370), least
-    // first: the level its newest week-2 hazards outlook for the predicted week
-    // gives the state
+    // NOAA's risk in a state, as a weather model's picks give it from format 15
+    // (#370), weakest first: the strongest area NOAA's outlook marks on any part
+    // of the state, in NOAA's words. Its flood outlook has no levels
     //
-    const RISKS = ['none', 'slight', 'moderate', 'high'];
+    const RISKS = ['none', 'heavy precipitation', 'flooding possible', 'flooding likely', 'flooding occurring or imminent'];
 
     function isRecord(value) {
         return value !== null && value !== undefined && value === Object(value) && !Array.isArray(value);
@@ -1143,6 +1143,26 @@ export default () => {
     }
 
     //
+    // NOAA's outlook's average in a weather model's summary, from format 15
+    // (#370): { loss, weeks, model_loss } -- NOAA's average loss over the newest
+    // scored weeks it issued an outlook for, `loss`; how many weeks that is,
+    // `weeks`, a whole number of at least 1, or null; and the model's average
+    // over those same weeks, `model_loss`, the one to set beside NOAA's, as the
+    // model's own average is over weeks NOAA may have none for. Null until
+    // `loss` is a number: the pages show nothing of NOAA's before then, whatever
+    // else the api gives
+    //
+    function noaaAveragedOf(set) {
+        const loss = isRecord(set) ? finiteOf(set.loss) : null;
+
+        if (loss === null) {
+            return null;
+        }
+
+        return { loss: loss, weeks: wholeOf(set.weeks, 1), model_loss: finiteOf(set.model_loss) };
+    }
+
+    //
     // a weather model's summary, from format 14 (#370), as the api's json gives
     // it: none where it is not an object. Each of its fields is read as the
     // pages draw it, or null where it is missing or not the shape the api
@@ -1161,9 +1181,9 @@ export default () => {
     //                     alerts in an average week, across the 48 states: the
     //                     model's own, `model`; the baseline's, the better of
     //                     the two simple guesses each week, `baseline`; each
-    //                     guess's, `usual` and `last_week`; and once the api
-    //                     has it, NOAA's outlook's, `noaa`. Each is null where
-    //                     it has no loss
+    //                     guess's, `usual` and `last_week`; and from format 15,
+    //                     NOAA's outlook's, `noaa` -- see noaaAveragedOf. Each
+    //                     is null where it has no loss
     //     trend           an entry for each scored week, oldest first: its
     //                     Monday, `day`, and the model's and the baseline's
     //                     averages over the weeks up to it, `loss` and
@@ -1198,7 +1218,7 @@ export default () => {
                 baseline: averagedOf(averages.baseline),
                 usual: averagedOf(averages.usual),
                 last_week: averagedOf(averages.last_week),
-                noaa: averagedOf(averages.noaa),
+                noaa: noaaAveragedOf(averages.noaa),
             },
             trend: byDay(trend, function (entry, day) {
                 return { day: day, loss: lossOf(entry.score), baseline: lossOf(entry.baseline) };
@@ -1794,41 +1814,53 @@ export default () => {
     }
 
     //
-    // a weather model's newest predictions (#370): a row per state, in the
-    // order of the states' two letters. A row names its state, two letters,
-    // read in capitals; one without is passed over, as is one with no
-    // prediction, and a state written twice keeps its later row. It also names
-    // the Monday of the week the predictions are for, `week`; the alerts the
-    // model expects in the state that week, `predicted`, beside the average
-    // count for that week of the year, `usual`, and the newest finished week's
-    // count when they were made, `last_week`, carried forward -- each a number,
-    // or null for a cell that is not one, as the trainer writes a count as
-    // 17.0 -- and, once the api has it, NOAA's risk for those days,
-    // `noaa_risk`, one of RISKS, in capitals or not. It is null where there is
-    // no outlook to read for that state, or the cell is anything else, and on
-    // every row of a file without the column
+    // a weather model's predictions (#370): a row per state and week, the
+    // newest week first, then in the order of the states' two letters. Format
+    // 14's file has the newest week alone; format 15's the newest 53 predicted
+    // weeks. A row names its state, two letters, read in capitals; one without
+    // is passed over, as is one with no prediction, and a state written twice
+    // in a week keeps its later row. It also names the Monday of the week the
+    // predictions are for, `week`; the alerts the model expects in the state
+    // that week, `predicted`, beside the average count for that week of the
+    // year, `usual`, and the newest finished week's count when they were made,
+    // `last_week`, carried forward -- each a number, or null for a cell that is
+    // not one, as the trainer writes a count as 17.0. From format 15, it gives
+    // the state's alerts that week too, `alerts`, null until the week is scored;
+    // NOAA's count for the state that week, `noaa`; and NOAA's risk, `noaa_risk`,
+    // one of RISKS, in capitals or not. Each is null where the cell is empty or
+    // not one of them, and on every row of a file without its column. A row
+    // that names no week on the calendar comes last, as no week is newer
     //
     function statePicks(csv) {
-        const states = {};
+        const read = {};
 
         rowsOf(csv).forEach(function (row) {
-            const risk = textOf(row.noaa_risk).toLowerCase();
-            const read = {
-                week: dayOf(row.week),
+            const risk = textOf(row.noaa_risk).toLowerCase().replace(/\s+/g, ' ');
+            const week = dayOf(row.week);
+            const pick = {
+                week: week && onCalendar(week) ? week : null,
                 state: textOf(row.state).toUpperCase(),
                 usual: numberOf(row.usual),
                 predicted: numberOf(row.predicted),
                 last_week: numberOf(row.last_week),
+                alerts: numberOf(row.alerts),
+                noaa: numberOf(row.noaa),
                 noaa_risk: RISKS.indexOf(risk) >= 0 ? risk : null,
             };
 
-            if (STATE.test(read.state) && read.predicted !== null) {
-                states[read.state] = read;
+            if (STATE.test(pick.state) && pick.predicted !== null) {
+                read[(pick.week || '') + ' ' + pick.state] = pick;
             }
         });
 
-        const rows = Object.keys(states).sort().map(function (state) {
-            return states[state];
+        const rows = Object.keys(read).map(function (key) {
+            return read[key];
+        }).sort(function (a, b) {
+            if (a.week !== b.week) {
+                return (b.week || '') < (a.week || '') ? -1 : 1;
+            }
+
+            return a.state < b.state ? -1 : Number(a.state > b.state);
         });
 
         return rows.length ? rows : null;

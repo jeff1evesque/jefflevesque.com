@@ -125,10 +125,12 @@
  * starts the Monday after each Monday night it runs, which no picker offers, and
  * its three cards, its loss's first. Its loss, to 3 places, is set beside the
  * baseline, as every model's is -- each week the better of two simple guesses --
- * and beside NOAA's week-2 hazards outlook, scored the same way, only once the
- * api has NOAA's loss for it. NOAA's loss, and how many weeks its scores
- * average, which its status counts up to, are in its summary, which the page
- * asks for beside its history and its track record, and for no other model.
+ * and beside NOAA's week-2 hazards outlook, scored the same way, only once its
+ * summary has NOAA's loss, from format 15: fewer or more misses than NOAA's,
+ * from its loss over the weeks NOAA has. Until then nothing on the page names
+ * NOAA. NOAA's loss, and how many weeks its scores average, which its status
+ * counts up to, are in its summary, which the page asks for beside its history
+ * and its track record, and for no other model.
  * Its track record is by week -- see track-chart.jsx's WeekTrackChart --
  * and under it, when its newest predictions were made and when they are scored,
  * beside each state's predictions for a signed-in reader and a way to sign in
@@ -1559,8 +1561,8 @@ export const WEEK_HOW = [
 //
 // what How it works says last of a weather model whose summary has NOAA's loss
 // beside its own (#370): what NOAA's outlook is, and that it's scored as the
-// model is. Never before the api has NOAA's loss, so until then nothing on the
-// page names NOAA -- see weekHow
+// model is. Never before the summary has NOAA's loss, from format 15, so until
+// then nothing on the page names NOAA -- see weekHow
 //
 export const WEEK_NOAA_HOW = 'It’s also set beside NOAA’s week-2 hazards outlook, turned into a count for each state and scored the same way.';
 
@@ -1678,11 +1680,12 @@ function baselineWords(gap, baseline, score, task = null) {
 
 //
 // a weather model's loss against NOAA's week-2 hazards outlook (#370), as its
-// Loss card's first line says it, its arrow colored as gapWords colors one: '▲
-// 12% fewer misses than NOAA’s outlook over 4 weeks' -- see scores.js's
-// noaaWords. From the averages of its `summary`, and none where they have no
-// NOAA loss, as until the api serves one, or while the summary is on its way or
-// could not be had
+// Loss card's first line says it, its arrow colored as gapWords colors one,
+// either way round, from its loss over the weeks NOAA has: '▲ 12% fewer misses
+// than NOAA’s outlook over 4 weeks', or '▼ 12% more misses than NOAA’s outlook
+// over 4 weeks' -- see scores.js's noaaWords. From the averages of its
+// `summary`, and none where they have no NOAA loss, as before format 15, or
+// while the summary is on its way or could not be had
 //
 function noaaLine(summary) {
     const words = noaaWords(summary);
@@ -2892,6 +2895,13 @@ class ModelPage extends Component {
         const newest = Array.isArray(history) && history.length ? history[history.length - 1] : null;
         const night = history === undefined ? undefined : newest;
 
+        //
+        // whether the page shows NOAA's outlook anywhere (#370): only once the
+        // summary's NOAA loss is a number, from format 15 -- see scores.js's
+        // noaaOf -- whatever NOAA's the track record or the predictions carry
+        //
+        const noaa = Boolean(noaaOf(summary));
+
         return (
             <>
                 <div className='model-intro'>
@@ -2907,8 +2917,8 @@ class ModelPage extends Component {
                 </div>
                 <p className='model-hold-line'>{WEEK_LINE}</p>
                 {this.weekSummary(model, task)}
-                {this.report(track, 'track record', TRACK_CARD, () => <WeekTrackChart name={model.name} rows={track} history={history} since={model.live.since} />)}
-                <StatePicks name={model.name} night={night} history={history} since={model.live.since} />
+                {this.report(track, 'track record', TRACK_CARD, () => <WeekTrackChart name={model.name} rows={track} history={history} since={model.live.since} noaa={noaa} />)}
+                <StatePicks name={model.name} night={night} history={history} since={model.live.since} noaa={noaa} />
                 <HowItWorks paragraphs={weekHow(summary)} />
                 <div className='model-zips-foot'>
                     {WEEK_FOOT.map((line) => <p key={line}>{line}</p>)}

@@ -16,8 +16,8 @@
  * still on their way (#363).
  *
  * A weather model's record by week, the month chart on a period of weeks, beside
- * the baseline, and NOAA's outlook where its record has it, across the whole
- * width of its card (#370).
+ * the baseline, and NOAA's outlook where its record has it and the page shows
+ * NOAA's, from format 15, across the whole width of its card (#370).
  *
  * Note: recharts is drawn for real, in a container given a size -- see
  *       sizedRecharts in test-support/model-fixtures.js -- which is kept
@@ -2127,7 +2127,9 @@ describe('a weather model\'s track record by week (#370)', () => {
 
     //
     // linear-flood-alerts' record as its page draws it: 4 weeks scored, and 2
-    // predicted but not over yet; with NOAA, `noaa`, its outlook's losses too
+    // predicted but not over yet; with NOAA, `noaa`, its outlook's losses too,
+    // on a page that shows NOAA's, as its page does once its summary has NOAA's
+    // loss, from format 15
     //
     const ui = (props = {}, theme = 'light') => (
         <ThemeModeContext.Provider value={{ theme: theme }}>
@@ -2135,7 +2137,7 @@ describe('a weather model\'s track record by week (#370)', () => {
         </ThemeModeContext.Provider>
     );
     const draw = (props, theme) => render(ui(props, theme));
-    const noaa = { rows: weatherTrackOf(4, WITH_NOAA) };
+    const noaa = { rows: weatherTrackOf(4, WITH_NOAA), noaa: true };
     const readout = (container) => container.querySelector('.model-month-readout');
     const weekButton = (span) => screen.getByRole('button', { name: `Prediction for ${span}` });
     const legend = () => within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem');
@@ -2152,6 +2154,27 @@ describe('a weather model\'s track record by week (#370)', () => {
         return within(screen.getByRole('table', { name: 'Loss, track record' })).getAllByRole('row');
     };
     const heads = (row) => within(row).getAllByRole('columnheader').map((cell) => cell.textContent);
+
+    //
+    // the newest week's right edge, which recharts works out as its left edge
+    // plus a week's width, can land a hair past the plot's -- 588.0000000000001
+    // of 588 on 20 weeks of the 600px chart the tests draw -- which recharts
+    // takes for outside the plot, and by default drops an area for
+    //
+    it('keeps the picked week’s tint and the Not in yet band on 20 weeks, where the newest week’s edge lands a hair past the plot’s', () => {
+        const picked = draw({ rows: weatherTrackOf(20) });
+
+        expect(picked.container.querySelector('.model-month-picked .recharts-reference-area-rect')).not.toBeNull();
+        picked.unmount();
+
+        const scored = weatherTrackOf(18);
+        const history = weatherHistoryOf();
+        const night = { ...history[history.length - 1], day: '2027-03-22', week: scored[scored.length - 1].week };
+        const { container } = draw({ rows: scored, history: history.concat([night]) });
+
+        expect(container.querySelectorAll('.recharts-xAxis .recharts-cartesian-axis-tick')).toHaveLength(20);
+        expect(container.querySelector('.model-not-in')).toHaveTextContent('Not in yet');
+    });
 
     it('is titled Track record, and says under it when each week is scored, beside the baseline, and NOAA’s outlook where it has it', () => {
         const { container, rerender } = draw();
@@ -2258,7 +2281,7 @@ describe('a weather model\'s track record by week (#370)', () => {
         // with an outlook every week, one line from the first to the newest,
         // and no dot
         //
-        rerender(ui({ rows: noaa.rows.map((row) => ({ ...row, noaa: { ...row.noaa, loss: row.noaa.loss === null ? 1.03 : row.noaa.loss } })) }));
+        rerender(ui({ ...noaa, rows: noaa.rows.map((row) => ({ ...row, noaa: { ...row.noaa, loss: row.noaa.loss === null ? 1.03 : row.noaa.loss } })) }));
 
         expect(noaaLine(container).getAttribute('d').split('M').filter(Boolean)).toHaveLength(1);
         expect(noaaLine(container).getAttribute('d')).toContain(xs[1]);
@@ -2267,10 +2290,64 @@ describe('a weather model\'s track record by week (#370)', () => {
 
     it('draws NOAA where any week has its outlook, however few', () => {
         const rows = noaa.rows.map((row, at) => (at === 2 ? row : { ...row, noaa: { ...row.noaa, loss: null } }));
-        const { container } = draw({ rows: rows });
+        const { container } = draw({ ...noaa, rows: rows });
 
         expect(container.querySelectorAll('.model-lone-dot')).toHaveLength(1);
         expect(legend().map((item) => item.textContent)).toContain('NOAA’s outlook');
+    });
+
+    it('draws no NOAA where the page shows none, as before its summary has NOAA\'s loss, whatever NOAA\'s losses its record has: the week\'s note alone', async () => {
+        const { container } = draw({ rows: noaa.rows, noaa: false });
+
+        //
+        // the record has NOAA's loss 3 weeks of the 4, as format 15's does
+        //
+        expect(noaa.rows.map((row) => row.noaa.loss)).toEqual([1.041, null, 1.024, 1.043]);
+        expect(curves(container)).toHaveLength(2);
+        expect(noaaLine(container)).toBeUndefined();
+        expect(container.querySelector('.model-lone-dot')).toBeNull();
+        expect(legend().map((item) => item.textContent)).not.toContain('NOAA’s outlook');
+        expect(ends(container)).toEqual(['Baseline', 'linear-flood-alerts']);
+        expect(readout(container).nextElementSibling.textContent).toBe(
+            'This model learns from alerts through the Sunday before it runs on Monday night, and predicts the Monday-to-Sunday week that starts the following Monday.'
+        );
+        expect(container.querySelector('.model-chart').getAttribute('aria-label')).toBe(
+            'Weekly loss of linear-flood-alerts and the baseline, for Nov 16 – Dec 13. Lower is better. The numbers are in the table below.'
+        );
+
+        await userEvent.click(weekButton('Nov 23 – Nov 29'));
+
+        expect(readout(container).textContent).toBe(
+            'Made Monday night, Nov 16, for Nov 23 – Nov 29: linear-flood-alerts 0.874, baseline 0.988 (the usual count). The 48 states had 268 alerts that week. Its first version made it.'
+        );
+
+        const rows = await numbers();
+
+        expect(heads(rows[0])).toEqual(['Made', 'Week scored', 'linear-flood-alerts', 'Baseline', 'Alerts']);
+        expect(container.textContent).not.toMatch(/NOAA/);
+        expect(container.querySelector('[aria-label*="NOAA"]')).toBeNull();
+    });
+
+    it('draws no NOAA by default, the page\'s `noaa` unset, whatever its record has', () => {
+        const { container } = render(
+            <ThemeModeContext.Provider value={{ theme: 'light' }}>
+                <WeekTrackChart name='linear-flood-alerts' rows={noaa.rows} history={weatherHistoryOf()} />
+            </ThemeModeContext.Provider>
+        );
+
+        expect(noaaLine(container)).toBeUndefined();
+        expect(container.textContent).not.toMatch(/NOAA/);
+    });
+
+    it('draws no NOAA where the page shows NOAA\'s but no week of its record has its outlook: the week\'s note alone', () => {
+        const { container } = draw({ rows: weatherTrackOf(), noaa: true });
+
+        expect(noaaLine(container)).toBeUndefined();
+        expect(legend().map((item) => item.textContent)).not.toContain('NOAA’s outlook');
+        expect(readout(container).nextElementSibling.textContent).toBe(
+            'This model learns from alerts through the Sunday before it runs on Monday night, and predicts the Monday-to-Sunday week that starts the following Monday.'
+        );
+        expect(container.textContent).not.toMatch(/NOAA/);
     });
 
     it('lays a "Not in yet" band over the weeks predicted but not over yet, read from the history, to the plot\'s right edge', () => {
@@ -2438,7 +2515,7 @@ describe('a weather model\'s track record by week (#370)', () => {
         expect(readout(container).textContent).toMatch(/^Made Monday night, Dec 7, for Dec 14 – Dec 20: .* The version in charge made it: that night’s attempt was kept back\.$/);
     });
 
-    it('sets the note of the weeks it reads and predicts under the line of a week\'s numbers, and NOAA’s before it where the chart has NOAA', () => {
+    it('sets the note of the weeks it reads and predicts under the line of a week\'s numbers, and NOAA’s alone in its place where the chart has NOAA', () => {
         const { container, rerender } = draw();
         const note = () => readout(container).nextElementSibling;
 
@@ -2448,11 +2525,19 @@ describe('a weather model\'s track record by week (#370)', () => {
             'This model learns from alerts through the Sunday before it runs on Monday night, and predicts the Monday-to-Sunday week that starts the following Monday.'
         );
 
+        //
+        // NOAA's note says which days the model looks at too, so it stands
+        // alone: one note, and never the week's after it
+        //
         rerender(ui(noaa));
 
+        expect(note()).toHaveClass('model-chart-note');
         expect(note().textContent).toBe(
-            'NOAA’s outlook is issued on Fridays for days 8 to 14 ahead. This model learns from alerts through the Sunday before it runs on Monday night, and predicts the Monday-to-Sunday week that starts the following Monday.'
+            'The model uses alerts up to Sunday and predicts the Monday-to-Sunday week that starts 8 days later. NOAA’s outlook here is the one it issues '
+            + 'the next day, Monday, for days 8 to 14 ahead: that week’s Tuesday to the Monday after. So NOAA has seen one more day of weather than the model.'
         );
+        expect(container.querySelectorAll('.model-chart-note')).toHaveLength(1);
+        expect(container.textContent).not.toMatch(/This model learns from alerts|Fridays/);
     });
 
     it('picks the week pointed at on a wide screen, and the week tapped on a phone', () => {
@@ -2513,7 +2598,9 @@ describe('a weather model\'s track record by week (#370)', () => {
     });
 
     it('names no NOAA line at its end where the newest week scored has no outlook', () => {
-        const { container } = draw({ rows: weatherTrackOf(2, WITH_NOAA) });
+        const { container } = draw({ ...noaa, rows: weatherTrackOf(2, WITH_NOAA) });
+
+        expect(legend().map((item) => item.textContent)).toContain('NOAA’s outlook');
 
         expect(ends(container)).toEqual(['Baseline', 'linear-flood-alerts']);
     });
@@ -2866,6 +2953,29 @@ describe('Against tables-gnn, a rates model beside its twin (#350)', () => {
         const bars = charts(container)[1];
 
         expect([...bars.querySelectorAll('.recharts-yAxis .recharts-cartesian-axis-tick-value')].map((tick) => tick.textContent)).toEqual(['−0.005', '0', '+0.005']);
+    });
+
+    //
+    // the newest day's right edge, which recharts works out from the plot's
+    // width, can land a hair past the plot's on some widths -- 518px among
+    // them -- which recharts takes for outside the plot, and by default drops
+    // an area for: here the newest nights' Before the rates bands, which reach
+    // that edge where the newest nights skip the rates, and the last 20 days'
+    // tint, which always does (#370)
+    //
+    it('keeps the Before the rates bands and the last 20 days’ tint where the newest day’s edge lands a hair past the plot’s', () => {
+        const late = ratesHistoryOf({ reading: 25 }).map((night, at, all) => (at >= all.length - 3 ? { ...night, rates: false } : night));
+        const real = ResponsiveContainer.getMockImplementation();
+
+        ResponsiveContainer.mockImplementation((props) => React.cloneElement(props.children, { width: 518, height: props.height || 300 }));
+        try {
+            const { container } = draw({ rows: READING.rows, history: late });
+
+            expect(container.querySelectorAll('.model-before-rates')).toHaveLength(4);
+            expect(charts(container)[1].querySelector('.model-against-window')).not.toBeNull();
+        } finally {
+            ResponsiveContainer.mockImplementation(real);
+        }
     });
 
     it('tints and keys the last 20 scored days behind the bars once there are more, and keys better and worse alone until then', () => {

@@ -212,11 +212,13 @@ night after it ends. The run on Monday night, Dec 21, 2026 reads the alerts thro
 Sunday, Dec 20, and predicts Dec 28 to Jan 3. The run on Monday night, Jan 4, 2027 scores
 that week.
 
-NOAA's week-2 hazards outlook is not served yet. A later change sets it beside the model,
-turned into a count for each state and scored the same way, and adds three fields:
-`noaa_loss`, a track record's column, empty for a week NOAA issued no outlook for;
-`noaa`, in a summary's `averages`, shaped like `usual`; and `noaa_risk`, a column of the
-predictions for each state.
+From format 15, it is set beside NOAA's week-2 hazards outlook too, turned into a count
+for each state and scored the same way. The model uses alerts up to Sunday and predicts
+the Monday-to-Sunday week that starts 8 days later. NOAA's outlook here is the one it
+issues the next day, Monday, for days 8 to 14 ahead: that week's Tuesday to the Monday
+after. So NOAA has seen one more day of weather than the model. Format 15 adds
+`noaa_loss` to a track record, `noaa` to a summary's `averages`, and `noaa` and
+`noaa_risk` to the predictions for each state, each below.
 
 A stock model's `loss` is not a single log loss. It is three scores added up, each
 lower-is-better:
@@ -483,6 +485,7 @@ without it is format 0.
 | 12 | the home-values task, `home-values`: its model's entry and reports by month, `live`'s `kind` `monthly`, and the `reason` `same_for_every_zip`; a rates model's `rates`, and its history's `rates` and `no_rates_<score>`; and a home-values model's predictions, for signed-in readers |
 | 13 | each model's `type`, and the listing's `types`; the option-pairs task, `option-pairs`: its models' holds `20d` and `30d`, the score `top10_right`, a history's `kind` `check`, `held_out_days_30d` and `_30d` scores, and a track record's `_20d` and `_30d` columns, `pairs` and `all_gain`; and an option-pairs model's pairs, for signed-in readers |
 | 14 | each model's `category`, and the listing's `categories`; the weather task, `weather-alerts`: its model's entry, with the hold `2w`, and its summary and reports by week, a history's `week`, `held_out_weeks` and `training_weeks`, a track record's `week` and `alerts`, and in both, `baseline_usual_loss` and `baseline_last_week_loss`; and a weather model's predictions for each state, for signed-in readers |
+| 15 | NOAA's week-2 hazards outlook beside a weather model: a track record's `noaa_loss`, and a summary's `averages.noaa`; and a weather model's predictions for each state over its newest 53 predicted weeks, with each state's `alerts`, `noaa` and `noaa_risk` |
 
 It goes up with any change to the reports' keys or columns, or to what a value means,
 added columns included. A listing is published after every model's reports, so its
@@ -500,7 +503,7 @@ A weather model's summary counts weeks:
 |---|---|
 | `status` | `new` until it has 13 scored weeks, then `live` |
 | `average_days` | 13: how many of its latest scored weeks its averages take in, and how many it needs before it is no longer New |
-| `averages` | its averages over its latest 13 scored weeks, or all of them while it has fewer: `days` and `2w_days`, how many weeks they take in; `model`, the model's `loss` and `loss_2w`, and `alerts`, the average over those same weeks of each week's total flood alerts in the 48 states together, the track record's `alerts`: 900 for weeks of 900, 1,200 and 600, and `null` before the first scored week; `baseline`, the baseline's `loss` and `loss_2w`, the better guess each week; and `usual` and `last_week`, each simple guess's `loss` and `loss_2w` |
+| `averages` | its averages over its latest 13 scored weeks, or all of them while it has fewer: `days` and `2w_days`, how many weeks they take in; `model`, the model's `loss` and `loss_2w`, and `alerts`, the average over those same weeks of each week's total flood alerts in the 48 states together, the track record's `alerts`: 900 for weeks of 900, 1,200 and 600, and `null` before the first scored week; `baseline`, the baseline's `loss` and `loss_2w`, the better guess each week; `usual` and `last_week`, each simple guess's `loss` and `loss_2w`; and from format 15, beside them, `noaa`, NOAA's outlook's, over weeks of its own, below |
 | `trend` | one entry per scored week, up to 52: `day`, that week's Monday, as a track record's `week` names it; `score`, the model's `loss`; and `baseline`, the baseline's `loss`. Each is averaged over up to 13 scored weeks, ending with that week |
 
 Its one hold is `2w`, so `2w_days` is the same as `days`, and each `loss_2w` the same as
@@ -520,8 +523,26 @@ the listing above:
            {"day": "2026-12-07", "score": {"loss": 0.912}, "baseline": {"loss": 1.016}}]}
 ```
 
-A later change adds `noaa` to `averages`: NOAA's outlook's, shaped like `usual`. It is
-not served yet.
+From format 15, `averages` also has `noaa`, NOAA's outlook's, beside `usual` and
+`last_week`. It averages weeks of its own:
+
+| Field | |
+|---|---|
+| `loss` | NOAA's average loss over the latest 13 scored weeks that have a `noaa_loss`, and `null` before the first such week |
+| `loss_2w` | the same, on its one hold, `2w` |
+| `weeks` | how many weeks that is |
+| `model_loss` | the model's average loss over those same weeks |
+
+Compare `model_loss` with `noaa.loss`, not `averages.model.loss`, and say "over {weeks}
+weeks". With the format 15 track record below, whose `noaa_loss` is 0.958, empty, 0.962
+and 0.857 for its 4 weeks, the same summary has:
+
+```json
+"noaa": {"loss": 0.9257, "loss_2w": 0.9257, "weeks": 3, "model_loss": 0.9247}
+```
+
+Both are over the weeks of Nov 16, Nov 30 and Dec 7. The model's own `loss`, 0.912, takes
+in the week of Nov 23 too.
 
 ## Response: a history
 
@@ -777,18 +798,20 @@ Monday night, Nov 23. Its columns:
 | `loss` | how far its predicted counts were from the real ones, over the 48 states |
 | `baseline_loss` | the lower of the two simple guesses' losses |
 | `baseline_usual_loss`, `baseline_last_week_loss` | each simple guess's loss |
+| `noaa_loss` | from format 15, NOAA's loss that week, scored the same way as the model's. Empty for a week without NOAA: every week predicted before format 15, and any week NOAA issued no outlook for |
 
 A week predicted but not over yet has no row: the pages find those weeks from the
 history, each row's `week` plus 14 days, after the newest scored week. It has no
-`down_days` or `down_in_a_row`. A later change adds `noaa_loss`, NOAA's outlook's loss,
-scored the same way, and empty for a week NOAA issued no outlook for. It is not served
-yet.
+`down_days` or `down_in_a_row`. In format 15, NOAA issued no outlook for the week of
+Nov 23, so its `noaa_loss` is empty:
 
 ```
-week,version,alerts,loss,baseline_loss,baseline_usual_loss,baseline_last_week_loss
-2026-11-16,20261109_linear-flood-alerts,312,0.981,1.052,1.052,1.204
-2026-11-23,20261109_linear-flood-alerts,268,0.874,0.988,0.988,1.087
+week,version,alerts,loss,baseline_loss,baseline_usual_loss,baseline_last_week_loss,noaa_loss
+2026-11-16,20261109_linear-flood-alerts,312,0.981,1.052,1.052,1.204,0.958
+2026-11-23,20261109_linear-flood-alerts,268,0.874,0.988,0.988,1.087,
 ```
+
+Format 14's has no `noaa_loss` column.
 
 The pages work out each day's average themselves, over the model's own last
 `average_days` rows, so a day it was not running neither counts nor shortens the window.
@@ -910,26 +933,45 @@ the same for both holds. They are the model's guesses, not trading advice.
 
 ### A weather model's predictions for each state
 
-From format 14, the same request answers a weather model's newest prediction, with no
+From format 14, the same request answers a weather model's predictions, with no
 `Ticker`, as for a home-values model: `Model=linear-flood-alerts&Report=picks`. A CSV
-string with a header row, one row per contiguous state, 48, sorted by state. Each row is
-one state:
+string with a header row. From format 15, it holds the newest 53 predicted weeks, not
+just the newest: one row per week and contiguous state, the newest week first, then by
+state. Format 14's holds the newest week alone, one row per contiguous state, 48, sorted
+by state. Each row is one state's week:
 
 - `week`, the week it predicts, as its Monday, as in a track record;
 - `state`, the state's two letters, e.g. `AL`;
 - `usual`, the state's average count for that week of the year, e.g. `6.51`;
 - `predicted`, the model's count, e.g. `7.26`;
-- `last_week`, the state's count in the newest finished week when the prediction was
-  made, carried forward, e.g. `17.0`.
+- `last_week`, the state's count in the newest week over when the week was predicted,
+  carried forward, e.g. `17.0`;
+- from format 15, `alerts`, the state's actual flood alerts that week: `0` for a state
+  with none, and empty for a week not scored yet. The two newest weeks are always
+  empty, because a week is predicted before the week before it is over;
+- from format 15, `noaa`, NOAA's count for the state that week, e.g. `8.0`;
+- from format 15, `noaa_risk`, the strongest area NOAA's outlook marks on any part of
+  the state, in NOAA's words. From weakest to strongest: `none`, `heavy precipitation`,
+  `flooding possible`, `flooding likely` and `flooding occurring or imminent`. Empty
+  means there's no NOAA data that week.
 
 It has no column for how far a state is over its usual: the page works that out from
-`predicted` and `usual`. A later change adds `noaa_risk`, NOAA's risk for the state over
-those days, from its newest week-2 hazards outlook for them: `none`, `slight`,
-`moderate` or `high`, and empty where there is no outlook to read for that state. It is
-not served yet.
+`predicted` and `usual`.
 
-Days are `YYYY-MM-DD`. The prediction made on Monday night, Dec 14, 2026 is for Dec 21
-to Dec 27, and its `last_week` is Dec 7 to Dec 13's count:
+Days are `YYYY-MM-DD`. Alabama's rows after the run on Monday night, Dec 28, 2026, which
+predicts Jan 4 to Jan 10. The week of Jan 4's `last_week` is the week of Dec 21's
+`alerts`, the newest week over when it was predicted:
+
+```
+week,state,usual,predicted,last_week,alerts,noaa,noaa_risk
+2027-01-04,AL,5.9,6.4,9.0,,7.8,heavy precipitation
+2026-12-28,AL,6.2,6.9,12.0,,5.2,none
+2026-12-21,AL,6.51,7.26,17.0,9,8.0,heavy precipitation
+```
+
+Format 14's file has no `alerts`, `noaa` or `noaa_risk`. The prediction made on Monday
+night, Dec 14, 2026 is for Dec 21 to Dec 27, and its `last_week` is Dec 7 to Dec 13's
+count:
 
 ```
 week,state,usual,predicted,last_week
@@ -999,12 +1041,19 @@ for a model the listing names. A 404 means only that no model has that name.
   Its page draws the track record week by week, the model's `loss` beside
   `baseline_loss`, and marks the weeks predicted but not over yet, found from the
   history's `week`s, each plus 14 days.
-- Each part about NOAA's outlook shows only once the api serves its field: a line beside
-  the loss from the summary's `averages.noaa`, a line on the chart from the track
-  record's `noaa_loss`, and a column of the table of the states from the predictions'
-  `noaa_risk`. Until then, the pages don't name NOAA.
-- Its page's table of the states, from the predictions, is for signed-in readers. A
-  signed-out reader sees a line asking them to sign in, and no request is made.
+- Its page's table of the states, from the predictions, is for signed-in readers, and
+  shows the newest week's rows alone. A signed-out reader sees a line asking them to
+  sign in, and no request is made.
+- From format 15, a signed-in reader also sees each state's weeks once they're over,
+  under that table: what the model predicted beside the state's `alerts`. Counts only,
+  with no score for one state: the model's score is the one for all 48 states together.
+  A format 14 file, with one week and no `alerts`, shows the table alone.
+- The pages show nothing of NOAA's until the summary's `averages.noaa.loss` isn't null,
+  whatever the track record and the predictions hold. From then on: a line beside the
+  loss, from the summary's `averages.noaa`, its `model_loss` beside its `loss`, "over 3
+  weeks" where `weeks` is 3; a line on the chart from the track record's `noaa_loss`;
+  NOAA's risk in the table of the states, in NOAA's words, from the predictions'
+  `noaa_risk`; and NOAA's count in each state's weeks, from their `noaa`.
 
 ## Try it
 

@@ -42,8 +42,9 @@
  * chart made to take a period, so one chart draws both -- see PeriodChart. Each
  * week's loss is set beside the baseline's, as every other model's is, and
  * beside NOAA's outlook's where the record has it, a line that breaks at a week
- * NOAA issued no outlook for; a light band lies over the weeks predicted but not
- * over yet, and the chart runs the whole width of its card.
+ * NOAA issued no outlook for -- but only once the page shows NOAA's outlook, from
+ * format 15, when its summary has NOAA's loss; a light band lies over the weeks
+ * predicted but not over yet, and the chart runs the whole width of its card.
  *
  * A rates model's page sets its record beside the model it adds the rates to
  * (#350) -- see AgainstCard: each one's average over the days both were scored,
@@ -1215,7 +1216,7 @@ WeekTick.propTypes = MonthTick.propTypes;
 // left, on the second line of the axis, where a month chart names a year.
 // Recharts hands it the axis's box, `viewBox`, as it does an axis's label
 //
-function AxisCaption({ viewBox, text, color }) {
+export function AxisCaption({ viewBox, text, color }) {
     return (
         <text className='model-axis-caption' x={viewBox.x} y={viewBox.y + viewBox.height - 6} fill={color} fontSize={12}>
             {text}
@@ -1266,7 +1267,7 @@ MonthWentLiveTick.propTypes = WentLiveTick.propTypes;
 // the chart's right margin, `right`, and the one picked is tinted. Their group
 // is named `label`, and each button `name(key)`
 //
-function PeriodAxis({ keys, picked, onPick, right, label, name }) {
+export function PeriodAxis({ keys, picked, onPick, right, label, name }) {
     const buttons = useRef([]);
     const at = keys.indexOf(picked);
 
@@ -1570,8 +1571,10 @@ function monthPeriod(name, hold, task) {
 // a weather model's weeks (#370), from its `history`, each a week's loss, then
 // NOAA's outlook's where the chart has NOAA, `noaa`, then the baseline's -- the
 // better of the two simple guesses each week, dashed as every model's baseline
-// is -- each printed to three places. Without NOAA nothing on the card names
-// it: no line, name, column or note. `since` is the listing's night its live
+// is -- each printed to three places. Its note under the chart is NOAA_NOTE
+// alone where it has NOAA, as that says which days the model looks at too, and
+// WEEK_NOTE alone where it hasn't. Without NOAA nothing on the card names it:
+// no line, name, column or note. `since` is the listing's night its live
 // version went live, the first run's while its first version is live, the
 // night of the first week's prediction where the history has none -- see
 // scores.js's madeDay
@@ -1602,7 +1605,7 @@ function weekPeriod(name, history, noaa, since) {
         buttons: 'Weeks the predictions were for',
         button: (week) => `Prediction for ${weekSpan(week)}`,
         line: (point, waiting) => weekLine(point, name, waiting, history, noaa, since),
-        note: noaa ? `${NOAA_NOTE} ${WEEK_NOTE}` : WEEK_NOTE,
+        note: noaa ? NOAA_NOTE : WEEK_NOTE,
         numbers: 'Loss, track record',
         made: { label: 'Made', cell: (week) => shortDay(madeDay(week, history, since)) },
         against: { label: 'Week scored', cell: weekSpan },
@@ -1765,10 +1768,18 @@ function PeriodChart({ period, points }) {
                                         tickFormatter={period.format}
                                     />
                                     {BANDS}
+                                    {/*
+                                      * the picked period's tint and the Not in yet band are
+                                      * kept, not dropped, where the newest period's right
+                                      * edge -- its left edge plus a period's width -- lands
+                                      * a hair past the plot's, as it does on some widths:
+                                      * 588.0000000000001 of 588 (#370)
+                                      */}
                                     <ReferenceArea
                                         className='model-month-picked'
                                         x1={picked}
                                         x2={picked}
+                                        ifOverflow='hidden'
                                         fill={colors.better}
                                         fillOpacity={PICKED_OPACITY}
                                         stroke='none'
@@ -1778,6 +1789,7 @@ function PeriodChart({ period, points }) {
                                             <ReferenceArea
                                                 x1={waiting[0]}
                                                 x2={waiting[waiting.length - 1]}
+                                                ifOverflow='hidden'
                                                 shape={(props) => <ShadedBand {...props} className='model-not-in' label='Not in yet' color={colors.muted} ink={colors.ink} foot />}
                                             />
                                         ) : null}
@@ -1893,24 +1905,25 @@ MonthTrackChart.propTypes = {
  * chart on a period of weeks -- see PeriodChart and weekPeriod -- titled
  * 'Track record'. Each week's loss is a line with a dot, beside the baseline's,
  * dashed, the better of the two simple guesses each week, as every other model's
- * is, and where any week of its record has NOAA's outlook, NOAA's line, solid in
- * a color of its own, which breaks at a week NOAA issued no outlook for -- on an
- * axis of the weeks scored, each by its Monday, from the first scored to the
- * newest its history has a prediction for. The weeks predicted but not over yet
- * lie under a light band, 'Not in yet'. The week picked -- the newest scored,
- * until the reader points at, taps or tabs to another -- is tinted, and the line
- * under the chart gives its numbers, each loss to three places, with a note
- * under it of the weeks the model learns from and predicts, and the days NOAA's
- * outlook is for where it has NOAA -- see scores.js's WEEK_NOTE and NOAA_NOTE.
- * The chart runs the whole width of its card, as the page's other charts do.
+ * is, and where the page shows NOAA's outlook, `noaa`, and any week of its
+ * record has it, NOAA's line, solid in a color of its own, which breaks at a
+ * week NOAA issued no outlook for -- on an axis of the weeks scored, each by its
+ * Monday, from the first scored to the newest its history has a prediction for.
+ * The weeks predicted but not over yet lie under a light band, 'Not in yet'. The
+ * week picked -- the newest scored, until the reader points at, taps or tabs to
+ * another -- is tinted, and the line under the chart gives its numbers, each
+ * loss to three places, with a note under it of the weeks the model learns from
+ * and predicts -- or, where it draws NOAA's line, of those and the days NOAA's
+ * outlook is for, in its place -- see scores.js's WEEK_NOTE and NOAA_NOTE. The
+ * chart runs the whole width of its card, as the page's other charts do.
  *
  * Where no week is scored, the card says when the first is, from its history.
  */
-export function WeekTrackChart({ name, rows, history = null, since = null }) {
+export function WeekTrackChart({ name, rows, history = null, since = null, noaa = false }) {
     const points = weekPoints(rows, history);
-    const noaa = points.some((point) => Number.isFinite(point.noaa));
+    const outlook = noaa && points.some((point) => Number.isFinite(point.noaa));
 
-    return <PeriodChart period={weekPeriod(name, history, noaa, since)} points={points} />;
+    return <PeriodChart period={weekPeriod(name, history, outlook, since)} points={points} />;
 }
 
 WeekTrackChart.propTypes = {
@@ -1936,6 +1949,12 @@ WeekTrackChart.propTypes = {
     // as the first run's, a Friday, does -- see scores.js's madeDay
     //
     since: PropTypes.string,
+    //
+    // whether the page shows NOAA's outlook (#370): only once the summary's
+    // NOAA loss is a number -- see scores.js's noaaOf. Without it, the chart
+    // draws no NOAA's line, whatever NOAA's losses the track record has
+    //
+    noaa: PropTypes.bool,
 };
 
 //
@@ -2295,13 +2314,15 @@ export function AgainstCard({ name, twin, rows, twinRows, history, score, hold =
 
     //
     // the days predicted before the rates, shaded in both charts, and named
-    // over the lines
+    // over the lines: kept, not dropped, where a run's edge lands a hair past
+    // the plot's, as the first or the newest day's does on some widths (#370)
     //
     const shaded = (named) => before.map((run) => (
         <ReferenceArea
             key={`before-${run.from}`}
             x1={run.from}
             x2={run.to}
+            ifOverflow='hidden'
             shape={(props) => (
                 <ShadedBand
                     {...props}
@@ -2398,6 +2419,7 @@ export function AgainstCard({ name, twin, rows, twinRows, history, score, hold =
                                     <ReferenceArea
                                         x1={read[read.length - days].day}
                                         x2={points[points.length - 1].day}
+                                        ifOverflow='hidden'
                                         shape={(props) => <WindowBand {...props} color={colors.better} />}
                                     />
                                 ) : null}

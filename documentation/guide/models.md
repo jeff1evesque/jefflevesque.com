@@ -238,15 +238,31 @@ has 13.
 count, whichever was closer to the real counts. Like every other model, it's shown
 against this one baseline.
 
-**NOAA's outlook** comes later: the site isn't given it yet. Once it is, the model's row
-and page will also show how it did against NOAA's week-2 hazards outlook. NOAA issues
-that outlook on Fridays, for days 8 to 14 ahead. It's turned into a count for each state
-and graded the same way. A week with no outlook is left out of that comparison.
+**NOAA's outlook:** it comes in format 15 of the [model API](../api/model.md). The model's
+row and page show nothing of NOAA's until the model's summary has NOAA's loss as a number,
+`averages.noaa.loss`. From then on, they also show how the model did against NOAA's
+week-2 hazards outlook. The model uses alerts up to Sunday and predicts the
+Monday-to-Sunday week that starts 8 days later. NOAA's outlook here is the one it issues
+the next day, Monday, for days 8 to 14 ahead: that week's Tuesday to the Monday after. So
+NOAA has seen one more day of weather than the model. A week with no outlook is left out
+of that comparison.
+
+**How NOAA's count is made:** NOAA's outlook marks areas on a map, not counts. To score it
+the same way as the model, each state's NOAA areas are turned into a count by a straight
+line fitted on NOAA's past outlooks since 2011. It's the same kind of straight line as the
+model.
 
 Its page shows each graded week against the baseline, and against NOAA's outlook once
 it's there. Its newest prediction for each state is on its page too, for signed-in
 readers: the predicted count beside the state's usual count for that week of the year
-and last week's count.
+and last week's count. Once NOAA's outlook is there, it also shows NOAA's risk for each
+state: the strongest area NOAA marks on any part of the state, in NOAA's words.
+
+From format 15 of the model API, signed-in readers can also see each state's weeks below
+the newest prediction, once they're over: what the model predicted beside what actually
+happened, and NOAA's count once it's there. There's no score for one state. One state's
+weeks are too few and too spiky to score on their own, and most states have no flood
+alert in most weeks. The model's score is the one for all 48 states together.
 
 ## What they read
 

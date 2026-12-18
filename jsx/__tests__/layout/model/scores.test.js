@@ -28,9 +28,10 @@
  * places beside a note of its own, its baseline, the better of two simple
  * guesses each week, that it is compared with no other model, the days of its
  * weeks and the night each prediction was made on, NOAA's outlook beside it
- * once its summary has it, in words and in a color of its own, and NOAA's risks
- * -- and the categories of model a format 14 listing names, of which a format 13
- * listing names none.
+ * once its summary has NOAA's loss, from format 15 -- in words, either way, from
+ * the model's loss over NOAA's weeks, and in a color of its own -- and NOAA's
+ * risks, in NOAA's words -- and the categories of model a format 14 listing
+ * names, of which a format 13 listing names none.
  *
  * The rule every chart and figure leans on is betterBy's: a difference is
  * positive where it is better, whichever way the score runs. Loss is lower-is-
@@ -3588,7 +3589,7 @@ function weatherOf(overrides = {}) {
 // its summary as the worker hands it (#370), the averages of its 4 scored weeks:
 // the model's loss and alerts, the baseline's -- the better of the two simple
 // guesses each week -- and each guess's, with NOAA's only where `averages` gives
-// it, as the api doesn't serve it yet
+// it, as format 15 does
 //
 function weatherSummary(averages = {}, overrides = {}) {
     return {
@@ -4308,32 +4309,66 @@ describe('the categories of model, from format 14 on (#370)', () => {
 });
 
 describe('NOAA\'s outlook, beside a weather model once its summary has it (#370)', () => {
-    const withNoaa = (averages = {}) => weatherSummary({ noaa: { loss: 1.036 }, ...averages });
+    //
+    // its summary with NOAA's averages as the worker reads them from format 15:
+    // NOAA's loss over the newest scored weeks it issued an outlook for, 3 of the
+    // 4, how many weeks that is, and the model's loss over those same weeks,
+    // 0.9247, not its own 0.912 over all 4 -- or as `noaa` changes them, beside
+    // the other averages as `averages` changes them
+    //
+    const withNoaa = (noaa = {}, averages = {}) => weatherSummary({ noaa: { loss: 1.036, weeks: 3, model_loss: 0.9247, ...noaa }, ...averages });
 
-    it('is named and noted as the pages say them, its note before the week\'s under the chart', () => {
+    it('is named as the pages say it, and noted under the chart in place of the week\'s note, as it says the model\'s days too', () => {
         expect(NOAA_NAME).toBe('NOAA’s outlook');
-        expect(NOAA_NOTE).toBe('NOAA’s outlook is issued on Fridays for days 8 to 14 ahead.');
+        expect(NOAA_NOTE).toBe(
+            'The model uses alerts up to Sunday and predicts the Monday-to-Sunday week that starts 8 days later. NOAA’s outlook here is the one it issues '
+            + 'the next day, Monday, for days 8 to 14 ahead: that week’s Tuesday to the Monday after. So NOAA has seen one more day of weather than the model.',
+        );
         expect(WEEK_NOTE).toBe('This model learns from alerts through the Sunday before it runs on Monday night, and predicts the Monday-to-Sunday week that starts the following Monday.');
         expect(WEEK_NOTE).not.toMatch(/NOAA/);
-        expect(`${NOAA_NOTE} ${WEEK_NOTE}`).toBe(
-            'NOAA’s outlook is issued on Fridays for days 8 to 14 ahead. This model learns from alerts through the Sunday before it runs on '
-            + 'Monday night, and predicts the Monday-to-Sunday week that starts the following Monday.',
-        );
     });
 
-    it('is read off the summary\'s averages: NOAA\'s loss beside the model\'s, over the weeks they take in', () => {
-        expect(noaaOf(withNoaa())).toEqual({ loss: 1.036, model: 0.912, days: 4 });
-        expect(noaaOf(withNoaa({ days: 13 }))).toEqual({ loss: 1.036, model: 0.912, days: 13 });
-        expect(noaaOf(withNoaa({ days: 1, model: { loss: 0.981, alerts: 312 }, noaa: { loss: 1.041 } }))).toEqual({ loss: 1.041, model: 0.981, days: 1 });
+    it('is never said to be issued on Fridays alone: NOAA issues an outlook every day', () => {
+        expect(NOAA_NOTE).not.toMatch(/Friday/);
+        expect(NOAA_NOTE).toMatch(/the one it issues the next day, Monday,/);
     });
 
-    it('is over no number of weeks where the summary gives none', () => {
-        [null, undefined, 0, -1, 1.5, '4', NaN].forEach((days) => {
-            expect(noaaOf(withNoaa({ days: days }))).toEqual({ loss: 1.036, model: 0.912, days: null });
+    it('is read off the summary\'s NOAA averages: NOAA\'s loss beside the model\'s over those same weeks, and how many weeks that is', () => {
+        expect(noaaOf(withNoaa())).toEqual({ loss: 1.036, model: 0.9247, weeks: 3 });
+        expect(noaaOf(withNoaa({ weeks: 13 }))).toEqual({ loss: 1.036, model: 0.9247, weeks: 13 });
+        expect(noaaOf(withNoaa({ loss: 1.041, weeks: 1, model_loss: 0.981 }))).toEqual({ loss: 1.041, model: 0.981, weeks: 1 });
+    });
+
+    it('sets NOAA\'s loss beside the model\'s over the weeks NOAA has, never the model\'s own average, either way round', () => {
+        //
+        // the model's own average better than NOAA's, but worse over the weeks
+        // NOAA has: more misses
+        //
+        expect(noaaOf(withNoaa({ model_loss: 1.1 }, { model: { loss: 0.912, alerts: 280.25 } }))).toEqual({ loss: 1.036, model: 1.1, weeks: 3 });
+        expect(noaaWords(withNoaa({ model_loss: 1.1 }, { model: { loss: 0.912, alerts: 280.25 } })))
+            .toEqual({ stands: 'worse', arrow: '▼', text: '6% more misses than NOAA’s outlook over 3 weeks' });
+
+        //
+        // and its own average worse than NOAA's, but better over those weeks:
+        // fewer misses
+        //
+        expect(noaaWords(withNoaa({}, { model: { loss: 1.2, alerts: 280.25 } })))
+            .toEqual({ stands: 'better', arrow: '▲', text: '11% fewer misses than NOAA’s outlook over 3 weeks' });
+    });
+
+    it('counts its weeks from NOAA\'s averages, never the summary\'s, and is over no number of weeks where they give none', () => {
+        expect(noaaOf(withNoaa({}, { days: 13 })).weeks).toBe(3);
+        [null, undefined, 0, -1, 1.5, '4', NaN].forEach((weeks) => {
+            expect(noaaOf(withNoaa({ weeks: weeks }, { days: 4 }))).toEqual({ loss: 1.036, model: 0.9247, weeks: null });
         });
+
+        const { weeks, ...unsaid } = withNoaa().averages.noaa;
+
+        expect(weeks).toBe(3);
+        expect(noaaOf(weatherSummary({ noaa: unsaid }))).toEqual({ loss: 1.036, model: 0.9247, weeks: null });
     });
 
-    it('is none where the summary has no NOAA\'s loss, as until the api serves it, or no model\'s, or for no summary', () => {
+    it('is none where the summary has no NOAA\'s loss, as before format 15, or no model\'s over its weeks, or for no summary', () => {
         expect(weatherSummary().averages.noaa).toBeNull();
         expect(noaaOf(weatherSummary())).toBeNull();
         expect(noaaWords(weatherSummary())).toBeNull();
@@ -4341,14 +4376,29 @@ describe('NOAA\'s outlook, beside a weather model once its summary has it (#370)
             expect(noaaOf(weatherSummary({ noaa: noaa }))).toBeNull();
             expect(noaaWords(weatherSummary({ noaa: noaa }))).toBeNull();
         });
-        [null, undefined, {}, { loss: null }, { loss: '0.912' }, { alerts: 280 }].forEach((model) => {
-            expect(noaaOf(withNoaa({ model: model }))).toBeNull();
-            expect(noaaWords(withNoaa({ model: model }))).toBeNull();
+        [null, NaN, Infinity, '1.036'].forEach((loss) => {
+            expect(noaaOf(withNoaa({ loss: loss }))).toBeNull();
+            expect(noaaWords(withNoaa({ loss: loss }))).toBeNull();
         });
         [null, undefined, {}, { averages: null }, weatherSummary({}, { averages: undefined })].forEach((summary) => {
             expect(noaaOf(summary)).toBeNull();
             expect(noaaWords(summary)).toBeNull();
         });
+    });
+
+    it('is none without the model\'s loss over NOAA\'s weeks, even where the summary has the model\'s own average', () => {
+        expect(withNoaa().averages.model).toEqual({ loss: 0.912, alerts: 280.25 });
+        [null, undefined, NaN, Infinity, '0.9247'].forEach((loss) => {
+            expect(noaaOf(withNoaa({ model_loss: loss }))).toBeNull();
+            expect(noaaWords(withNoaa({ model_loss: loss }))).toBeNull();
+        });
+
+        //
+        // NOAA's loss alone, with the weeks, as the api gave it before
+        // format 15 had the model's
+        //
+        expect(noaaOf(weatherSummary({ noaa: { loss: 1.036 } }))).toBeNull();
+        expect(noaaWords(weatherSummary({ noaa: { loss: 1.036, weeks: 3 } }))).toBeNull();
     });
 
     it('reads nothing of the listing\'s: a model\'s own `noaa` is no summary', () => {
@@ -4359,42 +4409,52 @@ describe('NOAA\'s outlook, beside a weather model once its summary has it (#370)
         expect(noaaWords(noaa)).toBeNull();
     });
 
-    it('says how many fewer misses the model had, as a percent of NOAA\'s loss, over the weeks its summary averages', () => {
-        expect(noaaWords(withNoaa())).toEqual({ stands: 'better', arrow: '▲', text: '12% fewer misses than NOAA’s outlook over 4 weeks' });
-        expect(noaaWords(withNoaa({ days: 13, noaa: { loss: 1 }, model: { loss: 0.88 } }))).toEqual({ stands: 'better', arrow: '▲', text: '12% fewer misses than NOAA’s outlook over 13 weeks' });
-        expect(noaaWords(withNoaa({ days: 13, noaa: { loss: 1 }, model: { loss: 1.12 } }))).toEqual({ stands: 'worse', arrow: '▼', text: '12% more misses than NOAA’s outlook over 13 weeks' });
-        expect(noaaWords(withNoaa({ days: 13, noaa: { loss: 1 }, model: { loss: 1.004 } }))).toEqual({ stands: 'level', arrow: null, text: 'as many misses as NOAA’s outlook over 13 weeks' });
-        expect(noaaWords(withNoaa({ days: 13, noaa: { loss: 1 }, model: { loss: 0.996 } }))).toEqual({ stands: 'level', arrow: null, text: 'as many misses as NOAA’s outlook over 13 weeks' });
-        expect(noaaWords(withNoaa({ days: 2, noaa: { loss: 1 }, model: { loss: 1 } })).stands).toBe('level');
+    it('says how many fewer misses the model had, or more, as a percent of NOAA\'s loss, over the weeks both were scored on', () => {
+        expect(noaaWords(withNoaa())).toEqual({ stands: 'better', arrow: '▲', text: '11% fewer misses than NOAA’s outlook over 3 weeks' });
+        expect(noaaWords(withNoaa({ loss: 1, weeks: 13, model_loss: 0.88 }))).toEqual({ stands: 'better', arrow: '▲', text: '12% fewer misses than NOAA’s outlook over 13 weeks' });
+        expect(noaaWords(withNoaa({ loss: 1, weeks: 13, model_loss: 1.12 }))).toEqual({ stands: 'worse', arrow: '▼', text: '12% more misses than NOAA’s outlook over 13 weeks' });
+        expect(noaaWords(withNoaa({ loss: 1, weeks: 13, model_loss: 1.004 }))).toEqual({ stands: 'level', arrow: null, text: 'as many misses as NOAA’s outlook over 13 weeks' });
+        expect(noaaWords(withNoaa({ loss: 1, weeks: 13, model_loss: 0.996 }))).toEqual({ stands: 'level', arrow: null, text: 'as many misses as NOAA’s outlook over 13 weeks' });
+        expect(noaaWords(withNoaa({ loss: 1, weeks: 2, model_loss: 1 })).stands).toBe('level');
     });
 
     it('says over 1 week, over any other number of weeks, and over none where the summary doesn\'t say', () => {
-        expect(noaaWords(withNoaa({ days: 1, noaa: { loss: 1.041 }, model: { loss: 0.981 } })).text).toBe('6% fewer misses than NOAA’s outlook over 1 week');
-        expect(noaaWords(withNoaa({ days: 1, noaa: { loss: 1 }, model: { loss: 1 } })).text).toBe('as many misses as NOAA’s outlook over 1 week');
-        expect(noaaWords(withNoaa({ days: 1, noaa: { loss: 1 }, model: { loss: 1.2 } })).text).toBe('20% more misses than NOAA’s outlook over 1 week');
-        expect(noaaWords(withNoaa({ days: 2, noaa: { loss: 1 }, model: { loss: 0.9 } })).text).toBe('10% fewer misses than NOAA’s outlook over 2 weeks');
-        expect(noaaWords(withNoaa({ days: null }))).toEqual({ stands: 'better', arrow: '▲', text: '12% fewer misses than NOAA’s outlook' });
-        expect(noaaWords(withNoaa({ days: null, noaa: { loss: 1 }, model: { loss: 1.2 } })).text).toBe('20% more misses than NOAA’s outlook');
-        expect(noaaWords(withNoaa({ days: 0, noaa: { loss: 1 }, model: { loss: 1 } })).text).toBe('as many misses as NOAA’s outlook');
+        expect(noaaWords(withNoaa({ loss: 1.041, weeks: 1, model_loss: 0.981 })).text).toBe('6% fewer misses than NOAA’s outlook over 1 week');
+        expect(noaaWords(withNoaa({ loss: 1, weeks: 1, model_loss: 1 })).text).toBe('as many misses as NOAA’s outlook over 1 week');
+        expect(noaaWords(withNoaa({ loss: 1, weeks: 1, model_loss: 1.2 })).text).toBe('20% more misses than NOAA’s outlook over 1 week');
+        expect(noaaWords(withNoaa({ loss: 1, weeks: 2, model_loss: 0.9 })).text).toBe('10% fewer misses than NOAA’s outlook over 2 weeks');
+        expect(noaaWords(withNoaa({ weeks: null }))).toEqual({ stands: 'better', arrow: '▲', text: '11% fewer misses than NOAA’s outlook' });
+        expect(noaaWords(withNoaa({ loss: 1, weeks: null, model_loss: 1.2 }))).toEqual({ stands: 'worse', arrow: '▼', text: '20% more misses than NOAA’s outlook' });
+        expect(noaaWords(withNoaa({ loss: 1, weeks: 0, model_loss: 1 })).text).toBe('as many misses as NOAA’s outlook');
     });
 
     it('rounds the percent to the nearest whole one, the same either way', () => {
-        const words = (model) => noaaWords(withNoaa({ days: 3, noaa: { loss: 1 }, model: { loss: model } })).text;
+        const words = (model) => noaaWords(withNoaa({ loss: 1, weeks: 3, model_loss: model })).text;
 
         expect(words(0.926)).toMatch(/^7% fewer /);
         expect(words(0.924)).toMatch(/^8% fewer /);
         expect(words(1.074)).toMatch(/^7% more /);
         expect(words(1.076)).toMatch(/^8% more /);
         expect(words(0.994)).toMatch(/^1% fewer /);
+        expect(words(1.006)).toMatch(/^1% more /);
     });
 
     it('leaves the arrow out of its words, for the page to draw in its color, and is none for NOAA\'s loss of none', () => {
-        [withNoaa(), withNoaa({ days: 13, noaa: { loss: 1 }, model: { loss: 1.08 } })].forEach((each) => {
+        [withNoaa(), withNoaa({ loss: 1, weeks: 13, model_loss: 1.08 })].forEach((each) => {
             expect(noaaWords(each).text).not.toMatch(/[▲▼]/);
         });
-        expect(noaaWords(withNoaa({ noaa: { loss: 0 }, model: { loss: 0.2 } }))).toBeNull();
-        expect(noaaWords(withNoaa({ noaa: { loss: 0 }, model: { loss: 0 } }))).toBeNull();
-        expect(noaaWords(withNoaa({ noaa: { loss: -1 }, model: { loss: 0.2 } }))).toBeNull();
+        expect(noaaWords(withNoaa({ loss: 0, model_loss: 0.2 }))).toBeNull();
+        expect(noaaWords(withNoaa({ loss: 0, model_loss: 0 }))).toBeNull();
+        expect(noaaWords(withNoaa({ loss: -1, model_loss: 0.2 }))).toBeNull();
+    });
+
+    it('never says the model beats NOAA\'s outlook: only fewer, more or as many misses, from the numbers', () => {
+        [0.5, 0.9247, 1, 1.036, 1.04, 1.2, 2].forEach((model) => {
+            const { text } = noaaWords(withNoaa({ model_loss: model }));
+
+            expect(text).toMatch(/^(\d+% fewer misses than|\d+% more misses than|as many misses as) NOAA’s outlook over 3 weeks$/);
+            expect(text).not.toMatch(/beat|better|worse|ahead|behind/i);
+        });
     });
 
     it('is drawn in a color of its own, a rust by day and a lighter one by night, apart from every other line', () => {
@@ -4409,13 +4469,22 @@ describe('NOAA\'s outlook, beside a weather model once its summary has it (#370)
 });
 
 describe('NOAA\'s risks, for each state (#370)', () => {
-    it('are none, slight, moderate and high, from the least to the most', () => {
-        expect(RISKS).toEqual(['none', 'slight', 'moderate', 'high']);
+    it('are NOAA\'s own words for the areas its outlook marks, from format 15, weakest first, as its outlook has no levels', () => {
+        expect(RISKS).toEqual(['none', 'heavy precipitation', 'flooding possible', 'flooding likely', 'flooding occurring or imminent']);
     });
 
-    it('are said with a capital, and as a dash where none is given or it isn\'t one of them', () => {
-        expect(RISKS.map((risk) => riskWords(risk))).toEqual(['None', 'Slight', 'Moderate', 'High']);
-        [null, undefined, '', 'severe', 'High', 'NONE', 3].forEach((risk) => {
+    it('are said in NOAA\'s words, the first with a capital', () => {
+        expect(RISKS.map((risk) => riskWords(risk))).toEqual([
+            'None',
+            'Heavy precipitation',
+            'Flooding possible',
+            'Flooding likely',
+            'Flooding occurring or imminent',
+        ]);
+    });
+
+    it('are a dash where there\'s no NOAA data for the state that week, and for any word that isn\'t one of them as the worker reads them', () => {
+        [null, undefined, '', 'slight', 'moderate', 'high', 'severe', 'flooding', 'Flooding likely', 'NONE', 'heavy  precipitation', ' none', 3].forEach((risk) => {
             expect(riskWords(risk)).toBe('–');
         });
     });
@@ -4444,13 +4513,21 @@ describe('a format 14 listing, as the worker hands it (#370)', () => {
         expect(compareBlocked(weather, [], 'loss', listing.tasks)).toBe('No other model predicts weather alerts, so there’s nothing to compare it with.');
     });
 
-    it('gives the weather model its number of weeks from its summary, and NOAA\'s outlook only where the summary has it', () => {
+    it('gives the weather model its number of weeks from its summary, and NOAA\'s outlook only where the summary has it, from format 15', () => {
         expect(statusLabel(withSummary(weather, weatherSummaryOf()))).toBe('New · week 4 of 13');
         expect(averageDays(withSummary(weather, weatherSummaryOf()))).toBe(13);
+        expect(weatherSummaryOf().averages.noaa).toBeNull();
         expect(noaaOf(weatherSummaryOf())).toBeNull();
         expect(noaaWords(weatherSummaryOf())).toBeNull();
-        expect(noaaOf(weatherSummaryOf({ noaa: true }))).toEqual({ loss: 1.036, model: 0.912, days: 4 });
-        expect(noaaWords(weatherSummaryOf({ noaa: true }))).toEqual({ stands: 'better', arrow: '▲', text: '12% fewer misses than NOAA’s outlook over 4 weeks' });
+
+        //
+        // format 15's: NOAA's 1.036 over the 3 of the 4 weeks it issued an
+        // outlook for, beside the model's 0.9247 over those 3, not its 0.912
+        // over all 4
+        //
+        expect(weatherSummaryOf({ noaa: true }).averages.model.loss).toBe(0.912);
+        expect(noaaOf(weatherSummaryOf({ noaa: true }))).toEqual({ loss: 1.036, model: 0.9247, weeks: 3 });
+        expect(noaaWords(weatherSummaryOf({ noaa: true }))).toEqual({ stands: 'better', arrow: '▲', text: '11% fewer misses than NOAA’s outlook over 3 weeks' });
     });
 
     it('lists Weather alerts last, after Home values', () => {

@@ -2,22 +2,42 @@
  * states-table.test.jsx: a weather model's newest prediction for each of the 48
  * contiguous states, on its page (#370): the When card, the state table for a
  * signed-in reader -- its title, its line, Sort and Show, its rows and its key,
- * with NOAA's risk where its outlook gives any and without it -- what stands in
- * its place where there is none to show, and a link to '#model-states' landing
- * on the two cards.
+ * with NOAA's risk where the page shows NOAA's outlook and it gives any, and
+ * without it -- the newest week's alone of format 15's many, what stands in its
+ * place where there is none to show, each state's weeks handed every week, and
+ * a link to '#model-states' landing on the two cards.
  *
  * The model api is replaced at source.js, so each case says what the
  * predictions answer, and the session at account-api.js. The predictions are
- * linear-flood-alerts' newest as the worker reads them, for the week of Mon Dec
- * 21, 2026 -- see test-support/model-fixtures.js's statePicksOf -- with NOAA's
- * risk only where a case asks for it, as the api serves none yet. The page
- * hands the cards its history, and its newest night, Mon Dec 14, which learned
- * from the alerts through Dec 13 and predicts the week of Dec 21, unless a case
- * says otherwise: none while the history is on its way, null where it has no
- * night, or another night, which a signed-in reader's prediction takes the
- * place of once it is in.
+ * linear-flood-alerts' as the worker reads them -- see
+ * test-support/model-fixtures.js's statePicksOf -- format 14's, the week of Mon
+ * Dec 21, 2026 alone, unless a case asks for format 15's: the newest weeks, Dec
+ * 21's first, and with NOAA's, NOAA's risk in NOAA's words. The page shows
+ * NOAA's risk only where a case hands the cards `noaa`, as it does once the
+ * summary's NOAA loss is a number. The page hands the cards its history, and
+ * its newest night, Mon Dec 14, which learned from the alerts through Dec 13
+ * and predicts the week of Dec 21, unless a case says otherwise: none while the
+ * history is on its way, null where it has no night, or another night, which a
+ * signed-in reader's prediction takes the place of once it is in.
+ *
+ * Note: each state's weeks is a probe that records what reached it: how many
+ *       rows, of how many weeks, and whether the page shows NOAA's outlook. It
+ *       has its own suite; what matters here is that it is handed every week of
+ *       a signed-in reader's predictions, under the two cards, and is drawn
+ *       only where they have rows.
  */
 
+jest.mock('../../../import/layout/model/state-weeks.jsx', () => ({
+    __esModule: true,
+    default: ({ rows, noaa }) => (
+        <div
+            data-testid='state-weeks'
+            data-rows={rows.length}
+            data-weeks={new Set(rows.map((row) => row.week)).size}
+            data-noaa={String(noaa)}
+        />
+    ),
+}));
 jest.mock('../../../import/layout/model/source.js', () => ({
     loadStatePicks: jest.fn(),
     PICKS_SIGNED_OUT: 'signed-out',
@@ -39,6 +59,7 @@ import StatePicks, {
     StatesCard,
     StatesWhen,
     aboveUsual,
+    newestOf,
     overWords,
     sortStates,
 } from '../../../import/layout/model/states-table.jsx';
@@ -56,6 +77,22 @@ const NAME = 'linear-flood-alerts';
 //
 const HISTORY = weatherHistoryOf();
 const NIGHT = HISTORY[HISTORY.length - 1];
+
+//
+// what the page hands the cards: its history and its newest night, and the
+// same where it shows NOAA's outlook, as it does once the summary's NOAA loss
+// is a number
+//
+const PAGE = { night: NIGHT, history: HISTORY };
+const PAGE_NOAA = { ...PAGE, noaa: true };
+
+//
+// format 15's predictions of 6 weeks, Dec 21 back to Nov 16, the newest first:
+// 288 rows, of which the cards are of Dec 21's 48. Without NOAA's, and with
+// them
+//
+const WEEKS = statePicksOf({ weeks: 6 });
+const WEEKS_NOAA = statePicksOf({ noaa: true, weeks: 6 });
 
 //
 // the When card's rows for that night, and for the week it predicts
@@ -143,7 +180,13 @@ const ABOVE_BY_NAME = ['AL', 'CA', 'GA', 'ID', 'KY', 'MS', 'NV', 'NC', 'OR', 'TN
 const SUB = 'The alerts it expects in each of the 48 contiguous states, beside the usual for that week of the year and last week’s count.';
 const SUB_RISKS = 'The alerts it expects in each of the 48 contiguous states, beside the usual for that week of the year, last week’s count and NOAA’s risk.';
 const KEY = 'Usual: the average for this week of the year. Last week: Dec 7 – Dec 13’s count, the newest in when it was made.';
-const KEY_RISKS = `${KEY} NOAA’s risk: its newest week-2 outlook for those days.`;
+const KEY_RISKS = `${KEY} NOAA’s risk: the strongest area its outlook marks on any part of the state.`;
+
+//
+// NOAA's risks as the table words them, weakest first: NOAA's own words, the
+// first a capital
+//
+const RISK_WORDS = ['None', 'Heavy precipitation', 'Flooding possible', 'Flooding likely', 'Flooding occurring or imminent'];
 
 //
 // the table's heads, as each says itself to a screen reader, and as each is
@@ -187,7 +230,7 @@ function cards(props) {
     );
 }
 
-async function open(props = { night: NIGHT, history: HISTORY }) {
+async function open(props = PAGE) {
     let view;
 
     await act(async () => {
@@ -225,6 +268,26 @@ function statesShown() {
 
 function rowOf(state) {
     return rowsShown().find((row) => row[0] === state);
+}
+
+//
+// how many of the rows shown give each of NOAA's risks, weakest first, and a
+// dash, NOAA's risk being each row's seventh cell
+//
+function risksCounted() {
+    const risks = rowsShown().map((row) => row[6]);
+
+    return RISK_WORDS.concat(['–']).map((risk) => risks.filter((each) => each === risk).length);
+}
+
+//
+// what each state's weeks was handed, as its probe records it: how many rows,
+// of how many weeks, and whether the page shows NOAA's outlook
+//
+function weeksHanded() {
+    const probe = screen.getByTestId('state-weeks');
+
+    return ['rows', 'weeks', 'noaa'].map((key) => probe.getAttribute(`data-${key}`));
 }
 
 function buttonsOf(picker) {
@@ -441,7 +504,7 @@ describe('the week the When card says (#370)', () => {
     });
 });
 
-describe('signed in, while NOAA’s outlook gives no state a risk, as until the api serves it', () => {
+describe('signed in, format 14’s predictions, which give no state NOAA’s risk', () => {
     it('asks for the newest prediction once, by the model\'s name alone, whatever is picked after', async () => {
         answer();
         await open();
@@ -632,27 +695,27 @@ describe('signed in, while NOAA’s outlook gives no state a risk, as until the 
     });
 });
 
-describe('signed in, where NOAA’s outlook gives risks', () => {
+describe('signed in, where the page shows NOAA’s outlook and it gives risks', () => {
     beforeEach(() => {
         answer({ picks: statePicksOf({ noaa: true }) });
     });
 
     it('leaves the box as it is without NOAA’s risk, the When card over the state card at every width', async () => {
-        await open();
+        await open(PAGE_NOAA);
 
         expect(document.getElementById('model-states').className).toBe('model-picks-summary');
         expect(whenRows()).toEqual(WHEN);
     });
 
     it('says NOAA’s risk is beside each state, in the line under the title', async () => {
-        await open();
+        await open(PAGE_NOAA);
 
         expect(document.querySelector('.model-alerts-card .model-card-sub').textContent)
             .toBe(`${SUB_RISKS} 12 of 48 states are predicted above their usual.`);
     });
 
     it('heads a seventh column, NOAA’s risk, and marks each row\'s cell for it', async () => {
-        await open();
+        await open(PAGE_NOAA);
 
         const heads = headsShown();
 
@@ -661,53 +724,231 @@ describe('signed in, where NOAA’s outlook gives risks', () => {
         expect(screen.getByRole('columnheader', { name: 'NOAA’s risk' })).toBeInTheDocument();
         expect([...document.querySelector('.model-alerts-scroll tbody tr').children].map((cell) => cell.className).pop()).toBe('model-alerts-risk');
         expect(rowsShown().slice(0, 3)).toEqual([
-            ['WA', 'Washington', '14.4', '19.9', '29', '▲ 5.5 over usual', 'Moderate'],
-            ['CA', 'California', '12.6', '17.5', '24', '▲ 4.9 over usual', 'Moderate'],
-            ['OR', 'Oregon', '10.3', '14.4', '21', '▲ 4.1 over usual', 'High'],
+            ['WA', 'Washington', '14.4', '19.9', '29', '▲ 5.5 over usual', 'Flooding possible'],
+            ['CA', 'California', '12.6', '17.5', '24', '▲ 4.9 over usual', 'Flooding possible'],
+            ['OR', 'Oregon', '10.3', '14.4', '21', '▲ 4.1 over usual', 'Flooding likely'],
         ]);
     });
 
-    it('gives NOAA’s risk in words, and a dash where NOAA gave none', async () => {
-        await open();
+    it('gives NOAA’s risk in NOAA’s words, and a dash where NOAA gave none', async () => {
+        await open(PAGE_NOAA);
 
-        expect(rowOf('OR')[6]).toBe('High');
-        expect(rowOf('WA')[6]).toBe('Moderate');
-        expect(rowOf('AL')[6]).toBe('Slight');
+        expect(rowOf('OR')[6]).toBe('Flooding likely');
+        expect(rowOf('WA')[6]).toBe('Flooding possible');
+        expect(rowOf('AL')[6]).toBe('Heavy precipitation');
         expect(rowOf('FL')[6]).toBe('None');
         expect(rowOf('MT')[6]).toBe('–');
         expect(rowOf('ND')).toEqual(['ND', 'North Dakota', '0.2', '0.1', '0', '0.1 under', '–']);
-
-        const risks = rowsShown().map((row) => row[6]);
-
-        expect(['High', 'Moderate', 'Slight', 'None', '–'].map((risk) => risks.filter((each) => each === risk).length)).toEqual([1, 2, 7, 36, 2]);
+        expect(risksCounted()).toEqual([36, 7, 2, 1, 0, 2]);
     });
 
     it('says what NOAA’s risk is in the key, after usual and last week', async () => {
-        await open();
+        await open(PAGE_NOAA);
 
         expect(document.querySelector('.model-alerts-key-note').textContent).toBe(KEY_RISKS);
     });
 
     it('keeps its column and its words whichever states Show leaves', async () => {
         answer({ picks: onlyAbove(['WA'], statePicksOf({ noaa: true })) });
-        await open();
+        await open(PAGE_NOAA);
 
         await choose('Show', 'Above usual');
 
-        expect(rowsShown()).toEqual([['WA', 'Washington', '14.4', '19.9', '29', '▲ 5.5 over usual', 'Moderate']]);
+        expect(rowsShown()).toEqual([['WA', 'Washington', '14.4', '19.9', '29', '▲ 5.5 over usual', 'Flooding possible']]);
         expect(document.querySelector('.model-alerts-card .model-card-sub').textContent)
             .toBe(`${SUB_RISKS} 1 of 48 states is predicted above its usual.`);
     });
 
     it('keeps its words in the key where Above usual leaves no state to show', async () => {
         answer({ picks: onlyAbove([], statePicksOf({ noaa: true })) });
-        await open();
+        await open(PAGE_NOAA);
 
         await choose('Show', 'Above usual');
 
         expect(screen.queryByRole('table')).toBeNull();
         expect(screen.getByRole('status')).toHaveTextContent('No state is predicted above its usual.');
         expect(document.querySelector('.model-alerts-key-note').textContent).toBe(KEY_RISKS);
+    });
+});
+
+describe('signed in, where the predictions give NOAA’s risk but the page doesn’t show NOAA’s outlook, as until the summary’s NOAA loss is a number', () => {
+    it.each([
+        ['format 15’s one week', statePicksOf({ noaa: true })],
+        ['format 15’s 6 weeks', WEEKS_NOAA],
+    ])('has no column for NOAA’s risk, and names no NOAA in its line or its key (%s)', async (what, picks) => {
+        answer({ picks: picks });
+        await open();
+
+        const card = screen.getByRole('region', { name: 'Each state, Dec 21 – Dec 27' });
+
+        expect(newestOf(picks).filter((row) => row.noaa_risk !== null)).toHaveLength(46);
+        expect(headsShown().map((head) => head.textContent)).toEqual(HEADS);
+        expect(document.querySelector('.model-alerts-risk')).toBeNull();
+        expect(rowOf('OR')).toEqual(['OR', 'Oregon', '10.3', '14.4', '21', '▲ 4.1 over usual']);
+        expect(card.querySelector('.model-card-sub').textContent).toBe(`${SUB} 12 of 48 states are predicted above their usual.`);
+        expect(card.querySelector('.model-alerts-key-note').textContent).toBe(KEY);
+        expect(card.textContent).not.toMatch(/NOAA/);
+    });
+
+    it('draws NOAA’s risk once the page shows NOAA’s outlook', async () => {
+        answer({ picks: statePicksOf({ noaa: true }) });
+
+        const view = await open();
+
+        expect(document.querySelector('.model-alerts-risk')).toBeNull();
+
+        await act(async () => {
+            view.rerender(cards(PAGE_NOAA));
+        });
+
+        expect(headsShown().map((head) => head.textContent)).toEqual(HEADS.concat(['NOAA’s risk']));
+        expect(rowOf('OR')[6]).toBe('Flooding likely');
+        expect(document.querySelector('.model-alerts-key-note').textContent).toBe(KEY_RISKS);
+        expect(loadStatePicks).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('signed in, format 15’s predictions, the newest weeks of them', () => {
+    it('draws the newest week’s 48 states alone, for the week of Dec 21 – Dec 27, just as format 14’s file of that week draws them', async () => {
+        answer();
+
+        const one = await open();
+        const drawn = rowsShown();
+
+        one.unmount();
+        answer({ picks: WEEKS });
+        await open();
+
+        expect(WEEKS).toHaveLength(288);
+        expect(screen.getByRole('table', { name: 'Each state, Dec 21 – Dec 27' })).toBeInTheDocument();
+        expect(rowsShown()).toHaveLength(48);
+        expect(rowsShown()).toEqual(drawn);
+        expect(statesShown()).toEqual(MOST_OVER);
+        expect(rowOf('AL')).toEqual(['AL', 'Alabama', '6.5', '7.3', '17', '▲ 0.8 over usual']);
+        expect(document.querySelectorAll('tr.model-alerts-above')).toHaveLength(12);
+    });
+
+    it('counts and keys the newest week’s 48 states, not every week’s', async () => {
+        answer({ picks: WEEKS });
+        await open();
+
+        expect(document.querySelector('.model-alerts-card .model-card-sub').textContent).toBe(`${SUB} 12 of 48 states are predicted above their usual.`);
+        expect(buttonsOf('Show').map((button) => button.textContent)).toEqual(['All 48', 'Above usual']);
+        expect(document.querySelector('.model-alerts-key-note').textContent).toBe(KEY);
+    });
+
+    it('says the newest week in the When card once the predictions are in, over the one the newest night predicts', async () => {
+        const later = deferred();
+
+        answer();
+        loadStatePicks.mockReturnValue(later.promise);
+        await open({ night: LATER_NIGHT, history: LATER });
+
+        expect(whenRows()).toEqual(LATER_WHEN);
+
+        await act(async () => later.resolve(WEEKS));
+
+        expect(whenRows()).toEqual(WHEN);
+        expect(screen.getByRole('table', { name: 'Each state, Dec 21 – Dec 27' })).toBeInTheDocument();
+    });
+
+    it('says the newest week in the When card, made the night the history says', async () => {
+        answer({ picks: WEEKS });
+        await open();
+
+        expect(whenRows()).toEqual(WHEN);
+    });
+
+    it('sorts and shows the newest week’s states as it does format 14’s', async () => {
+        answer({ picks: WEEKS });
+        await open();
+
+        await choose('Sort', 'Most predicted');
+
+        expect(statesShown()).toEqual(MOST_PREDICTED);
+
+        await choose('Show', 'Above usual');
+
+        expect(statesShown()).toEqual(MOST_PREDICTED.filter((state) => ABOVE.includes(state)));
+
+        await choose('Sort', 'State');
+
+        expect(statesShown()).toEqual(ABOVE_BY_NAME);
+
+        await choose('Show', 'All 48');
+
+        expect(statesShown()).toEqual(BY_NAME);
+
+        await choose('Sort', 'Most over usual');
+
+        expect(statesShown()).toEqual(MOST_OVER);
+    });
+
+    it('gives the newest week’s NOAA’s risk where the page shows NOAA’s outlook', async () => {
+        answer({ picks: WEEKS_NOAA });
+        await open(PAGE_NOAA);
+
+        expect(rowsShown()).toHaveLength(48);
+        expect(rowOf('AL')).toEqual(['AL', 'Alabama', '6.5', '7.3', '17', '▲ 0.8 over usual', 'Heavy precipitation']);
+        expect(rowOf('OR')[6]).toBe('Flooding likely');
+        expect(risksCounted()).toEqual([36, 7, 2, 1, 0, 2]);
+        expect(document.querySelector('.model-alerts-card .model-card-sub').textContent)
+            .toBe(`${SUB_RISKS} 12 of 48 states are predicted above their usual.`);
+        expect(document.querySelector('.model-alerts-key-note').textContent).toBe(KEY_RISKS);
+        expect(whenRows()).toEqual(WHEN);
+    });
+});
+
+describe('each state’s weeks, under the two cards', () => {
+    it('is handed every week of a signed-in reader’s predictions, the 288 rows of format 15’s 6, after the box a link lands on', async () => {
+        answer({ picks: WEEKS });
+        await open();
+
+        expect(weeksHanded()).toEqual(['288', '6', 'false']);
+        expect(document.getElementById('model-states').nextSibling).toBe(screen.getByTestId('state-weeks'));
+        expect(rowsShown()).toHaveLength(48);
+    });
+
+    it('is told the page shows NOAA’s outlook where it does', async () => {
+        answer({ picks: WEEKS_NOAA });
+        await open(PAGE_NOAA);
+
+        expect(weeksHanded()).toEqual(['288', '6', 'true']);
+    });
+
+    it('is handed format 14’s one week as it is', async () => {
+        answer();
+        await open();
+
+        expect(weeksHanded()).toEqual(['48', '1', 'false']);
+    });
+
+    it('waits for a signed-in reader’s predictions to be in', async () => {
+        const later = deferred();
+
+        answer();
+        loadStatePicks.mockReturnValue(later.promise);
+        await open();
+
+        expect(screen.queryByTestId('state-weeks')).toBeNull();
+
+        await act(async () => later.resolve(WEEKS));
+
+        expect(weeksHanded()).toEqual(['288', '6', 'false']);
+    });
+
+    it.each([
+        ['signed out', { reader: false }],
+        ['the api no longer takes the session', { picks: PICKS_SIGNED_OUT }],
+        ['none published yet', { picks: NO_PICKS }],
+        ['a file with no rows', { picks: [] }],
+        ['the predictions could not be read', { picks: PICKS_FAILED }],
+    ])('is not drawn where there are no predictions to show (%s)', async (what, said) => {
+        answer(said);
+        await open();
+
+        expect(screen.queryByTestId('state-weeks')).toBeNull();
+        expect(document.getElementById('model-states').nextSibling).toBeNull();
     });
 });
 
@@ -775,30 +1016,47 @@ describe('a row the file gives less of, or more', () => {
         expect(['AL', 'CA', 'CO', 'OR', 'TX', 'WA'].map((state) => rowOf(state)[4])).toEqual(['17', '1,204', '0', '17.5', '2.5', '–']);
     });
 
-    it('gives a dash for a count it doesn\'t give, or a risk that isn\'t one of NOAA’s, and keeps the row untinted', () => {
+    it('gives a dash for a count it doesn\'t give, or a risk that isn\'t one of NOAA’s, as the old levels aren\'t, and keeps the row untinted', () => {
         render(
             <StatesCard
                 name={NAME}
+                noaa
                 rows={[
-                    { ...first, state: 'AL', usual: null, last_week: null, noaa_risk: 'extreme' },
-                    { ...first, state: 'TX', usual: 1204.5, predicted: 1210.2, last_week: 1187, noaa_risk: 'slight' },
+                    { ...first, state: 'AL', usual: null, last_week: null, noaa_risk: 'moderate' },
+                    { ...first, state: 'TX', usual: 1204.5, predicted: 1210.2, last_week: 1187, noaa_risk: 'flooding likely' },
                 ]}
             />,
         );
 
         expect(rowsShown()).toEqual([
-            ['TX', 'Texas', '1,204.5', '1,210.2', '1,187', '▲ 5.7 over usual', 'Slight'],
+            ['TX', 'Texas', '1,204.5', '1,210.2', '1,187', '▲ 5.7 over usual', 'Flooding likely'],
             ['AL', 'Alabama', '–', '7.3', '–', '–', '–'],
         ]);
         expect(document.querySelectorAll('tr.model-alerts-above')).toHaveLength(1);
     });
 
-    it('has no column for NOAA’s risk, nor its words, where no state\'s risk is one of NOAA’s', () => {
+    it('gives each of NOAA’s five risks in NOAA’s words, the first a capital', () => {
+        const risks = ['none', 'heavy precipitation', 'flooding possible', 'flooding likely', 'flooding occurring or imminent'];
+
+        render(<StatesCard name={NAME} noaa rows={['AL', 'AZ', 'CA', 'CO', 'CT'].map((state, at) => ({ ...first, state: state, noaa_risk: risks[at] }))} />);
+
+        expect(rowsShown().map((row) => [row[0], row[6]])).toEqual([
+            ['AL', 'None'],
+            ['AZ', 'Heavy precipitation'],
+            ['CA', 'Flooding possible'],
+            ['CO', 'Flooding likely'],
+            ['CT', 'Flooding occurring or imminent'],
+        ]);
+        expect(rowsShown().map((row) => row[6])).toEqual(RISK_WORDS);
+    });
+
+    it('has no column for NOAA’s risk, nor its words, where no state\'s risk is one of NOAA’s, though the page shows NOAA’s outlook', () => {
         render(
             <StatesCard
                 name={NAME}
+                noaa
                 rows={[
-                    { ...first, state: 'AL', noaa_risk: 'extreme' },
+                    { ...first, state: 'AL', noaa_risk: 'slight' },
                     { ...first, state: 'TX', noaa_risk: null },
                 ]}
             />,
@@ -809,6 +1067,30 @@ describe('a row the file gives less of, or more', () => {
         expect(document.querySelector('.model-card-sub').textContent).toBe(
             'The alerts it expects in each of the 48 contiguous states, beside the usual for that week of the year and last week’s count. 2 of 2 states are predicted above their usual.',
         );
+        expect(document.querySelector('.model-alerts-key-note').textContent).toBe(KEY);
+    });
+
+    it('has no column for NOAA’s risk in a week NOAA issued no outlook for, as format 15 gives Nov 30’s', () => {
+        const rows = statePicksOf({ noaa: true, weeks: 4 }).filter((row) => row.week === '2026-11-30');
+
+        render(<StatesCard name={NAME} noaa rows={rows} />);
+
+        expect(rows).toHaveLength(48);
+        expect(rows.every((row) => row.noaa === null && row.noaa_risk === null)).toBe(true);
+        expect(screen.getByRole('table', { name: 'Each state, Nov 30 – Dec 6' })).toBeInTheDocument();
+        expect(headsShown().map((head) => head.textContent)).toEqual(HEADS);
+        expect(document.querySelector('.model-alerts-card').textContent).not.toMatch(/NOAA/);
+    });
+
+    it('has no column for NOAA’s risk where the page doesn\'t show NOAA’s outlook, though every state but two has one', () => {
+        const rows = statePicksOf({ noaa: true });
+
+        render(<StatesCard name={NAME} rows={rows} />);
+
+        expect(rows.filter((row) => row.noaa_risk !== null)).toHaveLength(46);
+        expect(headsShown().map((head) => head.textContent)).toEqual(HEADS);
+        expect(rowsShown().every((row) => row.length === 6)).toBe(true);
+        expect(document.querySelector('.model-card-sub').textContent).toBe(`${SUB} 12 of 48 states are predicted above their usual.`);
         expect(document.querySelector('.model-alerts-key-note').textContent).toBe(KEY);
     });
 });
@@ -1067,6 +1349,37 @@ describe('the table\'s helpers', () => {
         expect(sortStates(rows, 'over').map((row) => row.state)).toEqual(['GA', 'AZ', 'TX', 'CA', 'AK', 'WY']);
         expect(sortStates(rows, 'predicted').map((row) => row.state)).toEqual(['WY', 'GA', 'AZ', 'TX', 'CA', 'AK']);
         expect(sortStates(rows, 'state').map((row) => row.state)).toEqual(['AK', 'AZ', 'CA', 'GA', 'TX', 'WY']);
+    });
+
+    it('take the newest week’s rows of format 15’s many, Dec 21’s 48, as format 14’s file of that week alone gives them', () => {
+        const newest = newestOf(WEEKS);
+
+        expect(newest).toHaveLength(48);
+        expect(newest.every((row) => row.week === '2026-12-21')).toBe(true);
+        expect(newest).toEqual(statePicksOf());
+        expect(newestOf(WEEKS_NOAA)).toEqual(statePicksOf({ noaa: true }));
+    });
+
+    it('find the newest week by its Monday, whatever order the rows come in, and keep theirs', () => {
+        const oldestFirst = WEEKS.slice().reverse();
+
+        expect(oldestFirst[0].week).toBe('2026-11-16');
+        expect(newestOf(oldestFirst)).toEqual(statePicksOf().reverse());
+    });
+
+    it('take every row of one week as it is', () => {
+        const rows = statePicksOf();
+
+        expect(newestOf(rows)).toEqual(rows);
+        expect(newestOf(statePicksOf({ noaa: true }))).toEqual(statePicksOf({ noaa: true }));
+    });
+
+    it('pass over a row that names no week, as the worker puts last, and keep every row where none names one', () => {
+        const unnamed = statePicksOf().map((row) => ({ ...row, week: null }));
+
+        expect(newestOf(WEEKS.slice(0, 96).concat(unnamed.slice(0, 1)))).toEqual(statePicksOf());
+        expect(newestOf(unnamed)).toEqual(unnamed);
+        expect(newestOf([])).toEqual([]);
     });
 
     it('sort by name for a sort they don\'t know, and leave the rows they are handed as they were', () => {

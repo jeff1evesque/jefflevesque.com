@@ -157,16 +157,17 @@ export const NOAA_NAME = 'NOAA’s outlook';
 
 //
 // the note under a weather model's chart where the chart draws NOAA's outlook
-// (#370), before WEEK_NOTE: NOAA's outlook and the model don't look at quite the
-// same days, and a reader comparing the two should know by how much
+// (#370), in place of WEEK_NOTE: which days each looks at. NOAA issues an
+// outlook every day; the one set beside the model is Monday's, the day after
+// the model's last alerts, for days 8 to 14 after it, so it runs from the
+// Tuesday of the model's week to the Monday after, and has seen a day more
 //
-export const NOAA_NOTE = 'NOAA’s outlook is issued on Fridays for days 8 to 14 ahead.';
+export const NOAA_NOTE = 'The model uses alerts up to Sunday and predicts the Monday-to-Sunday week that starts 8 days later. NOAA’s outlook here is the one it issues the next day, Monday, for days 8 to 14 ahead: that week’s Tuesday to the Monday after. So NOAA has seen one more day of weather than the model.';
 
 //
-// the note under a weather model's chart (#370), after NOAA_NOTE where the chart
-// draws NOAA's outlook, and alone where it doesn't: which alerts each Monday
-// night's run learns from, and which week it predicts -- see weekMade and
-// weekScored
+// the note under a weather model's chart (#370) where the chart draws no NOAA's
+// outlook -- NOAA_NOTE says it where it does: which alerts each Monday night's
+// run learns from, and which week it predicts -- see weekMade and weekScored
 //
 export const WEEK_NOTE = 'This model learns from alerts through the Sunday before it runs on Monday night, and predicts the Monday-to-Sunday week that starts the following Monday.';
 
@@ -218,16 +219,19 @@ export function guessWords(key) {
 }
 
 //
-// the risks NOAA's outlook gives a state for the days a weather model's newest
-// prediction is of (#370), in the picks' `noaa_risk`, from the least to the
-// most -- see riskWords
+// NOAA's risk in a state for the days a weather model's prediction is of
+// (#370), in the picks' `noaa_risk` from format 15, weakest first: the strongest
+// area NOAA's outlook marks on any part of the state, in NOAA's words, as its
+// flood outlook has no levels -- see riskWords
 //
-export const RISKS = ['none', 'slight', 'moderate', 'high'];
+export const RISKS = ['none', 'heavy precipitation', 'flooding possible', 'flooding likely', 'flooding occurring or imminent'];
 
 /**
- * one of NOAA's risks as a state's row says it (#370): 'None', 'Slight',
- * 'Moderate' or 'High' -- or a dash for a state NOAA's outlook gives none, as
- * where it issued none for those days, and for a risk that isn't one of RISKS.
+ * one of NOAA's risks as a state's row says it (#370), in NOAA's words, the
+ * first a capital: 'None', 'Heavy precipitation', 'Flooding possible',
+ * 'Flooding likely' or 'Flooding occurring or imminent' -- or a dash where
+ * there is no NOAA data for the state that week, and for a risk that isn't one
+ * of RISKS.
  */
 export function riskWords(risk) {
     return RISKS.includes(risk) ? `${risk.charAt(0).toUpperCase()}${risk.slice(1)}` : '–';
@@ -582,8 +586,8 @@ export const PAIR_HOLDS = HOLDS.filter((hold) => hold.days === 20).concat([{ day
 // starts the Monday after each Monday night's run, which each run's prediction is
 // of. The listing gives a weather model's scores on it in its `holds`, as any
 // model's, under the key the trainer gives it, '2w': the second week after the
-// Sunday whose alerts a run reads last, days 8 to 14 after it, as NOAA's week-2
-// outlook counts them. The pages draw no Hold picker for it -- but it is a hold,
+// Sunday whose alerts a run reads last, days 8 to 14 after it -- see NOAA_NOTE
+// for NOAA's. The pages draw no Hold picker for it -- but it is a hold,
 // kept by its name, so every function that takes a hold has one for it. The `w`
 // is weeks
 //
@@ -2231,32 +2235,33 @@ export function standing(gap, key, task = null) {
 
 /**
  * how a weather model did beside NOAA's outlook (#370), from its summary's
- * `averages`, as the worker reads them: { loss, model, days } -- NOAA's average
- * loss, `averages.noaa.loss`, the model's, `averages.model.loss`, and how many
- * scored weeks the averages take in, `averages.days`, or null where the summary
- * gives no whole number of at least one. Null where either loss is no number:
- * for a summary without NOAA's, as until the api serves it, and for no summary,
- * as while it is on its way or where it could not be had.
+ * `averages.noaa`, as the worker reads it from format 15: { loss, model, weeks }
+ * -- NOAA's average loss over the newest scored weeks it issued an outlook for,
+ * `loss`; the model's over those same weeks, `model_loss`, never its own
+ * average, which may take in weeks NOAA has none for; and how many weeks that
+ * is, `weeks`, or null where the summary gives no whole number of at least one.
+ * Null where either loss is no number: for a summary without NOAA's, as until
+ * its loss is a number, and for no summary, as while it is on its way or where
+ * it could not be had. A page shows nothing of NOAA's where this is null.
  */
 export function noaaOf(summary) {
     const averages = summary ? summary.averages : null;
-    const noaa = averages && averages.noaa ? averages.noaa.loss : null;
-    const model = averages && averages.model ? averages.model.loss : null;
+    const noaa = averages && averages.noaa ? averages.noaa : null;
 
-    if (!finite(noaa) || !finite(model)) {
+    if (!noaa || !finite(noaa.loss) || !finite(noaa.model_loss)) {
         return null;
     }
 
-    const days = Number.isInteger(averages.days) && averages.days >= 1 ? averages.days : null;
+    const weeks = Number.isInteger(noaa.weeks) && noaa.weeks >= 1 ? noaa.weeks : null;
 
-    return { loss: noaa, model: model, days: days };
+    return { loss: noaa.loss, model: noaa.model_loss, weeks: weeks };
 }
 
 /**
  * a weather model beside NOAA's outlook in words (#370), from its summary -- see
  * noaaOf -- as its row's NOAA line and its page's Loss card say it: { stands,
  * arrow, text }, where `text` is how many fewer misses, as a percent of NOAA's
- * loss, the model had than NOAA's outlook over the weeks its summary averages --
+ * loss, the model had than NOAA's outlook over the weeks both were scored on --
  * '12% fewer misses than NOAA’s outlook over 13 weeks', better, ▲ -- or more,
  * '12% more misses than NOAA’s outlook over 13 weeks', worse, ▼ -- or, where the
  * percent rounds to none, 'as many misses as NOAA’s outlook over 1 week', level,
@@ -2278,7 +2283,7 @@ export function noaaWords(summary) {
 
     const share = (100 * (noaa.loss - noaa.model)) / noaa.loss;
     const percent = Math.round(Math.abs(share));
-    const over = noaa.days === null ? '' : ` over ${noaa.days} ${noaa.days === 1 ? 'week' : 'weeks'}`;
+    const over = noaa.weeks === null ? '' : ` over ${noaa.weeks} ${noaa.weeks === 1 ? 'week' : 'weeks'}`;
 
     if (percent === 0) {
         return { stands: 'level', arrow: null, text: `as many misses as ${NOAA_NAME}${over}` };

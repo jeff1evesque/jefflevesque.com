@@ -20,9 +20,9 @@
  * version it replaced and the baseline's, the word its pages use, as every
  * other model's do. Its baseline is no know-nothing one, though: each week, the
  * usual count for that week of the year or last week's count, whichever was
- * closer. NOAA's outlook, which its pages set it beside once the api serves it,
- * is not its baseline, and the alarm says nothing of it. See scores.js's inWeeks
- * and periodOf.
+ * closer. NOAA's outlook, which its pages set it beside once its summary has
+ * NOAA's loss, from format 15, is not its baseline, and the alarm says nothing
+ * of it: this page reads no summary. See scores.js's inWeeks and periodOf.
  *
  * The page is the stream alarm page's subscribing and no more -- see
  * layout/stream/alarm.jsx, whose archive, workflows and performance summary are a

@@ -12,7 +12,10 @@
  * 14 it names the categories of model, and a weather model counts weeks: it
  * reads the model's summary, its track record has a row per week, beside two
  * simple guesses and, once the api has it, NOAA's outlook, and its file of
- * predictions a row per state (#370).
+ * predictions a row per state (#370). From format 15 the summary sets NOAA's
+ * outlook's average beside the model's over the same weeks, and the file has a
+ * row per state for each of the newest weeks predicted, with the state's
+ * alerts that week and NOAA's count and risk (#370).
  *
  * Most of the cases below drive the imported function in this process, the way
  * the stream workers' tests do: it assigns self.onmessage, and the handler is
@@ -3411,6 +3414,14 @@ const SUMMARY_READ = {
 };
 
 //
+// NOAA's outlook's average as format 15's summary gives it (#370): its loss
+// over the newest scored weeks NOAA issued an outlook for, 3 of the 4, and
+// again as its one hold's, `loss_2w`; how many weeks that is; and the model's
+// loss over those same weeks, `model_loss`
+//
+const NOAA_AVERAGE = { loss: 1.036, loss_2w: 1.036, weeks: 3, model_loss: 0.9247 };
+
+//
 // what the worker reads off a summary with `averages` in place of its own,
 // and its own `trend`
 //
@@ -3483,10 +3494,10 @@ const NOAA_LOSSES = [1.041, '', 1.024, 1.043];
 const NOAA_RECORD = csv(NOAA_TRACK, WEATHER_WEEKS.map((week, at) => [...week, NOAA_LOSSES[at]]));
 
 //
-// a weather model's file of predictions, as the api answers it (#370): a row
-// per state, in no order of its own, each count written as the trainer writes
-// a float. Alabama's is the api's own example: usual 6.51, predicted 7.26, and
-// 17 last week, written 17.0
+// a weather model's file of predictions, as the api answers it in format 14
+// (#370): a row per state, in no order of its own, each count written as the
+// trainer writes a float. Alabama's is the api's own example: usual 6.51,
+// predicted 7.26, and 17 last week, written 17.0
 //
 const STATE_HEADER = 'week,state,usual,predicted,last_week';
 const STATES_FILE = [
@@ -3499,25 +3510,55 @@ const STATES_FILE = [
 ].join('\n');
 
 //
-// the same once the api has NOAA's risk, in a column of its own: empty where
-// there is no outlook to read for a state, as for Montana
+// the file in format 15 (#370), as the api answers it after the run early
+// Tuesday, Dec 29, 2026: a row per state for each of the newest weeks it
+// predicted -- here 4 of its 53, and 3 states -- the newest week first, then
+// by state, with three columns more. `alerts`, the state's alerts that week,
+// is empty for the two newest weeks, which aren't over, and each week's
+// `last_week` is the alerts of the week two before it, the newest over when it
+// was predicted. `noaa`, NOAA's count for the state, and `noaa_risk`, the
+// strongest area NOAA's outlook marks on it, in NOAA's words, are empty the
+// week of Dec 28, which NOAA issued no outlook for. Alabama's three newest
+// weeks are the issue's own example, with NOAA's added
 //
-const RISK_HEADER = `${STATE_HEADER},noaa_risk`;
-const RISKS_FILE = [
-    RISK_HEADER,
-    '2026-12-21,WA,14.38,19.92,29.0,moderate',
-    '2026-12-21,AL,6.51,7.26,17.0,slight',
-    '2026-12-21,OR,10.27,14.39,21.0,high',
-    '2026-12-21,MT,1.07,0.91,1.0,',
-    '2026-12-21,CO,0.41,0.41,0.0,none',
+const FORMAT_15_HEADER = `${STATE_HEADER},alerts,noaa,noaa_risk`;
+const WEEKS_FILE = [
+    FORMAT_15_HEADER,
+    '2027-01-04,AL,5.9,6.4,9.0,,7.8,heavy precipitation',
+    '2027-01-04,CO,0.38,0.35,0.0,,0.0,none',
+    '2027-01-04,WA,13.9,18.2,31.0,,21.4,flooding likely',
+    '2026-12-28,AL,6.2,6.9,12.0,,,',
+    '2026-12-28,CO,0.4,0.39,1.0,,,',
+    '2026-12-28,WA,14.1,18.95,27.0,,,',
+    '2026-12-21,AL,6.51,7.26,17.0,9,8.0,heavy precipitation',
+    '2026-12-21,CO,0.41,0.41,0.0,0.0,0.4,none',
+    '2026-12-21,WA,14.38,19.92,29.0,31.0,23.1,flooding possible',
+    '2026-12-14,AL,6.31,7.04,8.0,12.0,7.0,none',
+    '2026-12-14,CO,0.4,0.42,0.0,1.0,0.4,none',
+    '2026-12-14,WA,14.2,18.6,22.0,27.0,20.5,flooding occurring or imminent',
 ].join('\n');
 
 //
-// Alabama's and Washington's predictions as the pages get them, from a file
-// with no NOAA's risk
+// what a row of a file with none of format 15's columns has of them
 //
-const AL = { week: '2026-12-21', state: 'AL', usual: 6.51, predicted: 7.26, last_week: 17, noaa_risk: null };
-const WA = { week: '2026-12-21', state: 'WA', usual: 14.38, predicted: 19.92, last_week: 29, noaa_risk: null };
+const NO_FORMAT_15 = { alerts: null, noaa: null, noaa_risk: null };
+
+//
+// Alabama's and Washington's predictions as the pages get them, from format
+// 14's file, which has no alerts and nothing of NOAA's
+//
+const AL = { week: '2026-12-21', state: 'AL', usual: 6.51, predicted: 7.26, last_week: 17, ...NO_FORMAT_15 };
+const WA = { week: '2026-12-21', state: 'WA', usual: 14.38, predicted: 19.92, last_week: 29, ...NO_FORMAT_15 };
+
+//
+// Alabama's 4 weeks as the pages get them from format 15's file, newest first
+//
+const AL_WEEKS = [
+    { week: '2027-01-04', state: 'AL', usual: 5.9, predicted: 6.4, last_week: 9, alerts: null, noaa: 7.8, noaa_risk: 'heavy precipitation' },
+    { week: '2026-12-28', state: 'AL', usual: 6.2, predicted: 6.9, last_week: 12, alerts: null, noaa: null, noaa_risk: null },
+    { week: '2026-12-21', state: 'AL', usual: 6.51, predicted: 7.26, last_week: 17, alerts: 9, noaa: 8, noaa_risk: 'heavy precipitation' },
+    { week: '2026-12-14', state: 'AL', usual: 6.31, predicted: 7.04, last_week: 8, alerts: 12, noaa: 7, noaa_risk: 'none' },
+];
 
 describe('the weather model, and the categories of model, from format 14 on (#370)', () => {
     describe('in the listing', () => {
@@ -3688,8 +3729,8 @@ describe('the weather model, and the categories of model, from format 14 on (#37
             });
         });
 
-        it('reads NOAA\'s outlook\'s average once the api has it', () => {
-            expect(averagesOf({ ...SUMMARY.averages, noaa: { loss: 1.036, loss_2w: 1.036 } })).toEqual({ ...SUMMARY_READ.averages, noaa: { loss: 1.036 } });
+        it('reads NOAA\'s outlook\'s average from format 15: its loss, how many weeks it takes in, and the model\'s loss over those same weeks', () => {
+            expect(averagesOf({ ...SUMMARY.averages, noaa: NOAA_AVERAGE })).toEqual({ ...SUMMARY_READ.averages, noaa: { loss: 1.036, weeks: 3, model_loss: 0.9247 } });
         });
 
         it.each([
@@ -3707,10 +3748,61 @@ describe('the weather model, and the categories of model, from format 14 on (#37
             [[1.016], null],
             ['1.016', null],
             [1.016, null],
-        ])('reads an average of %p as %p, the baseline\'s, each guess\'s and NOAA\'s alike', (given, read) => {
-            ['baseline', 'usual', 'last_week', 'noaa'].forEach((set) => {
+        ])('reads an average of %p as %p, the baseline\'s and each guess\'s alike', (given, read) => {
+            ['baseline', 'usual', 'last_week'].forEach((set) => {
                 expect(averagesOf({ ...SUMMARY.averages, [set]: given })[set]).toEqual(read);
             });
+        });
+
+        it.each([
+            [NOAA_AVERAGE, { loss: 1.036, weeks: 3, model_loss: 0.9247 }],
+            [{ loss: 1.036, weeks: 3, model_loss: 0.9247 }, { loss: 1.036, weeks: 3, model_loss: 0.9247 }],
+            [{ loss: 0.9, loss_2w: 0.9, weeks: 13, model_loss: 1.1 }, { loss: 0.9, weeks: 13, model_loss: 1.1 }],
+            [{ loss: 0, weeks: 1, model_loss: 0 }, { loss: 0, weeks: 1, model_loss: 0 }],
+            [{ loss: 1.036 }, { loss: 1.036, weeks: null, model_loss: null }],
+            [{ ...NOAA_AVERAGE, loss: null }, null],
+            [{ loss_2w: 1.036, weeks: 3, model_loss: 0.9247 }, null],
+            [{ ...NOAA_AVERAGE, loss: '1.036' }, null],
+            [{ ...NOAA_AVERAGE, loss: Infinity }, null],
+            [{ ...NOAA_AVERAGE, loss: NaN }, null],
+            [{ loss: null, loss_2w: null, weeks: 0, model_loss: null }, null],
+            [{}, null],
+            [null, null],
+            [[1.036], null],
+            ['1.036', null],
+            [1.036, null],
+        ])('reads NOAA\'s average of %p as %p: none until its loss is a number, whatever its loss_2w', (given, read) => {
+            expect(averagesOf({ ...SUMMARY.averages, noaa: given }).noaa).toEqual(read);
+        });
+
+        it.each([
+            [3, 3],
+            [1, 1],
+            [13, 13],
+            [0, null],
+            [-3, null],
+            [2.5, null],
+            ['3', null],
+            [Infinity, null],
+            [NaN, null],
+            [null, null],
+            [undefined, null],
+        ])('reads how many weeks NOAA\'s average takes in, of %p, as %p: a whole number of at least 1, or none', (weeks, read) => {
+            expect(averagesOf({ ...SUMMARY.averages, noaa: { ...NOAA_AVERAGE, weeks: weeks } }).noaa).toEqual({ loss: 1.036, weeks: read, model_loss: 0.9247 });
+        });
+
+        it.each([
+            [0.9247, 0.9247],
+            [1.2, 1.2],
+            [0, 0],
+            ['0.9247', null],
+            [Infinity, null],
+            [NaN, null],
+            [null, null],
+            [undefined, null],
+            [{ loss: 0.9247 }, null],
+        ])('reads the model\'s loss over NOAA\'s weeks, of %p, as %p: a number, or none', (modelLoss, read) => {
+            expect(averagesOf({ ...SUMMARY.averages, noaa: { ...NOAA_AVERAGE, model_loss: modelLoss } }).noaa).toEqual({ loss: 1.036, weeks: 3, model_loss: read });
         });
 
         it.each([
@@ -4048,7 +4140,7 @@ describe('the weather model, and the categories of model, from format 14 on (#37
     });
 
     describe('a weather model\'s predictions for each state, the state-picks kind', () => {
-        it('reads every state\'s predictions, in the order of their two letters, and no NOAA\'s risk where the file has no column of it', () => {
+        it('reads format 14\'s file, a row per state in the order of their two letters, with no alerts and nothing of NOAA\'s on any row', () => {
             const answer = run({ kind: 'state-picks', name: 'linear-flood-alerts', report: STATES_FILE });
 
             expect(answer.name).toBe('linear-flood-alerts');
@@ -4056,27 +4148,78 @@ describe('the weather model, and the categories of model, from format 14 on (#37
             expect(answer.rows[0]).toEqual(AL);
             expect(answer.rows[4]).toEqual(WA);
             expect(answer.rows.map((row) => row.last_week)).toEqual([17, 0, 1, 21, 29]);
-            answer.rows.forEach((row) => expect(Object.keys(row)).toEqual(['week', 'state', 'usual', 'predicted', 'last_week', 'noaa_risk']));
-            answer.rows.forEach((row) => expect(row.noaa_risk).toBeNull());
+            answer.rows.forEach((row) => expect(Object.keys(row)).toEqual(['week', 'state', 'usual', 'predicted', 'last_week', 'alerts', 'noaa', 'noaa_risk']));
+            answer.rows.forEach((row) => expect(row).toMatchObject(NO_FORMAT_15));
         });
 
-        it('reads NOAA\'s risk once the file has its column, none for a state it gives no risk', () => {
-            const rows = run({ kind: 'state-picks', report: RISKS_FILE }).rows;
+        it('reads every row of format 15\'s file, a row per state for each week, the newest week first, then by state, whatever order the file is in', () => {
+            const [header, ...lines] = WEEKS_FILE.split('\n');
+            const rows = run({ kind: 'state-picks', report: WEEKS_FILE }).rows;
 
-            expect(rows.map((row) => row.noaa_risk)).toEqual(['slight', 'none', null, 'high', 'moderate']);
-            expect(rows[0]).toEqual({ ...AL, noaa_risk: 'slight' });
+            expect(rows.map((row) => `${row.week} ${row.state}`)).toEqual([
+                '2027-01-04 AL', '2027-01-04 CO', '2027-01-04 WA',
+                '2026-12-28 AL', '2026-12-28 CO', '2026-12-28 WA',
+                '2026-12-21 AL', '2026-12-21 CO', '2026-12-21 WA',
+                '2026-12-14 AL', '2026-12-14 CO', '2026-12-14 WA',
+            ]);
+            expect(rows.filter((row) => row.state === 'AL')).toEqual(AL_WEEKS);
+            rows.forEach((row) => expect(Object.keys(row)).toEqual(['week', 'state', 'usual', 'predicted', 'last_week', 'alerts', 'noaa', 'noaa_risk']));
+            [lines.slice().reverse(), lines.slice(6).concat(lines.slice(0, 6)), lines.slice().sort()].forEach((shuffled) => {
+                expect(run({ kind: 'state-picks', report: [header, ...shuffled].join('\n') }).rows).toEqual(rows);
+            });
+        });
+
+        it('reads each week\'s alerts and NOAA\'s count as numbers, 0 as 0, and none where the cell is empty: a week not over, or one NOAA issued no outlook for', () => {
+            const rows = run({ kind: 'state-picks', report: WEEKS_FILE }).rows;
+            const of = (state, key) => rows.filter((row) => row.state === state).map((row) => row[key]);
+
+            expect(of('AL', 'alerts')).toEqual([null, null, 9, 12]);
+            expect(of('CO', 'alerts')).toEqual([null, null, 0, 1]);
+            expect(of('WA', 'alerts')).toEqual([null, null, 31, 27]);
+            expect(of('AL', 'noaa')).toEqual([7.8, null, 8, 7]);
+            expect(of('CO', 'noaa')).toEqual([0, null, 0.4, 0.4]);
+            expect(of('WA', 'noaa')).toEqual([21.4, null, 23.1, 20.5]);
+            expect(of('WA', 'noaa_risk')).toEqual(['flooding likely', null, 'flooding possible', 'flooding occurring or imminent']);
+            expect(of('CO', 'last_week')).toEqual([0, 1, 0, 0]);
+        });
+
+        it.each([
+            ['17.0', 17],
+            ['9', 9],
+            ['7.8', 7.8],
+            ['0.0', 0],
+            ['0', 0],
+            ['', null],
+            [' ', null],
+            ['n/a', null],
+            ['Infinity', null],
+        ])('reads a state\'s alerts and NOAA\'s count of %p as %p, keeping the row', (cell, read) => {
+            const [row] = run({ kind: 'state-picks', report: `${FORMAT_15_HEADER}\n2026-12-21,WA,14.38,19.92,29.0,${cell},${cell},flooding possible` }).rows;
+
+            expect(row).toEqual({ ...WA, alerts: read, noaa: read, noaa_risk: 'flooding possible' });
         });
 
         it.each([
             ['none', 'none'],
-            ['slight', 'slight'],
-            ['Moderate', 'moderate'],
-            [' HIGH ', 'high'],
+            ['heavy precipitation', 'heavy precipitation'],
+            ['flooding possible', 'flooding possible'],
+            ['flooding likely', 'flooding likely'],
+            ['flooding occurring or imminent', 'flooding occurring or imminent'],
+            ['None', 'none'],
+            ['Heavy Precipitation', 'heavy precipitation'],
+            [' FLOODING LIKELY ', 'flooding likely'],
+            ['flooding  occurring   or imminent', 'flooding occurring or imminent'],
+            ['flooding\tpossible', 'flooding possible'],
             ['', null],
-            ['extreme', null],
+            ['slight', null],
+            ['moderate', null],
+            ['high', null],
+            ['flooding', null],
+            ['heavy-precipitation', null],
+            ['flooding possible or likely', null],
             ['3', null],
-        ])('reads NOAA\'s risk of %p as %p', (risk, read) => {
-            const [row] = run({ kind: 'state-picks', report: `${RISK_HEADER}\n2026-12-21,WA,14.38,19.92,29.0,${risk}` }).rows;
+        ])('reads NOAA\'s risk of %p as %p: one of NOAA\'s words, in capitals or not, or none', (risk, read) => {
+            const [row] = run({ kind: 'state-picks', report: `${FORMAT_15_HEADER}\n2026-12-21,WA,14.38,19.92,29.0,31.0,23.1,${risk}` }).rows;
 
             expect(row.noaa_risk).toBe(read);
         });
@@ -4100,7 +4243,7 @@ describe('the weather model, and the categories of model, from format 14 on (#37
             expect(rows[0]).toEqual(AL);
         });
 
-        it('keeps the later row of a state written twice, but not one that predicts nothing', () => {
+        it('keeps the later row of a state written twice in a week, but not one that predicts nothing', () => {
             const rows = run({
                 kind: 'state-picks',
                 report: [
@@ -4115,7 +4258,22 @@ describe('the weather model, and the categories of model, from format 14 on (#37
             expect(rows).toEqual([AL, WA]);
         });
 
-        it('reads last week\'s count and the usual as numbers, 17.0 as 17, and a cell it cannot read as none, keeping the row', () => {
+        it('keeps a state\'s row for each week it is written for, each with its own alerts and NOAA\'s, and the later of two in the same week', () => {
+            const rows = run({
+                kind: 'state-picks',
+                report: [
+                    FORMAT_15_HEADER,
+                    '2026-12-21,AL,6.4,7.1,16.0,8,7.9,none',
+                    '2026-12-14,AL,6.31,7.04,8.0,12.0,7.0,none',
+                    '2026-12-21,al,6.51,7.26,17.0,9,8.0,heavy precipitation',
+                    '2026-12-21,AL,6.6,,17.0,10,8.1,flooding likely',
+                ].join('\n'),
+            }).rows;
+
+            expect(rows).toEqual(AL_WEEKS.slice(2));
+        });
+
+        it('reads last week\'s count and the usual as numbers, 17.0 as 17, and a cell it cannot read as none, keeping the row, and puts a row with no week last', () => {
             const rows = run({
                 kind: 'state-picks',
                 report: [
@@ -4129,19 +4287,43 @@ describe('the weather model, and the categories of model, from format 14 on (#37
             }).rows;
 
             expect(rows).toEqual([
-                { week: null, state: 'AL', usual: 6.51, predicted: 7.26, last_week: null, noaa_risk: null },
-                { week: '2026-12-21', state: 'AR', usual: null, predicted: 3.41, last_week: null, noaa_risk: null },
-                { week: '2026-12-21', state: 'AZ', usual: null, predicted: 0.79, last_week: 2.5, noaa_risk: null },
-                { week: '2026-12-21', state: 'CA', usual: 12.64, predicted: 17.47, last_week: null, noaa_risk: null },
-                { week: '2026-12-21', state: 'CO', usual: 0.41, predicted: 0.41, last_week: 0, noaa_risk: null },
+                { week: '2026-12-21', state: 'AR', usual: null, predicted: 3.41, last_week: null, ...NO_FORMAT_15 },
+                { week: '2026-12-21', state: 'AZ', usual: null, predicted: 0.79, last_week: 2.5, ...NO_FORMAT_15 },
+                { week: '2026-12-21', state: 'CA', usual: 12.64, predicted: 17.47, last_week: null, ...NO_FORMAT_15 },
+                { week: '2026-12-21', state: 'CO', usual: 0.41, predicted: 0.41, last_week: 0, ...NO_FORMAT_15 },
+                { week: null, state: 'AL', usual: 6.51, predicted: 7.26, last_week: null, ...NO_FORMAT_15 },
             ]);
+        });
+
+        it.each([
+            'Monday',
+            '',
+            '2026-12',
+            '12/21/2026',
+            '2026-13-01',
+            '2026-02-30',
+        ])('reads a week of %p, not a day on the calendar, as none, and puts its rows after every week\'s, by state, as no week is newer', (week) => {
+            const rows = run({
+                kind: 'state-picks',
+                report: [
+                    FORMAT_15_HEADER,
+                    `${week},WA,14.4,19.9,29.0,,,`,
+                    '2026-12-14,AL,6.31,7.04,8.0,12.0,7.0,none',
+                    `${week},CO,0.4,0.4,0.0,,,`,
+                    '2026-12-21,AL,6.51,7.26,17.0,9,8.0,heavy precipitation',
+                ].join('\n'),
+            }).rows;
+
+            expect(rows.map((row) => [row.week, row.state])).toEqual([['2026-12-21', 'AL'], ['2026-12-14', 'AL'], [null, 'CO'], [null, 'WA']]);
         });
 
         it.each([
             ['answered with null', null],
             ['empty', ''],
             ['a header alone', STATE_HEADER],
+            ['of format 15, a header alone', FORMAT_15_HEADER],
             ['with no row that names a state and a prediction', `${STATE_HEADER}\n2026-12-21,,1.2,1.6,1.0\n2026-12-21,TX,6.12,,12.0`],
+            ['of format 15 with no row that names a state and a prediction', `${FORMAT_15_HEADER}\n2026-12-21,,1.2,1.6,1.0,2.0,1.5,none\n2026-12-14,TX,6.12,,12.0,14.0,6.0,none`],
             ['not text', { rows: [] }],
         ])('gives none for a file %s', (name, report) => {
             expect(run({ kind: 'state-picks', report: report }).rows).toBeNull();
@@ -4453,8 +4635,7 @@ describe('the worker as the bundle builds it', () => {
             { kind: 'track-record', name: 'linear-flood-alerts', report: NOAA_RECORD },
             { kind: 'track-record', average_days: 2, report: 'week,alerts,loss,noaa_loss\n2026-11-23,268.5,0.874,\n2026-11-16,312,0.981,1.041\n2026-13-01,300,1,1' },
             { kind: 'state-picks', name: 'linear-flood-alerts', report: STATES_FILE },
-            { kind: 'state-picks', report: RISKS_FILE },
-            { kind: 'state-picks', report: `${RISK_HEADER}\n2026-12-21,tx,6.12,5.39,12.0,Severe\n2026-12-21,T1,1,1,1.0,none\n2026-12-21,TX,6.1,5.4,12.0,none` },
+            { kind: 'state-picks', report: `${STATE_HEADER}\n2026-12-21,tx,6.12,5.39,12.0\n2026-12-21,T1,1,1,1.0\n2026-12-21,TX,6.1,5.4,12.0` },
             { kind: 'state-picks', report: STATE_HEADER },
             { kind: 'state-picks', report: 4 },
         ];
@@ -4466,7 +4647,8 @@ describe('the worker as the bundle builds it', () => {
         const [listed] = runBuilt(SOURCE, messages[0]);
         const [summarized] = runBuilt(SOURCE, messages[2]);
         const [record] = runBuilt(SOURCE, messages[9]);
-        const [states] = runBuilt(SOURCE, messages[12]);
+        const [states] = runBuilt(SOURCE, messages[11]);
+        const [twice] = runBuilt(SOURCE, messages[12]);
 
         expect(listed.categories).toEqual(MODEL_CATEGORIES);
         expect(listed).not.toHaveProperty('average_weeks');
@@ -4483,7 +4665,54 @@ describe('the worker as the bundle builds it', () => {
         ]);
         expect(record.rows[3].noaa_average.loss).toBeCloseTo(1.036, 10);
         expect(record.rows[3].last_week_average.loss).toBeCloseTo(1.145, 10);
-        expect(states.rows.map((row) => [row.state, row.noaa_risk])).toEqual([['AL', 'slight'], ['CO', 'none'], ['MT', null], ['OR', 'high'], ['WA', 'moderate']]);
-        expect(states.rows[0]).toEqual({ ...AL, noaa_risk: 'slight' });
+        expect(states.rows.map((row) => row.state)).toEqual(['AL', 'CO', 'MT', 'OR', 'WA']);
+        expect(states.rows[0]).toEqual(AL);
+        states.rows.forEach((row) => expect(row).toMatchObject(NO_FORMAT_15));
+        expect(twice.rows).toEqual([{ week: '2026-12-21', state: 'TX', usual: 6.1, predicted: 5.4, last_week: 12, ...NO_FORMAT_15 }]);
+    });
+
+    it('reads format 15 from its text alone, as the imported function does: NOAA\'s average in the summary, and each state\'s weeks with their alerts and NOAA\'s count and risk (#370)', () => {
+        const messages = [
+            { kind: 'summary', name: 'linear-flood-alerts', report: { ...SUMMARY, averages: { ...SUMMARY.averages, noaa: NOAA_AVERAGE } } },
+            { kind: 'summary', report: { ...SUMMARY, averages: { ...SUMMARY.averages, noaa: { loss_2w: 1.036, weeks: 3, model_loss: 0.9247 } } } },
+            { kind: 'summary', report: { ...SUMMARY, averages: { ...SUMMARY.averages, noaa: { loss: 1.036, weeks: 2.5, model_loss: '0.9247' } } } },
+            { kind: 'state-picks', name: 'linear-flood-alerts', report: WEEKS_FILE },
+            { kind: 'state-picks', report: [FORMAT_15_HEADER, ...WEEKS_FILE.split('\n').slice(1).reverse()].join('\n') },
+            {
+                kind: 'state-picks',
+                report: [
+                    FORMAT_15_HEADER,
+                    'Monday,TX,6.1,5.4,12.0,,,',
+                    '2026-12-21,tx,6.12,5.39,12.0,11.0,5.9, Flooding  POSSIBLE ',
+                    '2026-12-21,TX,6.1,5.4,12.0,12,6.0,moderate',
+                    '2026-12-14,TX,6.0,5.3,9.0,,,',
+                    '2026-12-21,T1,1,1,1.0,1,1.0,none',
+                ].join('\n'),
+            },
+            { kind: 'state-picks', report: FORMAT_15_HEADER },
+        ];
+
+        messages.forEach((data) => {
+            expect(runBuilt(SOURCE, data)[0]).toEqual(run(data));
+        });
+
+        const [summarized] = runBuilt(SOURCE, messages[0]);
+        const [unscored] = runBuilt(SOURCE, messages[1]);
+        const [unread] = runBuilt(SOURCE, messages[2]);
+        const [states] = runBuilt(SOURCE, messages[4]);
+        const [odd] = runBuilt(SOURCE, messages[5]);
+
+        expect(summarized.summary).toEqual({ ...SUMMARY_READ, averages: { ...SUMMARY_READ.averages, noaa: { loss: 1.036, weeks: 3, model_loss: 0.9247 } } });
+        expect(unscored.summary.averages.noaa).toBeNull();
+        expect(unread.summary.averages.noaa).toEqual({ loss: 1.036, weeks: null, model_loss: null });
+        expect(states.rows.map((row) => row.week)).toEqual([
+            ...Array(3).fill('2027-01-04'), ...Array(3).fill('2026-12-28'), ...Array(3).fill('2026-12-21'), ...Array(3).fill('2026-12-14'),
+        ]);
+        expect(states.rows.filter((row) => row.state === 'AL')).toEqual(AL_WEEKS);
+        expect(odd.rows.map((row) => [row.week, row.state, row.alerts, row.noaa, row.noaa_risk])).toEqual([
+            ['2026-12-21', 'TX', 12, 6, null],
+            ['2026-12-14', 'TX', null, null, null],
+            [null, 'TX', null, null, null],
+        ]);
     });
 });

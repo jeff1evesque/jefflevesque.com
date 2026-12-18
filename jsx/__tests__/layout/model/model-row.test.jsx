@@ -3,7 +3,8 @@
  * #300 lays a row out. From #365, an option-pairs model's row, and every other
  * model's as it was with a format 13 listing. From #370, a model's category's
  * badge, and a weather model's row, of weeks, from the listing and its summary:
- * beside the baseline, and NOAA's outlook where its summary has it.
+ * beside the baseline, and NOAA's outlook once its summary has NOAA's loss, from
+ * format 15, in fewer or more misses, from the model's loss over NOAA's weeks.
  *
  * Note: the trend line is as wide as the room its row gives it, measured in the
  *       browser; under jsdom nothing measures, so it is drawn at its 132px, and
@@ -2119,13 +2120,15 @@ function weatherOf(weeks, loss = 0.912, overrides = {}) {
 }
 
 //
-// its summary with NOAA's average loss of `noaa` beside the model's 0.912, over
-// `days` weeks, as the api will give it
+// its format 15 summary with NOAA's averages as `noaa` changes them: NOAA's
+// loss over the weeks it issued an outlook for, 1.036, how many weeks that is,
+// 3, and the model's loss over those same weeks, 0.9247 -- beside the model's
+// own average over all 4, 0.912, which the row's loss is
 //
-function noaaSummaryOf(noaa, days = 4) {
+function noaaSummaryOf(noaa = {}) {
     const summary = weatherSummaryOf({ noaa: true });
 
-    return { ...summary, averages: { ...summary.averages, days: days, noaa: { loss: noaa } } };
+    return { ...summary, averages: { ...summary.averages, noaa: { ...summary.averages.noaa, ...noaa } } };
 }
 
 //
@@ -2223,15 +2226,34 @@ describe('a weather model\'s row, from format 14 (#370)', () => {
     });
 
     describe('beside NOAA\'s outlook', () => {
-        it('sets it first beside NOAA\'s, where its summary has it, then the baseline, the arrow alone colored', () => {
+        it('sets it first beside NOAA\'s, where its summary has NOAA\'s loss, from format 15, then the baseline, the arrow alone colored', () => {
             const { container } = drawWeather({ summary: weatherSummaryOf({ noaa: true }) });
             const [noaa, baseline] = linesOf(container);
 
+            //
+            // the model's 0.9247 over the 3 weeks NOAA has, against NOAA's 1.036
+            //
             expect(linesOf(container)).toHaveLength(2);
-            expect(noaa).toHaveTextContent(/^▲ 12% fewer misses than NOAA’s outlook over 4 weeks$/);
+            expect(noaa).toHaveTextContent(/^▲ 11% fewer misses than NOAA’s outlook over 3 weeks$/);
             expect(noaa.className).toBe('model-gap model-gap-better');
             expect(noaa.querySelector('.model-gap-arrow')).toHaveTextContent(/^▲$/);
             expect(baseline).toHaveTextContent(/^▲ 0\.104 better than baseline, 1\.016$/);
+        });
+
+        it('works its line out from the model\'s loss over the weeks NOAA has, never its own average, either way round', () => {
+            //
+            // its own 0.912 is under NOAA's 1.036, but over NOAA's weeks it had
+            // 1.1: more misses, and the row's loss is still its own
+            //
+            const { container } = drawWeather({ summary: noaaSummaryOf({ model_loss: 1.1 }) });
+            const [noaa, baseline] = linesOf(container);
+
+            expect(noaa).toHaveTextContent(/^▼ 6% more misses than NOAA’s outlook over 3 weeks$/);
+            expect(noaa.className).toBe('model-gap model-gap-worse');
+            expect(noaa.querySelector('.model-gap-arrow')).toHaveTextContent(/^▼$/);
+            expect(container.querySelector('.model-score-value')).toHaveTextContent(/^0\.912$/);
+            expect(baseline).toHaveTextContent(/^▲ 0\.104 better than baseline, 1\.016$/);
+            expect(container.querySelector('.model-row')).not.toHaveTextContent(/beat/i);
         });
 
         it('keeps the two lines together in the place the baseline\'s has alone, so a phone\'s card keeps them under the loss', () => {
@@ -2242,32 +2264,42 @@ describe('a weather model\'s row, from format 14 (#370)', () => {
             expect([...both.children]).toEqual(linesOf(container));
         });
 
-        it('says where it had more misses than NOAA, or as many, over the weeks its summary averages', () => {
-            const [worse] = linesOf(drawWeather({ summary: noaaSummaryOf(0.85, 13) }).container);
+        it('says where it had more misses than NOAA, or as many, over the weeks NOAA\'s averages take in', () => {
+            const [worse] = linesOf(drawWeather({ summary: noaaSummaryOf({ loss: 0.85, weeks: 13, model_loss: 0.912 }) }).container);
 
             expect(worse).toHaveTextContent(/^▼ 7% more misses than NOAA’s outlook over 13 weeks$/);
             expect(worse).toHaveClass('model-gap-worse');
             expect(worse.querySelector('.model-gap-arrow')).toHaveTextContent(/^▼$/);
 
-            const [level] = linesOf(drawWeather({ summary: noaaSummaryOf(0.914) }).container);
+            const [level] = linesOf(drawWeather({ summary: noaaSummaryOf({ loss: 0.914, model_loss: 0.912 }) }).container);
 
-            expect(level).toHaveTextContent(/^as many misses as NOAA’s outlook over 4 weeks$/);
+            expect(level).toHaveTextContent(/^as many misses as NOAA’s outlook over 3 weeks$/);
             expect(level).toHaveClass('model-gap-level');
             expect(level.querySelector('.model-gap-arrow')).toBeNull();
 
-            const [one] = linesOf(drawWeather({ model: weatherOf(1), summary: noaaSummaryOf(1.036, 1) }).container);
+            const [one] = linesOf(drawWeather({ model: weatherOf(1), summary: noaaSummaryOf({ weeks: 1, model_loss: 0.912 }) }).container);
 
             expect(one).toHaveTextContent(/^▲ 12% fewer misses than NOAA’s outlook over 1 week$/);
         });
 
+        it('says over no number of weeks where NOAA\'s averages give none', () => {
+            const [noaa] = linesOf(drawWeather({ summary: noaaSummaryOf({ weeks: null }) }).container);
+
+            expect(noaa).toHaveTextContent(/^▲ 11% fewer misses than NOAA’s outlook$/);
+        });
+
         it.each([
-            ['in without it', () => weatherSummaryOf()],
+            ['in from format 14, without NOAA\'s', () => weatherSummaryOf()],
+            ['in with NOAA\'s averages but no loss of NOAA\'s', () => noaaSummaryOf({ loss: null })],
+            ['in with NOAA\'s loss but none of the model\'s over NOAA\'s weeks, beside its own average', () => noaaSummaryOf({ model_loss: null })],
             ['on its way', () => undefined],
             ['not to be had', () => null],
         ])('names no NOAA anywhere in the row while its summary is %s', (which, summaryOf) => {
             const { container } = drawWeather({ summary: summaryOf() });
 
             expect(linesOf(container)).toHaveLength(1);
+            expect(linesOf(container)[0]).toHaveTextContent(/^▲ 0\.104 better than baseline, 1\.016$/);
+            expect(container.querySelector('.model-guesses')).toBeNull();
             expect(container.querySelector('.model-row')).not.toHaveTextContent('NOAA');
         });
     });
