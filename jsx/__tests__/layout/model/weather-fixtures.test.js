@@ -5,13 +5,15 @@
  * Format 14's listing gives every model a category -- format 13's 12 models
  * finance, and linear-flood-alerts weather -- and names the two, and
  * format13Of takes away all format 14 added. The weather model's listing
- * entry, summary, history, track record and newest predictions are the real
- * worker's reading of the api's, each with or without NOAA's parts, which the
- * api does not serve yet: 6 Monday nights, 2 of which went live; 4 scored
- * weeks, whose averages are the summary's and the listing's -- 0.912 against
- * usual's 1.016 and last week's 1.145, and NOAA's 1.036 over the 3 weeks it
- * issued an outlook for; and the 48 contiguous states, 12 of them predicted
- * above their usual.
+ * entry, summary, history, track record and predictions are the real worker's
+ * reading of the api's, each with or without NOAA's parts, which come in
+ * format 15: 6 Monday nights, 2 of which went live; 4 scored weeks, whose
+ * averages are the summary's and the listing's scores -- 0.912 against usual's
+ * 1.016 and last week's 1.145 -- and, in the summary alone, NOAA's 1.036 over
+ * the 3 weeks it issued an outlook for, against the model's 0.9247 over the
+ * same 3; and the 48 contiguous states, 12 of them predicted above their
+ * usual, in format 14's file for the newest week alone, and in format 15's for
+ * each of the newest weeks, with the alerts each had once it was over.
  */
 
 import modelReport from '../../../import/worker/model/report.js';
@@ -65,10 +67,11 @@ function linesOf(csv) {
 }
 
 //
-// a csv cell's number, or null for an empty one
+// a csv cell's number, or null for an empty one, or one its line does not
+// have, as a format 14 file's line has no alerts
 //
 function numberIn(cell) {
-    return cell === '' ? null : Number(cell);
+    return cell === '' || cell === undefined ? null : Number(cell);
 }
 
 //
@@ -103,6 +106,19 @@ const CONTIGUOUS = [
     'MA', 'MD', 'ME', 'MI', 'MN', 'MO', 'MS', 'MT', 'NC', 'ND', 'NE', 'NH', 'NJ', 'NM', 'NV', 'NY',
     'OH', 'OK', 'OR', 'PA', 'RI', 'SC', 'SD', 'TN', 'TX', 'UT', 'VA', 'VT', 'WA', 'WI', 'WV', 'WY',
 ];
+
+//
+// the weather model's picks' columns: format 14's, and format 15's, which adds
+// each state's alerts that week, NOAA's count and NOAA's risk
+//
+const PICKS_HEADER = 'week,state,usual,predicted,last_week';
+const FORMAT_15_HEADER = `${PICKS_HEADER},alerts,noaa,noaa_risk`;
+
+//
+// the weeks format 15's picks hold, newest first, with 6 of them: the Mondays
+// from Dec 21 back to Nov 16, 2026
+//
+const PICKED_WEEKS = ['2026-12-21', '2026-12-14', '2026-12-07', '2026-11-30', '2026-11-23', '2026-11-16'];
 
 //
 // the weather model's track record's columns, and its history's
@@ -205,10 +221,10 @@ describe('weatherSummaryOf and weatherSummaryReport (#370)', () => {
         expect(weatherSummaryOf()).toEqual(run({ kind: 'summary', report: weatherSummaryReport() }).summary);
     });
 
-    it('has NOAA\'s outlook\'s 1.036 with noaa, over the 3 weeks NOAA issued one for, and is otherwise the same', () => {
+    it('has NOAA\'s outlook\'s average with noaa, as format 15 gives it: 1.036 over the 3 weeks NOAA issued one for, against the model\'s 0.9247 over the same 3, and is otherwise the same', () => {
         const summary = weatherSummaryOf({ noaa: true });
 
-        expect(summary.averages.noaa).toEqual({ loss: 1.036 });
+        expect(summary.averages.noaa).toEqual({ loss: 1.036, weeks: 3, model_loss: 0.9247 });
         expect({ ...summary, averages: { ...summary.averages, noaa: null } }).toEqual(weatherSummaryOf());
         expect(summary).toEqual(run({ kind: 'summary', report: weatherSummaryReport({ noaa: true }) }).summary);
     });
@@ -222,13 +238,15 @@ describe('weatherSummaryOf and weatherSummaryReport (#370)', () => {
         ['model', 'baseline', 'usual', 'last_week'].forEach((set) => expect(report.averages[set].loss_2w).toBe(report.averages[set].loss));
         expect(report.averages.model.alerts).toBe(280.25);
         expect(report.trend[0]).toEqual({ day: '2026-11-16', score: { loss: 0.981 }, baseline: { loss: 1.052 } });
-        expect(weatherSummaryReport({ noaa: true }).averages.noaa).toEqual({ loss: 1.036, loss_2w: 1.036 });
+        expect(Object.keys(weatherSummaryReport({ noaa: true }).averages)).toEqual(['days', '2w_days', 'model', 'baseline', 'usual', 'last_week', 'noaa']);
+        expect(weatherSummaryReport({ noaa: true }).averages.noaa).toEqual({ loss: 1.036, loss_2w: 1.036, weeks: 3, model_loss: 0.9247 });
     });
 
-    it('agrees with the track record: its averages and its trend are the track record\'s averages as of each week', () => {
+    it('agrees with the track record: its averages and its trend are the track record\'s averages as of each week, and NOAA\'s weeks are those with an outlook', () => {
         [4, 9].forEach((count) => {
             const rows = weatherTrackOf(count, { noaa: true });
             const last = rows[rows.length - 1];
+            const outlooked = rows.filter((row) => row.noaa.loss !== null);
             const { averages, trend } = weatherSummaryOf({ noaa: true, count: count });
 
             expect(averages.days).toBe(count);
@@ -242,6 +260,8 @@ describe('weatherSummaryOf and weatherSummaryReport (#370)', () => {
             expect(averages.usual.loss).toBeCloseTo(last.usual_average.loss, 3);
             expect(averages.last_week.loss).toBeCloseTo(last.last_week_average.loss, 3);
             expect(averages.noaa.loss).toBeCloseTo(last.noaa_average.loss, 3);
+            expect(averages.noaa.weeks).toBe(outlooked.length);
+            expect(averages.noaa.model_loss).toBeCloseTo(outlooked.reduce((sum, row) => sum + row.score.loss, 0) / outlooked.length, 3);
             expect(averages.model.alerts).toBeCloseTo(rows.reduce((sum, row) => sum + row.alerts, 0) / count, 3);
         });
     });
@@ -258,7 +278,7 @@ describe('weatherSummaryOf and weatherSummaryReport (#370)', () => {
         expect(weatherSummaryOf({ count: 13 }).status).toBe('live');
     });
 
-    it('has nothing scored with no weeks: new, no averages and an empty trend, with noaa or without', () => {
+    it('has nothing scored with no weeks: new, no averages and an empty trend, with noaa or without, NOAA\'s loss none with no week of its scored', () => {
         const none = {
             status: 'new',
             average_days: 13,
@@ -268,6 +288,7 @@ describe('weatherSummaryOf and weatherSummaryReport (#370)', () => {
 
         expect(weatherSummaryOf({ count: 0 })).toEqual(none);
         expect(weatherSummaryOf({ count: 0, noaa: true })).toEqual(none);
+        expect(weatherSummaryReport({ count: 0, noaa: true }).averages.noaa).toEqual({ loss: null, loss_2w: null, weeks: 0, model_loss: null });
     });
 });
 
@@ -461,20 +482,28 @@ describe('weatherHistoryOf (#370)', () => {
 });
 
 describe('statePicksOf (#370)', () => {
-    it('holds the 48 contiguous states -- no AK, HI or DC -- in the order of their two letters, for the week of Mon Dec 21', () => {
+    it('is format 14\'s file by default: the 48 contiguous states -- no AK, HI or DC -- in the order of their two letters, for the week of Mon Dec 21 alone, in 5 columns', () => {
         const rows = statePicksOf();
+        const lines = statePicksCsv().split('\n');
 
         expect(rows.map((row) => row.state)).toEqual(CONTIGUOUS);
         rows.forEach((row) => {
             expect(row.week).toBe('2026-12-21');
-            expect(Object.keys(row)).toEqual(['week', 'state', 'usual', 'predicted', 'last_week', 'noaa_risk']);
+            expect(Object.keys(row)).toEqual(['week', 'state', 'usual', 'predicted', 'last_week', 'alerts', 'noaa', 'noaa_risk']);
+            expect([row.alerts, row.noaa, row.noaa_risk]).toEqual([null, null, null]);
         });
+        expect(lines[0]).toBe(PICKS_HEADER);
+        expect(lines).toHaveLength(1 + 48);
+        lines.forEach((line) => expect(line.split(',')).toHaveLength(5));
     });
 
-    it('gives AL as the api\'s own example: usual 6.51, predicted 7.26, and 17 last week, written 17.0', () => {
-        expect(statePicksOf()[0]).toEqual({ week: '2026-12-21', state: 'AL', usual: 6.51, predicted: 7.26, last_week: 17, noaa_risk: null });
+    it('gives AL as the api\'s own example: usual 6.51, predicted 7.26, and 17 last week, written 17.0, and with noaa NOAA\'s count of 8 and heavy precipitation', () => {
+        expect(statePicksOf()[0]).toEqual({ week: '2026-12-21', state: 'AL', usual: 6.51, predicted: 7.26, last_week: 17, alerts: null, noaa: null, noaa_risk: null });
+        expect(statePicksOf({ noaa: true })[0]).toEqual({
+            week: '2026-12-21', state: 'AL', usual: 6.51, predicted: 7.26, last_week: 17, alerts: null, noaa: 8, noaa_risk: 'heavy precipitation',
+        });
         expect(statePicksCsv().split('\n')[1]).toBe('2026-12-21,AL,6.51,7.26,17.0');
-        expect(statePicksCsv({ noaa: true }).split('\n')[1]).toBe('2026-12-21,AL,6.51,7.26,17.0,slight');
+        expect(statePicksCsv({ noaa: true }).split('\n')[1]).toBe('2026-12-21,AL,6.51,7.26,17.0,,8.0,heavy precipitation');
     });
 
     it('predicts exactly 12 states above their usual, WA most and NV least, 4 at it, and the other 32 below it, no two by as much and no two predicted alike', () => {
@@ -505,35 +534,148 @@ describe('statePicksOf (#370)', () => {
         expect(weatherTrackOf().pop()).toMatchObject({ week: '2026-12-07', alerts: 251 });
     });
 
-    it('has NOAA\'s risk with noaa -- high in OR, moderate in CA and WA, slight in 7, none in 36, and none given for MT and ND -- and none without, and is otherwise the same', () => {
+    it('has NOAA\'s risk with noaa, in NOAA\'s words -- flooding likely in OR, flooding possible in CA and WA, heavy precipitation in 7, none in 36, and none given for MT and ND -- and nothing of NOAA\'s without, and is otherwise the same', () => {
         const rows = statePicksOf({ noaa: true });
         const at = (risk) => rows.filter((row) => row.noaa_risk === risk).map((row) => row.state);
 
         expect(at('none')).toHaveLength(36);
-        expect(at('slight')).toEqual(['AL', 'GA', 'ID', 'KY', 'MS', 'TN', 'WV']);
-        expect(at('moderate')).toEqual(['CA', 'WA']);
-        expect(at('high')).toEqual(['OR']);
+        expect(at('heavy precipitation')).toEqual(['AL', 'GA', 'ID', 'KY', 'MS', 'TN', 'WV']);
+        expect(at('flooding possible')).toEqual(['CA', 'WA']);
+        expect(at('flooding likely')).toEqual(['OR']);
+        expect(at('flooding occurring or imminent')).toEqual([]);
         expect(at(null)).toEqual(['MT', 'ND']);
-        expect(rows.map((row) => ({ ...row, noaa_risk: null }))).toEqual(statePicksOf());
-        statePicksOf().forEach((row) => expect(row.noaa_risk).toBeNull());
+        rows.filter((row) => row.noaa_risk !== null).forEach((row) => expect(row.noaa).toEqual(expect.any(Number)));
+        expect(rows.map((row) => ({ ...row, noaa: null, noaa_risk: null }))).toEqual(statePicksOf());
     });
 
-    it('is the real worker\'s reading of its csv, written in the order of the states\' two letters, and agrees with it state by state', () => {
-        [false, true].forEach((noaa) => {
-            const csv = statePicksCsv({ noaa: noaa });
-            const rows = statePicksOf({ noaa: noaa });
+    it('is format 15\'s file with noaa or more than one week: 8 columns, alerts, noaa and noaa_risk after format 14\'s, and 48 rows for each week', () => {
+        [[{ noaa: true, weeks: 6 }, 288], [{ weeks: 6 }, 288], [{ weeks: 2 }, 96], [{ noaa: true }, 48]].forEach(([options, count]) => {
+            const lines = statePicksCsv(options).split('\n');
+
+            expect(lines[0]).toBe('week,state,usual,predicted,last_week,alerts,noaa,noaa_risk');
+            expect(lines[0]).toBe(FORMAT_15_HEADER);
+            expect(lines).toHaveLength(1 + count);
+            lines.forEach((line) => expect(line.split(',')).toHaveLength(8));
+            expect(statePicksOf(options)).toHaveLength(count);
+        });
+    });
+
+    it('holds the newest weeks, the newest first, then in the order of the states\' two letters: with 6, each Monday from Dec 21 back to Nov 16', () => {
+        const rows = statePicksOf({ noaa: true, weeks: 6 });
+
+        expect([...new Set(rows.map((row) => row.week))]).toEqual(PICKED_WEEKS);
+        PICKED_WEEKS.forEach((week, back) => {
+            expect(rows.slice(back * 48, back * 48 + 48).map((row) => [row.week, row.state])).toEqual(CONTIGUOUS.map((state) => [week, state]));
+            expect(new Date(`${week}T12:00:00Z`).getUTCDay()).toBe(1);
+        });
+        expect(statePicksOf({ weeks: 2 }).map((row) => row.week)).toEqual([...Array(48).fill('2026-12-21'), ...Array(48).fill('2026-12-14')]);
+    });
+
+    it('keeps the newest week as the file of that week alone has it, whatever the number of weeks', () => {
+        const newest = (rows) => rows.filter((row) => row.week === '2026-12-21');
+
+        expect(newest(statePicksOf({ weeks: 6 }))).toEqual(statePicksOf());
+        expect(newest(statePicksOf({ noaa: true, weeks: 6 }))).toEqual(statePicksOf({ noaa: true }));
+    });
+
+    it('has no alerts for the two newest weeks, which aren\'t over, and gives Dec 7 the alerts the newest week carries forward as last week, 251 across the 48', () => {
+        const rows = statePicksOf({ noaa: true, weeks: 6 });
+        const week = (monday) => rows.filter((row) => row.week === monday);
+
+        week('2026-12-21').concat(week('2026-12-14')).forEach((row) => expect(row.alerts).toBeNull());
+        expect(week('2026-12-07').map((row) => [row.state, row.alerts])).toEqual(week('2026-12-21').map((row) => [row.state, row.last_week]));
+        expect(week('2026-12-07').reduce((sum, row) => sum + row.alerts, 0)).toBe(251);
+        expect(weatherTrackOf().pop()).toMatchObject({ week: '2026-12-07', alerts: 251 });
+        rows.filter((row) => row.week <= '2026-12-07').forEach((row) => {
+            expect(Number.isInteger(row.alerts)).toBe(true);
+            expect(row.alerts).toBeGreaterThanOrEqual(0);
+        });
+    });
+
+    it('has no NOAA\'s count or risk on Nov 30, which NOAA issued no outlook for, and on every other week with noaa its count and the newest week\'s risks', () => {
+        const rows = statePicksOf({ noaa: true, weeks: 6 });
+        const risks = statePicksOf({ noaa: true }).map((row) => row.noaa_risk);
+
+        PICKED_WEEKS.forEach((week) => {
+            const picks = rows.filter((row) => row.week === week);
+
+            if (week === '2026-11-30') {
+                picks.forEach((row) => expect([row.noaa, row.noaa_risk]).toEqual([null, null]));
+            } else {
+                expect(picks.map((row) => row.noaa_risk)).toEqual(risks);
+                picks.filter((row) => row.noaa_risk !== null).forEach((row) => expect(row.noaa).toEqual(expect.any(Number)));
+            }
+        });
+    });
+
+    it('gives MT and ND, the states NOAA gave no risk, no NOAA\'s count in any week either, as an empty risk means no NOAA data', () => {
+        const rows = statePicksOf({ noaa: true, weeks: 6 });
+
+        expect(rows.filter((row) => row.noaa_risk === null && row.week !== '2026-11-30').map((row) => row.state)).toEqual(Array(5).fill(['MT', 'ND']).flat());
+        rows.filter((row) => row.noaa_risk === null).forEach((row) => expect(row.noaa).toBeNull());
+    });
+
+    it('gives each week the alerts two weeks before it as its last week, as the real file does, wherever that week is in the file', () => {
+        const rows = statePicksOf({ weeks: 6 });
+        const alerts = new Map(rows.map((row) => [`${row.week} ${row.state}`, row.alerts]));
+        const twoBack = rows.filter((row) => alerts.has(`${weeksAfter(row.week, -2)} ${row.state}`));
+
+        expect(twoBack).toHaveLength(4 * 48);
+        twoBack.forEach((row) => expect(row.last_week).toBe(alerts.get(`${weeksAfter(row.week, -2)} ${row.state}`)));
+        rows.forEach((row) => expect(row.last_week).toEqual(expect.any(Number)));
+    });
+
+    it('gives AL\'s 6 weeks with noaa: predicted 7.26 the newest week, NOAA 8, and on Dec 7, the newest that is over, 6.82 against NOAA\'s 6.1 and 17 alerts', () => {
+        expect(statePicksOf({ noaa: true, weeks: 6 }).filter((row) => row.state === 'AL').map((row) => [row.week, row.predicted, row.noaa, row.alerts])).toEqual([
+            ['2026-12-21', 7.26, 8, null],
+            ['2026-12-14', 7.04, 7, null],
+            ['2026-12-07', 6.82, 6.1, 17],
+            ['2026-11-30', 6.61, null, 8],
+            ['2026-11-23', 6.39, 6.4, 9],
+            ['2026-11-16', 6.17, 5.6, 5],
+        ]);
+    });
+
+    it('has nothing of NOAA\'s on any week without noaa, and is otherwise the same as with it', () => {
+        const without = statePicksOf({ weeks: 6 });
+
+        without.forEach((row) => expect([row.noaa, row.noaa_risk]).toEqual([null, null]));
+        expect(statePicksOf({ noaa: true, weeks: 6 }).map((row) => ({ ...row, noaa: null, noaa_risk: null }))).toEqual(without);
+        linesOf(statePicksCsv({ weeks: 6 })).forEach((line) => expect([line.noaa, line.noaa_risk]).toEqual(['', '']));
+    });
+
+    it('predicts each state a little lower each week back, and writes alerts as a whole number with a point and a zero, and NOAA\'s count to a tenth, as the trainer writes a float, each empty where there is none', () => {
+        const rows = statePicksOf({ weeks: 6 });
+
+        linesOf(statePicksCsv({ noaa: true, weeks: 6 })).forEach((line) => {
+            expect(line.alerts).toMatch(/^(\d+\.0)?$/);
+            expect(line.noaa).toMatch(/^(\d+\.\d)?$/);
+        });
+        CONTIGUOUS.forEach((state) => {
+            const predicted = rows.filter((row) => row.state === state).map((row) => row.predicted);
+
+            expect(predicted).toEqual(predicted.slice().sort((a, b) => b - a));
+            expect(predicted[5]).toBeLessThan(predicted[0]);
+        });
+    });
+
+    it('is the real worker\'s reading of its csv, written newest week first, then in the order of the states\' two letters, and agrees with it line by line', () => {
+        [{}, { noaa: true }, { weeks: 6 }, { noaa: true, weeks: 6 }].forEach((options) => {
+            const csv = statePicksCsv(options);
+            const rows = statePicksOf(options);
             const lines = linesOf(csv);
 
             expect(rows).toEqual(run({ kind: 'state-picks', report: csv }).rows);
-            expect(csv.split('\n')[0]).toBe(noaa ? 'week,state,usual,predicted,last_week,noaa_risk' : 'week,state,usual,predicted,last_week');
-            expect(lines.map((line) => line.state)).toEqual(CONTIGUOUS);
+            expect(lines).toHaveLength(rows.length);
             lines.forEach((line, at) => {
                 expect(rows[at]).toEqual({
                     week: line.week,
                     state: line.state,
                     usual: Number(line.usual),
                     predicted: Number(line.predicted),
-                    last_week: Number(line.last_week),
+                    last_week: numberIn(line.last_week),
+                    alerts: numberIn(line.alerts),
+                    noaa: numberIn(line.noaa),
                     noaa_risk: line.noaa_risk || null,
                 });
             });
