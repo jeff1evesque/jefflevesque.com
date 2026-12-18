@@ -14,6 +14,13 @@
  * when, on the months it was tested on, its loss is lower than both the version
  * it replaced and both simple guesses'. See scores.js's inMonths.
  *
+ * From format 14 a weather model counts weeks (#370), and is set beside two
+ * simple guesses of its own, the usual count and last week's, the better of
+ * which each week is its baseline, as a home-values model's is: its alarm is
+ * worded as that one's, on the weeks it was tested on. NOAA's outlook, which its
+ * pages set it beside first, is not its baseline, and the alarm says nothing of
+ * it. See scores.js's inWeeks and periodOf.
+ *
  * The page is the stream alarm page's subscribing and no more -- see
  * layout/stream/alarm.jsx, whose archive, workflows and performance summary are a
  * stream's. Under the model's name, which leads back to its page, and a heading:
@@ -55,7 +62,7 @@ import {
 } from '../../general/account-api.js';
 import { emailSettingsPath } from '../../general/settings-path.js';
 import { loadListing } from './source.js';
-import { inMonths, isFormula, shortDay, statusOf } from './scores.js';
+import { inMonths, inWeeks, isFormula, periodOf, shortDay, statusOf } from './scores.js';
 
 //
 // whether a model's alarm can be subscribed to: not once it has retired, as it
@@ -323,16 +330,18 @@ class ModelAlarm extends Component {
     //
     // what sets the alarm off, in words, for a model that can still go live: a
     // home-values model's on the months it was tested on, and against both simple
-    // guesses in place of the baseline (#350)
+    // guesses in place of the baseline (#350), and a weather model's on the weeks
+    // it was tested on, against both of its simple guesses too, the better of
+    // which is its baseline (#370) -- every other model's on its days
     //
     explained(model) {
-        const months = inMonths(model);
+        const guessed = inMonths(model) || inWeeks(model);
 
         return (
             <section className='model-alarm-about' aria-labelledby='model-alarm-about'>
                 <h5 id='model-alarm-about'>What sets it off</h5>
                 <p>
-                    {`It emails you when a new version of ${model.name} goes live ahead of its previous version: on the ${months ? 'months' : 'days'} it was tested on, which it was not trained on, its loss is lower than both the version it replaced and ${months ? 'both simple guesses’' : 'the know-nothing baseline’s'}. Lower is better.`}
+                    {`It emails you when a new version of ${model.name} goes live ahead of its previous version: on the ${periodOf(model)}s it was tested on, which it was not trained on, its loss is lower than both the version it replaced and ${guessed ? 'both simple guesses’' : 'the know-nothing baseline’s'}. Lower is better.`}
                 </p>
                 <p>
                     {'Not every new version that goes live beats both, so it goes off less often than a model goes live. A model’s first version never sets it off: it has no live version to beat.'}
