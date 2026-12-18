@@ -53,13 +53,13 @@
  * weather model's row counts weeks, as a home-values model's counts months, from
  * its summary as well as the listing: its loss to three places over its latest
  * 13 scored weeks, set beside the baseline as any row's is, and before that
- * beside NOAA's outlook, where its summary has it; under its description, a
- * link to the table of each state's predictions on its page, and its newest
- * scored week; and a trend line of its 13-week average beside the baseline's, a
- * dot a week, on an axis of weeks the list hands it. The 13 is its summary's,
- * and so is how far its status counts it through them. It has no hold picker,
- * no loss parts, and no other model predicts weather alerts, so its box is never
- * ticked.
+ * beside NOAA's outlook, once its summary has NOAA's loss, from format 15, in
+ * fewer or more misses, from the numbers; under its description, a link to the
+ * table of each state's predictions on its page, and its newest scored week;
+ * and a trend line of its 13-week average beside the baseline's, a dot a week,
+ * on an axis of weeks the list hands it. The 13 is its summary's, and so is how
+ * far its status counts it through them. It has no hold picker, no loss parts,
+ * and no other model predicts weather alerts, so its box is never ticked.
  *
  * Note: the trend line is drawn on the axis the list hands every row: the last
  *       60 days any model was scored on. A model that started a fortnight ago
@@ -145,7 +145,7 @@ const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)
 //
 // a weather model's summary (#370), as source.js's loadSummary reads it: how
 // many scored weeks its scores average, `average_days`, its averages over them
-// -- NOAA's outlook's among them, once the api has it -- and the trend of its
+// -- NOAA's outlook's among them, from format 15 -- and the trend of its
 // 13-week average beside the baseline's, a point a week, oldest first
 //
 const SUMMARY = PropTypes.shape({
@@ -977,11 +977,13 @@ WeekLines.propTypes = {
  * every row has, '▲ 0.104 better than baseline, 1.016', and how many weeks it
  * takes in, which carries the note on what its loss is.
  *
- * Over the baseline's line, where its summary has NOAA's outlook, how it stands
- * against NOAA's over the same weeks -- '▲ 12% fewer misses than NOAA’s outlook
- * over 13 weeks' -- see scores.js's noaaWords. The two lines stand together in
- * the place the baseline's has alone, as a home-values model's guesses' lines
- * do, so a phone's card keeps them under the loss.
+ * Over the baseline's line, where its summary has NOAA's loss, from format 15,
+ * how it stands against NOAA's, from its loss over the weeks NOAA has, either
+ * way round -- '▲ 12% fewer misses than NOAA’s outlook over 13 weeks', or '▼ 12%
+ * more misses than NOAA’s outlook over 13 weeks' -- see scores.js's noaaWords.
+ * The two lines stand together in the place the baseline's has alone, as a
+ * home-values model's guesses' lines do, so a phone's card keeps them under the
+ * loss.
  *
  * How many weeks it has scored is the listing's, but how many its loss takes
  * in, 13, is its summary's, so a bar holds their place while the summary is on
