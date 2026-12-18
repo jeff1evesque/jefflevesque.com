@@ -438,7 +438,7 @@ linear-flood-alerts, a linear regression, its `type` `linear` and its `category`
  "description": "Linear regression on each state’s last 4 weeks of flood alerts and the time of year",
  "started": "2026-11-02", "retired": null, "scored_days": 4,
  "live": {"since": "2026-11-30", "kind": "weekly",
-          "days": {"training": 564, "stopping": 13, "first": "2016-01-04", "last": "2026-10-12"},
+          "days": {"training": 550, "stopping": 13, "first": "2016-01-04", "last": "2026-10-12"},
           "fine_tune": null},
  "attempts": {"total": 7, "went_live": 2},
  "score": {"loss": 0.912, "auc_up": null, "auc_beats": null, "acc_up": null},
@@ -872,8 +872,8 @@ string with a header row, one row per contiguous state, 48. Each row is one stat
 - `last_week`, the state's count in the newest week in when the prediction was made, a
   whole number;
 - `noaa_risk`, NOAA's risk for the state over those days, from its newest week-2 hazards
-  outlook for them: `none`, `slight`, `moderate` or `high`. Empty where NOAA issued no
-  outlook for those days.
+  outlook for them: `none`, `slight`, `moderate` or `high`. Empty where there is no
+  outlook to read for that state.
 
 Days are `YYYY-MM-DD`. The prediction made on Monday night, Dec 14, 2026 is for Dec 28
 to Jan 3, and its `last_week` is Dec 7 to Dec 13's count:
