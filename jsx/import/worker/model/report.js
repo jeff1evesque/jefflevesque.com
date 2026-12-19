@@ -31,7 +31,8 @@
  *                     a refiner model's (#376): the picks it calls, its
  *                     accuracy beside always calling up's, each pick's over
  *                     every scored night, and its trend, an average for each
- *                     scored night
+ *                     scored night. From format 17, its loss and its up/down
+ *                     AUC too, beside its no-floods copy's
  *     history         a model's csv, one row per nightly training attempt: the
  *                     attempt's scores, the live version's and the know-nothing
  *                     baseline's, on the same held-out days, and from 2026-10-15
@@ -48,7 +49,9 @@
  *                     trained on, and its two simple guesses' scores (#370).
  *                     From format 16, a refiner model's monthly attempts,
  *                     each of which goes live on schedule, and how many days
- *                     each fit on and was validated on (#376)
+ *                     each fit on and was validated on (#376), and from
+ *                     format 17 their up/down AUC and the loss of the version
+ *                     each would replace
  *     track-record    a model's csv, one row per day it predicted, written once
  *                     that day is scored: its scores and the baseline's, with each
  *                     day's averages worked out here, over the days it is sent
@@ -62,7 +65,9 @@
  *                     week, with its alerts, beside two simple guesses and,
  *                     where the record has it, NOAA's outlook (#370). From
  *                     format 16, a refiner model's, one row per night, with
- *                     its call on each pick and how the pick did (#376)
+ *                     its call on each pick and how the pick did (#376), and
+ *                     from format 17 its loss and its up/down AUC, the AUC
+ *                     already pooled over the nights an average takes in
  *
  *     option-picks    an options model's csv of its nightly picks (#279): each
  *                     hold's top 10, or one stock's options best first, up to
@@ -168,6 +173,13 @@
  * over every scored night; their track record, each pick's call on each night
  * and how the pick did; and their calls, each pick's chance of going up beside
  * the copy's.
+ *
+ * From format 17 they are scored on their loss and their up/down AUC too, each
+ * beside the copy's that reads no floods, whose chances are its baseline's
+ * (#376) -- see REFINER_SCORES. acc_up's baseline stays always calling up. A
+ * night has one or two picks, too few for an AUC, so each night's pools the
+ * picks of the nights an average takes in, and is never averaged again -- see
+ * pooledAuc.
  *
  * Note: everything this needs is written inside the exported function. A worker
  *       is built from the function's TEXT -- see web-worker.js -- so a helper
@@ -335,6 +347,14 @@ export default () => {
     //
     const REFINERS = 'refiner-moves';
     const REFINER_KEYS = ['20d'];
+
+    //
+    // the scores a refiner model's summary gives (#376), in the order its task
+    // names them from format 17: its log loss over its picks, how well its
+    // chances rank the picks that went up above those that went down, and the
+    // share of its calls that were right. Format 16 gives acc_up alone
+    //
+    const REFINER_SCORES = ['loss', 'auc_up', 'acc_up'];
 
     //
     // the sets of scores a report gives beside the model's and the baseline's,
@@ -642,8 +662,10 @@ export default () => {
     // 16 (#376): `days`, those days, oldest first, each a day on the calendar,
     // anything else passed over; `loss`, its loss on them; `baseline_loss`, its
     // copy's that reads no floods; and `replaced_loss`, the version it replaced,
-    // which the api gives as null, a monthly version having to beat none: each
-    // a number or null. And `reason`, why it went live, as its row of the
+    // which format 16 gives as null, a monthly version having to beat none, and
+    // format 17 as a number but for a first version: each a number or null.
+    // Format 17's AUCs, `auc_up` and `baseline_auc_up`, no page draws, so they
+    // are passed over. And `reason`, why it went live, as its row of the
     // history says, `monthly_refit`: the text, or null. None where the listing
     // gives none, or gives something other than an object, as it gives null for
     // a version with no row in its history
@@ -1101,7 +1123,15 @@ export default () => {
     // how it did on its validation days, `held_out`, where the listing gives it
     // as an object -- see heldOutOf -- for its attempts' days. The listing has
     // given every model's live version one since format 10, but no page draws
-    // another's, so every other model reads as it did, without it
+    // another's, so every other model reads as it did, without it.
+    //
+    // From format 17 (#376) the task of refiner moves names loss and auc_up
+    // before acc_up, and a refiner model's scores and its hold's give them,
+    // each read as any score is: its loss averaged over its newest scored
+    // nights, and its AUC its newest night's, already pooled over them. Its
+    // `held_out` gives a number for the loss of the version it replaced, read
+    // as before, and its AUCs on its validation days, which no page draws, so
+    // they are passed over -- see heldOutOf
     //
     function listing(report) {
         if (!isRecord(report) || !Array.isArray(report.models)) {
@@ -1359,17 +1389,20 @@ export default () => {
     //                     { id, name } -- see summaryPicksOf
     //     averages        `days`, how many scored nights they take in so far, a
     //                     whole number of 0 or more, given as `days`, or as
-    //                     `20d_days`, its one hold's; the model's accuracy and
-    //                     always calling up's, the baseline's, over those
-    //                     nights, `model` and `baseline` -- see accuracyOf --
-    //                     and none of a weather model's guesses, nor NOAA's;
-    //                     and `picks`, each pick's averages over every scored
-    //                     night, by its id -- see pickAveragesOf
+    //                     `20d_days`, its one hold's; the model's scores and
+    //                     the baseline's over those nights, `model` and
+    //                     `baseline` -- see refinerAverageOf -- and none of a
+    //                     weather model's guesses, nor NOAA's; and `picks`,
+    //                     each pick's averages over every scored night, by its
+    //                     id -- see pickAveragesOf
     //     trend           an entry for each scored night, oldest first: its
-    //                     `day`, and the model's and the baseline's accuracy
-    //                     over the nights up to it, `acc_up` and
-    //                     `baseline_acc_up`, each a number or null, its entries
-    //                     read as a weather model's are -- see byDay
+    //                     `day`, and the model's and the baseline's scores over
+    //                     the nights up to it, `loss`, `auc_up` and `acc_up`,
+    //                     and `baseline_loss`, `baseline_auc_up` and
+    //                     `baseline_acc_up`, each a number or null -- see
+    //                     refinerScoresOf -- its entries read as a weather
+    //                     model's are -- see byDay. Format 16 gives each the
+    //                     acc_up pair alone, so the rest are null
     //
     function refinerSummary(report, averages, trend) {
         const days = wholeOf(averages.days, 0);
@@ -1380,19 +1413,27 @@ export default () => {
             picks: summaryPicksOf(report.picks),
             averages: {
                 days: days === null ? wholeOf(averages['20d_days'], 0) : days,
-                model: accuracyOf(averages.model),
-                baseline: accuracyOf(averages.baseline),
+                model: refinerAverageOf(averages.model),
+                baseline: refinerAverageOf(averages.baseline),
                 usual: null,
                 last_week: null,
                 noaa: null,
                 picks: pickAveragesOf(averages.picks),
             },
             trend: byDay(trend, function (entry, day) {
-                return {
-                    day: day,
-                    acc_up: isRecord(entry.score) ? finiteOf(entry.score.acc_up) : null,
-                    baseline_acc_up: isRecord(entry.baseline) ? finiteOf(entry.baseline.acc_up) : null,
-                };
+                const score = refinerScoresOf(entry.score);
+                const baseline = refinerScoresOf(entry.baseline);
+                const point = { day: day };
+
+                REFINER_SCORES.forEach(function (name) {
+                    point[name] = score[name];
+                });
+
+                REFINER_SCORES.forEach(function (name) {
+                    point['baseline_' + name] = baseline[name];
+                });
+
+                return point;
             }, 'day'),
         };
     }
@@ -1421,16 +1462,39 @@ export default () => {
     }
 
     //
-    // one of a refiner model's averages, the model's or the baseline's (#376):
-    // { acc_up }, the share of its calls that were right, or for the baseline,
-    // the share of its picks that went up, always calling up's score. Null
-    // where acc_up is not a number, as before its first scored night, and for
-    // a set that is not an object
+    // a set of a refiner model's scores in its summary (#376), the model's or
+    // the baseline's: { loss, auc_up, acc_up } -- see REFINER_SCORES -- each a
+    // number or null, and each null for a set that is not an object. acc_up is
+    // the share of its calls that were right, or for the baseline, the share of
+    // its picks that went up, always calling up's score. From format 17, loss
+    // is its log loss over its picks, and auc_up how well its chances ranked
+    // the picks that went up above those that went down, the baseline's of
+    // each its copy's that reads no floods. Any other score the set gives is
+    // passed over, as format 16's acc_up alone was read
     //
-    function accuracyOf(set) {
-        const accuracy = isRecord(set) ? finiteOf(set.acc_up) : null;
+    function refinerScoresOf(set) {
+        const scores = {};
 
-        return accuracy === null ? null : { acc_up: accuracy };
+        REFINER_SCORES.forEach(function (name) {
+            scores[name] = isRecord(set) ? finiteOf(set[name]) : null;
+        });
+
+        return scores;
+    }
+
+    //
+    // one of a refiner model's averages, the model's or the baseline's (#376):
+    // its scores -- see refinerScoresOf -- or null where none of them is a
+    // number, as before its first scored night, and for a set that is not an
+    // object
+    //
+    function refinerAverageOf(set) {
+        const scores = refinerScoresOf(set);
+        const scored = REFINER_SCORES.some(function (name) {
+            return scores[name] !== null;
+        });
+
+        return scored ? scores : null;
     }
 
     //
@@ -1556,7 +1620,14 @@ export default () => {
     // `stopping_days`, read as `fitting_count` and `stopping_count`, each a
     // whole number of 0 or more, or null -- only where the history has a
     // `fitting_days` column, so every other history reads as it did. Its
-    // `stopping_days` lists none
+    // `stopping_days` lists none.
+    //
+    // From format 17 (#376) a refiner model's night gives its up/down AUC on
+    // its validation days beside its copy's, `attempt_auc_up` and
+    // `baseline_auc_up`, and the loss there of the live version it would
+    // replace, `live_loss`, each read as any score is, into `attempt`,
+    // `baseline` and `live`. Each is empty on a night that has none, as a
+    // first version replaces none, so null
     //
     function history(csv) {
         const rows = byDay(rowsOf(csv), function (row, day) {
@@ -1849,6 +1920,26 @@ export default () => {
     }
 
     //
+    // a refiner model's up/down AUC on a night of its track record, from format
+    // 17 (#376), the model's and the baseline's. A night has too few picks for
+    // one, so the row's already pools the picks of that night and the scored
+    // nights before it that an average takes in, `recent`. Its average is the
+    // row's own, then, never averaged again -- averaging 20 rows that each pool
+    // 20 nights would count every night 20 times -- and takes in each of those
+    // nights, or none where the row has no AUC: it has none until the nights it
+    // pools have a pick that went up and one that went down. A record before
+    // format 17 has no AUC, so each is null, of no nights, as averaging gave it
+    //
+    function pooledAuc(row, recent) {
+        [['score', 'average'], ['baseline', 'baseline_average']].forEach(function (sets) {
+            const auc = row[sets[0]].auc_up;
+
+            row[sets[1]].auc_up = auc;
+            row[sets[1] + '_counts'].auc_up = auc === null ? 0 : recent.length;
+        });
+    }
+
+    //
     // the track record: every scored day, with the averages ending at it, the
     // model's and the baseline's, over `averageDays` days -- the listing's
     // `average_days` (#293). A hold's columns are averaged over its own latest
@@ -1907,7 +1998,13 @@ export default () => {
     // `pick_count`, a whole number of 0 or more, or null, and each pick's call
     // and how it did, `by_pick` -- see byPickOf -- each only where the record
     // has a column ending `_chance` -- see pickIdsIn -- so every other record
-    // reads as it did. Its record has no holds' columns
+    // reads as it did. Its record has no holds' columns.
+    //
+    // From format 17 a refiner model's row gives its loss and its up/down AUC
+    // too, and the baseline's, its no-floods copy's, each read as any score is.
+    // Its loss is averaged as its acc_up is, but its AUC already pools the
+    // nights an average takes in, so its average is the row's own -- see
+    // pooledAuc
     //
     function trackRecord(csv, averageDays) {
         const written = rowsOf(csv);
@@ -1972,6 +2069,10 @@ export default () => {
             row.average = averageOf(recent, 'score', row.average_counts);
             row.baseline_average_counts = {};
             row.baseline_average = averageOf(recent, 'baseline', row.baseline_average_counts);
+
+            if (picks.length) {
+                pooledAuc(row, recent);
+            }
 
             guesses.forEach(function (set) {
                 row[set + '_average'] = averageOf(recent, set);
