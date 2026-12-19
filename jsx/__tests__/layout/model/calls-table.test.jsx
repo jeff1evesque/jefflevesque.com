@@ -247,6 +247,54 @@ describe('the When card', () => {
 
         expect(whenRows()).toEqual(whenOn('Mon, Dec 21', 'Tue, Dec 22', 'Fri, Jan 22'));
     });
+
+    it('is the last trading day before a retired model’s retire day, not a night it never called: Fri Feb 26 for Mon Mar 1, bought that Monday and sold Tue Mar 30, past Good Friday', async () => {
+        answer({ reader: false });
+        await open({ retired: '2027-03-01' });
+
+        expect(whenRows()).toEqual(whenOn('Fri, Feb 26', 'Mon, Mar 1', 'Tue, Mar 30'));
+    });
+
+    it('is the calendar’s for a signed-in reader of a retired model with no calls, or calls that could not be read', async () => {
+        answer({ calls: NO_PICKS });
+
+        const view = await open({ retired: '2027-03-01' });
+
+        expect(whenRows()).toEqual(whenOn('Fri, Feb 26', 'Mon, Mar 1', 'Tue, Mar 30'));
+
+        view.unmount();
+        answer({ calls: PICKS_FAILED });
+        await open({ retired: '2027-03-01' });
+
+        expect(whenRows()).toEqual(whenOn('Fri, Feb 26', 'Mon, Mar 1', 'Tue, Mar 30'));
+    });
+
+    it('is the newest trading day before today where a model retired today or later, the earlier of the two, and the same for a retire day that is no day', async () => {
+        answer({ reader: false });
+
+        const today = await open({ retired: TODAY });
+
+        expect(whenRows()).toEqual(WHEN);
+
+        today.unmount();
+
+        const later = await open({ retired: '2027-07-01' });
+
+        expect(whenRows()).toEqual(WHEN);
+
+        later.unmount();
+        await open({ retired: 'soon' });
+
+        expect(whenRows()).toEqual(WHEN);
+    });
+
+    it('is the newest night of a signed-in reader’s calls, where a retired model’s are in', async () => {
+        answer({ calls: callPicksOf(MLP, { results: false }) });
+        await open({ retired: '2027-03-01' });
+
+        expect(whenRows()).toEqual(whenOn('Mon, Dec 21', 'Tue, Dec 22', 'Fri, Jan 22'));
+        expect(screen.getByRole('heading', { level: 5 })).toHaveTextContent(/^Its calls for Mon, Dec 21$/);
+    });
 });
 
 describe('signed in, mlp-refinery-floods’ two picks', () => {
@@ -388,11 +436,30 @@ describe('the names of the picks', () => {
         expect(pickName({ pick: 'VLO', name: null }, null)).toBe('VLO');
     });
 
-    it('say the one pick of a night with one, of a model with two, in its line', async () => {
+    it('say each pick in the line of a model with two, as the issue words the MLP’s page, where its newest night has the five refiners’ row alone, or Valero’s', async () => {
+        const refiners = callPicksOf(MLP).filter((row) => row.pick === 'refiners5');
+        const valero = callPicksOf(MLP).filter((row) => row.pick === 'VLO');
+
+        answer({ calls: refiners });
+
+        const view = await open();
+
+        expect(callsCard().querySelector('.model-card-sub')).toHaveTextContent(LINE);
+        expect(rowsShown()).toEqual([MLP_ROWS[1]]);
+
+        view.unmount();
+        answer({ calls: valero });
+        await open();
+
+        expect(callsCard().querySelector('.model-card-sub')).toHaveTextContent(LINE);
+        expect(rowsShown()).toEqual([MLP_ROWS[0]]);
+    });
+
+    it('say the one pick of a night with one while the model’s picks are on their way with its summary', async () => {
         const valero = callPicksOf(MLP).filter((row) => row.pick === 'VLO');
 
         answer({ calls: valero });
-        await open();
+        await open({ picks: undefined });
 
         expect(callsCard().querySelector('.model-card-sub')).toHaveTextContent(GNN_LINE);
         expect(rowsShown()).toEqual([MLP_ROWS[0]]);
