@@ -1957,8 +1957,7 @@ const PRICES = 'tables-gnn-prices';
 
 //
 // the weekdays the market was closed from Dec 5, 2024, the first day its first
-// version trained on, to Jan 15, 2027: Jan 9, 2025, a day of mourning, is the one
-// no calendar of holidays has
+// version trained on, to Jan 15, 2027, Jan 9, 2025's day of mourning among them
 //
 const MARKET_CLOSED = [
     '2024-12-25', '2025-01-01', '2025-01-09', '2025-01-20', '2025-02-17', '2025-04-18', '2025-05-26',
@@ -4077,18 +4076,8 @@ const REFINERS_FROM = '2008-01-02';
 const REFINER_STOPPING = 250;
 
 //
-// whether the market opened on a day from 2025 on (#376): the site's calendar,
-// which starts in 2026, and before it MARKET_CLOSED's closings, so the first
-// version's validation days, which reach back to Nov 2025, pass over that
-// year's Thanksgiving and Christmas
-//
-function refinerOpens(day) {
-    return marketOpens(day) && !MARKET_CLOSED.includes(day);
-}
-
-//
 // the `count` trading days up to and including `last`, oldest first (#376) --
-// see refinerOpens
+// see marketOpens
 //
 function refinerDaysTo(last, count) {
     const days = [];
@@ -4097,7 +4086,7 @@ function refinerDaysTo(last, count) {
     while (days.length < count) {
         const day = at.toISOString().slice(0, 10);
 
-        if (refinerOpens(day)) {
+        if (marketOpens(day)) {
             days.unshift(day);
         }
 
@@ -4131,7 +4120,7 @@ function refinerLive(name, count) {
             loss: loss,
             replaced_loss: null,
             baseline_loss: baselineLoss,
-            reason: at ? 'monthly_refit' : 'first',
+            reason: 'monthly_refit',
         },
     };
 }
@@ -4283,7 +4272,7 @@ function refinerScores(name, results) {
  * Without, as on the morning of Tue Dec 22, 2026: none scored; live since Dec
  * 21, its first version, kind 'first', trained on 4,502 days and stopped on 250
  * to Thu Nov 19, 2026, 0.6871 against 0.6903 (the GNN's 0.6862 against
- * 0.6907), with the reason 'first'; 1 of 1 attempts; and `acc_up` null. See
+ * 0.6907), with the reason 'monthly_refit'; 1 of 1 attempts; and `acc_up` null. See
  * refinerModelOf for what the worker makes of it.
  */
 export function refinerEntry(name = REFINER_MODELS[0], { results = true } = {}) {
@@ -4489,7 +4478,7 @@ function refinerHistoryCells(name, months) {
         day: day,
         kind: 'monthly',
         went_live: 'true',
-        reason: at ? 'monthly_refit' : 'first',
+        reason: 'monthly_refit',
         attempt: attemptName(day, name),
         fitting_days: String(training),
         stopping_days: String(REFINER_STOPPING),
@@ -4507,7 +4496,7 @@ function refinerHistoryCells(name, months) {
  * its first `months` monthly attempts, at most 7, oldest first: Mon Dec 21,
  * 2026, its first, then the first trading day of each month, Jan 4, Feb 1, Mar
  * 1, Apr 1, May 3 and Tue Jun 1, 2027. Each is kind 'monthly' and went live,
- * the reason 'first' for the first and 'monthly_refit' for the rest, and is
+ * the reason 'monthly_refit', the first's too, as the trainer writes them, and is
  * named for its night, '20270601_mlp-refinery-floods'. Each ran early the next
  * morning -- the MLP's at 05:41:12 UTC, the GNN's at 05:45:37 -- so each is
  * named for that morning, its `tested`: Jun 1's ran on Wed Jun 2.
