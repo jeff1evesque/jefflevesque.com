@@ -99,24 +99,24 @@ describe('the sign-in and sign-up pages (#179)', () => {
         expect(screen.getByRole('navigation', { name: 'Site' })).toBeInTheDocument();
     });
 
-    it('leaves "Login in" out on the sign-in page, and keeps "Sign up"', () => {
+    it('leaves "Log in" out on the sign-in page, and keeps "Sign up"', () => {
         renderHeader({ path: '/login' });
 
-        expect(screen.queryByRole('link', { name: 'Login in' })).toBeNull();
+        expect(screen.queryByRole('link', { name: 'Log in' })).toBeNull();
         expect(screen.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/register');
     });
 
-    it('leaves "Sign up" out on the sign-up page, and keeps "Login in"', () => {
+    it('leaves "Sign up" out on the sign-up page, and keeps "Log in"', () => {
         renderHeader({ path: '/register' });
 
         expect(screen.queryByRole('link', { name: 'Sign up' })).toBeNull();
-        expect(screen.getByRole('link', { name: 'Login in' })).toHaveAttribute('href', '/login');
+        expect(screen.getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login');
     });
 
     it('keeps both on the page that resets a password', () => {
         renderHeader({ path: '/forgot-password' });
 
-        expect(screen.getByRole('link', { name: 'Login in' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Log in' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Sign up' })).toBeInTheDocument();
     });
 
@@ -135,7 +135,7 @@ describe('the sign-in and sign-up pages (#179)', () => {
     it('changes nothing for a layout handed in, which it no longer reads', () => {
         renderHeader({ layout: { type: 'login' }, path: '/stream' });
 
-        expect(screen.getByRole('link', { name: 'Login in' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Log in' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Sign up' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Stream' })).toBeInTheDocument();
     });
@@ -154,7 +154,7 @@ describe('the desktop header', () => {
     it('offers both login and sign-up to an anonymous visitor', () => {
         renderHeader({ username: 'anonymous' });
 
-        expect(screen.getByRole('link', { name: 'Login in' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Log in' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Sign up' })).toBeInTheDocument();
     });
 
@@ -237,7 +237,7 @@ describe('the desktop header', () => {
         expect(document.querySelectorAll('.main-navigation-dropdown .dropdown-item.active')).toHaveLength(0);
     });
 
-    it('still shows "Login in" to a signed-in user', () => {
+    it('still shows "Log in" to a signed-in user', () => {
         //
         // WORTH KNOWING: this header has no signed-in state of its own. It stays
         // correct only because layout/page.jsx swaps the whole component for
@@ -247,7 +247,7 @@ describe('the desktop header', () => {
         //
         renderHeader({ username: 'jeff' });
 
-        expect(screen.getByRole('link', { name: 'Login in' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Log in' })).toBeInTheDocument();
     });
 });
 
@@ -440,8 +440,8 @@ describe('the theme switch', () => {
     it('sits just left of Login on a wide screen', () => {
         renderHeader();
 
-        expect(before(toggle(), screen.getByRole('link', { name: 'Login in' }))).toBe(true);
-        expect(toggle().parentNode).toBe(screen.getByRole('link', { name: 'Login in' }).parentNode);
+        expect(before(toggle(), screen.getByRole('link', { name: 'Log in' }))).toBe(true);
+        expect(toggle().parentNode).toBe(screen.getByRole('link', { name: 'Log in' }).parentNode);
     });
 
     it('sits on a phone\'s bar beside the menu button, not inside the menu', () => {
@@ -458,7 +458,7 @@ describe('the theme switch', () => {
         expect(toggle()).not.toHaveClass('theme-toggle-bar');
     });
 
-    it('sits just left of Sign up on the sign-in page, whose Login in is left out (#179)', () => {
+    it('sits just left of Sign up on the sign-in page, whose Log in is left out (#179)', () => {
         renderHeader({ path: '/login' });
 
         expect(before(toggle(), screen.getByRole('link', { name: 'Sign up' }))).toBe(true);
@@ -468,6 +468,6 @@ describe('the theme switch', () => {
     it('sits just left of Login on the sign-up page, as on any other (#179)', () => {
         renderHeader({ path: '/register' });
 
-        expect(before(toggle(), screen.getByRole('link', { name: 'Login in' }))).toBe(true);
+        expect(before(toggle(), screen.getByRole('link', { name: 'Log in' }))).toBe(true);
     });
 });
