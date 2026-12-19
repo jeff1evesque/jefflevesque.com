@@ -47,8 +47,10 @@
  * predicted but not over yet, and the chart runs the whole width of its card.
  *
  * A Refiner moves model's record goes by night (#376) -- see RefinerTrackChart:
- * the share of its calls that were right, averaged over the last 20 nights,
- * beside always calling up's, a tick where each monthly version went live, and
+ * on the score picked over the page, the share of its calls that were right,
+ * averaged over the last 20 nights, beside always calling up's -- or its loss
+ * averaged over them, or its Up/down AUC over them, each beside the same model
+ * trained without the floods -- a tick where each monthly version went live, and
  * a light band over the nights whose 20 trading days are not over yet. A night
  * is picked under the chart, and the line under it says the call that night for
  * the pick picked over the page, and whether it was right.
@@ -103,7 +105,6 @@ import {
 } from './parts.jsx';
 import { usePhone } from '../../general/phone.js';
 import {
-    ALWAYS_UP,
     COMPARE_COLORS,
     HOME_VALUES,
     MONTH_HOLDS,
@@ -111,6 +112,7 @@ import {
     NOAA_NAME,
     NOAA_NOTE,
     PAGE_DASH,
+    REFINER_SCORES,
     RESULT_NIGHTS,
     WEATHER_ALERTS,
     WEEK_BASELINE,
@@ -144,8 +146,9 @@ import {
     nightWords,
     nightsWaiting,
     onThe,
-    percentOf,
     predictedWeek,
+    refinerBaseline,
+    refinerFigure,
     resultName,
     roundAxis,
     scoreIn,
@@ -2515,18 +2518,35 @@ AgainstCard.propTypes = {
 };
 
 //
-// a Refiner moves model's track record (#376) -- see RefinerTrackChart: its one
-// score, the share of its calls that were right, and how many trading days each
-// pick is held, from its buy day, the trading day after its night, to its sell
-// day, RESULT_NIGHTS after the night
+// a Refiner moves model's track record (#376) -- see RefinerTrackChart: the
+// score it is drawn on where the page names none, the share of its calls that
+// were right, and how many trading days each pick is held, from its buy day,
+// the trading day after its night, to its sell day, RESULT_NIGHTS after the
+// night
 //
 const REFINER_SCORE = 'acc_up';
 const HELD_DAYS = RESULT_NIGHTS - 1;
 
 //
-// its values' axis, from no call right to every one, and the shares it names
+// its score the trainer pools over each night and the scored nights before it
+// (#376), Up/down AUC: each row's own, never averaged again -- see
+// refinerPoints
+//
+const POOLED_SCORE = 'auc_up';
+
+//
+// the baseline of its Loss and Up/down AUC (#376), as a sentence names it --
+// see scores.js's WITHOUT_FLOODS
+//
+const NO_FLOODS_MODEL = 'the same model trained without the floods';
+
+//
+// its values' axis on Up/down accuracy, from no call right to every one, and
+// the shares it names; and on Up/down AUC, from 0 to 1 by quarters, a coin
+// flip's 0.5 at its middle (#376) -- see refinerAxis
 //
 const SHARES = [0, 0.2, 0.4, 0.6, 0.8, 1];
+const AUC_TICKS = [0, 0.25, 0.5, 0.75, 1];
 
 //
 // its axis of nights (#376): each month's name 13px under the axis, 7px past
@@ -2604,24 +2624,32 @@ function callOf(entry) {
 /**
  * each night of a Refiner moves model's track record as its chart draws it
  * (#376), oldest first: each scored night of its record, `rows`, by its day,
- * `night`, with the averages ending at it of the share of its picks called
- * right, `model`, and of always calling up, `baseline` -- each a share, or
- * null -- how many nights the model's takes in, `count`, the version that made
- * its calls, `version`, and its call for the pick `pick` -- see callOf. Then
- * each night whose 20 trading days are not over yet, `waiting`, with none of
- * them: every one after the newest scored through the newest night before
+ * `night`, with the model's score `score` ending at it, `model`, and its
+ * baseline's, `baseline` -- each a number, or null where the night has none --
+ * how many nights the model's takes in, `count`, the version that made its
+ * calls, `version`, and its call for the pick `pick` -- see callOf.
+ *
+ * Up/down accuracy's, the share of its picks called right beside always calling
+ * up's, and Loss's, beside the same model's without the floods, are averages
+ * over the last 20 nights, and `count` the nights each takes in; Up/down AUC's
+ * are each row's own, which the trainer pools over the night and the scored
+ * nights before it, and `count` the scored nights up to the night, which the
+ * line under the chart takes no more than 20 of -- see scoreWords.
+ *
+ * Then each night whose 20 trading days are not over yet, `waiting`, with none
+ * of them: every one after the newest scored through the newest night before
  * `today` -- see scores.js's nightsWaiting -- and none for a `retired` model,
  * which has stopped making calls.
  */
-export function refinerPoints(rows, pick, today, retired = false) {
+export function refinerPoints(rows, pick, today, retired = false, score = REFINER_SCORE) {
     const scored = rows
         .slice()
         .sort((a, b) => a.day.localeCompare(b.day))
-        .map((row) => ({
+        .map((row, at) => ({
             night: row.day,
-            model: scoreIn(row.average, REFINER_SCORE),
-            baseline: scoreIn(row.baseline_average, REFINER_SCORE),
-            count: scoreIn(row.average_counts, REFINER_SCORE),
+            model: scoreIn(row.average, score),
+            baseline: scoreIn(row.baseline_average, score),
+            count: score === POOLED_SCORE ? at + 1 : scoreIn(row.average_counts, score),
             version: row.version || null,
             call: callOf(row.by_pick ? row.by_pick[pick] : null),
             waiting: false,
@@ -2689,6 +2717,15 @@ function madeWords(version, history) {
 }
 
 //
+// how many nights a score takes in, as the line under a Refiner moves chart
+// says them (#376): the last `days`, or while it has fewer, as many as it has
+// -- and the last `days` where its count is none, as on a night with no score
+//
+function nightsIn(count, days) {
+    return Number.isFinite(count) && count >= 1 && count < days ? count : days;
+}
+
+//
 // the nights an average takes in, as the line under a Refiner moves chart says
 // them (#376): the last `days`, or while it has fewer, as many as it has, and
 // that night alone while it has one
@@ -2698,7 +2735,34 @@ function averagedWords(count, days) {
         return 'That night';
     }
 
-    return `Last ${Number.isFinite(count) && count < days ? count : days} nights`;
+    return `Last ${nightsIn(count, days)} nights`;
+}
+
+//
+// what the line under a Refiner moves chart says of a night's score, `score`
+// (#376), over both picks where the model has two, `two`: on Up/down accuracy,
+// the share of calls that were right beside always calling up's, 'Last 20
+// nights, over both picks: 67.5% right, against 65.0% for always up.'; on Loss
+// and Up/down AUC, the score beside the same model's without the floods, 'Loss
+// over the last 20 nights: 0.684, without the floods 0.690.', 'Up/down AUC over
+// the last 20 scored nights: 0.570, without the floods 0.510.' -- each over the
+// nights it takes in, that night alone while it has one, and a dash for a
+// number the night has none of
+//
+function scoreWords(point, two, days, score) {
+    const over = two ? ', over both picks' : '';
+    const model = refinerFigure(point.model, score);
+    const baseline = refinerFigure(point.baseline, score);
+
+    if (score === REFINER_SCORE) {
+        return `${averagedWords(point.count, days)}${over}: ${model} right, against ${baseline} for ${refinerBaseline(score)}.`;
+    }
+
+    const span = point.count === 1
+        ? 'that night'
+        : `over the last ${nightsIn(point.count, days)} ${score === POOLED_SCORE ? 'scored nights' : 'nights'}`;
+
+    return `${scoreOf(score).label} ${span}${over}: ${model}, ${refinerBaseline(score)} ${baseline}.`;
 }
 
 /**
@@ -2707,12 +2771,14 @@ function averagedWords(count, days) {
  * 'Valero' or 'the five refiners': which way the model called it that night,
  * which way it went, and so whether the call was right, and which way the
  * floods pushed the call; the version that made it, by the morning it ran,
- * from the model's `history`; and the share of calls that were right over the
- * last `days` nights, over both picks where the model has two, `two`, beside
- * always calling up's. A night whose 20 trading days are not over yet says when
- * they end, the night it's scored.
+ * from the model's `history`; and its score `score` over the last `days`
+ * nights, over both picks where the model has two, `two`, beside its
+ * baseline's: on Up/down accuracy, the share of calls that were right, beside
+ * always calling up's, and on Loss and Up/down AUC, beside the same model's
+ * without the floods -- see scoreWords. A night whose 20 trading days are not
+ * over yet says when they end, the night it's scored.
  */
-export function refinerLine(point, phrase, two = false, history = null, days = WINDOW) {
+export function refinerLine(point, phrase, two = false, history = null, days = WINDOW, score = REFINER_SCORE) {
     const night = `Night of ${weekDay(point.night)}:`;
 
     if (point.waiting) {
@@ -2720,13 +2786,12 @@ export function refinerLine(point, phrase, two = false, history = null, days = W
     }
 
     const pushed = point.call && point.call.pushedUp !== null ? `The floods pushed the call toward ${way(point.call.pushedUp)}.` : null;
-    const over = two ? ', over both picks' : '';
 
     return [
         `${night} ${callWords(point.call, phrase)}`,
         pushed,
         madeWords(point.version, history),
-        `${averagedWords(point.count, days)}${over}: ${percentOf(point.model)} right, against ${percentOf(point.baseline)} for ${ALWAYS_UP}.`,
+        scoreWords(point, two, days, score),
     ].filter(Boolean).join(' ');
 }
 
@@ -2758,6 +2823,22 @@ function monthStarts(nights) {
 
 function monthOf(night) {
     return shortMonth(night).split(' ')[0];
+}
+
+//
+// a Refiner moves chart's values' axis on its score, `score` (#376): Up/down
+// accuracy's from no call right to every one, and Up/down AUC's from 0 to 1, a
+// coin flip's 0.5 at its middle -- each named as a stock model's are, '20%',
+// '0.25'. Loss's is drawn as a stock model's track record draws it -- see
+// TrackChart -- recharts' own, flipped so the smallest numbers, the best, are
+// at the top
+//
+function refinerAxis(points, score) {
+    if (scoreOf(score).lower) {
+        return { ...roundAxis(points, ['model', 'baseline'], score), reversed: true };
+    }
+
+    return { domain: [0, 1], ticks: score === POOLED_SCORE ? AUC_TICKS : SHARES, interval: 0 };
 }
 
 //
@@ -2797,8 +2878,15 @@ function callCell(call, key, yes, no) {
  *
  * Where no night is scored yet, the card says when the first result comes in,
  * in place of its chart -- see firstRefinerLine.
+ *
+ * On the score picked over the page, `score` (#376): Up/down accuracy, as
+ * above, where it names none; Loss, averaged over the last 20 nights as the
+ * share right is, on the axis a stock model's loss has, flipped so better is
+ * up; and Up/down AUC, the trainer's own over the last 20 scored nights, on an
+ * axis from 0 to 1. Each of the two beside the same model trained without the
+ * floods, and a night with none of the score has no point and a dash.
  */
-export function RefinerTrackChart({ name, rows, pick, picks, history = null, model, today = newYorkToday() }) {
+export function RefinerTrackChart({ name, rows, pick, picks, history = null, model, score = REFINER_SCORE, today = newYorkToday() }) {
     const { theme } = useContext(ThemeModeContext);
     const colors = chartColors(theme);
     const phone = usePhone();
@@ -2814,13 +2902,26 @@ export function RefinerTrackChart({ name, rows, pick, picks, history = null, mod
     }
 
     const days = Number.isFinite(model.average_days) ? model.average_days : WINDOW;
-    const averaged = `${days}-night average`;
-    const alwaysUp = `${ALWAYS_UP.charAt(0).toUpperCase()}${ALWAYS_UP.slice(1)}`;
     const two = picks.length > 1;
     const over = two ? ' over both picks' : '';
-    const label = scoreOf(REFINER_SCORE).label;
+    const label = scoreOf(score).label;
 
-    const points = refinerPoints(rows, pick, today, Boolean(model.retired));
+    //
+    // what its lines are on the score (#376): Up/down accuracy's and Loss's
+    // averages over the last `days` nights, and Up/down AUC's the trainer's own
+    // over the last `days` scored nights -- and their baseline, always calling
+    // up on Up/down accuracy, and the same model trained without the floods on
+    // the others, named in the legend and the numbers 'Always up' and 'Without
+    // the floods'
+    //
+    const pooled = score === POOLED_SCORE;
+    const accuracy = score === REFINER_SCORE;
+    const averaged = pooled ? `last ${days} nights` : `${days}-night average`;
+    const lines = pooled ? `The lines take in the last ${days} scored nights${over}` : `The lines are the last ${days} nights’ averages${over}`;
+    const baseline = refinerBaseline(score);
+    const named = `${baseline.charAt(0).toUpperCase()}${baseline.slice(1)}`;
+
+    const points = refinerPoints(rows, pick, today, Boolean(model.retired), score);
     const nights = points.map((point) => point.night);
     const scored = points.filter((point) => !point.waiting);
     const waiting = points.filter((point) => point.waiting).map((point) => point.night);
@@ -2863,17 +2964,17 @@ export function RefinerTrackChart({ name, rows, pick, picks, history = null, mod
                 {folds.track ? null : (
                     <>
                         <p className='model-card-sub'>
-                            {`Each night’s calls, scored once their ${HELD_DAYS} trading days are over. The lines are the last ${days} nights’ averages${over}, beside always calling up. Pick a night to see its numbers.`}
+                            {`Each night’s calls, scored once their ${HELD_DAYS} trading days are over. ${lines}, beside ${accuracy ? 'always calling up' : NO_FLOODS_MODEL}. Pick a night to see its numbers.`}
                         </p>
                         <Legend
                             label='Legend, track record'
                             items={[
                                 { key: 'model', kind: 'line', color: colors.better, label: `${name}, ${averaged}` },
-                                { key: 'baseline', kind: 'dashed', color: colors.baseline, label: `${alwaysUp}, ${averaged}` },
+                                { key: 'baseline', kind: 'dashed', color: colors.baseline, label: `${named}, ${averaged}` },
                                 ...(ticks.length ? [{ key: 'went', kind: 'tick', color: colors.live, label: 'New version went live' }] : []),
                                 ...(waiting.length ? [{ key: 'not-in', kind: 'band', color: colors.muted, label: 'Not in yet' }] : []),
                             ]}
-                            note={axisNote(REFINER_SCORE)}
+                            note={axisNote(score)}
                         />
                     </>
                 )}
@@ -2883,7 +2984,7 @@ export function RefinerTrackChart({ name, rows, pick, picks, history = null, mod
                     <div
                         className='model-chart'
                         role='img'
-                        aria-label={`${label} of ${name}, ${averaged}${over}, beside ${ALWAYS_UP}. The numbers are in the table below.`}
+                        aria-label={`${label} of ${name}, ${averaged}${over}, beside ${accuracy ? baseline : NO_FLOODS_MODEL}. The numbers are in the table below.`}
                     >
                         <ResponsiveContainer width='100%' height={HEIGHT}>
                             <ComposedChart data={points} margin={{ top: 12, right: RIGHT_MARGIN, bottom: 4, left: 0 }} {...events}>
@@ -2901,10 +3002,8 @@ export function RefinerTrackChart({ name, rows, pick, picks, history = null, mod
                                 />
                                 <YAxis
                                     {...valueAxis(phone, colors)}
-                                    domain={[0, 1]}
-                                    ticks={SHARES}
-                                    interval={0}
-                                    tickFormatter={(value) => formatTick(value, REFINER_SCORE)}
+                                    {...refinerAxis(points, score)}
+                                    tickFormatter={(value) => formatTick(value, score)}
                                 />
                                 {BANDS}
                                 {/* kept, not dropped, where a night's right edge lands a hair past the plot's -- see PeriodChart */}
@@ -2967,7 +3066,7 @@ export function RefinerTrackChart({ name, rows, pick, picks, history = null, mod
                         </button>
                     </div>
                     <p className='model-month-readout' aria-live='polite'>
-                        {refinerLine(points[at], pickPhrase(pick, picks), two, history, days)}
+                        {refinerLine(points[at], pickPhrase(pick, picks), two, history, days, score)}
                     </p>
                     <Numbers
                         label={`${label}, track record`}
@@ -2976,8 +3075,8 @@ export function RefinerTrackChart({ name, rows, pick, picks, history = null, mod
                             { key: 'call', label: 'Call', text: true },
                             { key: 'rose', label: 'Went up', text: true },
                             { key: 'pushed', label: 'Floods pushed it toward up', text: true },
-                            { key: 'model', label: `Right, ${averaged}` },
-                            { key: 'baseline', label: `${alwaysUp}, ${averaged}` },
+                            { key: 'model', label: `${accuracy ? 'Right' : label}, ${averaged}` },
+                            { key: 'baseline', label: `${named}, ${averaged}` },
                         ]}
                         rows={scored.slice().reverse().map((point) => ({
                             key: point.night,
@@ -2985,8 +3084,8 @@ export function RefinerTrackChart({ name, rows, pick, picks, history = null, mod
                             call: callCell(point.call, 'up', 'Up', 'Down'),
                             rose: callCell(point.call, 'wentUp', 'Yes', 'No'),
                             pushed: callCell(point.call, 'pushedUp', 'Toward up', 'Toward down'),
-                            model: percentOf(point.model),
-                            baseline: percentOf(point.baseline),
+                            model: refinerFigure(point.model, score),
+                            baseline: refinerFigure(point.baseline, score),
                         }))}
                     />
                 </>
@@ -3028,6 +3127,11 @@ RefinerTrackChart.propTypes = {
         average_days: PropTypes.number,
         live: PropTypes.object,
     }).isRequired,
+    //
+    // the score picked over the page (#376): Loss, Up/down AUC or Up/down
+    // accuracy, the last where the page names none
+    //
+    score: PropTypes.oneOf(REFINER_SCORES),
     //
     // today in New York, 'YYYY-MM-DD': the nights before it not in yet
     //
