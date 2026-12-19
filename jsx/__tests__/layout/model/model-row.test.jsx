@@ -5,6 +5,9 @@
  * badge, and a weather model's row, of weeks, from the listing and its summary:
  * beside the baseline, and NOAA's outlook once its summary has NOAA's loss, from
  * format 15, in fewer or more misses, from the model's loss over NOAA's weeks.
+ * From #376, a Refiner moves model's row, from format 16: its up/down accuracy
+ * beside always calling up, a link to its calls, no bell, its summary's trend
+ * line, and before its first result, when that comes in.
  *
  * Note: the trend line is as wide as the room its row gives it, measured in the
  *       browser; under jsdom nothing measures, so it is drawn at its 132px, and
@@ -35,6 +38,7 @@ import { COMPARE_COLORS, SCORES, chartColors, formatScore, noteOf, recentDays, s
 import { HOME_LOSS_NOTE, TREND_MONTHS, compareBlocked } from '../../../import/layout/model/scores.js';
 import { PAIR_SCORES, hasScore, inMonths, inPairs, listedHolds, scoresFor, showsParts } from '../../../import/layout/model/scores.js';
 import { TREND_WEEKS, WEATHER_LOSS_NOTE, categoryOf, inWeeks } from '../../../import/layout/model/scores.js';
+import { REFINER_NOTE, firstCallResult, modelTypeName, refinerTrend } from '../../../import/layout/model/scores.js';
 import { holdClockOn } from '../../../test-support/pinned-clock.js';
 import { PAIRS_TASK, format12Of, format13ListingOf, pairsModelOf, pairsTrackOf } from '../../../test-support/model-fixtures.js';
 import { STOCK_SCORES, heldModelOf, heldTrackOf, tapAt } from '../../../test-support/model-fixtures.js';
@@ -42,6 +46,7 @@ import { OPTIONS_TASK, downModelOf, modelOf, olderTrackOf, optionsModelOf, optio
 import { HOUSING_TASK, housingModelOf, housingTrackOf } from '../../../test-support/model-fixtures.js';
 import { minutesListingOf, minutesTrackOf, pricesListingOf, pricesModelOf, pricesRecordsOf } from '../../../test-support/model-fixtures.js';
 import { MODEL_CATEGORIES, WEATHER_TASK, format13Of, format14ListingOf, weatherModelOf, weatherSummaryOf, weatherTrackOf } from '../../../test-support/model-fixtures.js';
+import { REFINER_MODELS, REFINER_TASK, format16ListingOf, refinerModelOf, refinerSummaryOf, refinerTrackOf } from '../../../test-support/model-fixtures.js';
 
 function draw(props = {}) {
     const onPick = props.onPick || jest.fn();
@@ -2654,5 +2659,389 @@ describe('every other model\'s row with a format 14 listing (#370)', () => {
                 expect(now.drawn).toBe(then.drawn);
             });
         });
+    });
+});
+
+//
+// the axis of days a list's daily rows share (#376), as the list draws it with a
+// refiner model's row among them: the newest 60 days any of their trend lines
+// has -- with refinerSummaryOf's alone, its 60 scored nights, Feb 26 to May 21,
+// 2027
+//
+function refinerAxisOf(summary) {
+    return recentDays({ 'mlp-refinery-floods': refinerTrend(summary) || [] });
+}
+
+//
+// mlp-refinery-floods' row (#376), or that of the model a case hands it, on the
+// Refiner moves list's one score, up/down accuracy, and its one hold, 20 days:
+// with its summary -- refinerSummaryOf's, its newest 60 scored nights, unless a
+// case says otherwise -- and its track record, which the list loads for the
+// comparison
+//
+function drawRefiner(props = {}) {
+    const model = props.model || refinerModelOf();
+    const summary = 'summary' in props ? props.summary : refinerSummaryOf(model.name);
+
+    return draw({
+        task: REFINER_TASK,
+        score: 'acc_up',
+        hold: 20,
+        rows: refinerTrackOf(model.name),
+        axis: refinerAxisOf(summary),
+        ...props,
+        model: model,
+        summary: summary,
+    });
+}
+
+//
+// mlp-refinery-floods with `nights` scored nights and an up/down accuracy of
+// `accuracy` over its newest 20 of them, as the listing gives them: on its one
+// hold, and as its own -- beside always calling up's 65.0%
+//
+function refinerOf(nights, accuracy = 0.675) {
+    const model = refinerModelOf();
+    const held = model.holds['20d'];
+
+    return {
+        ...model,
+        scored_days: nights,
+        score: { ...model.score, acc_up: accuracy },
+        holds: { ...model.holds, '20d': { ...held, days: nights, score: { ...held.score, acc_up: accuracy } } },
+    };
+}
+
+//
+// what its note says before its first result: when that comes in, and why then
+//
+const FIRST_NOTE = `${REFINER_NOTE} Each night’s call is scored once its 20 trading days are over: the first, made Mon, Dec 21, on Fri, Jan 22.`;
+
+describe('a Refiner moves model\'s row, from format 16 (#376)', () => {
+    const [MLP, GNN] = REFINER_MODELS;
+
+    describe('its up/down accuracy', () => {
+        it('prints the listing\'s, on its one hold, as a percent over the last 20 days, which carry its note', async () => {
+            const { container } = drawRefiner();
+
+            expect(nameOf(container)).toHaveTextContent(/^Up\/down accuracy, 20-day hold:$/);
+            expect(container.querySelector('.model-score-value')).toHaveTextContent(/^67\.5%$/);
+            expect(daysOf(container)).toHaveTextContent(/^last 20 days$/);
+            expect(daysOf(container)).toHaveAccessibleDescription(REFINER_NOTE);
+
+            await userEvent.hover(daysOf(container));
+
+            expect(await screen.findByRole('tooltip')).toHaveTextContent(REFINER_NOTE);
+        });
+
+        it('sets it beside always calling up, by that name, on the one line under it', () => {
+            const mlp = drawRefiner().container;
+            const gnn = drawRefiner({ model: refinerModelOf(GNN) }).container;
+
+            expect(linesOf(mlp)).toHaveLength(1);
+            expect(linesOf(mlp)[0]).toHaveTextContent(/^▲ 2\.5 pts better than always up, 65\.0%$/);
+            expect(linesOf(mlp)[0]).toHaveClass('model-gap-better');
+            expect(linesOf(mlp)[0].querySelector('.model-gap-arrow')).toHaveTextContent(/^▲$/);
+            expect(gnn.querySelector('.model-score-value')).toHaveTextContent(/^75\.0%$/);
+            expect(linesOf(gnn)[0]).toHaveTextContent(/^▲ 40\.0 pts better than always up, 35\.0%$/);
+            expect(mlp.querySelector('.model-cell-score')).not.toHaveTextContent('baseline');
+        });
+
+        it('says when it is worse than always up, or level with it', () => {
+            const worse = linesOf(drawRefiner({ model: refinerOf(105, 0.6) }).container)[0];
+            const level = linesOf(drawRefiner({ model: refinerOf(105, 0.65) }).container)[0];
+
+            expect(worse).toHaveTextContent(/^▼ 5\.0 pts worse than always up, 65\.0%$/);
+            expect(worse).toHaveClass('model-gap-worse');
+            expect(level).toHaveTextContent(/^level with always up, 65\.0%$/);
+            expect(level.querySelector('.model-gap-arrow')).toBeNull();
+        });
+
+        it('counts its scored nights while it has fewer than the 20 its score averages, as its pill does', () => {
+            const { container } = drawRefiner({ model: refinerOf(5) });
+
+            expect(daysOf(container)).toHaveTextContent(/^5 days so far$/);
+            expect(daysOf(container)).toHaveAccessibleDescription(REFINER_NOTE);
+            expect(container.querySelector('.model-pill')).toHaveTextContent(/^New · day 5 of 20$/);
+            expect(container.querySelector('.model-pill')).toHaveClass('model-pill-new');
+        });
+
+        it('reads Live, over the last 20 days, from its 20th scored night', () => {
+            const { container } = drawRefiner({ model: refinerOf(20) });
+
+            expect(daysOf(container)).toHaveTextContent(/^last 20 days$/);
+            expect(container.querySelector('.model-pill')).toHaveTextContent(/^Live$/);
+            expect(container.querySelector('.model-pill')).toHaveClass('model-pill-live');
+        });
+
+        it('draws its figures from the listing and its summary alone, whatever its track record', () => {
+            //
+            // the row as drawn, but for the id recharts gives each chart's clip path
+            //
+            const drawn = (props) => drawRefiner(props).container.innerHTML.replace(/recharts\d+-clip/g, 'clip');
+
+            expect(drawn({ rows: undefined })).toBe(drawn({}));
+            expect(drawn({ rows: null })).toBe(drawn({}));
+            expect(drawn({ rows: [] })).toBe(drawn({}));
+        });
+
+        it('is laid out as a stock model\'s row, with no loss parts', () => {
+            const { container } = drawRefiner({ parts: true });
+
+            expect(cellsOf(container)).toEqual(['model-cell-compare', 'model-cell-model', 'model-cell-score', 'model-cell-trend', 'model-cell-since']);
+        });
+
+        it('says when its live version went live, a monthly retrain, and that all 7 attempts did', () => {
+            expect(sinceOf(drawRefiner().container)).toEqual(['Live since Wed Jun 2, monthly retrain', '7 of 7 attempts went live']);
+        });
+    });
+
+    describe('its name line', () => {
+        it('has its type\'s and its category\'s pills, as the listing names them, and no bell, even for a reader subscribed', () => {
+            const listing = format16ListingOf();
+            const model = refinerModelOf();
+            const { container } = drawRefiner({ type: modelTypeName(model, listing), category: categoryOf(model, listing), held: true });
+
+            expect([...container.querySelector('.model-name-line').children].map((part) => part.className)).toEqual([
+                'model-name',
+                'model-pill model-pill-live',
+                'model-pill model-pill-type',
+                'model-pill model-pill-category model-pill-finance',
+            ]);
+            expect(container.querySelector('.model-pill-type')).toHaveTextContent(/^MLP$/);
+            expect(container.querySelector('.model-pill-category')).toHaveTextContent(/^Finance$/);
+            expect(screen.queryByRole('link', { name: /^Alarm for / })).toBeNull();
+        });
+
+        it.each([
+            ['new', () => refinerModelOf(MLP, { results: false })],
+            ['live', () => refinerModelOf(GNN)],
+            ['taken down', () => refinerModelOf(MLP, { down: { since: '2027-06-10', days: 1, in_a_row: 5 } })],
+        ])('has no bell while it is %s: each version goes live on a schedule', (which, modelOf) => {
+            const { container } = drawRefiner({ model: modelOf() });
+
+            expect(container.querySelector('.model-bell')).toBeNull();
+            expect(screen.queryByRole('link', { name: /^Alarm for / })).toBeNull();
+        });
+    });
+
+    describe('under its description', () => {
+        it.each(REFINER_MODELS)('links %s to its calls on its page', (name) => {
+            const { container } = drawRefiner({ model: refinerModelOf(name) });
+            const link = screen.getByRole('link', { name: 'See its calls ›' });
+
+            expect(link).toHaveAttribute('href', `/model/${name}#calls`);
+            expect(link).toHaveClass('model-picks-link');
+            expect(container.querySelector('.model-description').nextElementSibling).toBe(link);
+            expect(container.querySelector('.model-cell-model').lastElementChild).toBe(link);
+        });
+
+        it('escapes a name the address would read otherwise', () => {
+            drawRefiner({ model: refinerModelOf(MLP, { name: 'a b/c' }), rows: refinerTrackOf(MLP), summary: refinerSummaryOf(MLP) });
+
+            expect(screen.getByRole('link', { name: 'See its calls ›' })).toHaveAttribute('href', '/model/a%20b%2Fc#calls');
+        });
+
+        it.each([
+            ['retired', { retired: '2027-06-10' }],
+            ['taken down', { down: { since: '2027-06-10', days: 1, in_a_row: 5 } }],
+        ])('has no link to its calls once it is %s', (which, overrides) => {
+            drawRefiner({ model: refinerModelOf(MLP, overrides) });
+
+            expect(screen.queryByRole('link', { name: /See its calls/ })).toBeNull();
+        });
+    });
+
+    describe('its trend line', () => {
+        it('titles it with the 20-day average over the days every daily row\'s line shares', () => {
+            const { container } = drawRefiner();
+
+            expect(container.querySelector('.model-cell-trend > .model-trend-span')).toHaveTextContent(/^20-day average, Feb 26 – May 21$/);
+            expect(screen.getByRole('img', { name: 'mlp-refinery-floods\'s Up/down accuracy, 20-day average, Feb 26 – May 21' })).toBeInTheDocument();
+        });
+
+        it('draws its 20-night average beside always up\'s, dashed', () => {
+            const { container } = drawRefiner();
+            const colors = chartColors('light');
+            const [baseline, value] = container.querySelectorAll('.recharts-line-curve');
+
+            expect(container.querySelectorAll('.recharts-line')).toHaveLength(2);
+            expect(value).toHaveAttribute('stroke', colors.better);
+            expect(value).not.toHaveAttribute('stroke-dasharray');
+            expect(baseline).toHaveAttribute('stroke', colors.baseline);
+            expect(baseline).toHaveAttribute('stroke-dasharray', '5 4');
+        });
+
+        it('names the night under the pointer, its average and always up\'s', () => {
+            const { container } = drawRefiner();
+
+            pointAt(container.querySelector('.recharts-wrapper'), 128, 18);
+
+            const tip = container.querySelector('.model-trend-tip');
+            const named = [...tip.querySelectorAll('.model-tip-row')].map((row) => [
+                row.querySelector('.model-tip-name').textContent,
+                row.querySelector('.model-tip-value').textContent,
+            ]);
+
+            expect(tip.querySelector('.model-tip-title')).toHaveTextContent(/^May 21$/);
+            expect(named).toEqual([['Up/down accuracy', '67.5%'], ['Always up', '65.0%']]);
+        });
+
+        it('draws its summary\'s trend, not its track record\'s averages', () => {
+            const summary = refinerSummaryOf();
+            const newest = summary.trend.length - 1;
+            const trend = summary.trend.map((point, at) => (at === newest ? { ...point, acc_up: 0.7, baseline_acc_up: 0.6 } : point));
+            const { container } = drawRefiner({ summary: { ...summary, trend: trend } });
+
+            pointAt(container.querySelector('.recharts-wrapper'), 128, 18);
+
+            expect([...container.querySelectorAll('.model-trend-tip .model-tip-value')].map((value) => value.textContent)).toEqual(['70.0%', '60.0%']);
+        });
+
+        it('holds its place while its summary is on its way, under the days the other rows\' lines span', () => {
+            const { container } = drawRefiner({ summary: undefined, axis: refinerAxisOf(refinerSummaryOf()) });
+
+            expect(screen.getByLabelText('Loading the trend')).toHaveClass('model-trend-pending');
+            expect(container.querySelector('.model-trend-span')).toHaveTextContent(/^20-day average, Feb 26 – May 21$/);
+            expect(container.querySelector('.model-score-value')).toHaveTextContent(/^67\.5%$/);
+        });
+
+        it('prints a dash, and says why, where its summary could not be had', () => {
+            const { container } = drawRefiner({ summary: null });
+
+            expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'Could not be loaded');
+            expect(container.querySelector('.model-trend-span')).toBeNull();
+            expect(container.querySelector('.model-score-value')).toHaveTextContent(/^67\.5%$/);
+        });
+
+        it('prints a dash, and says why, where its nights are older than the axis', () => {
+            const { container } = drawRefiner({ axis: ['2027-06-01', '2027-06-02'] });
+
+            expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'Not scored in the last 60 days');
+        });
+
+        it.each([
+            ['no night', []],
+            ['no trend at all', undefined],
+        ])('prints a dash titled No night scored yet where its summary has %s', (which, trend) => {
+            const { container } = drawRefiner({ summary: { ...refinerSummaryOf(), trend: trend }, axis: recentDays({ a: trackOf(10) }) });
+
+            expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'No night scored yet');
+        });
+    });
+
+    describe('its compare box', () => {
+        it('ticks the model for the comparison, as any daily model\'s', async () => {
+            const { onPick } = drawRefiner();
+            const box = screen.getByRole('checkbox', { name: 'Compare mlp-refinery-floods' });
+
+            expect(box).not.toBeDisabled();
+
+            await userEvent.click(box);
+
+            expect(onPick).toHaveBeenCalledWith(refinerModelOf());
+        });
+    });
+});
+
+describe('a Refiner moves model\'s row before its first result, the morning after its first night, Tue Dec 22, 2026 (#376)', () => {
+    holdClockOn(new Date(2026, 11, 22, 12));
+
+    //
+    // mlp-refinery-floods the morning after its first night, Mon Dec 21: no
+    // night scored in the listing, and its summary's averages and trend empty,
+    // on an axis the other daily rows' lines span
+    //
+    const drawFirst = (props = {}) => drawRefiner({
+        model: refinerModelOf('mlp-refinery-floods', { results: false }),
+        summary: refinerSummaryOf('mlp-refinery-floods', { results: false }),
+        rows: [],
+        axis: recentDays({ a: trackOf(10) }),
+        ...props,
+    });
+
+    it('prints a dash, and in place of its days, when its first result comes in: the sell day of its first night', () => {
+        const { container } = drawFirst();
+
+        expect(firstCallResult(refinerModelOf('mlp-refinery-floods', { results: false }))).toBe('2027-01-22');
+        expect(container.querySelector('.model-score-value')).toHaveTextContent(/^–$/);
+        expect(daysOf(container)).toHaveTextContent(/^First result on Fri, Jan 22$/);
+        expect(linesOf(container).map((line) => line.textContent)).toEqual(['']);
+        expect(container.querySelector('.model-pill')).toHaveTextContent(/^New$/);
+        expect(sinceOf(container)).toEqual(['Live since Tue Dec 22, first version', '1 of 1 attempts went live']);
+    });
+
+    it('says in its note when its first result comes in, and why then', async () => {
+        const { container } = drawFirst();
+
+        expect(daysOf(container)).toHaveAccessibleDescription(FIRST_NOTE);
+
+        await userEvent.hover(daysOf(container));
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(FIRST_NOTE);
+    });
+
+    it('prints a dash for its trend line, titled No night scored yet, under the days the other rows\' lines span', () => {
+        const { container } = drawFirst();
+
+        expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'No night scored yet');
+        expect(container.querySelector('.model-trend-span')).toHaveTextContent(/^20-day average, /);
+    });
+
+    it('still links to its calls, which its page has from its first night', () => {
+        drawFirst();
+
+        expect(screen.getByRole('link', { name: 'See its calls ›' })).toHaveAttribute('href', '/model/mlp-refinery-floods#calls');
+    });
+
+    it('says so whether or not its summary is in', () => {
+        expect(daysOf(drawFirst({ summary: undefined }).container)).toHaveTextContent(/^First result on Fri, Jan 22$/);
+        expect(daysOf(drawFirst({ summary: null }).container)).toHaveTextContent(/^First result on Fri, Jan 22$/);
+    });
+
+    it('counts its first night from its live version\'s where the listing gives no day it started', () => {
+        const { container } = drawFirst({ model: refinerModelOf('mlp-refinery-floods', { results: false, started: null }) });
+
+        expect(daysOf(container)).toHaveTextContent(/^First result on Fri, Jan 22$/);
+        expect(daysOf(container)).toHaveAccessibleDescription(FIRST_NOTE);
+    });
+
+    it('says it has no scored days yet, with its note alone, where it has no first night: no day it started, and no live version', () => {
+        const model = refinerModelOf('mlp-refinery-floods', { results: false, started: null, live: { since: null, kind: null } });
+        const { container } = drawFirst({ model: model });
+
+        expect(firstCallResult(model)).toBeNull();
+        expect(daysOf(container)).toHaveTextContent(/^no scored days yet$/);
+        expect(daysOf(container)).toHaveAccessibleDescription(REFINER_NOTE);
+        expect(sinceOf(container)).toEqual(['No live version yet', '1 of 1 attempts went live']);
+    });
+});
+
+describe('a Refiner moves model\'s row on the day its first result is due, Fri Jan 22, 2027 (#376)', () => {
+    holdClockOn(new Date(2027, 0, 22, 12));
+
+    it('still says it comes in that day, and why', () => {
+        const { container } = drawRefiner({
+            model: refinerModelOf('mlp-refinery-floods', { results: false }),
+            summary: refinerSummaryOf('mlp-refinery-floods', { results: false }),
+        });
+
+        expect(daysOf(container)).toHaveTextContent(/^First result on Fri, Jan 22$/);
+        expect(daysOf(container)).toHaveAccessibleDescription(FIRST_NOTE);
+    });
+});
+
+describe('a Refiner moves model\'s row once the day its first result was due has gone by with none, Mon Jan 25, 2027 (#376)', () => {
+    holdClockOn(new Date(2027, 0, 25, 12));
+
+    it('says it has no scored days yet, as any row does, and its note drops when the first comes in', () => {
+        const { container } = drawRefiner({
+            model: refinerModelOf('mlp-refinery-floods', { results: false }),
+            summary: refinerSummaryOf('mlp-refinery-floods', { results: false }),
+        });
+
+        expect(daysOf(container)).toHaveTextContent(/^no scored days yet$/);
+        expect(daysOf(container)).toHaveAccessibleDescription(REFINER_NOTE);
+        expect(container).not.toHaveTextContent('First result');
     });
 });
