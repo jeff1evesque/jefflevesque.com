@@ -41,6 +41,15 @@
  * loss prints to 3 places, and no other model is compared with it. Which period
  * a task counts in, days, months or weeks, is one table -- see periodOf.
  *
+ * From format 16 the Refiner moves are a task of their own (#376): each night,
+ * whether Valero's stock, and five refiners' averaged, go up from the next
+ * trading day's 9:40 AM ask to the 3:40 PM bid 20 trading days later, called from
+ * new flood alerts where the refineries are -- see REFINERS. Their one score is
+ * Up/down accuracy, set beside always calling up, ALWAYS_UP. A model's figures
+ * are each of one of its picks -- see pickRows -- and each night's call is scored
+ * once its sell day's prices are in, counted in the NYSE's trading days -- see
+ * sellDay.
+ *
  * The api scores the stock models four ways, which a listing before format 3
  * gives every task:
  *
@@ -70,16 +79,17 @@
  *       says how a model is built. The api serves scores, and an options model's
  *       picks, and so do the pages.
  *
- * Note: four tasks are named here, by their ids: home values (#350), whose models
+ * Note: five tasks are named here, by their ids: home values (#350), whose models
  *       count months -- see inMonths -- 5-minute moves (#361), whose model counts
  *       minutes -- see inMinutes -- the option pairs (#365), whose models hold
- *       a call and a put together -- see inPairs -- and weather alerts (#370),
- *       whose models count weeks -- see inWeeks. The scores home values, 5-minute
- *       moves and weather alerts name could be a stock task's, so they cannot
- *       tell it apart, and the pairs' Top 10 right could one day be another
- *       task's. A task that trades options is told apart by the scores it names
- *       -- see tradesOptions -- so a new task of days is drawn from the listing
- *       alone.
+ *       a call and a put together -- see inPairs -- weather alerts (#370),
+ *       whose models count weeks -- see inWeeks -- and the Refiner moves (#376),
+ *       whose models call their picks up or down -- see inRefiners. The scores
+ *       home values, 5-minute moves, weather alerts and the Refiner moves name
+ *       could be a stock task's, so they cannot tell it apart, and the pairs'
+ *       Top 10 right could one day be another task's. A task that trades
+ *       options is told apart by the scores it names -- see tradesOptions -- so
+ *       a new task of days is drawn from the listing alone.
  *
  * Note: and one model is, in PREDICTS_ONLY, as the listing cannot say what a model
  *       predicts: a hold that will never come looks there like one on its way.
@@ -441,6 +451,34 @@ export const PAIR_SCORES = ['top10_right', 'top10_gain', 'top10_wins', 'loss'];
 // alone, as a stock task could, so it is known by its id -- see inWeeks
 //
 export const WEATHER_ALERTS = 'weather-alerts';
+
+//
+// the task of the Refiner moves models (#376): each night, whether Valero's
+// stock, and five refiners' averaged, go up from the 9:40 AM ask on the next
+// trading day to the 3:40 PM bid 20 trading days later. It names Up/down
+// accuracy alone, as a stock task could, so it is known by its id too -- see
+// inRefiners. Its nights are trading days, so it counts days -- see periodOf
+//
+export const REFINERS = 'refiner-moves';
+
+//
+// the Refiner moves' one score (#376), whose note is its own -- see noteOf
+//
+const REFINER_SCORE = 'acc_up';
+
+//
+// the Refiner moves' baseline (#376), as the gap after a score names it: always
+// calling up, whose score is how often the picks went up -- '▲ 2.5 pts better than
+// always up, 65.0%'
+//
+export const ALWAYS_UP = 'always up';
+
+//
+// how many trading days a Refiner moves pick is held (#376): bought at the 9:40
+// AM ask on the trading day after its night, and sold at the 3:40 PM bid this
+// many trading days after that
+//
+const REFINER_HOLD = 20;
 
 //
 // the period each task that doesn't count days counts in, by its id (#370): home
@@ -919,6 +957,15 @@ export function inPairs(source) {
 }
 
 /**
+ * whether a task, or a model by its task, is of the Refiner moves (#376): `{ id:
+ * 'refiner-moves' }`, and its models, `{ task: 'refiner-moves' }`, as inPairs
+ * reads the option pairs. False for nothing.
+ */
+export function inRefiners(source) {
+    return Boolean(source) && (source.id === REFINERS || source.task === REFINERS);
+}
+
+/**
  * whether a hold is a home-values model's, of months (#350): '1m', '3m' or
  * '12m', and never tables-minutes' '5m', which is minutes.
  */
@@ -1324,6 +1371,13 @@ export function onThe(hold) {
 //
 export const WEEK_LINE = 'Made each Monday night, for the Monday-to-Sunday week that starts the following Monday, and scored once that week is over.';
 
+//
+// what the Refiner moves' one hold is (#376), as the line under the score picker
+// of their list says it, of every pick at once: not every model has both. A
+// model's page says its picked pick's own instead -- see pickLine
+//
+export const REFINER_LINE = '20-day hold: each pick is bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later. Its picks are Valero, and five refiners averaged: Exxon Mobil, Chevron, Valero, Marathon Petroleum and Phillips 66. Not every model has both.';
+
 /**
  * what a stock model's hold is, and when its results come in, as the line
  * under its pickers says it (#300): '20-day hold: bought at 9:40 AM on the next
@@ -1338,9 +1392,14 @@ export const WEEK_LINE = 'Made each Monday night, for the Monday-to-Sunday week 
  * and one of the option pairs' when the call and the put are bought and sold --
  * see pairLine (#365). The weather task's one hold says when each prediction is
  * made, which week it is of, and when it's scored, WEEK_LINE (#370), for no hold
- * too, as its page draws no picker.
+ * too, as its page draws no picker. The Refiner moves' says when every pick is
+ * bought and sold, REFINER_LINE (#376), on any hold or none.
  */
 export function holdLine(task, hold) {
+    if (inRefiners(task)) {
+        return REFINER_LINE;
+    }
+
     if (inWeeks(task) || isWeekHold(hold)) {
         return WEEK_LINE;
     }
@@ -1403,9 +1462,14 @@ function pairLine(hold) {
  * values to those 3 months later. Each result comes in once that month’s values
  * are in, about the 20th of the month after it.' And the minute holds of 5-minute
  * moves as their model's page does (#361), as are the option pairs' (#365) and
- * the weather task's next week, WEEK_LINE (#370).
+ * the weather task's next week, WEEK_LINE (#370). The Refiner moves' list says
+ * REFINER_LINE (#376), on its 20-day hold or none.
  */
 export function listLine(task, hold) {
+    if (inRefiners(task)) {
+        return REFINER_LINE;
+    }
+
     if (inWeeks(task) || isWeekHold(hold)) {
         return WEEK_LINE;
     }
@@ -1474,6 +1538,166 @@ export function holdNote(task, grayed = false) {
         grayed ? 'A hold is grayed out until its first results come in.' : '',
         options || months || minutes || pairs ? '' : 'Combined is the average of the three.',
     ].filter(Boolean).join(' ');
+}
+
+//
+// what the pages say of each of the Refiner moves' picks (#376), by the id the
+// summary gives it -- Valero's stock, `VLO`, and five refiners' averaged,
+// `refiners5`, exactly the api's ids:
+//
+//     line      the line under a model's pickers while it is picked -- see
+//               pickLine
+//     called    the pick as a sentence names it
+//     whose     whose the score card's rows are, as its note says it -- see
+//               refinerCardNote
+//
+const PICK_WORDS = {
+    VLO: {
+        line: '20-day hold: Valero’s shares are bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later.',
+        called: 'Valero',
+        whose: 'Valero’s',
+    },
+    refiners5: {
+        line: '20-day hold: Exxon Mobil, Chevron, Valero, Marathon Petroleum and Phillips 66 are each bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later, and their five moves averaged.',
+        called: 'the five refiners',
+        whose: 'the five refiners’',
+    },
+};
+
+/**
+ * the line under a Refiner moves model's pickers on its page (#376): what its
+ * picked pick is, by its id, and when it is bought and sold -- for 'VLO',
+ * '20-day hold: Valero’s shares are bought at the 9:40 AM ask ...', and for
+ * 'refiners5', the five refiners, each bought, and their five moves averaged.
+ * Nothing for any other id, or none.
+ */
+export function pickLine(pickId) {
+    return hasEntry(PICK_WORDS, pickId) ? PICK_WORDS[pickId].line : '';
+}
+
+//
+// the note after the Pick picker's name on a Refiner moves model's page (#376),
+// as the Hold picker's says what a hold is -- see parts.jsx's PickPicker
+//
+export const PICK_NOTE = 'Which stock, or group of stocks, each figure is of.';
+
+//
+// what a Refiner moves model's score is (#376), as the note on its row on /model
+// says it -- see noteOf: over every pick it has, one or two, which its page's
+// score card names -- see refinerCardNote
+//
+export const REFINER_NOTE = 'The percent of calls, up or down, that were right, over its picks, averaged over the last 20 scored nights. Higher is better. The baseline is always calling up: how often its picks went up.';
+
+//
+// whether a value is a count: a whole number, none or more (#376)
+//
+function whole(value) {
+    return Number.isInteger(value) && value >= 0;
+}
+
+//
+// a count of something with its noun (#376), '1 night' or '39 nights'
+//
+function countOf(count, one, many) {
+    return `${count} ${count === 1 ? one : many}`;
+}
+
+//
+// a pick's words in PICK_WORDS, or for a pick they have none of, its own name as
+// the summary's `picks` give it, `picks` -- 'the pick' where they give none
+// (#376)
+//
+function pickWords(pickId, picks) {
+    if (hasEntry(PICK_WORDS, pickId)) {
+        return PICK_WORDS[pickId];
+    }
+
+    const listed = (Array.isArray(picks) ? picks : []).find((each) => Boolean(each) && each.id === pickId);
+    const called = listed && listed.name ? listed.name : 'the pick';
+
+    return { called: called, whose: `${called}’s` };
+}
+
+//
+// how many separate 20-day windows a pick's scored nights make (#376): its
+// summary's `windows`, which the api counts as its `nights` over 20 rounded down,
+// or that count where it gives none. Null where it gives neither
+//
+function windowsOf(stats) {
+    if (whole(stats.windows)) {
+        return stats.windows;
+    }
+
+    return whole(stats.nights) ? Math.floor(stats.nights / REFINER_HOLD) : null;
+}
+
+/**
+ * the note on a Refiner moves model's score card (#376): what the score is, over
+ * both its picks where it has two, `picks`, the summary's [{ id, name }] -- 'The
+ * percent of calls, up or down, that were right, over both picks, averaged over
+ * the last 20 scored nights. ...' -- or of its one, by name -- '... how often
+ * Valero went up.'
+ *
+ * Where the picked pick's figures, `stats`, its entry in the summary's
+ * `averages.picks`, have nights scored, it says whose the rows under the score
+ * are, `pick` the picked pick's id, and what a window is: ' The rows under it
+ * are Valero’s, over all 105 scored nights. Nights next to each other share most
+ * of their 20 days, so 105 nights make 5 separate 20-day windows. About 12 fit in
+ * a year.'
+ */
+export function refinerCardNote(picks, pick, stats) {
+    const two = Array.isArray(picks) && picks.length > 1;
+    const words = pickWords(pick, picks);
+    const over = two ? ', over both picks' : '';
+    const note = `The percent of calls, up or down, that were right${over}, averaged over the last 20 scored nights. Higher is better. The baseline is always calling up: how often ${two ? 'the picks' : words.called} went up.`;
+    const nights = stats ? stats.nights : null;
+
+    if (!whole(nights) || nights < 1) {
+        return note;
+    }
+
+    const all = nights === 1 ? 'its 1 scored night' : `all ${nights} scored nights`;
+    const make = `${countOf(nights, 'night', 'nights')} ${nights === 1 ? 'makes' : 'make'} ${countOf(windowsOf(stats), 'separate 20-day window', 'separate 20-day windows')}`;
+
+    return `${note} The rows under it are ${words.whose}, over ${all}. Nights next to each other share most of their 20 days, so ${make}. About 12 fit in a year.`;
+}
+
+/**
+ * a share as a Refiner moves model's figures print it (#376): '57.1%' for 0.571,
+ * as Up/down accuracy prints -- see formatScore -- and a dash for none.
+ */
+export function percentOf(value) {
+    return formatScore(value, REFINER_SCORE);
+}
+
+/**
+ * the rows of a Refiner moves model's score card for one of its picks (#376),
+ * from its entry in the summary's `averages.picks`, `stats`, over every night
+ * scored: how often it was called right, beside always up -- { name: 'Valero,
+ * called right', value: '57.1%, always up 54.3%' } -- how often it went up on the
+ * nights the floods pushed the call toward up, and on the other nights --
+ * '66.7% of 39 nights', '1 night' for one -- and how many separate 20-day windows
+ * those nights make, '5, about 12 a year'. A share the summary gives none of is a
+ * dash, as on the nights the floods never pushed toward up, and so is a count it
+ * gives none of, share and all. None for no entry.
+ */
+export function pickRows(stats) {
+    if (!stats) {
+        return [];
+    }
+
+    const nightsOf = (share, count) => (whole(count) ? `${percentOf(share)} of ${countOf(count, 'night', 'nights')}` : '–');
+    const windows = windowsOf(stats);
+
+    return [
+        {
+            name: stats.name ? `${stats.name}, called right` : 'Called right',
+            value: `${percentOf(stats.right)}, ${ALWAYS_UP} ${percentOf(stats.always_up)}`,
+        },
+        { name: 'Went up when the floods pushed toward up', value: nightsOf(stats.rose_leaned_up, stats.leaned_up_nights) },
+        { name: 'Went up on the other nights', value: nightsOf(stats.rose_other, stats.other_nights) },
+        { name: 'Separate 20-day windows', value: windows === null ? '–' : `${windows}, about 12 a year` },
+    ];
 }
 
 /**
@@ -1942,20 +2166,31 @@ export function tradesOptions(task) {
 
 //
 // the order /model lists the tasks of each period in (#370): days first, then
-// months (#350), then weeks -- see periodOf
+// months (#350), then weeks -- see periodOf. The Refiner moves (#376) count days,
+// and come after every other task of days, by their id
 //
-const PERIOD_ORDER = ['day', 'month', 'week'];
+const LIST_ORDER = ['day', REFINERS, 'month', 'week'];
+
+//
+// where a task stands in LIST_ORDER: the Refiner moves by their id (#376), and
+// every other task by its period
+//
+function placeOf(task) {
+    return inRefiners(task) ? REFINERS : periodOf(task);
+}
 
 /**
  * a listing's tasks in the order /model lists them (#350): the tasks of days in
  * the listing's order, then Home values, which the listing, sorting its tasks
  * by id, puts first -- and then Weather alerts (#370), after Home values, each
- * period's tasks in the listing's order. None for a listing with none.
+ * period's tasks in the listing's order. The Refiner moves come after every other
+ * task of days, Option picks among them, and before Home values (#376). None for
+ * a listing with none.
  */
 export function orderTasks(tasks) {
     const all = Array.isArray(tasks) ? tasks : [];
 
-    return PERIOD_ORDER.flatMap((period) => all.filter((task) => periodOf(task) === period));
+    return LIST_ORDER.flatMap((place) => all.filter((task) => placeOf(task) === place));
 }
 
 /**
@@ -1967,7 +2202,8 @@ export function orderTasks(tasks) {
  * so do the loss and the top 10's of 5-minute moves (#361), and the option pairs'
  * scores, of pairs, on every hold (#365). On its own page, a `model` whose loss is
  * partly the baseline's says so. A weather task's loss, or its model's, has a
- * note of its own too (#370) -- see WEATHER_LOSS_NOTE.
+ * note of its own too (#370) -- see WEATHER_LOSS_NOTE -- and so has the Refiner
+ * moves' Up/down accuracy, of calls over their picks (#376) -- see REFINER_NOTE.
  */
 export function noteOf(key, task, hold = null, model = null) {
     const score = scoreOf(key);
@@ -1987,6 +2223,10 @@ export function noteOf(key, task, hold = null, model = null) {
 
     if (inWeeks(task) && score.key === DEFAULT_SCORE) {
         return WEATHER_LOSS_NOTE;
+    }
+
+    if (inRefiners(task) && score.key === REFINER_SCORE) {
+        return REFINER_NOTE;
     }
 
     if (inPairs(task)) {
@@ -2451,6 +2691,26 @@ export function withSummary(model, summary) {
     const days = summary ? summary.average_days : null;
 
     return model && Number.isInteger(days) && days >= 1 ? { ...model, average_days: days } : model;
+}
+
+/**
+ * a Refiner moves model's summary's trend (#376) as the rows of a track record
+ * a trend line draws, as model-row.jsx's weekRows makes a weather model's: each
+ * scored night's 20-night average Up/down accuracy, `average`, and always up's
+ * over the same nights, `baseline_average`, by its `day`, oldest first. None for a
+ * summary with no trend, and undefined while the summary is on its way and null
+ * where it could not be had, as a track record is.
+ */
+export function refinerTrend(summary) {
+    if (!summary) {
+        return summary === undefined ? undefined : null;
+    }
+
+    return (Array.isArray(summary.trend) ? summary.trend : []).map((point) => ({
+        day: point.day,
+        average: { [REFINER_SCORE]: point.acc_up },
+        baseline_average: { [REFINER_SCORE]: point.baseline_acc_up },
+    }));
 }
 
 /**
@@ -3191,6 +3451,110 @@ export function firstResultLine(day) {
  */
 export function firstResultComes(hold, day) {
     return day ? `Its first ${resultName(hold)} comes in on ${weekDay(day)}.` : '';
+}
+
+//
+// how many trading days after its night a Refiner moves call is scored (#376):
+// its pick is bought on the next trading day and sold 20 trading days after that,
+// and the call is scored that night, once the sell day's prices are in -- see
+// sellDay
+//
+export const RESULT_NIGHTS = REFINER_HOLD + 1;
+
+//
+// the first day the NYSE opens on, on or after `day` (#376): `day` itself where
+// it opens, and the next trading day otherwise -- not firstTradingDay's business
+// day, which takes Good Friday for one and Columbus Day for none
+//
+function tradingDayFrom(day) {
+    return marketOpens(day) ? day : tradingDaysAfter(day, 1);
+}
+
+/**
+ * the day a Refiner moves call made on `night` is bought on (#376), 'YYYY-MM-DD':
+ * at the 9:40 AM ask on the next trading day -- see tradingDaysAfter. Nothing for
+ * no night.
+ */
+export function buyDay(night) {
+    return tradingDaysAfter(night, 1);
+}
+
+/**
+ * the day a Refiner moves call made on `night` is sold on (#376), 'YYYY-MM-DD',
+ * and scored that night: at the 3:40 PM bid 20 trading days after its buy day,
+ * RESULT_NIGHTS after the night -- a call of Mon, Dec 21, 2026 is sold on Fri,
+ * Jan 22, 2027, with Christmas, New Year's Day and Martin Luther King, Jr. Day
+ * passed over. Nothing for no night.
+ */
+export function sellDay(night) {
+    return tradingDaysAfter(night, RESULT_NIGHTS);
+}
+
+/**
+ * the first night a Refiner moves model made a call on (#376), 'YYYY-MM-DD': the
+ * first trading day on or after the listing's `started` -- Mon, Dec 21 for a start
+ * of Sat, Dec 19 -- or where it gives none, on or after its live version's
+ * `since`. Null where it gives neither, as for no model.
+ */
+export function firstNight(model) {
+    const since = model && model.live ? model.live.since : null;
+    const from = model ? [model.started, since].find(isDay) : undefined;
+
+    return from ? tradingDayFrom(from) : null;
+}
+
+/**
+ * the day a Refiner moves model's first result comes in (#376), 'YYYY-MM-DD': the
+ * sell day of its first night's call -- see firstNight and sellDay -- Fri, Jan 22,
+ * 2027 for a first night of Mon, Dec 21, 2026. Null where it has no first night.
+ */
+export function firstCallResult(model) {
+    const night = firstNight(model);
+
+    return night ? sellDay(night) : null;
+}
+
+/**
+ * the newest night a Refiner moves model has made its calls on, by `today`, New
+ * York's 'YYYY-MM-DD' (#376): the newest trading day before it -- a Monday's
+ * Friday, and a weekend's too, and Thu, Dec 24 for Mon, Dec 28, after Christmas.
+ * Nothing for no day.
+ */
+export function newestNight(today) {
+    if (!isDay(today)) {
+        return '';
+    }
+
+    let night = daysAfter(today, -1);
+
+    while (!marketOpens(night)) {
+        night = daysAfter(night, -1);
+    }
+
+    return night;
+}
+
+/**
+ * the nights a Refiner moves model has made calls on whose results aren't in yet
+ * (#376), oldest first: every trading day after the newest night its track record
+ * has scored, `lastScored`, through the newest night by `today`, New York's
+ * 'YYYY-MM-DD' -- see newestNight. A night not in has no row, and no public file
+ * lists them, so they are counted from the calendar. None where there are no
+ * such nights, and where there is no night scored to count on from.
+ */
+export function nightsWaiting(lastScored, today) {
+    const newest = newestNight(today);
+    const nights = [];
+
+    if (!isDay(lastScored)) {
+        return nights;
+    }
+
+    for (let night = tradingDaysAfter(lastScored, 1); night <= newest; night = tradingDaysAfter(night, 1)) {
+        nights.push(night);
+    }
+
+    return nights;
 }
 
 /**
