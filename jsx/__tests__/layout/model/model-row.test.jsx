@@ -6,7 +6,7 @@
  * beside the baseline, and NOAA's outlook once its summary has NOAA's loss, from
  * format 15, in fewer or more misses, from the model's loss over NOAA's weeks.
  * From #376, a Refiner moves model's row, from format 16: its up/down accuracy
- * beside always calling up, a link to its calls, no bell, its summary's trend
+ * beside always calling up, a link to its calls, its bell, its summary's trend
  * line, and before its first result, when that comes in.
  *
  * Note: the trend line is as wide as the room its row gives it, measured in the
@@ -2677,21 +2677,24 @@ function refinerAxisOf(summary) {
 // Refiner moves list's one score, up/down accuracy, and its one hold, 20 days:
 // with its summary -- refinerSummaryOf's, its newest 60 scored nights, unless a
 // case says otherwise -- and its track record, which the list loads for the
-// comparison
+// comparison. Each is the model's own unless the case hands it one, so a case
+// can draw a model the fixtures have no reports of, by handing it a real
+// refiner's
 //
 function drawRefiner(props = {}) {
     const model = props.model || refinerModelOf();
     const summary = 'summary' in props ? props.summary : refinerSummaryOf(model.name);
+    const rows = 'rows' in props ? props.rows : refinerTrackOf(model.name);
 
     return draw({
         task: REFINER_TASK,
         score: 'acc_up',
         hold: 20,
-        rows: refinerTrackOf(model.name),
         axis: refinerAxisOf(summary),
         ...props,
         model: model,
         summary: summary,
+        rows: rows,
     });
 }
 
@@ -2797,7 +2800,7 @@ describe('a Refiner moves model\'s row, from format 16 (#376)', () => {
     });
 
     describe('its name line', () => {
-        it('has its type\'s and its category\'s pills, as the listing names them, and no bell, even for a reader subscribed', () => {
+        it('has its type\'s and its category\'s pills, as the listing names them, then its bell, rung in green for a reader subscribed', () => {
             const listing = format16ListingOf();
             const model = refinerModelOf();
             const { container } = drawRefiner({ type: modelTypeName(model, listing), category: categoryOf(model, listing), held: true });
@@ -2807,18 +2810,32 @@ describe('a Refiner moves model\'s row, from format 16 (#376)', () => {
                 'model-pill model-pill-live',
                 'model-pill model-pill-type',
                 'model-pill model-pill-category model-pill-finance',
+                'control-tray model-bell',
             ]);
             expect(container.querySelector('.model-pill-type')).toHaveTextContent(/^MLP$/);
             expect(container.querySelector('.model-pill-category')).toHaveTextContent(/^Finance$/);
-            expect(screen.queryByRole('link', { name: /^Alarm for / })).toBeNull();
+            expect(screen.getByRole('link', { name: `Alarm for ${MLP}: subscribed` })).toHaveAttribute('href', `/model/${MLP}/alarm`);
+            expect(container.querySelector('.model-name-line .model-bell svg')).toHaveAttribute('data-testid', 'NotificationsActiveIcon');
+            expect(container.querySelector('.model-name-line .model-bell svg')).toHaveClass('subscribed');
         });
 
         it.each([
             ['new', () => refinerModelOf(MLP, { results: false })],
             ['live', () => refinerModelOf(GNN)],
             ['taken down', () => refinerModelOf(MLP, { down: { since: '2027-06-10', days: 1, in_a_row: 5 } })],
-        ])('has no bell while it is %s: each version goes live on a schedule', (which, modelOf) => {
-            const { container } = drawRefiner({ model: modelOf() });
+        ])('has its bell while it is %s, plain for a reader who holds nothing, last on its name\'s line', (which, modelOf) => {
+            const model = modelOf();
+            const { container } = drawRefiner({ model: model });
+            const line = container.querySelector('.model-name-line');
+
+            expect(screen.getByRole('link', { name: `Alarm for ${model.name}` })).toHaveAttribute('href', `/model/${model.name}/alarm`);
+            expect(line.lastElementChild).toHaveClass('control-tray', 'model-bell');
+            expect(line.querySelector('.model-bell svg')).toHaveAttribute('data-testid', 'NotificationsIcon');
+            expect(line.querySelector('.model-bell svg')).not.toHaveClass('subscribed');
+        });
+
+        it('has none once it has retired, as any retired model', () => {
+            const { container } = drawRefiner({ model: refinerModelOf(GNN, { retired: '2027-08-02' }), held: true });
 
             expect(container.querySelector('.model-bell')).toBeNull();
             expect(screen.queryByRole('link', { name: /^Alarm for / })).toBeNull();
