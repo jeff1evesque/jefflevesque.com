@@ -4035,7 +4035,13 @@ const RETURN_SEEDS = { VLO: 13, refiners5: 26 };
 // morning after its night; how long each of its 7 attempts took in all, in
 // whole seconds, and how much of that wasn't training; and each one's loss on
 // its validation days, beside its no-floods copy's. Every attempt went live,
-// as each does, the MLP's of Mar 1 too, though it did worse than its copy
+// as each does, the MLP's of Mar 1 too, though it did worse than its copy.
+//
+// And from format 17, on the same days, each one's up/down AUC beside its
+// copy's, `aucs`, and the loss of the live version it replaced, `replaced`:
+// none for Dec 21's, the first, made before format 17, nor for its AUCs. The
+// MLP's Feb 1, Apr 1 and May 3 versions beat both the version they replaced
+// and their copy, and the GNN's of Feb 1, Apr 1, May 3 and Jun 1
 //
 const REFINERS = {
     'mlp-refinery-floods': {
@@ -4045,6 +4051,8 @@ const REFINERS = {
         seconds: [232, 227, 245, 238, 251, 242, 249],
         overhead: 17.6,
         losses: [[0.6871, 0.6903], [0.6884, 0.6899], [0.6866, 0.6912], [0.6902, 0.6897], [0.6879, 0.6908], [0.6858, 0.6894], [0.6874, 0.6921]],
+        aucs: [null, [0.5384, 0.5291], [0.5462, 0.5318], [0.5247, 0.5302], [0.5421, 0.5276], [0.5509, 0.5334], [0.5437, 0.5262]],
+        replaced: [null, 0.6879, 0.689, 0.6871, 0.6905, 0.6883, 0.6862],
     },
     'gnn-refinery-floods': {
         type: 'gnn',
@@ -4053,6 +4061,8 @@ const REFINERS = {
         seconds: [680, 694, 658, 701, 686, 709, 697],
         overhead: 24.8,
         losses: [[0.6862, 0.6907], [0.689, 0.6904], [0.6871, 0.6915], [0.6895, 0.6901], [0.6868, 0.691], [0.6861, 0.6899], [0.6866, 0.6918]],
+        aucs: [null, [0.5348, 0.5299], [0.5413, 0.5307], [0.5291, 0.5281], [0.5455, 0.5296], [0.5471, 0.5318], [0.5426, 0.5289]],
+        replaced: [null, 0.6871, 0.6893, 0.6884, 0.6879, 0.6874, 0.6869],
     },
 };
 
@@ -4101,13 +4111,29 @@ function refinerDaysTo(last, count) {
 // its first `count` monthly attempts, as each went live. It learned from every
 // trading day from Jan 2, 2008 whose result was in by its night, the newest 21
 // trading days before it; the newest 250 of them are its validation days,
-// `held_out`, on which its loss and its no-floods copy's are its history's
+// `held_out`, on which its loss and its no-floods copy's are its history's.
+// From `format` 17, its `replaced_loss` is its history's `live_loss`, and its
+// up/down AUC and its copy's there, `auc_up` and `baseline_auc_up`, its
+// history's too -- each null for the first version
 //
-function refinerLive(name, count) {
+function refinerLive(name, count, format = 16) {
     const at = count - 1;
     const [day, training] = REFINER_MONTHS[at];
     const last = tradingDayAfter(day, -REFINER_RESULT);
     const [loss, baselineLoss] = REFINERS[name].losses[at];
+    const heldOut = {
+        days: refinerDaysTo(last, REFINER_STOPPING),
+        loss: loss,
+        replaced_loss: null,
+        baseline_loss: baselineLoss,
+        reason: 'monthly_refit',
+    };
+
+    if (format >= 17) {
+        const [auc, baselineAuc] = REFINERS[name].aucs[at] || [null, null];
+
+        Object.assign(heldOut, { replaced_loss: REFINERS[name].replaced[at], auc_up: auc, baseline_auc_up: baselineAuc });
+    }
 
     return {
         since: day,
@@ -4115,13 +4141,7 @@ function refinerLive(name, count) {
         kind: at ? 'monthly' : 'first',
         fine_tune: null,
         days: { training: training, stopping: REFINER_STOPPING, first: REFINERS_FROM, last: last },
-        held_out: {
-            days: refinerDaysTo(last, REFINER_STOPPING),
-            loss: loss,
-            replaced_loss: null,
-            baseline_loss: baselineLoss,
-            reason: 'monthly_refit',
-        },
+        held_out: heldOut,
     };
 }
 
@@ -4238,13 +4258,97 @@ function refinerScored(results) {
 }
 
 //
-// a refiner model's up/down accuracy and always up's at a moment (#376), each
-// averaged over its newest 20 scored nights, or null before the first
+// the scores format 17's listing names for refiner moves (#376), loss first,
+// as every other task's
 //
-function refinerScores(name, results) {
-    const newest = refinerNights(name, refinerScored(results)).pop();
+const REFINER_SCORES_17 = ['loss', 'auc_up', 'acc_up'];
 
-    return newest ? [newest.average, newest.baseline] : [null, null];
+//
+// the log loss of a `chance` a pick goes up against whether it did, `wentUp`
+// (#376), the loss the refiner models train on: a 60% chance on a pick that
+// went up scores -ln 0.6 = 0.511, and 0.916 had it gone down
+//
+function logLoss(chance, wentUp) {
+    return -Math.log(wentUp ? chance : 1 - chance);
+}
+
+//
+// the up/down AUC of `calls`, each { chance, went_up } (#376): of every pair of
+// one call whose pick went up and one whose pick went down, the share in which
+// the one that went up had the higher chance, a tie counting half. Null where
+// there's no such pair, as while every pick went up
+//
+function upAuc(calls) {
+    const rose = calls.filter((call) => call.went_up).map((call) => call.chance);
+    const fell = calls.filter((call) => !call.went_up).map((call) => call.chance);
+    const ordered = rose.reduce((sum, up) => sum + fell.reduce((pairs, down) => pairs + (up > down ? 1 : 0) + (up === down ? 0.5 : 0), 0), 0);
+
+    return rose.length && fell.length ? ordered / (rose.length * fell.length) : null;
+}
+
+//
+// a refiner model's format 17 scores on each of its `nights`, as refinerNights
+// gives them (#376), as its track record writes them, each to 4 places: the
+// log loss of its picks' chances, averaged over the night's picks, `loss`, and
+// their up/down AUC, `auc_up`, pooled over the picks of that night and the 19
+// nights before it -- a night has one or two, too few for an AUC -- or null
+// where those nights have no pick that went up or none that went down; and its
+// no-floods copy's, from its chances, `baseline_loss` and `baseline_auc_up`
+//
+function refinerRows17(nights) {
+    return nights.map((night, at) => {
+        const pooled = nights.slice(Math.max(0, at - REFINER_AVERAGE + 1), at + 1).flatMap((each) => each.picks);
+        const row = {};
+
+        [['', 'chance'], ['baseline_', 'chance_none']].forEach(([prefix, field]) => {
+            const loss = night.picks.reduce((sum, each) => sum + logLoss(each[field], each.went_up), 0) / night.picks.length;
+            const auc = upAuc(pooled.map((each) => ({ chance: each[field], went_up: each.went_up })));
+
+            row[`${prefix}loss`] = fixed(loss);
+            row[`${prefix}auc_up`] = auc === null ? null : fixed(auc);
+        });
+
+        return row;
+    });
+}
+
+//
+// a refiner model's scores as of each of its `nights` (#376), as its listing,
+// its summary and its trend give them, { score, baseline }: format 16's up/down
+// accuracy alone, `acc_up`, the share of its picks called right against the
+// share that went up, each averaged over the 20 nights up to it; or from
+// `format` 17, after its loss averaged over those nights and its up/down AUC
+// the night's own, already pooled over them -- see refinerRows17 -- its
+// no-floods copy's the baseline's, each to 4 places
+//
+function refinerSetsOf(nights, format) {
+    if (format < 17) {
+        return nights.map((night) => ({ score: { acc_up: night.average }, baseline: { acc_up: night.baseline } }));
+    }
+
+    const rows = refinerRows17(nights);
+
+    return rows.map((row, at) => {
+        const recent = rows.slice(Math.max(0, at - REFINER_AVERAGE + 1), at + 1);
+        const meanOf = (key) => fixed(recent.reduce((sum, each) => sum + each[key], 0) / recent.length);
+
+        return {
+            score: { loss: meanOf('loss'), auc_up: row.auc_up, acc_up: nights[at].average },
+            baseline: { loss: meanOf('baseline_loss'), auc_up: row.baseline_auc_up, acc_up: nights[at].baseline },
+        };
+    });
+}
+
+//
+// a refiner model's scores at a moment (#376), [the model's, the baseline's],
+// as of its newest scored night -- see refinerSetsOf -- each score null before
+// the first
+//
+function refinerScores(name, results, format = 16) {
+    const newest = refinerSetsOf(refinerNights(name, refinerScored(results)), format).pop();
+    const none = () => (format < 17 ? { acc_up: null } : { loss: null, auc_up: null, acc_up: null });
+
+    return newest ? [newest.score, newest.baseline] : [none(), none()];
 }
 
 /**
@@ -4274,12 +4378,22 @@ function refinerScores(name, results) {
  * to Thu Nov 19, 2026, 0.6871 against 0.6903 (the GNN's 0.6862 against
  * 0.6907), with the reason 'monthly_refit'; 1 of 1 attempts; and `acc_up` null. See
  * refinerModelOf for what the worker makes of it.
+ *
+ * With `format` 17, its scores and its hold's give its loss, averaged over its
+ * newest 20 scored nights, and its up/down AUC, its newest night's, already
+ * pooled over them, before its acc_up, each beside its no-floods copy's -- see
+ * refinerSetsOf. With `results`, the MLP's loss 0.6577 against 0.6784, and its
+ * AUC 0.5357 against 0.4313; the GNN's 0.6463 against 0.6799, and 0.7253
+ * against 0.5055. Its `held_out` gives the loss of the version it replaced,
+ * `replaced_loss`, the MLP's 0.6862 and the GNN's 0.6869, and its AUCs there,
+ * `auc_up` and `baseline_auc_up`, the MLP's 0.5437 against 0.5262 -- see
+ * REFINERS. Without `results`, each of them null.
  */
-export function refinerEntry(name = REFINER_MODELS[0], { results = true } = {}) {
+export function refinerEntry(name = REFINER_MODELS[0], { results = true, format = 16 } = {}) {
     const months = results ? REFINER_MONTHS.length : 1;
     const scored = refinerScored(results);
-    const [score, baseline] = refinerScores(name, results);
-    const scores = (acc) => ({ loss: null, auc_up: null, auc_beats: null, acc_up: acc });
+    const [score, baseline] = refinerScores(name, results, format);
+    const listed = (set) => ({ loss: null, auc_up: null, auc_beats: null, ...set });
 
     return {
         name: name,
@@ -4292,11 +4406,11 @@ export function refinerEntry(name = REFINER_MODELS[0], { results = true } = {}) 
         scored_days: scored,
         down: null,
         behind: [],
-        live: refinerLive(name, months),
+        live: refinerLive(name, months, format),
         attempts: { total: months, went_live: months },
-        score: scores(score),
-        baseline: scores(baseline),
-        holds: { '20d': { days: scored, score: { acc_up: score }, baseline: { acc_up: baseline } } },
+        score: listed(score),
+        baseline: listed(baseline),
+        holds: { '20d': { days: scored, score: { ...score }, baseline: { ...baseline } } },
     };
 }
 
@@ -4333,18 +4447,21 @@ export function format16ListingReport({ results = true } = {}) {
  * with `results` or without. It carries the listing's `average_days`, 20, and
  * its live version's validation days, `live.held_out`, but not its name,
  * which the listing gives as `live.version`. `overrides` take the place of any
- * field.
+ * field. With `format` 17, format 17's listing's, its task naming loss and
+ * auc_up before acc_up: its scores and its hold's with its loss and its
+ * up/down AUC, and its `held_out` with the loss of the version it replaced --
+ * see refinerEntry. The worker passes over held_out's AUCs.
  */
-export function refinerModelOf(name = REFINER_MODELS[0], { results = true, ...overrides } = {}) {
+export function refinerModelOf(name = REFINER_MODELS[0], { results = true, format = 16, ...overrides } = {}) {
     const read = workerAnswer({
         kind: 'list',
         report: {
-            format_version: 16,
+            format_version: format,
             average_days: 20,
             types: MODEL_TYPES.concat([MLP_TYPE]),
             categories: MODEL_CATEGORIES,
-            tasks: [REFINER_TASK],
-            models: [refinerEntry(name, { results: results })],
+            tasks: [format < 17 ? REFINER_TASK : { ...REFINER_TASK, scores: REFINER_SCORES_17.slice() }],
+            models: [refinerEntry(name, { results: results, format: format })],
         },
     });
 
@@ -4421,10 +4538,18 @@ function refinerPickFigures(nights, pick) {
  * up's 20-night averages up to it, `score` and `baseline`, each { acc_up }.
  * Without `results`: 'new', no night in its averages, each share null, and no
  * trend.
+ *
+ * With `format` 17, its averages' `model` and `baseline`, and each trend
+ * entry's `score` and `baseline`, are { loss, auc_up, acc_up }: its loss
+ * averaged over the 20 nights up to it, and its up/down AUC that night's own,
+ * already pooled over them, beside its no-floods copy's -- see refinerSetsOf.
+ * Its averages are the listing's scores, refinerEntry's with `format` 17.
+ * Without `results`, each null.
  */
-export function refinerSummaryReport(name = REFINER_MODELS[0], { results = true } = {}) {
+export function refinerSummaryReport(name = REFINER_MODELS[0], { results = true, format = 16 } = {}) {
     const nights = refinerNights(name, refinerScored(results));
-    const [score, baseline] = refinerScores(name, results);
+    const sets = refinerSetsOf(nights, format);
+    const [score, baseline] = refinerScores(name, results, format);
     const figures = {};
 
     REFINER_PICKS[name].forEach((pick) => {
@@ -4432,31 +4557,32 @@ export function refinerSummaryReport(name = REFINER_MODELS[0], { results = true 
     });
 
     return {
-        ...refinerEntry(name, { results: results }),
+        ...refinerEntry(name, { results: results, format: format }),
         picks: REFINER_PICKS[name].map((pick) => ({ id: pick.id, name: pick.name })),
         status: nights.length < REFINER_AVERAGE ? 'new' : 'live',
         average_days: REFINER_AVERAGE,
         averages: {
             days: Math.min(nights.length, REFINER_AVERAGE),
             '20d_days': Math.min(nights.length, REFINER_AVERAGE),
-            model: { acc_up: score },
-            baseline: { acc_up: baseline },
+            model: score,
+            baseline: baseline,
             picks: figures,
         },
-        trend: nights.slice(-REFINER_TREND).map((night) => ({
+        trend: nights.map((night, at) => ({
             day: night.day,
-            score: { acc_up: night.average },
-            baseline: { acc_up: night.baseline },
-        })),
+            score: sets[at].score,
+            baseline: sets[at].baseline,
+        })).slice(-REFINER_TREND),
     };
 }
 
 /**
  * a refiner model's summary (#376), as the page gets it: the real worker's
- * reading of refinerSummaryReport's, from the same `name` and `results`.
+ * reading of refinerSummaryReport's, from the same `name`, `results` and
+ * `format`.
  */
-export function refinerSummaryOf(name = REFINER_MODELS[0], { results = true } = {}) {
-    return workerAnswer({ kind: 'summary', report: refinerSummaryReport(name, { results: results }), name: name }).summary;
+export function refinerSummaryOf(name = REFINER_MODELS[0], { results = true, format = 16 } = {}) {
+    return workerAnswer({ kind: 'summary', report: refinerSummaryReport(name, { results: results, format: format }), name: name }).summary;
 }
 
 //
@@ -4468,8 +4594,17 @@ const REFINER_HISTORY_COLUMNS = [
 ];
 
 //
+// and from format 17, the live version's loss on the attempt's validation
+// days after the attempt's, and the attempt's up/down AUC and its copy's there
+// after the rest
+//
+const REFINER_HISTORY_COLUMNS_17 = REFINER_HISTORY_COLUMNS.slice(0, -1)
+    .concat(['live_loss', 'baseline_loss', 'attempt_auc_up', 'baseline_auc_up']);
+
+//
 // a refiner model's first `months` monthly attempts as its history's csv cells
-// (#376) -- see refinerHistoryOf
+// (#376) -- see refinerHistoryOf. Format 17's are empty where REFINERS gives
+// none
 //
 function refinerHistoryCells(name, months) {
     const model = REFINERS[name];
@@ -4487,6 +4622,9 @@ function refinerHistoryCells(name, months) {
         total_seconds: model.seconds[at].toFixed(1),
         attempt_loss: textIn(model.losses[at][0]),
         baseline_loss: textIn(model.losses[at][1]),
+        live_loss: textIn(model.replaced[at]),
+        attempt_auc_up: textIn(model.aucs[at] && model.aucs[at][0]),
+        baseline_auc_up: textIn(model.aucs[at] && model.aucs[at][1]),
     }));
 }
 
@@ -4507,18 +4645,27 @@ function refinerHistoryCells(name, months) {
  * 1 in 249, 4 min 09 s, and the GNN's in 697, 11 min 37 s, and scored on its
  * validation days beside its no-floods copy: `attempt_loss` and
  * `baseline_loss`, the MLP's Jun 1 0.6874 against 0.6921 -- see REFINERS.
+ *
+ * With `format` 17, each also gives the loss there of the live version it
+ * would replace, `live_loss`, after `attempt_loss`, and at the end its up/down
+ * AUC beside its copy's, `attempt_auc_up` and `baseline_auc_up`, which the
+ * worker reads as `live.loss`, `attempt.auc_up` and `baseline.auc_up`: the
+ * MLP's Jun 1 0.6862, and 0.5437 against 0.5262. Dec 21's, the first, are
+ * empty, so null.
  */
-export function refinerHistoryOf(name = REFINER_MODELS[0], months = REFINER_MONTHS.length) {
-    return workerAnswer({ kind: 'history', report: refinerHistoryCsv(name, months), name: name }).rows;
+export function refinerHistoryOf(name = REFINER_MODELS[0], months = REFINER_MONTHS.length, { format = 16 } = {}) {
+    return workerAnswer({ kind: 'history', report: refinerHistoryCsv(name, months, { format: format }), name: name }).rows;
 }
 
 /**
  * the csv a refiner model's history is read from (#376): refinerHistoryOf's, as
- * the api answers it. Jun 1's line reads
- * `2027-06-01,monthly,true,monthly_refit,20270601_mlp-refinery-floods,4612,250,2027-06-02T05:41:12+00:00,231.4,249.0,0.6874,0.6921`.
+ * the api answers it, from the same arguments. Jun 1's line reads
+ * `2027-06-01,monthly,true,monthly_refit,20270601_mlp-refinery-floods,4612,250,2027-06-02T05:41:12+00:00,231.4,249.0,0.6874,0.6921`,
+ * and with `format` 17
+ * `2027-06-01,monthly,true,monthly_refit,20270601_mlp-refinery-floods,4612,250,2027-06-02T05:41:12+00:00,231.4,249.0,0.6874,0.6862,0.6921,0.5437,0.5262`.
  */
-export function refinerHistoryCsv(name = REFINER_MODELS[0], months = REFINER_MONTHS.length) {
-    return csvOf(REFINER_HISTORY_COLUMNS, refinerHistoryCells(name, months));
+export function refinerHistoryCsv(name = REFINER_MODELS[0], months = REFINER_MONTHS.length, { format = 16 } = {}) {
+    return csvOf(format < 17 ? REFINER_HISTORY_COLUMNS : REFINER_HISTORY_COLUMNS_17, refinerHistoryCells(name, months));
 }
 
 //
@@ -4532,10 +4679,21 @@ const REFINER_TRACK_COLUMNS = ['day', 'version', 'picks', 'acc_up', 'baseline_ac
     .concat(['VLO', 'refiners5'].flatMap((id) => REFINER_PICK_COLUMNS.map((column) => `${id}_${column}`)));
 
 //
-// a refiner model's first `count` nights as its track record's csv cells
-// (#376) -- see refinerTrackOf
+// and from format 17, with its loss and its up/down AUC before its share
+// called right, and the baseline's alike, as the task names its scores
 //
-function refinerTrackCells(name, count) {
+const REFINER_TRACK_COLUMNS_17 = ['day', 'version', 'picks']
+    .concat(REFINER_SCORES_17, REFINER_SCORES_17.map((score) => `baseline_${score}`), REFINER_TRACK_COLUMNS.slice(5));
+
+//
+// a refiner model's first `count` nights as its track record's csv cells
+// (#376) -- see refinerTrackOf. Format 17's scores are written as the trainer
+// writes a number, 1 as '1.0' -- see refinerRows17 -- and an AUC a night
+// doesn't have as an empty cell
+//
+function refinerTrackCells(name, count, format = 16) {
+    const scores = format < 17 ? [] : refinerRows17(refinerNights(name, count));
+
     return nightsFrom(REFINERS_FIRST, count).map((day, at) => {
         const night = refinerNight(name, at, day);
         const shareOf = (field) => floatIn(night.picks.filter((each) => each[field]).length / night.picks.length);
@@ -4565,6 +4723,12 @@ function refinerTrackCells(name, count) {
             cells[`${id}_leaned_up`] = flag(each.leaned_up);
         });
 
+        if (scores.length) {
+            ['loss', 'auc_up', 'baseline_loss', 'baseline_auc_up'].forEach((column) => {
+                cells[column] = scores[at][column] === null ? '' : floatIn(scores[at][column]);
+            });
+        }
+
         return cells;
     });
 }
@@ -4588,9 +4752,27 @@ function refinerTrackCells(name, count) {
  * `2027-05-21,20270503_mlp-refinery-floods,2,0.5,0.5,0.5612,0.5655,-0.0183,0,0,0,0.5288,0.5301,0.0214,1,1,0`.
  * Its newest row averages the MLP's 0.675 against always up's 0.65, and the
  * GNN's 0.75 against 0.35. After 105 nights, the calls go round again.
+ *
+ * With `format` 17, under format 17's columns -- `loss`, `auc_up` and `acc_up`,
+ * then the baseline's, then each pick's, as before -- each row gives its log
+ * loss, the mean of -ln of each pick's chance of the move it made, and its
+ * up/down AUC, pooled over the picks of that night and the 19 before it, or
+ * empty where those nights have no pick that went up or none that went down:
+ * the GNN's first 5 nights, when Valero went down each time, and the 12 from
+ * Tue Mar 16 to Thu Apr 1, 2027, when it had gone up on each of the 20 nights
+ * to them. Its baseline's are the same from each pick's no-floods chance.
+ * Each to 4 places -- see refinerRows17. The worker averages the loss over 20
+ * rows, as acc_up, and takes each row's AUC as its own average: on May 21 the
+ * MLP's loss averages 0.6577 against 0.6784, and its AUC is 0.5357 against
+ * 0.4313.
  */
-export function refinerTrackOf(name = REFINER_MODELS[0], nights = REFINER_SCORED) {
-    return workerAnswer({ kind: 'track-record', report: refinerTrackCsv(name, nights), name: name, average_days: REFINER_AVERAGE }).rows;
+export function refinerTrackOf(name = REFINER_MODELS[0], nights = REFINER_SCORED, { format = 16 } = {}) {
+    return workerAnswer({
+        kind: 'track-record',
+        report: refinerTrackCsv(name, nights, { format: format }),
+        name: name,
+        average_days: REFINER_AVERAGE,
+    }).rows;
 }
 
 /**
@@ -4598,8 +4780,8 @@ export function refinerTrackOf(name = REFINER_MODELS[0], nights = REFINER_SCORED
  * from the same arguments, as the api answers it -- with no nights, its header
  * alone.
  */
-export function refinerTrackCsv(name = REFINER_MODELS[0], nights = REFINER_SCORED) {
-    return csvOf(REFINER_TRACK_COLUMNS, refinerTrackCells(name, nights));
+export function refinerTrackCsv(name = REFINER_MODELS[0], nights = REFINER_SCORED, { format = 16 } = {}) {
+    return csvOf(format < 17 ? REFINER_TRACK_COLUMNS : REFINER_TRACK_COLUMNS_17, refinerTrackCells(name, nights, format));
 }
 
 //
