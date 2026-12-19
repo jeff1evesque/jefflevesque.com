@@ -21,7 +21,9 @@
  * on its validation days; a summary that names their picks, with each pick's
  * averages; a history of monthly attempts that count their days; a track
  * record with each pick's call on each night; and a file of their calls
- * (#376).
+ * (#376). From format 17 they give their loss and up/down AUC beside their
+ * accuracy, each night's AUC already pooled over the nights an average takes
+ * in, so it is never averaged again (#376).
  *
  * Most of the cases below drive the imported function in this process, the way
  * the stream workers' tests do: it assigns self.onmessage, and the handler is
@@ -4534,6 +4536,19 @@ const REFINER_SUMMARY = {
 };
 
 //
+// one of a refiner model's averages as the worker reads a format 16 summary's
+// (#376): acc_up alone, and from format 17 its loss and its up/down AUC
+// beside it, null where the summary gives none
+//
+const upOnly = (acc) => ({ loss: null, auc_up: null, acc_up: acc });
+
+//
+// a night of its trend as the worker reads a format 16 summary's: the acc_up
+// pair alone, the model's and the baseline's, and the rest null
+//
+const upPoint = (day, acc, base) => ({ day: day, loss: null, auc_up: null, acc_up: acc, baseline_loss: null, baseline_auc_up: null, baseline_acc_up: base });
+
+//
 // the same summary as the pages get it
 //
 const REFINER_SUMMARY_READ = {
@@ -4542,17 +4557,17 @@ const REFINER_SUMMARY_READ = {
     picks: [{ id: 'VLO', name: 'Valero' }, { id: 'refiners5', name: 'Five refiners' }],
     averages: {
         days: 20,
-        model: { acc_up: 0.675 },
-        baseline: { acc_up: 0.65 },
+        model: upOnly(0.675),
+        baseline: upOnly(0.65),
         usual: null,
         last_week: null,
         noaa: null,
         picks: { VLO: VLO_AVERAGES, refiners5: REFINERS5_AVERAGES },
     },
     trend: [
-        { day: '2027-05-19', acc_up: 0.65, baseline_acc_up: 0.625 },
-        { day: '2027-05-20', acc_up: 0.6625, baseline_acc_up: 0.6375 },
-        { day: '2027-05-21', acc_up: 0.675, baseline_acc_up: 0.65 },
+        upPoint('2027-05-19', 0.65, 0.625),
+        upPoint('2027-05-20', 0.6625, 0.6375),
+        upPoint('2027-05-21', 0.675, 0.65),
     ],
 };
 
@@ -4958,19 +4973,19 @@ describe('the refiner models, from format 16 on (#376)', () => {
         });
 
         it.each([
-            [{ acc_up: 0.675 }, { acc_up: 0.675 }],
-            [{ acc_up: 0 }, { acc_up: 0 }],
-            [{ acc_up: 0.675, loss: 0.6874, alerts: 3 }, { acc_up: 0.675 }],
+            [{ acc_up: 0.675 }, upOnly(0.675)],
+            [{ acc_up: 0 }, upOnly(0)],
+            [{ acc_up: 0.675, loss: 0.6874, alerts: 3 }, { loss: 0.6874, auc_up: null, acc_up: 0.675 }],
             [{ acc_up: null }, null],
             [{ acc_up: '0.675' }, null],
             [{ acc_up: Infinity }, null],
             [{ acc_up_20d: 0.675 }, null],
-            [{ loss: 0.6874 }, null],
+            [{ loss: 0.6874 }, { loss: 0.6874, auc_up: null, acc_up: null }],
             [{}, null],
             [null, null],
             [[0.675], null],
             ['0.675', null],
-        ])('reads an average of %p as %p, the model\'s and always up\'s alike', (given, read) => {
+        ])('reads an average of %p as %p, the model\'s and the baseline\'s alike', (given, read) => {
             ['model', 'baseline'].forEach((set) => {
                 expect(refinerAveragesOf({ ...REFINER_SUMMARY.averages, [set]: given })[set]).toEqual(read);
             });
@@ -4998,11 +5013,11 @@ describe('the refiner models, from format 16 on (#376)', () => {
             ];
 
             expect(refinerSummaryOf({ ...REFINER_SUMMARY, trend: trend }).trend).toEqual([
-                { day: '2027-05-19', acc_up: 0.65, baseline_acc_up: 0.625 },
-                { day: '2027-05-20', acc_up: null, baseline_acc_up: 0.6375 },
-                { day: '2027-05-21', acc_up: 0.675, baseline_acc_up: 0.65 },
-                { day: '2027-05-24', acc_up: null, baseline_acc_up: null },
-                { day: '2027-05-25', acc_up: null, baseline_acc_up: null },
+                upPoint('2027-05-19', 0.65, 0.625),
+                upPoint('2027-05-20', null, 0.6375),
+                upPoint('2027-05-21', 0.675, 0.65),
+                upPoint('2027-05-24', null, null),
+                { ...upPoint('2027-05-25', null, null), loss: 0.69 },
             ]);
         });
 
@@ -5378,6 +5393,243 @@ describe('the refiner models, from format 16 on (#376)', () => {
             ['a number', 4],
         ])('gives none for a file %s', (name, report) => {
             expect(run({ kind: 'call-picks', report: report }).rows).toBeNull();
+        });
+    });
+});
+
+//
+// the task of refiner moves as a format 17 listing names it (#376): its loss
+// and its up/down AUC before its up/down accuracy, loss first, as every other
+// task's
+//
+const REFINERS_TASK_17 = { ...REFINERS_TASK, scores: ['loss', 'auc_up', 'acc_up'] };
+
+//
+// mlp-refinery-floods' scores as format 17 gives them (#376), the model's and
+// the baseline's: its log loss averaged over its newest 20 scored nights, its
+// up/down AUC, its newest night's, already pooled over those 20, and its acc_up
+// -- the baseline's loss and AUC its no-floods copy's, and its acc_up always
+// up's, as before
+//
+const SCORES_17 = { loss: 0.6577, auc_up: 0.5357, acc_up: 0.675 };
+const BASELINE_17 = { loss: 0.6784, auc_up: 0.4313, acc_up: 0.65 };
+
+//
+// how its live version did on its validation days as format 17 gives it: with
+// the loss there of the version it replaced, and its up/down AUC there beside
+// its copy's
+//
+const HELD_OUT_17 = { ...REFINER_HELD_OUT, replaced_loss: 0.6862, auc_up: 0.5437, baseline_auc_up: 0.5262 };
+
+//
+// a format 17 listing of `models`, as sixteen's, its refiner task with its
+// three scores
+//
+function seventeen(models) {
+    return run({
+        kind: 'list',
+        report: {
+            format_version: 17,
+            average_days: 20,
+            types: REFINER_TYPES,
+            categories: MODEL_CATEGORIES,
+            ...listingOf(models, [SIXTEEN_TASKS[0], REFINERS_TASK_17, SIXTEEN_TASKS[2]]),
+        },
+    });
+}
+
+//
+// its summary as format 17 answers it: its averages and each night of its trend
+// with its loss and its up/down AUC beside its acc_up. May 19's AUC isn't in, as
+// one whose nights have no pick that went down
+//
+const SUMMARY_17 = {
+    ...REFINER_SUMMARY,
+    averages: { ...REFINER_SUMMARY.averages, model: SCORES_17, baseline: BASELINE_17 },
+    trend: [
+        { day: '2027-05-19', score: { loss: 0.6612, auc_up: null, acc_up: 0.65 }, baseline: { loss: 0.6801, auc_up: null, acc_up: 0.625 } },
+        { day: '2027-05-20', score: { loss: 0.6594, auc_up: 0.5294, acc_up: 0.6625 }, baseline: { loss: 0.6797, auc_up: 0.4412, acc_up: 0.6375 } },
+        { day: '2027-05-21', score: SCORES_17, baseline: BASELINE_17 },
+    ],
+};
+
+//
+// its history as format 17 writes it: the loss of the live version each
+// attempt would replace, on the attempt's validation days, after the attempt's,
+// and at the end the attempt's up/down AUC there beside its copy's. Dec 21's,
+// the first, replaced none and was made before format 17, so all three are
+// empty
+//
+const HISTORY_17 = [...REFINER_HISTORY.slice(0, -1), 'live_loss', 'baseline_loss', 'attempt_auc_up', 'baseline_auc_up'];
+const LIVE_LOSSES_17 = [null, 0.6893, 0.6862];
+const AUCS_17 = [[null, null], [0.5509, 0.5334], [0.5437, 0.5262]];
+const NIGHTS_17 = csv(HISTORY_17, REFINER_NIGHTS.split('\n').slice(1).map((line, at) => {
+    const cells = line.split(',');
+
+    return [...cells.slice(0, -1), LIVE_LOSSES_17[at] === null ? '' : LIVE_LOSSES_17[at], cells[cells.length - 1], ...AUCS_17[at].map((auc) => (auc === null ? '' : auc))];
+}));
+
+//
+// its track record as format 17 writes it: its loss, up/down AUC and acc_up,
+// then the baseline's, then each pick's columns, as format 16's. The 25 nights
+// of REFINER_RECORD, each with a loss of 0.6 or 0.7 by turns, and an AUC that
+// climbs from 0.52 on its third night, after two with none, to 0.74 on its
+// newest -- the baseline's a loss of 0.69 and an AUC from 0.46 to 0.57
+//
+const TRACK_17 = ['day', 'version', 'picks', 'loss', 'auc_up', 'acc_up', 'baseline_loss', 'baseline_auc_up', 'baseline_acc_up', ...REFINER_TRACK.slice(5)];
+const RECORD_17 = csv(TRACK_17, weekdaysFrom(25, '2027-05-03').map((day, at) => {
+    const both = at % 2 === 0;
+    const auc = (value) => (at < 2 ? '' : value.toFixed(3));
+
+    return [day, MAY_VERSION, 2, both ? 0.6 : 0.7, auc(0.5 + at / 100), both ? 1 : 0.5, 0.69, auc(0.45 + at / 200), 0.5,
+        0.61, 0.58, 0.012, 1, 1, 1, both ? 0.48 : 0.52, 0.53, -0.004, 0, both ? 1 : 0, 0];
+}));
+
+describe('the refiner models from format 17 on: their loss and up/down AUC (#376)', () => {
+    describe('in the listing', () => {
+        it('reads the task\'s three scores, loss first, and a refiner model\'s loss and up/down AUC beside its acc_up, on its plain scores and its one hold', () => {
+            const answer = seventeen([refinerEntry({
+                score: { ...SCORES_17, auc_beats: null },
+                baseline: { ...BASELINE_17, auc_beats: null },
+                holds: { '20d': { days: 105, score: SCORES_17, baseline: BASELINE_17 } },
+            })]);
+            const read = (set) => ({ ...set, auc_beats: null, ...NO_PARTS });
+
+            expect(answer.tasks).toEqual([REFINERS_TASK_17]);
+            expect(answer.models).toEqual([{
+                ...MLP_READ,
+                score: read(SCORES_17),
+                baseline: read(BASELINE_17),
+                holds: { '20d': { days: 105, score: read(SCORES_17), baseline: read(BASELINE_17) } },
+            }]);
+        });
+
+        it('reads a hold that gives acc_up alone with no loss or AUC, as the pages then take its plain scores\'', () => {
+            const [model] = seventeen([refinerEntry({ score: SCORES_17, baseline: BASELINE_17 })]).models;
+
+            expect(model.holds).toEqual(MLP_READ.holds);
+            expect(model.score).toEqual({ ...SCORES_17, auc_beats: null, ...NO_PARTS });
+        });
+
+        it('reads the loss of the version a live version replaced as a number, and passes over its AUCs on its validation days, which no page draws', () => {
+            const [model] = seventeen([refinerEntry({ live: refinerLive(HELD_OUT_17) })]).models;
+            const [first] = seventeen([refinerEntry({ live: refinerLive({ ...HELD_OUT_17, replaced_loss: null, auc_up: null, baseline_auc_up: null }) })]).models;
+
+            expect(model.live.held_out).toEqual({ ...REFINER_HELD_READ, replaced_loss: 0.6862 });
+            expect(first.live.held_out).toEqual(REFINER_HELD_READ);
+        });
+    });
+
+    describe('its summary', () => {
+        it('reads its averages and each night of its trend with its loss and up/down AUC beside its acc_up, the model\'s and the baseline\'s, an AUC not in yet as none', () => {
+            const read = refinerSummaryOf(SUMMARY_17);
+
+            expect(read).toEqual({
+                ...REFINER_SUMMARY_READ,
+                averages: { ...REFINER_SUMMARY_READ.averages, model: SCORES_17, baseline: BASELINE_17 },
+                trend: [
+                    { day: '2027-05-19', loss: 0.6612, auc_up: null, acc_up: 0.65, baseline_loss: 0.6801, baseline_auc_up: null, baseline_acc_up: 0.625 },
+                    { day: '2027-05-20', loss: 0.6594, auc_up: 0.5294, acc_up: 0.6625, baseline_loss: 0.6797, baseline_auc_up: 0.4412, baseline_acc_up: 0.6375 },
+                    { day: '2027-05-21', loss: 0.6577, auc_up: 0.5357, acc_up: 0.675, baseline_loss: 0.6784, baseline_auc_up: 0.4313, baseline_acc_up: 0.65 },
+                ],
+            });
+            read.trend.forEach((point) => expect(Object.keys(point)).toEqual(['day', 'loss', 'auc_up', 'acc_up', 'baseline_loss', 'baseline_auc_up', 'baseline_acc_up']));
+            expect(Object.keys(read.averages.model)).toEqual(['loss', 'auc_up', 'acc_up']);
+        });
+
+        it.each([
+            [SCORES_17, SCORES_17],
+            [{ ...SCORES_17, auc_up: null }, { ...SCORES_17, auc_up: null }],
+            [{ auc_up: 0.5357 }, { loss: null, auc_up: 0.5357, acc_up: null }],
+            [{ loss: 0, auc_up: 0, acc_up: 0 }, { loss: 0, auc_up: 0, acc_up: 0 }],
+            [{ ...SCORES_17, auc_beats: 0.51, up_log_loss: 0.6, alerts: 3 }, SCORES_17],
+            [{ loss: '0.6577', auc_up: Infinity, acc_up: NaN }, null],
+            [{ loss_20d: 0.6577, auc_up_20d: 0.5357, auc_beats: 0.51 }, null],
+        ])('reads a format 17 average of %p as %p, the model\'s and the baseline\'s alike', (given, read) => {
+            ['model', 'baseline'].forEach((set) => {
+                expect(refinerAveragesOf({ ...SUMMARY_17.averages, [set]: given })[set]).toEqual(read);
+            });
+        });
+
+        it('reads each score of a night of its trend on its own, one that is not a number as none, and a set that is not an object as none of them', () => {
+            const trend = [
+                { day: '2027-05-20', score: { loss: '0.6594', auc_up: 0.5294, acc_up: 0.6625 }, baseline: { loss: 0.6797, auc_up: Infinity, acc_up: null } },
+                { day: '2027-05-21', score: null, baseline: [BASELINE_17] },
+            ];
+
+            expect(refinerSummaryOf({ ...SUMMARY_17, trend: trend }).trend).toEqual([
+                { day: '2027-05-20', loss: null, auc_up: 0.5294, acc_up: 0.6625, baseline_loss: 0.6797, baseline_auc_up: null, baseline_acc_up: null },
+                upPoint('2027-05-21', null, null),
+            ]);
+        });
+    });
+
+    describe('in the history', () => {
+        it('reads each attempt\'s up/down AUC beside its copy\'s, and the loss of the live version it would replace, each null where it is empty, and the rest as format 16\'s', () => {
+            const before = run({ kind: 'history', name: MLP, report: REFINER_NIGHTS }).rows;
+            const after = run({ kind: 'history', name: MLP, report: NIGHTS_17 }).rows;
+
+            expect(NIGHTS_17.split('\n')[3]).toBe('2027-06-01,monthly,true,monthly_refit,20270601_mlp-refinery-floods,4612,250,2027-06-02T05:41:12+00:00,231.4,249.0,0.6874,0.6862,0.6921,0.5437,0.5262');
+            expect(after).toEqual(before.map((row, at) => ({
+                ...row,
+                attempt: { ...row.attempt, auc_up: AUCS_17[at][0] },
+                live: { ...row.live, loss: LIVE_LOSSES_17[at] },
+                baseline: { ...row.baseline, auc_up: AUCS_17[at][1] },
+            })));
+            expect(after[2]).toMatchObject({ attempt: { loss: 0.6874, auc_up: 0.5437 }, live: { loss: 0.6862 }, baseline: { loss: 0.6921, auc_up: 0.5262 } });
+        });
+    });
+
+    describe('in the track record', () => {
+        const recordOf = (report, averageDays = 20) => run({ kind: 'track-record', name: MLP, average_days: averageDays, report: report }).rows;
+
+        it('reads each night\'s loss and up/down AUC beside its acc_up, the model\'s and the baseline\'s, and each pick\'s call as format 16\'s', () => {
+            const rows = recordOf(RECORD_17);
+            const before = recordOf(REFINER_RECORD);
+
+            expect(rows[24].score).toEqual({ loss: 0.6, auc_up: 0.74, auc_beats: null, acc_up: 1, ...NO_PARTS });
+            expect(rows[24].baseline).toEqual({ loss: 0.69, auc_up: 0.57, auc_beats: null, acc_up: 0.5, ...NO_PARTS });
+            expect(rows.map((row) => [row.score.auc_up, row.baseline.auc_up]).slice(0, 3)).toEqual([[null, null], [null, null], [0.52, 0.46]]);
+            rows.forEach((row, at) => {
+                expect([row.day, row.version, row.pick_count, row.by_pick]).toEqual([before[at].day, before[at].version, before[at].pick_count, before[at].by_pick]);
+                expect(row.score.acc_up).toBe(before[at].score.acc_up);
+            });
+        });
+
+        it('averages its loss over the nights the listing says, as its acc_up, but takes each night\'s up/down AUC as its own average, already pooled over them, never averaged again', () => {
+            const rows = recordOf(RECORD_17);
+            const last = rows[24];
+
+            expect(last.average.loss).toBeCloseTo(0.65, 10);
+            expect(last.baseline_average.loss).toBeCloseTo(0.69, 10);
+            expect(last.average.acc_up).toBeCloseTo(0.75, 10);
+            expect([last.average.auc_up, last.baseline_average.auc_up]).toEqual([0.74, 0.57]);
+            rows.forEach((row) => {
+                expect(row.average.auc_up).toBe(row.score.auc_up);
+                expect(row.baseline_average.auc_up).toBe(row.baseline.auc_up);
+            });
+            expect(recordOf(RECORD_17, 3)[24].average.auc_up).toBe(0.74);
+            expect(recordOf(RECORD_17, 3)[24].average.acc_up).toBeCloseTo(2.5 / 3, 10);
+        });
+
+        it('says each night\'s AUC takes in the nights it pools, as many as an average does, and none where it has none', () => {
+            const rows = recordOf(RECORD_17);
+            const pooled = [0, 0, ...[...Array(17).keys()].map((at) => at + 3), ...Array(6).fill(20)];
+
+            expect(rows.map((row) => row.average_counts.auc_up)).toEqual(pooled);
+            expect(rows.map((row) => row.baseline_average_counts.auc_up)).toEqual(pooled);
+            expect(rows.map((row) => row.average_counts.loss)).toEqual([...Array(20).keys()].map((at) => at + 1).concat(Array(5).fill(20)));
+            expect(recordOf(RECORD_17, 3).map((row) => row.average_counts.auc_up)).toEqual([0, 0, ...Array(23).fill(3)]);
+        });
+
+        it('averages the AUC of a record with no column ending _chance, a stock model\'s, over its rows as before', () => {
+            const stock = recordOf(csv(TRACK_17.slice(0, 9), RECORD_17.split('\n').slice(1).map((line) => line.split(',').slice(0, 9))));
+            const last = stock[24];
+
+            expect(last).not.toHaveProperty('by_pick');
+            expect(last.average.auc_up).toBeCloseTo(0.645, 10);
+            expect(last.average_counts.auc_up).toBe(20);
+            expect(stock[2].average.auc_up).toBe(0.52);
         });
     });
 });
@@ -5842,5 +6094,54 @@ describe('the worker as the bundle builds it', () => {
         expect(Object.keys(record.rows[24].by_pick)).toEqual(['VLO', 'refiners5']);
         expect(calls.rows).toEqual([VLO_CALL, { ...VLO_CALL, pick: 'refiners5', name: 'Five refiners', chance: 0.4712, chance_none: 0.493, call: 'down', lean: 'down' }, ...run(messages[11]).rows.slice(2)]);
         expect(calls.rows[3]).toEqual(REFINERS5_SCORED);
+    });
+
+    it('reads format 17 from its text alone, as the imported function does: a refiner model\'s loss and up/down AUC in the listing, its summary, history and track record (#376)', () => {
+        const messages = [
+            {
+                kind: 'list',
+                report: {
+                    format_version: 17,
+                    average_days: 20,
+                    types: REFINER_TYPES,
+                    categories: MODEL_CATEGORIES,
+                    ...listingOf([
+                        refinerEntry({ live: refinerLive(HELD_OUT_17), score: SCORES_17, baseline: BASELINE_17, holds: { '20d': { days: 105, score: SCORES_17, baseline: BASELINE_17 } } }),
+                    ], [REFINERS_TASK_17]),
+                },
+            },
+            { kind: 'summary', name: MLP, report: SUMMARY_17 },
+            {
+                kind: 'summary',
+                report: {
+                    ...SUMMARY_17,
+                    averages: { model: { loss: '0.6577', auc_up: 0.5357 }, baseline: { auc_up: null, acc_up: Infinity } },
+                    trend: [{ day: '2027-05-21', score: { auc_up: 0.5357, loss: '0.66' }, baseline: null }, null],
+                },
+            },
+            { kind: 'history', name: MLP, report: NIGHTS_17 },
+            { kind: 'track-record', name: MLP, average_days: 20, report: RECORD_17 },
+            { kind: 'track-record', name: MLP, average_days: 3, report: RECORD_17 },
+        ];
+
+        messages.forEach((data) => {
+            expect(runBuilt(SOURCE, data)[0]).toEqual(run(data));
+        });
+
+        const [listed] = runBuilt(SOURCE, messages[0]);
+        const [summarized] = runBuilt(SOURCE, messages[1]);
+        const [odd] = runBuilt(SOURCE, messages[2]);
+        const [record] = runBuilt(SOURCE, messages[4]);
+
+        expect(listed.tasks[0].scores).toEqual(['loss', 'auc_up', 'acc_up']);
+        expect(listed.models[0].live.held_out).toEqual({ ...REFINER_HELD_READ, replaced_loss: 0.6862 });
+        expect(listed.models[0].holds['20d'].score).toMatchObject(SCORES_17);
+        expect(summarized.summary.averages.model).toEqual(SCORES_17);
+        expect(summarized.summary.trend[2]).toEqual({ day: '2027-05-21', loss: 0.6577, auc_up: 0.5357, acc_up: 0.675, baseline_loss: 0.6784, baseline_auc_up: 0.4313, baseline_acc_up: 0.65 });
+        expect([odd.summary.averages.model, odd.summary.averages.baseline]).toEqual([{ loss: null, auc_up: 0.5357, acc_up: null }, null]);
+        expect(odd.summary.trend).toEqual([{ ...upPoint('2027-05-21', null, null), auc_up: 0.5357 }]);
+        expect([record.rows[24].average.auc_up, record.rows[24].baseline_average.auc_up]).toEqual([0.74, 0.57]);
+        expect(record.rows.map((row) => row.average_counts.auc_up).slice(0, 4)).toEqual([0, 0, 3, 4]);
+        expect(record.rows[24].average.loss).toBeCloseTo(0.65, 10);
     });
 });
