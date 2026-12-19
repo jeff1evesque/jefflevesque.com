@@ -6,7 +6,7 @@
  * jsdom lays nothing out, so no suite can measure the room around the switch or
  * see the wash behind it under the pointer. What can be held is the rule that
  * decides them: the switch's size, the padding that makes its target, the margin
- * that keeps it off 'Login in' and off the phone's menu button, and a wash that
+ * that keeps it off 'Log in' and off the phone's menu button, and a wash that
  * shows on the page and on the black bars alike.
  *
  * Note: read the way layout/graph/stylesheet.test.js reads '_graph.scss':
@@ -83,7 +83,7 @@ describe('the switch', () => {
 
     it('keeps 1rem off what follows it, as the menu button keeps off the edge', () => {
         //
-        // nearer, beside 'Login in' -- which has no outline of its own -- the
+        // nearer, beside 'Log in' -- which has no outline of its own -- the
         // moon could pass for Login's icon
         //
         expect(toggle).toMatch(/margin-right\s*:\s*1rem\s*;/);
@@ -178,7 +178,7 @@ describe('the Login gray by night (#175, #177)', () => {
     const [mixin] = blocks(anonymous, '@mixin login-night');
     const rules = [
         ['the phone menu\'s Login', blocks(anonymous, '.btn:not(.btn-primary)')[0]],
-        ['the headers\' Login in', blocks(anonymous, '.menu-container a.btn.mn-2')[0]],
+        ['the headers\' Log in', blocks(anonymous, '.menu-container a.btn.mn-2')[0]],
     ];
 
     it('is one gray: a #444 fill and a #5a5a5a border, with no gradient', () => {
