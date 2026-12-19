@@ -120,7 +120,8 @@
  *
  * A weather model, the Weather alerts task's, counts weeks where the others
  * count days (#370) -- see scores.js's inWeeks. Its page is laid out as
- * tables-housing's, in weeks: a tag naming its task after its badges, then under
+ * tables-housing's, in weeks, but with no tag naming its task after its badges
+ * (#376): its category's, Weather, says enough, and its bell follows it. Under
  * its description the line of its one hold, the Monday-to-Sunday week that
  * starts the Monday after each Monday night it runs, which no picker offers, and
  * its three cards, its loss's first. Its loss, to 3 places, is set beside the
@@ -142,14 +143,17 @@
  * The two Refiner moves models call Valero, and five refiners averaged, up or
  * down over 20 trading days, from new flood alerts where refineries are (#376)
  * -- see scores.js's inRefiners, and refinerPage. Their page is laid out as a
- * weather model's: a tag naming its task after its badges, then its bell. Its
- * score picker offers Up/down accuracy alone, and its pick picker the picks its
+ * weather model's: its bell right after its category's badge, Finance, with no
+ * tag naming its task. Its score picker offers Loss, Up/down AUC and Up/down
+ * accuracy -- see scores.js's REFINER_SCORES -- and its pick picker the picks its
  * summary lists, Valero and Five refiners, or while that isn't in, those its
  * track record has calls for -- a model with one pick has none -- with the
- * picked pick's hold under them. Its score card is the listing's, over
- * the last 20 scored nights, beside always calling up, and under it the picked
- * pick's figures over every scored night, from the summary, which the page asks
- * for as a weather model's does. Then its monthly attempts, each built from
+ * picked pick's hold under them. Its score card is the listing's, on the score
+ * picked, over the last 20 scored nights, beside always calling up for Up/down
+ * accuracy and the same model trained without the floods for the other two, a
+ * dash until the listing gives it, and under it the picked pick's figures over
+ * every scored night, from the summary, which the page asks for as a weather
+ * model's does. Then its monthly attempts, each built from
  * scratch, every one gone live -- see night-panel.jsx's RefinerAttempts -- its
  * track record -- see track-chart.jsx's RefinerTrackChart -- and when its newest
  * calls were made beside the calls themselves, for a signed-in reader -- see
@@ -179,7 +183,6 @@ import { PendingChart, PendingLines, PendingPicker, PendingSummary, STAGGER } fr
 import { PendingBar } from '../graph/pending.jsx';
 import { listSubscriptions } from '../../general/account-api.js';
 import {
-    ALWAYS_UP,
     COMBINED,
     DEFAULT_HOLD,
     DEFAULT_SCORE,
@@ -233,6 +236,7 @@ import {
     isFormula,
     isMonthHold,
     isWeekly,
+    levelWith,
     listedHolds,
     liveKind,
     liveNight,
@@ -248,14 +252,15 @@ import {
     noteOf,
     oneHold,
     onlyWords,
-    percentOf,
     pickLine,
     pickRows,
     predictedWeek,
     predictsLine,
     predictsOnly,
     readsRates,
+    refinerBaseline,
     refinerCardNote,
+    refinerFigure,
     resultLag,
     scoreIn,
     scoreKeeper,
@@ -1729,10 +1734,25 @@ function noaaLine(summary) {
 }
 
 //
-// the one score a Refiner moves model's page offers (#376), as its list does:
-// Up/down accuracy, how often its calls, up or down, were right
+// a Refiner moves model's one hold (#376), 20 trading days, which the listing
+// gives its scores on under '20d' -- see scores.js's holdKey
 //
-const REFINER_SCORE = 'acc_up';
+const REFINER_HOLD = 20;
+
+/**
+ * a Refiner moves model's figure on a score, `key` (#376): its own, or for
+ * `side` 'baseline', its baseline's -- always calling up for Up/down accuracy,
+ * and for Loss and Up/down AUC the same model trained without the floods. Its
+ * one hold's, as the listing gives it, and where the hold gives none on the
+ * score, the model's own, as format 17's listing may give Loss and Up/down AUC
+ * on the model alone. Null where neither gives one, as a listing before format
+ * 17 gives no Loss or Up/down AUC.
+ */
+export function refinerScoreOf(model, key, side = 'score') {
+    const held = scoreIn(scoresOn(model, REFINER_HOLD)[side], key);
+
+    return held === null ? scoreIn(scoresOn(model)[side], key) : held;
+}
 
 //
 // a Refiner moves model's picks while neither its summary, which lists them, nor
@@ -3136,8 +3156,9 @@ class ModelPage extends Component {
 
     //
     // a weather model's page (#370) -- see the top of this file -- laid out as a
-    // home-values model's, in weeks: after its badges a tag naming its task,
-    // under its description the line of its one hold, the Monday-to-Sunday week
+    // home-values model's, in weeks, but with no tag naming its task after its
+    // badges, its bell right after its category's (#376); under its description
+    // the line of its one hold, the Monday-to-Sunday week
     // that starts the Monday after each Monday night it runs, which no picker
     // offers, then its cards, its track record, when its newest predictions were
     // made beside each state's, from its history's newest night and the history
@@ -3183,7 +3204,6 @@ class ModelPage extends Component {
                         <StatusPill model={model} />
                         <TypePill name={modelTypeName(model, this.state.listing)} />
                         <CategoryPill category={categoryOf(model, this.state.listing)} />
-                        {listed ? <span className='model-pill model-pill-task'>{listed.name}</span> : null}
                         <AlarmBell model={model} held={this.state.held} />
                     </div>
                     <span className='model-lede'>{ledeOf(listed, model)}</span>
@@ -3254,34 +3274,40 @@ class ModelPage extends Component {
 
     //
     // a Refiner moves model's three figures (#376), drawn as a weather model's
-    // are -- see weekSummary -- in nights, its score first: Up/down accuracy over
-    // the last 20 scored nights, the listing's, against always calling up, and
-    // under it the figures of the pick picked, `pick`, over every scored night,
-    // from the summary -- see scores.js's pickRows -- a bar each while it is on
-    // its way, and its note says whose they are and what a window is -- see
-    // refinerCardNote. Before its first night is scored, when its first result
-    // comes in and how long each takes. Then its live version, by the morning it
-    // ran, and its monthly attempts, each one of which goes live. No hold, no
-    // place among its task's models, and nothing of loss parts, take-down checks
-    // or a fine-tune, which it hasn't. `picks` are its summary's, or its track
-    // record's while the summary isn't in -- see refinerPicks -- and `today` New
-    // York's
+    // are -- see weekSummary -- in nights, its score first: the score picked,
+    // `score`, Loss, Up/down AUC or Up/down accuracy, over the last 20 scored
+    // nights, the listing's -- see refinerScoreOf -- against its baseline, always
+    // calling up for Up/down accuracy and the same model without the floods for
+    // the other two -- see scores.js's refinerBaseline -- and under it the
+    // figures of the pick picked, `pick`, over every scored night, from the
+    // summary -- see scores.js's pickRows -- a bar each while it is on its way,
+    // and its note says what the score is, whose the rows are and what a window
+    // is -- see refinerCardNote. A score the listing gives none of, as Loss and
+    // Up/down AUC before format 17, is a dash, with no line against its baseline.
+    // Before its first night is scored, when its first result comes in and how
+    // long each takes. Then its live version, by the morning it ran, and its
+    // monthly attempts, each one of which goes live. No hold, no place among its
+    // task's models, and nothing of loss parts, take-down checks or a fine-tune,
+    // which it hasn't. `picks` are its summary's, or its track record's while the
+    // summary isn't in -- see refinerPicks -- and `today` New York's
     //
-    refinerSummary(model, picks, pick, today) {
+    refinerSummary(model, picks, pick, today, score) {
         const { history, summary } = this.state;
         const live = refinerLiveFigure(model, history);
         const went = `${model.attempts.went_live} of ${model.attempts.total}`;
         const trained = trainedOn(model.live, true);
         const on = scoresOn(model);
-        const value = scoreIn(on.score, REFINER_SCORE);
-        const baseline = scoreIn(on.baseline, REFINER_SCORE);
-        const gap = betterBy(value, baseline, REFINER_SCORE);
-        const stands = standing(gap, REFINER_SCORE);
+        const value = refinerScoreOf(model, score);
+        const figure = refinerFigure(value, score);
+        const baseline = refinerScoreOf(model, score, 'baseline');
+        const gap = betterBy(value, baseline, score);
+        const stands = standing(gap, score);
         const stats = pickStats(summary, pick);
-        const note = refinerCardNote(picks, pick, stats);
+        const note = refinerCardNote(picks, pick, stats, score);
         const waiting = !on.days;
         const nights = averageDays(model);
-        const label = scoreOf(REFINER_SCORE).label;
+        const label = scoreOf(score).label;
+        const versus = refinerBaseline(score);
         let scoreName = `${label}, no scored nights yet`;
 
         //
@@ -3297,10 +3323,11 @@ class ModelPage extends Component {
 
         //
         // the line under the figure: before its first scored night, when its
-        // first result comes in, and otherwise how it did against always calling
-        // up, as every page's score card says it against its baseline: '▲ 2.5
-        // pts better than always up, 65.0%'. A phone says the score's name before
-        // it, or its figure where there is no line
+        // first result comes in, and otherwise how it did against its baseline,
+        // named, as every page's score card says it against its own: '▲ 2.5 pts
+        // better than always up, 65.0%', or on Loss '▲ 0.017 better than without
+        // the floods, 0.688'. None where either figure is missing. A phone says
+        // the score's name before it, or its figure where there is no line
         //
         let said = [];
 
@@ -3310,13 +3337,13 @@ class ModelPage extends Component {
             said = first ? [{ key: 'first', stands: 'level', words: first }] : [];
         } else if (gap !== null) {
             said = [{
-                key: 'always',
+                key: 'baseline',
                 stands: stands,
-                words: <>{gapWords(gap, REFINER_SCORE, ` than ${ALWAYS_UP}`, `level with ${ALWAYS_UP}`)}{`, ${percentOf(baseline)}`}</>,
+                words: <>{gapWords(gap, score, ` than ${versus}`, levelWith(versus))}{`, ${refinerFigure(baseline, score)}`}</>,
             }];
         }
 
-        const lines = said.length || waiting ? said : [{ key: 'value', stands: stands, words: percentOf(value) }];
+        const lines = said.length || waiting ? said : [{ key: 'value', stands: stands, words: figure }];
 
         //
         // the card's rows: before its first scored night, how many it has and
@@ -3351,7 +3378,7 @@ class ModelPage extends Component {
                     <div className='model-stat'>
                         <div className='model-stat-head'>
                             <InfoNote note={note} className='model-stat-label model-noted'>{scoreName}</InfoNote>
-                            <span className='model-stat-value'>{percentOf(value)}</span>
+                            <span className='model-stat-value'>{figure}</span>
                             {said.map((each) => (
                                 <span key={each.key} className={`model-stat-detail model-gap-${each.stands}`}>{each.words}</span>
                             ))}
@@ -3384,7 +3411,7 @@ class ModelPage extends Component {
                                 label: scoreName,
                                 short: label,
                                 note: note,
-                                value: percentOf(value),
+                                value: figure,
                                 tone: { better: 'good', worse: 'bad' }[stands],
                             },
                             {
@@ -3421,14 +3448,16 @@ class ModelPage extends Component {
 
     //
     // a Refiner moves model's page (#376) -- see the top of this file -- laid out
-    // as a weather model's, in nights: after its badges a tag naming its task,
-    // then its bell; its score picker, Up/down accuracy alone, and its pick
-    // picker, where it has more than one pick -- see refinerPicks; the picked
-    // pick's hold; its cards; its monthly attempts; its track record, which
-    // follows the pick; when its newest calls were made beside the calls
-    // themselves, for a signed-in reader -- see calls-table.jsx -- then how it
-    // works and its foot. Its description alone under its name, as its task's is
-    // over its list on /model
+    // as a weather model's, in nights: its bell right after its badges, with no
+    // tag naming its task; its score picker, Loss, Up/down AUC and Up/down
+    // accuracy, on the one picked for its task, which a listing before format 17
+    // opens on Up/down accuracy and format 17's on Loss -- see scores.js's
+    // chosenScore -- and its pick picker, where it has more than one pick -- see
+    // refinerPicks; the picked pick's hold; its cards; its monthly attempts; its
+    // track record, which follows the score and the pick; when its newest calls
+    // were made beside the calls themselves, for a signed-in reader -- see
+    // calls-table.jsx -- then how it works and its foot. Its description alone
+    // under its name, as its task's is over its list on /model
     //
     // A link to '#calls' -- /model's "See its calls ›" -- lands on the calls'
     // card once it has drawn, as the card scrolls itself into sight for it. With
@@ -3438,8 +3467,10 @@ class ModelPage extends Component {
     // scrolled to where it no longer is
     //
     refinerPage(model, listed) {
-        const { onScore } = this.props;
+        const { scores, onScore } = this.props;
         const { history, summary, track } = this.state;
+        const task = listed || { id: model.task };
+        const score = chosenScore(scores, task, model);
         const picks = refinerPicks(summary, track);
         const pick = this.pickOf(picks);
         const today = newYorkToday();
@@ -3453,20 +3484,19 @@ class ModelPage extends Component {
                         <StatusPill model={model} />
                         <TypePill name={modelTypeName(model, this.state.listing)} />
                         <CategoryPill category={categoryOf(model, this.state.listing)} />
-                        {listed ? <span className='model-pill model-pill-task'>{listed.name}</span> : null}
                         <AlarmBell model={model} held={this.state.held} />
                     </div>
                     <span className='model-lede'>{model.description}</span>
                 </div>
                 <div className='model-controls'>
-                    <ScorePicker score={REFINER_SCORE} onScore={(key) => onScore(scoreKeeper(model), key)} offered={[REFINER_SCORE]} />
+                    <ScorePicker score={score} onScore={(key) => onScore(scoreKeeper(model), key)} offered={scoresFor(task)} />
                     <PickPicker pick={pick} onPick={this.choosePick} picks={picks} />
                 </div>
                 <p className='model-hold-line'>{pickLine(pick)}</p>
-                {this.refinerSummary(model, picks, pick, today)}
+                {this.refinerSummary(model, picks, pick, today, score)}
                 {this.report(history, 'monthly attempts', MONTH_ATTEMPTS_CARD, () => <RefinerAttempts rows={history} model={model} />)}
                 {this.report(track, 'track record', TRACK_CARD, () => (
-                    <RefinerTrackChart name={model.name} rows={track} pick={pick} picks={picks} history={history} model={model} today={today} />
+                    <RefinerTrackChart name={model.name} rows={track} score={score} pick={pick} picks={picks} history={history} model={model} today={today} />
                 ))}
                 {landing ? null : <RefinerCalls name={model.name} picks={picks} today={today} retired={model.retired} />}
                 <HowItWorks paragraphs={refinerHow(model)} />
