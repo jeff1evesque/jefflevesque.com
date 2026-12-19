@@ -2808,7 +2808,7 @@ describe('model.md, format 16: the refiner history, track record and calls (#376
         expect(application).toContain('The picks, the predictions, the pairs and the calls are asked as the signed-in reader');
         expect(application).toContain('reads a weather model\'s summary, and from format 16 a refiner model\'s.');
         expect(application).toContain('Weather alerts, which the listing names Alert counts from format 16, is a list of its own, after Home values, with no hold picker.');
-        expect(application).toContain('From format 16, Refiner moves is a list of its own, after the other tasks that count days, Option picks among them, and before Home values. It has one score, Up/down accuracy, and no hold picker.');
+        expect(application).toContain('From format 16, Refiner moves is a list of its own, after the other tasks that count days, Option picks among them, and before Home values, with no hold picker.');
         expect(application).toContain('Its row reads its summary and its track record: its trend line is the summary\'s `trend`, and a comparison of two refiner models draws their track records.');
         expect(application).toContain('It is New until it has 20 scored nights, "New \u00b7 day 5 of 20".');
         expect(application).toContain('Each refiner model\'s page reads its summary, its history and its track record.');
@@ -2817,6 +2817,32 @@ describe('model.md, format 16: the refiner history, track record and calls (#376
         expect(application).toContain('A refiner model\'s calls, on its page, are for signed-in readers, and show the newest night\'s rows alone, a row for each pick. A signed-out reader sees a line asking them to sign in, and no request is made.');
         expect(application).toContain('Each refiner model has a bell, on its row and its page, as the other trained models do. Its alarm can go off only on a go-live whose `live.held_out` gives a `replaced_loss`, which format 16 leaves `null`.');
         expect(application).not.toContain('Neither refiner model has a bell');
+    });
+
+    it('says the list and both refiner pages offer Loss, Up/down AUC and Up/down accuracy, a dash for the first two until format 17, each beside its own baseline', () => {
+        expect(application).toContain('The list and both refiner models\' pages offer three scores: Loss, Up/down AUC and Up/down accuracy.');
+        expect(application).toContain('Loss and Up/down AUC show a dash until the listing gives them, from format 17, and the list opens on the first score in the task\'s `scores`.');
+        expect(application).toContain('A refiner model\'s row and page give the picked score beside its baseline, from the listing: always calling up for `acc_up`, and the same model trained without the floods for `loss` and `auc_up`.');
+        expect(application).toContain('Its track record is drawn night by night, the picked score beside its baseline, with the picked pick\'s call each night. On Up/down accuracy, those are the 20-night averages of `acc_up` and `baseline_acc_up`.');
+        expect(application).not.toContain('It has one score, Up/down accuracy');
+    });
+});
+
+//
+// the guide's refiner models, scored three ways (#376): Loss and Up/down AUC
+// beside the same model trained without the floods, and Up/down accuracy beside
+// always calling up, each in words a visitor reads on its own
+//
+describe('models.md, the refiner models\' three scores (#376)', () => {
+    const guide = fs.readFileSync(path.join(OPENAPI, '..', '..', 'guide', 'models.md'), 'utf8');
+    const words = guide.slice(guide.indexOf('## The refiner models'), guide.indexOf('## The home values model')).replace(/\s+/g, ' ');
+
+    it('says what each score measures and which way is better, over the last 20 scored nights, and each one\'s baseline', () => {
+        expect(words).toContain('**Its scores,** each over the last 20 scored nights, and over both picks for mlp-refinery-floods:');
+        expect(words).toContain('- **Loss:** how far off its chances of going up were. Lower is better, and a 50% chance on every pick scores 0.693.');
+        expect(words).toContain('- **Up/down AUC:** how well its chances rank the calls that went up above the ones that went down. 0.5 is a coin flip, and higher is better.');
+        expect(words).toContain('- **Up/down accuracy:** the percent of its calls that were right. Higher is better.');
+        expect(words).toContain('**Its baseline,** the numbers the model is compared against: for Loss and Up/down AUC, the same model trained without the floods; for Up/down accuracy, always calling up, which is right as often as the picks went up.');
     });
 });
 
