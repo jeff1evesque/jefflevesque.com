@@ -10,7 +10,8 @@
  * scores and its weekly attempts' two marks. From #365, the option-pairs models'
  * four scores and their 20 and 30 days, and no bell for a formula. From #370, a
  * model's category's badge. From #376, the pick picker of a Refiner moves
- * model's page, with its note, and no bell for either Refiner moves model.
+ * model's page, with its note, and the bell of either Refiner moves model, drawn
+ * as any trained model's.
  */
 
 import React from 'react';
@@ -845,23 +846,63 @@ describe('AlarmBell (#255)', () => {
         it.each([
             ['mlp-refinery-floods', 'mlp'],
             ['gnn-refinery-floods', 'gnn'],
-        ])('is not drawn for %s, whose versions go live on a schedule, new or live, held or not', (name, type) => {
+        ])('is drawn for %s, new or live, leading to its alarm page: plain for a reader who holds nothing', (name, type) => {
             [0, 5, 105].forEach((scored) => {
-                [false, true].forEach((held) => {
-                    const { container, unmount } = bell({ model: refinerOf(name, type, scored), held: held });
+                const { container, unmount } = bell({ model: refinerOf(name, type, scored) });
+                const link = screen.getByRole('link', { name: `Alarm for ${name}` });
 
-                    expect(container).toBeEmptyDOMElement();
-                    unmount();
-                });
+                expect(link).toHaveAttribute('href', `/model/${name}/alarm`);
+                expect(link).toHaveClass('control-button');
+                expect(container.querySelector('.control-tray.model-bell')).not.toBeNull();
+                expect(container.querySelector('svg')).toHaveAttribute('data-testid', 'NotificationsIcon');
+                expect(container.querySelector('svg')).not.toHaveClass('subscribed');
+                unmount();
+            });
+        });
+
+        it.each([
+            ['mlp-refinery-floods', 'mlp'],
+            ['gnn-refinery-floods', 'gnn'],
+        ])('rings %s\'s in green for a reader who holds its alarm, new or live, saying so under the pointer', async (name, type) => {
+            [0, 5].forEach((scored) => {
+                const { container, unmount } = bell({ model: refinerOf(name, type, scored), held: true });
+
+                expect(screen.getByRole('link', { name: `Alarm for ${name}: subscribed` })).toHaveAttribute('href', `/model/${name}/alarm`);
+                expect(container.querySelector('svg')).toHaveAttribute('data-testid', 'NotificationsActiveIcon');
+                expect(container.querySelector('svg')).toHaveClass('control-icon', 'notification', 'subscribed');
+                unmount();
+            });
+
+            const { container } = bell({ model: refinerOf(name, type, 105), held: true });
+
+            await userEvent.hover(container.querySelector('svg'));
+
+            expect(await screen.findByRole('tooltip')).toHaveTextContent('Subscribed');
+        });
+
+        it('is drawn as any day model\'s bell of its name, held or not', () => {
+            [false, true].forEach((held) => {
+                const plain = bell({ model: modelOf({ name: 'mlp-refinery-floods' }), held: held });
+                const drawn = plain.container.innerHTML;
+
+                plain.unmount();
+
+                const refiner = bell({ model: refinerOf('mlp-refinery-floods', 'mlp', 105), held: held });
+
+                expect(refiner.container.innerHTML).toBe(drawn);
+                refiner.unmount();
+            });
+        });
+
+        it('is not drawn for one that has retired, as for any retired model, held or not', () => {
+            [false, true].forEach((held) => {
+                const { container, unmount } = bell({ model: { ...refinerOf('gnn-refinery-floods', 'gnn', 105), retired: '2027-08-02' }, held: held });
+
+                expect(container).toBeEmptyDOMElement();
+                unmount();
             });
 
             expect(screen.queryByRole('link')).toBeNull();
-        });
-
-        it('is still drawn for a model of any other task, its name and type the same', () => {
-            bell({ model: { ...refinerOf('mlp-refinery-floods', 'mlp', 105), task: 'next-day-move' } });
-
-            expect(screen.getByRole('link', { name: 'Alarm for mlp-refinery-floods' })).toHaveAttribute('href', '/model/mlp-refinery-floods/alarm');
         });
     });
 });
