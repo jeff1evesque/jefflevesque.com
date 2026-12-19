@@ -9,7 +9,7 @@
  * the 5, 15 and 30 minutes of 5-minute moves. From #365 it offers the 20 and 30
  * days of the option-pairs models, and a formula has no bell. From #370 a model's
  * category has a badge after its type's. From #376 a Refiner moves model's page
- * has a pick picker, of its picks' figures, and its models have no bell.
+ * has a pick picker, of its picks' figures, and its models have a bell.
  *
  * Note: a series' color is only ever a mark's -- a line, a dot, a bar or a swatch
  *       -- and the words beside it are the page's own text. A name written in its
@@ -33,7 +33,6 @@ import {
     betterBy,
     formatGap,
     formatScore,
-    inRefiners,
     isFormula,
     scoreOf,
     standing,
@@ -331,17 +330,18 @@ export function modelsHeld(subscriptions) {
  * pointer, and plain for anyone else. A retired model has none: it is no longer
  * trained, and can't go live again. Nor has a formula, tables-pairs (#365), in
  * /model's list or on its page: it never gets a new version, so its alarm would
- * never ring -- see scores.js's isFormula. Nor has a Refiner moves model (#376):
- * each of its versions goes live on a schedule, the first night of each month,
- * never by beating the one before it, so its alarm would never ring either --
- * see scores.js's inRefiners.
+ * never ring -- see scores.js's isFormula. A Refiner moves model has one, as
+ * every trained model has (#376): each of its versions goes live on a schedule,
+ * the first night of each month, and its alarm rings when one also beats both
+ * the version it replaced and the same model without the floods, on its
+ * validation days -- see model-alarm.jsx.
  *
  * Note: drawn with the stream bell's classes, so its grays and greens are that
  *       bell's -- see '.control-tray' in '_article.scss' -- and '_model.scss'
  *       draws only the round button about it.
  */
 export function AlarmBell({ model, held }) {
-    if (statusOf(model) === 'retired' || isFormula(model) || inRefiners(model)) {
+    if (statusOf(model) === 'retired' || isFormula(model)) {
         return null;
     }
 
