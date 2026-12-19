@@ -19,7 +19,9 @@
  *
  * Models of Refiner moves are compared as any two day models of one task
  * (#376), and the line under the title says whose score is over which picks,
- * as each one's pools the calls on its own -- see picksNote.
+ * as each one's pools the calls on its own -- see picksNote. On Loss and
+ * Up/down AUC, it calls each one's baseline the same model trained without the
+ * floods, not a know-nothing one.
  *
  * Each model is drawn in the color it was given when it was ticked, which it
  * keeps for as long as it stays ticked -- see ModelLayout.pick -- so unticking
@@ -58,6 +60,7 @@ import {
     COMPARE_COLORS,
     DEFAULT_HOLD,
     NAMED_HOLDS,
+    WITHOUT_FLOODS,
     alignDays,
     averageDays,
     chartColors,
@@ -72,6 +75,7 @@ import {
     isMinuteHold,
     longDay,
     namedHold,
+    refinerBaseline,
     resultDays,
     resultName,
     scoreIn,
@@ -219,6 +223,15 @@ function CompareChart({ picks, records, score, task, tasks = [task], summaries =
     // each one's summary -- see picksNote. It is said where the trades are
     //
     const note = picksNote(picks.map((pick) => pick.model), summaries);
+
+    //
+    // what each model's own baseline is, as the line under the title and the
+    // chart's description say it: the know-nothing baseline, but for models of
+    // Refiner moves on Loss and Up/down AUC (#376), whose baseline is the same
+    // model trained without the floods -- see scores.js's refinerBaseline
+    //
+    const floods = inRefiners(task) && refinerBaseline(score) === WITHOUT_FLOODS;
+    const ownBaseline = floods ? 'baseline, the same model trained without the floods' : 'know-nothing baseline';
 
     const held = {};
 
@@ -402,7 +415,7 @@ function CompareChart({ picks, records, score, task, tasks = [task], summaries =
                     {`${together(tasks.map((each) => each.name))}, scored on the same days. `}
                     {trades ? `${trades} ` : ''}
                     {note ? `${note} ` : ''}
-                    {`Lines are averages of the last ${days} days, and each model’s own know-nothing baseline is dashed in its color. ${axisNote(score)}`}
+                    {`Lines are averages of the last ${days} days, and each model’s own ${ownBaseline}${floods ? ',' : ''} is dashed in its color. ${axisNote(score)}`}
                 </p>
                 <Legend
                     items={[
@@ -435,7 +448,7 @@ function CompareChart({ picks, records, score, task, tasks = [task], summaries =
             {waiting.length
                 ? <p className='model-status'>Loading the track records&hellip;</p>
                 : (
-                    <div className='model-chart' role='img' aria-label={`${scoreOf(score).label}, ${days}-day averages of ${together(names)}, each beside its own know-nothing baseline. The numbers are in the table below.`}>
+                    <div className='model-chart' role='img' aria-label={`${scoreOf(score).label}, ${days}-day averages of ${together(names)}, each beside its own ${ownBaseline}. The numbers are in the table below.`}>
                         <ResponsiveContainer width='100%' height={HEIGHT}>
                             <ComposedChart data={data} margin={{ top: 12, right: 12, bottom: 4, left: 0 }} {...panel.events()}>
                                 <CartesianGrid stroke={colors.grid} vertical={false} />
