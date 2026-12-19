@@ -398,9 +398,9 @@ function monthDomain(data) {
 // model's (#350), no month scored on the hold yet, `scored` none, or none on the
 // axis of months -- or a weather model's (#370), its summary could not be had,
 // no week scored yet, or none on the axis of weeks. A refiner model's (#376),
-// its summary could not be had, no night scored yet on the score -- as on Loss
-// before format 17 gives it -- or none on the axis of days. `task` is the
-// model's task, or the model itself
+// its summary could not be had, no night scored yet, nights scored but no
+// figures on the score -- as on Loss before format 17 gives it -- or none on
+// the axis of days. `task` is the model's task, or the model itself
 //
 function noTrendWhy(rows, task, scored) {
     if (!rows) {
@@ -408,7 +408,7 @@ function noTrendWhy(rows, task, scored) {
     }
 
     if (inRefiners(task) && !scored) {
-        return 'No night scored yet';
+        return rows.length ? 'No figures for this score yet' : 'No night scored yet';
     }
 
     if (inWeeks(task)) {
