@@ -73,16 +73,16 @@ describe('HomeBrand', () => {
 });
 
 describe('LoginLink defaults', () => {
-    it('points at /login and reads "Login in"', () => {
+    it('points at /login and reads "Log in"', () => {
         //
-        // 'Login in' is the shipped label -- pinned as-is so a fix to the wording
+        // 'Log in' is the shipped label -- pinned so a change to the wording
         // is a deliberate one rather than a surprise.
         //
         renderAt(<LoginLink />);
 
         const link = screen.getByRole('link');
         expect(link).toHaveAttribute('href', '/login');
-        expect(link).toHaveTextContent('Login in');
+        expect(link).toHaveTextContent('Log in');
     });
 
     it('carries the btn classes used by the header', () => {
@@ -115,7 +115,7 @@ describe('LoginLink props', () => {
         renderAt(<LoginLink text='' />);
 
         expect(screen.getByRole('link')).toHaveTextContent('');
-        expect(screen.getByRole('link')).not.toHaveTextContent('Login in');
+        expect(screen.getByRole('link')).not.toHaveTextContent('Log in');
     });
 
     it('ignores later prop changes, because the label is copied into state once', () => {
@@ -124,13 +124,13 @@ describe('LoginLink props', () => {
         // nothing syncs them afterwards. A parent that re-renders this link with
         // a new label keeps showing the old one.
         //
-        const { rerender } = renderAt(<LoginLink text='Login in' />);
+        const { rerender } = renderAt(<LoginLink text='Log in' />);
 
         rerender(
             <MemoryRouter><LoginLink text='Sign in' /></MemoryRouter>
         );
 
-        expect(screen.getByRole('link')).toHaveTextContent('Login in');
+        expect(screen.getByRole('link')).toHaveTextContent('Log in');
     });
 });
 
