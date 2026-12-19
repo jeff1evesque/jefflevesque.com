@@ -1314,22 +1314,27 @@ for a model the listing names. A 404 means only that no model has that name.
   NOAA's risk in the table of the states, in NOAA's words, from the predictions'
   `noaa_risk`; and NOAA's count in each state's weeks, from their `noaa`.
 - From format 16, Refiner moves is a list of its own, after the other tasks that count
-  days, Option picks among them, and before Home values. It has one score, Up/down
-  accuracy, and no hold picker. A refiner model's row and page give its `acc_up` beside
-  always up's, from the listing. Its row reads its summary and its track record: its
-  trend line is the summary's `trend`, and a comparison of two refiner models draws
-  their track records. It is New until it has 20 scored nights, "New · day 5 of 20".
-  Before its first result, its row and page say when that comes in: 21 trading days
-  after its first night, its `started`.
+  days, Option picks among them, and before Home values, with no hold picker. The list
+  and both refiner models' pages offer three scores: Loss, Up/down AUC and Up/down
+  accuracy. Loss and Up/down AUC show a dash until the listing gives them, from
+  format 17, and the list opens on the first score in the task's `scores`. A refiner
+  model's row and page give the picked score beside its baseline, from the listing:
+  always calling up for `acc_up`, and the same model trained without the floods for
+  `loss` and `auc_up`. Its row reads its summary and its track record: its trend line
+  is the summary's `trend`, and a comparison of two refiner models draws their track
+  records. It is New until it has 20 scored nights, "New · day 5 of 20". Before its
+  first result, its row and page say when that comes in: 21 trading days after its
+  first night, its `started`.
 - Each refiner model's page reads its summary, its history and its track record. Its
   pick picker offers the summary's `picks`, where it has more than one, and its score
   card gives the picked pick's figures from `averages.picks`. Attempts by month gives
   each attempt's losses, from the history, and for the live version the days it used,
   from the listing's `live.days` and `live.held_out.days`, since the history counts
-  days but lists none. Its track record is drawn night by night, the 20-night averages
-  of `acc_up` beside `baseline_acc_up`, with the picked pick's call each night. It marks
-  the nights not in yet: the trading days after the track record's newest night, up to
-  the newest trading day before today, since no file lists them.
+  days but lists none. Its track record is drawn night by night, the picked score
+  beside its baseline, with the picked pick's call each night. On Up/down accuracy,
+  those are the 20-night averages of `acc_up` and `baseline_acc_up`. It marks the
+  nights not in yet: the trading days after the track record's newest night, up to the
+  newest trading day before today, since no file lists them.
 - A refiner model's calls, on its page, are for signed-in readers, and show the newest
   night's rows alone, a row for each pick. A signed-out reader sees a line asking them
   to sign in, and no request is made. Beside them, a card names that night and the days
