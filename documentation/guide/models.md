@@ -4,12 +4,13 @@ Each night the site's models predict how S&P 500 stocks and their options will d
 them, tables-minutes, predicts every 5 minutes of the trading day instead. Once a month,
 tables-housing predicts how each ZIP code's home value will change. Each Monday night,
 linear-flood-alerts predicts how many flood alerts each state will have in the week that
-starts the following Monday. [/model](https://www.jefflevesque.com/model) shows how well
-they do it.
+starts the following Monday. Each night, two refiner models predict whether oil refiners'
+stocks go up over the next 20 trading days, from flood alerts where the refineries are.
+[/model](https://www.jefflevesque.com/model) shows how well they do it.
 
-Each model is one of four types: a graph neural network, a recurrent neural network, a
-linear regression or a formula. Most are graph neural networks. On /model, the Model type
-filter shows or hides each type's models.
+Each model is one of five types: a graph neural network, a recurrent neural network, a
+linear regression, a formula or an MLP, a plain neural network. Most are graph neural
+networks. On /model, the Model type filter shows or hides each type's models.
 
 Each model also has a category, Finance or Weather, shown in a badge after its type.
 linear-flood-alerts is the one Weather model. The Category filter, at the top of /model's
@@ -204,6 +205,66 @@ All three are graded together, once the day's prices are in. It has no Combined.
 
 Each night's new version is judged on the 5-minute hold alone.
 
+## The refiner models
+
+mlp-refinery-floods and gnn-refinery-floods read new flood alerts in the counties where
+oil refineries are. Each night, they predict whether their picks go up or down over 20
+trading days. They say only which way, not how far.
+
+- **mlp-refinery-floods,** an MLP, reads Texas, Louisiana, California and Illinois. Its
+  picks are Valero, and five refiners averaged: Exxon Mobil, Chevron, Valero, Marathon
+  Petroleum and Phillips 66.
+- **gnn-refinery-floods,** a graph neural network, reads all 48 contiguous states, each
+  joined to the states it borders. Its one pick is Valero.
+
+**What it reads:** each day, the share of each state's oil refining capacity in counties
+that got a new flood alert that day. It adds each state's shares up over five stretches:
+that day, and 1 to 6, 7 to 13, 14 to 29 and 30 to 89 days back. A state with no
+refineries reads 0. It reads the time of year too.
+
+**Its hold:** each pick is bought at the 9:40 AM ask on the next trading day and sold at
+the 3:40 PM bid 20 trading days later. The five refiners are each bought and sold this
+way, and their five moves averaged.
+
+**Without the floods:** each model also trains a copy of itself with every flood number
+set to 0. On a night the model gives a higher chance of going up than its copy does, the
+floods pushed its call toward up; otherwise, toward down. The copy isn't a model of its
+own on the site.
+
+**Its score,** Up/down accuracy: the percent of its calls that were right, averaged over
+the last 20 scored nights. Higher is better. For mlp-refinery-floods, it pools the two
+picks: each night counts the share of them called right.
+
+**Its baseline,** the numbers the model is compared against: always calling up, which is
+right as often as the picks went up.
+
+**Each pick's figures,** over every scored night: how often it was called right, beside
+always up, and how often it went up on the nights the floods pushed the call toward up,
+beside the other nights.
+
+**Separate windows:** nights next to each other share most of their 20 days, so 100
+scored nights make only 5 separate 20-day windows. About 12 fit in a year, so a model's
+figures take about a year to mean much.
+
+**When a result comes in:** on the sell day, about 21 trading days after the night, once
+that day's prices are in. For a call made the night of Monday, Dec 21, 2026, the pick is
+bought on Tuesday, Dec 22, and sold on Friday, Jan 22, 2027, and the call is scored that
+night.
+
+**When it goes live:** on the first night of each month, each model is trained again from
+scratch, on every day from 2008 on with a result in, and the new version goes live at
+once. Its loss on its validation days is shown beside its no-floods copy's, but it
+doesn't have to beat anything to go live.
+
+**Why there's no test:** each pick passed a check before the models started. The check ran
+over every year from 2012 to 2026, each year predicted by a version that learned only from
+the days before it. Since then, each new version goes live on a schedule, and the models
+are judged by their calls on new nights.
+
+The newest night's calls are on the model's page, for signed-in readers: each pick's
+call, its chance of going up beside the no-floods copy's, and which way the floods pushed
+it. They're the model's guesses, not trading advice.
+
 ## The home values model
 
 Once a month, tables-housing predicts how much each ZIP code's home value will change.
@@ -275,10 +336,15 @@ tables-minutes also reads each stock's prices by the minute, all through the tra
 tables-housing reads the housing market's numbers and the rates from the data this site
 collects, not the knowledge graph the other models read.
 
+The two refiner models read flood alerts and the refineries' capacity, not the knowledge
+graph.
+
 **Credits:**
 
 - Home values: housing market
 - Mortgage rates: the CFPB. Prime rate: the Federal Reserve.
+- Flood alerts: the National Weather Service. Refineries and their capacity: the EIA's
+  yearly refinery capacity report.
 
 ## How they're graded, and the baseline
 
@@ -312,14 +378,15 @@ carried forward.
 
 ## How a new version is trained
 
-Each night the trainer makes a new version of every model but six:
+Each night the trainer makes a new version of every model but eight:
 [tables-gnn-prices](#the-prices-model) and two of the [pairs models](#the-pairs-models)
 get one a week, [linear-flood-alerts](#the-weather-model) one each Monday night,
-tables-housing one a month, and tables-pairs, a formula, none. Each version but a pairs
-model's or linear-flood-alerts' is tested on the newest 3 days with results, or the
-newest 3 months for tables-housing, and never trains on them. A version that beats the
-baseline on them goes live and makes the next predictions. On a model's page, the panel
-under its attempts says how each version started.
+tables-housing and the two [refiner models](#the-refiner-models) one a month, and
+tables-pairs, a formula, none. Each version but a pairs model's, linear-flood-alerts' or
+a refiner model's is tested on the newest 3 days with results, or the newest 3 months for
+tables-housing, and never trains on them. A version that beats the baseline on them goes
+live and makes the next predictions. On a model's page, the panel under its attempts says
+how each version started.
 
 **Nightly update** ("Started from the version that took over Thu Oct 29."): most nights.
 It starts with the live version's weights, the numbers that version learned, and keeps
@@ -362,6 +429,9 @@ and goes live if it beats a coin flip on both. tables-pairs never gets a new ver
 **The weather model's weekly versions:** linear-flood-alerts gets one each Monday night.
 It goes live if its loss on its test weeks beats its baseline.
 
+**The refiner models' monthly versions:** each is built from scratch on the first night of
+each month, and goes live at once, with no test to pass. It's never fine-tuned.
+
 ## When a model is taken down
 
 Every night the trainer checks each model against its baseline, looking back three ways:
@@ -382,8 +452,8 @@ A live version is also taken down if it went live without beating its baseline, 
 track record shows nothing better than the baseline. A model's page says which of these
 took it down.
 
-tables-housing is never taken down, because these checks count trading days. Neither is
-linear-flood-alerts.
+tables-housing is never taken down, because these checks count trading days. Nor are
+linear-flood-alerts and the two refiner models.
 
 ## New models
 
