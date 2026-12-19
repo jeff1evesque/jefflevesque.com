@@ -505,10 +505,7 @@ FullStrip.propTypes = {
 
 //
 // whether the market opened on a day, 'YYYY-MM-DD' (#376): a weekday that is no
-// market holiday -- see general/market-calendar.js. Its holidays run from 2026,
-// so an earlier year's read as days it opened, as the stock tickers stream's
-// schedule reads them. A strip by the month draws a month's box from the first
-// and last of its days, so a holiday before 2026 read as one moves no box
+// market holiday -- see general/market-calendar.js
 //
 function marketOpens(day) {
     const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
@@ -1403,8 +1400,7 @@ function listsDays(live) {
 // opened from the listing's first day up to its first validation day -- the
 // listing counts them rather than listing them -- and its validation days, the
 // listing's `held_out`. Each with its `count`, as the key says it: the listing's
-// count of the days trained on, as the calendar's holidays only start in 2026.
-// A kind with no days is left out
+// count of the days trained on. A kind with no days is left out
 //
 function liveKinds(live) {
     const held = live.held_out.days.slice().sort();
