@@ -42,6 +42,10 @@ its live alarm, until it retires.
   to subscribe to.
 - **A formula,** such as tables-pairs, never gets a new version, so it would never set
   its alarm off. It has no bell, and its alarm page has nothing to subscribe to.
+- **A [refiner model](models.md#the-refiner-models),** such as mlp-refinery-floods, gets
+  a new version each month, which goes live on a schedule, whatever its scores. Its alarm
+  goes off when that version's loss on its validation days is lower than both the
+  version it replaced and the same model without the floods.
 
 A model's alarm says how one version scored on the days it was tested on. It is not
 investment advice, and nothing on this site is a recommendation to buy or sell anything.
