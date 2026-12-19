@@ -834,6 +834,47 @@ describe('a comparison of Refiner moves models, each scored over its own picks (
         ]);
     });
 
+    //
+    // their records as a format 17 report hands them (#376), each night's loss
+    // and Up/down AUC beside the same model's without the floods, made up for
+    // these tests: the MLP's 0.684 and 0.570, the GNN's 0.688 and 0.550, each
+    // beside 0.690 and 0.510
+    //
+    const scoredOf = (name, loss, auc) => refinerTrackOf(name).map((row) => ({
+        ...row,
+        average: { ...row.average, loss: loss, auc_up: auc },
+        baseline_average: { ...row.baseline_average, loss: 0.69, auc_up: 0.51 },
+    }));
+
+    it.each([
+        ['loss', 'Loss', 'Lower is better, so the smallest numbers are at the top.', ['mlp-refinery-floods0.684', 'gnn-refinery-floods0.688']],
+        ['auc_up', 'Up/down AUC', 'Higher is better.', ['mlp-refinery-floods0.570', 'gnn-refinery-floods0.550']],
+    ])('on %s, draws each one\'s score beside its own baseline, which it calls the same model trained without the floods', (score, label, note, models) => {
+        const { container } = draw({
+            picks: [{ model: mlp, slot: 0, hold: 20 }, { model: gnn, slot: 1, hold: 20 }],
+            records: { [mlp.name]: scoredOf(mlp.name, 0.684, 0.57), [gnn.name]: scoredOf(gnn.name, 0.688, 0.55) },
+            score: score,
+            task: refinerListing.tasks.find((task) => task.id === 'refiner-moves'),
+            summaries: REFINER_SUMMARIES,
+        });
+
+        expect(subOf(container)).toBe(
+            'Refiner moves, scored on the same days. '
+            + 'Each score is over the model’s own picks: Valero and Five refiners for mlp-refinery-floods, and Valero alone for gnn-refinery-floods. '
+            + `Lines are averages of the last 20 days, and each model’s own baseline, the same model trained without the floods, is dashed in its color. ${note}`
+        );
+        expect(container.querySelector('.model-chart')).toHaveAttribute(
+            'aria-label',
+            `${label}, 20-day averages of mlp-refinery-floods and gnn-refinery-floods, each beside its own baseline, the same model trained without the floods. The numbers are in the table below.`
+        );
+        expect([...container.querySelectorAll('.model-tip-row')].map((row) => row.textContent)).toEqual([
+            ...models,
+            `mlp-refinery-floods’s baseline${score === 'loss' ? '0.690' : '0.510'}`,
+            `gnn-refinery-floods’s baseline${score === 'loss' ? '0.690' : '0.510'}`,
+        ]);
+        expect([...container.querySelectorAll('.recharts-line-curve')].filter((curve) => /\d/.test(curve.getAttribute('d') || ''))).toHaveLength(4);
+    });
+
     it.each([
         ['while one is on its way', { [mlp.name]: REFINER_SUMMARIES[mlp.name] }],
         ['where one could not be had', { ...REFINER_SUMMARIES, [gnn.name]: null }],
