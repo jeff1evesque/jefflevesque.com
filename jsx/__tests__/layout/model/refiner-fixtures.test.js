@@ -266,7 +266,7 @@ describe('refinerModelOf and refinerEntry (#376)', () => {
                 kind: 'first',
                 days: { training: 4502, stopping: 250, first: '2008-01-02', last: '2026-11-19' },
                 fine_tune: null,
-                held_out: { days: days, loss: 0.6871, baseline_loss: 0.6903, replaced_loss: null, reason: 'first' },
+                held_out: { days: days, loss: 0.6871, baseline_loss: 0.6903, replaced_loss: null, reason: 'monthly_refit' },
             },
             attempts: { total: 1, went_live: 1 },
             score: accUp(null),
@@ -280,7 +280,7 @@ describe('refinerModelOf and refinerEntry (#376)', () => {
         days.filter((day) => day >= '2026-01-01').forEach((day) => expect(opens(day)).toBe(true));
         ['2025-11-27', '2025-12-25'].forEach((day) => expect(days).not.toContain(day));
         expect(tradingDaysAfter('2026-11-19', 21)).toBe('2026-12-21');
-        expect(refinerModelOf(GNN, { results: false }).live.held_out).toEqual({ days: days, loss: 0.6862, baseline_loss: 0.6907, replaced_loss: null, reason: 'first' });
+        expect(refinerModelOf(GNN, { results: false }).live.held_out).toEqual({ days: days, loss: 0.6862, baseline_loss: 0.6907, replaced_loss: null, reason: 'monthly_refit' });
     });
 
     it('takes overrides in place of any field, and leaves the rest', () => {
@@ -579,11 +579,11 @@ describe('refinerTrackOf and refinerTrackCsv (#376)', () => {
 });
 
 describe('refinerHistoryOf and refinerHistoryCsv (#376)', () => {
-    it('holds 7 monthly attempts, the first night and then the first trading day of each month, each gone live: the first as the first, the rest as monthly refits', () => {
+    it('holds 7 monthly attempts, the first night and then the first trading day of each month, each gone live as a monthly refit, the first too', () => {
         REFINER_MODELS.forEach((name) => {
             const nights = refinerHistoryOf(name);
 
-            expect(nights.map((night) => [night.day, night.kind, night.went_live, night.reason])).toEqual(NIGHTS.map((day, at) => [day, 'monthly', true, at ? 'monthly_refit' : 'first']));
+            expect(nights.map((night) => [night.day, night.kind, night.went_live, night.reason])).toEqual(NIGHTS.map((day) => [day, 'monthly', true, 'monthly_refit']));
             nights.slice(1).forEach((night) => {
                 const month = `${night.day.slice(0, 8)}01`;
 
