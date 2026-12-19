@@ -784,7 +784,11 @@ describe('model.json, formats 11 and 12 (#350)', () => {
         expect(said).toMatch(/ahead_of_live, it went live for beating the live version, not the baseline; behind_live, it was kept back for losing to the live version, though ahead of the baseline; or first/);
         ['ahead_of_baseline', 'behind_baseline', 'same_for_every_stock', 'same_for_every_zip', 'ahead_of_live', 'behind_live']
             .forEach((each) => expect({ each, page: page.includes(`| \`${each}\` |`) || page.includes(`\`${each}\`, it`) }).toEqual({ each, page: true }));
-        expect(reason.enum).toEqual(['ahead_of_baseline', 'ahead_of_live', 'first']);
+        //
+        // and from format 16, a refiner model's monthly version, which goes
+        // live on schedule (#376)
+        //
+        expect(reason.enum).toEqual(['ahead_of_baseline', 'ahead_of_live', 'first', 'monthly_refit']);
         expect(reason.description).toMatch(/^From format 11/);
         expect(live.properties.held_out.required).not.toContain('reason');
     });
@@ -803,9 +807,10 @@ describe('model.json, formats 11 and 12 (#350)', () => {
 
         //
         // a fourth shape since the option-pairs models' (#365), 20 and 30 days,
-        // and a fifth since the weather model's (#370), 2 weeks
+        // a fifth since the weather model's (#370), 2 weeks, and a sixth since
+        // the refiner models' (#376), 20 trading days
         //
-        expect(holds.anyOf).toHaveLength(5);
+        expect(holds.anyOf).toHaveLength(6);
         expect(months.required).toEqual(['1m', '3m', '12m']);
         expect(Object.keys(months.properties)).toEqual(['1m', '3m', '12m']);
         Object.values(months.properties).forEach((each) => expect(each.required).toEqual(['days', 'score', 'baseline']));
@@ -985,7 +990,7 @@ describe('model.json, formats 11 and 12 (#350)', () => {
         expect(flat(section)).toContain('with no `Ticker`: `Model=tables-housing&Report=picks`');
         expect(section).toContain('Home values: housing market');
         expect(section).not.toContain('| Status |');
-        expect(answers).toMatch(/^### Answers\n\nThe private path answers the picks, the predictions and the pairs alike:\n\n\| Status \| When \|\n/);
+        expect(answers).toMatch(/^### Answers\n\nThe private path answers the picks, the predictions, the pairs and the calls alike:\n\n\| Status \| When \|\n/);
         expect(answers).toMatch(/\| 404 \| .*; or a home-values model before its first prediction \|/);
         expect(flat(page)).toContain('answers `Report=picks` with a 403: an options model\'s picks, and a home-values model\'s predictions, are for signed-in readers');
         expect(operation.parameters.find((each) => each.name === 'Report').schema.enum).toEqual(['summary', 'history', 'track-record']);
@@ -1141,10 +1146,13 @@ describe('model.json, format 13: the option-pairs models, and each model\'s type
         expect(listing.required).not.toContain('types');
         expect(model.required).not.toContain('type');
         expect(types.items.required).toEqual(['id', 'name']);
-        expect(types.items.properties.id.enum).toEqual(TYPES);
-        expect(type.enum).toEqual(TYPES);
+        //
+        // and from format 16, mlp, the refiner models' new type (#376)
+        //
+        expect(types.items.properties.id.enum).toEqual([...TYPES, 'mlp']);
+        expect(type.enum).toEqual([...TYPES, 'mlp']);
         [types, type].forEach((each) => expect(each.description).toMatch(/^From format 13/));
-        expect(page).toContain('"types": [{"id": "gnn", "name": "Graph neural network"}, {"id": "rnn", "name": "Recurrent neural network"}, {"id": "linear", "name": "Linear regression"}, {"id": "formula", "name": "Formula"}]');
+        expect(page).toContain('"types": [{"id": "gnn", "name": "Graph neural network"}, {"id": "rnn", "name": "Recurrent neural network"}, {"id": "linear", "name": "Linear regression"}, {"id": "formula", "name": "Formula"}, {"id": "mlp", "name": "MLP"}]');
         expect(page).toContain('| `type` | from format 13, what type of model it is: one of the `id`s in `types`');
     });
 
@@ -1173,7 +1181,12 @@ describe('model.json, format 13: the option-pairs models, and each model\'s type
         expect(page).toContain('until its first result: 21 trading days after the night the model went live, its `started`, for the 20-day hold, and 31 for the 30-day hold');
         expect(page).not.toMatch(/first result[^.]*`live\.since`/);
         expect(valid({ '20d': hold, '30d': hold })).toBe(true);
-        expect(valid({ '20d': hold })).toBe(false);
+
+        //
+        // a 20d alone is a refiner model's hold from format 16 (#376), so the
+        // option-pairs shape alone is held to both
+        //
+        expect(ajv().compile({ ...holds, anyOf: [pairs] })({ '20d': hold })).toBe(false);
         expect(holds.description).toMatch(/From format 13, an option-pairs model has 20d and 30d instead, held 20 and 30 trading days; its own score and baseline are its 20d's/);
         expect(page).toContain('| `20d` | 3:40 PM 20 trading days later | 21 trading days after the night |');
         expect(page).toContain('| `30d` | 3:40 PM 30 trading days later | 31 trading days after the night |');
@@ -1365,7 +1378,11 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
     const operation = document.paths['/model'].get;
     const media = operation.responses['200'].content['application/json'];
     const said = operation.responses['200'].description;
-    const [listing, summary, anySummary] = media.schema.properties.report.anyOf;
+    //
+    // from format 16 a refiner model's summary comes between the weather
+    // model's and any other model's (#376)
+    //
+    const [listing, summary, , anySummary] = media.schema.properties.report.anyOf;
     const model = listing.properties.models.items;
     const report = media.examples['list-format-14'].value.report;
     const weather = report.models.find((each) => each.name === 'linear-flood-alerts');
@@ -1528,12 +1545,15 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
 
         expect(model.properties).not.toHaveProperty('noaa');
         expect(model.properties.scored_days.description).toMatch(/From format 14, a weather model's are weeks: its scored weeks\.$/);
-        expect(model.properties.score.description).toMatch(/From format 14, a weather model's are its 2w hold's: loss alone, the other three null, averaged over its latest 13 scored weeks, whatever average_days says\.$/);
-        expect(model.properties.baseline.description).toMatch(/A weather model's is the better of its two simple guesses each week, the one with the lower loss: the usual count for that week of the year, or last week's count carried forward\.$/);
-        expect(live.kind.description).toMatch(/From format 14, a weather model's is first, then weekly, for the version made on a Monday night\.$/);
+        //
+        // each followed by a refiner model's, from format 16 (#376)
+        //
+        expect(model.properties.score.description).toMatch(/From format 14, a weather model's are its 2w hold's: loss alone, the other three null, averaged over its latest 13 scored weeks, whatever average_days says\. /);
+        expect(model.properties.baseline.description).toMatch(/A weather model's is the better of its two simple guesses each week, the one with the lower loss: the usual count for that week of the year, or last week's count carried forward\. /);
+        expect(live.kind.description).toMatch(/From format 14, a weather model's is first, then weekly, for the version made on a Monday night\. /);
         expect(live.days.description).toMatch(/From format 14, a weather model's count weeks, and its first and last are each a week's Monday, YYYY-MM-DD\.$/);
         expect(live.held_out.description).toContain('From format 14, a weather model\'s days are the weeks it was tested on, each its Monday, and its baseline_loss the baseline\'s.');
-        expect(model.properties.holds.description).toMatch(/From format 14, a weather model has 2w alone, .*; its own score and baseline are its 2w's\. Here w means weeks\. Left out before format 5\.$/);
+        expect(model.properties.holds.description).toMatch(/From format 14, a weather model has 2w alone, .*; its own score and baseline are its 2w's\. Here w means weeks\. /);
         expect(model.properties.down.description).toContain('Always null for a home-values model, which is never taken down, and from format 14 for a weather model, which is never taken down either.');
         expect(model.properties.behind.description).toContain('Always empty for a home-values model, and from format 14 for a weather model.');
         expect(page).toContain('From format 14, a **weather model**\'s entry counts weeks: in it, as in its summary, each field named `days` counts weeks, and each week is its Monday, `YYYY-MM-DD`.');
@@ -1541,7 +1561,7 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         expect(page).toContain('`live.held_out.days` are the weeks the version was tested on, each its Monday.');
         expect(page).toContain('- `holds` has its one hold, `2w`, whose `days` counts its scored weeks.');
         expect(page).toContain('- `down` is always `null`, and `behind` is always empty: it is never taken down.');
-        expect(page).toContain('From format 14, a weather model\'s is `2w` alone, below |');
+        expect(page).toContain('From format 14, a weather model\'s is `2w` alone, below, and from format 16 a refiner model\'s is `20d` alone, below too |');
     });
 
     it('documents the 2w hold, a fifth shape of holds, and refuses one without its scores or under another name', () => {
@@ -1550,7 +1570,10 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         const valid = ajv().compile(holds);
         const hold = { days: 4, score: null, baseline: null };
 
-        expect(holds.anyOf).toHaveLength(5);
+        //
+        // and a sixth since the refiner models' (#376)
+        //
+        expect(holds.anyOf).toHaveLength(6);
         expect(weekly.title).toBe('A weather model\'s hold, from format 14');
         expect(weekly.required).toEqual(['2w']);
         expect(Object.keys(weekly.properties)).toEqual(['2w']);
@@ -1648,8 +1671,8 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         expect(validate({ ...summarized, averages: { ...summarized.averages, model: { loss: 0.912, loss_2w: 0.912 } } })).toBe(false);
         expect(validate({ ...summarized, trend: [{ day: '2026-11-16', score: { loss: 0.981 } }] })).toBe(false);
         expect(anySummary).toEqual({ type: 'object', description: 'Asked with Model and Report=summary, of any other model: its summary. No page reads it, so its fields are not listed here.' });
-        expect(page).toContain('`report` is an object: one model\'s summary. From format 14, `/model` and a weather model\'s page read a weather model\'s summary, below. No page reads any other model\'s, so its fields are not listed here.');
-        expect(page).toContain('| `Report` | `summary`, `history`, `track-record` | `summary` for a weather model\'s row on `/model` and its page;');
+        expect(page).toContain('`report` is an object: one model\'s summary. From format 14, `/model` and a weather model\'s page read a weather model\'s summary, and from format 16, `/model` and a refiner model\'s page read a refiner model\'s, both below. No page reads any other model\'s, so its fields are not listed here.');
+        expect(page).toContain('| `Report` | `summary`, `history`, `track-record` | `summary` for a weather model\'s row on `/model` and its page, and from format 16 a refiner model\'s;');
     });
 
     it('shows linear-flood-alerts\' format 14 summary, held to its schema: New, with none of NOAA\'s fields, as the page shows it', () => {
@@ -1811,7 +1834,7 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
     });
 
     it('documents a weather model\'s predictions for signed-in readers: no Ticker, its columns, format 14\'s newest week sorted by state, and a 404 before its first', () => {
-        const section = text.slice(text.indexOf('### A weather model\'s predictions for each state'), text.indexOf('### Answers'));
+        const section = text.slice(text.indexOf('### A weather model\'s predictions for each state'), text.indexOf('### A refiner model\'s calls'));
         const answers = text.slice(text.indexOf('### Answers'), text.indexOf('## Errors'));
         const [, fourteen] = allShownIn(section);
         const shown = csvRowsOf(fourteen);
@@ -1845,7 +1868,7 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         const application = flat(text.slice(text.indexOf('## In the application'), text.indexOf('## Try it')));
 
         expect(application).toContain('which refuses `Model` without `summary`, `history` or `track-record`, the reports the pages read');
-        expect(application).toContain('Fetched by `loadListing`, `loadSummary`, `loadReport`, `loadOptionPicks`, `loadZipPicks`, `loadPairPicks` and `loadStatePicks`');
+        expect(application).toContain('Fetched by `loadListing`, `loadSummary`, `loadReport`, `loadOptionPicks`, `loadZipPicks`, `loadPairPicks`, `loadStatePicks` and `loadCallPicks`');
         expect(application).toContain('"New \u00b7 week 4 of 13", the 13 read from its summary\'s `average_days`.');
         expect(application).toContain('Its row\'s trend line is its summary\'s `trend`.');
         expect(application).toContain('Its page\'s table of the states, from the predictions, is for signed-in readers, and shows the newest week\'s rows alone. A signed-out reader sees a line asking them to sign in, and no request is made.');
@@ -1860,8 +1883,8 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
     it('names format 15, and what it added: NOAA beside a weather model, and its predictions over 53 weeks', () => {
         const listed = listing.properties.format_version.description;
 
-        expect(listed).toContain('15: NOAA\'s week-2 hazards outlook beside a weather model: a track record\'s noaa_loss, and noaa in a summary\'s averages; and a weather model\'s predictions for each state over its newest 53 predicted weeks, with each state\'s alerts, noaa and noaa_risk. It goes up');
-        expect(text).toMatch(/\| 15 \| NOAA's week-2 hazards outlook beside a weather model: a track record's `noaa_loss`, and a summary's `averages\.noaa`; and a weather model's predictions for each state over its newest 53 predicted weeks, with each state's `alerts`, `noaa` and `noaa_risk` \|\n\nIt goes up/);
+        expect(listed).toContain('15: NOAA\'s week-2 hazards outlook beside a weather model: a track record\'s noaa_loss, and noaa in a summary\'s averages; and a weather model\'s predictions for each state over its newest 53 predicted weeks, with each state\'s alerts, noaa and noaa_risk. 16: ');
+        expect(text).toMatch(/\| 15 \| NOAA's week-2 hazards outlook beside a weather model: a track record's `noaa_loss`, and a summary's `averages\.noaa`; and a weather model's predictions for each state over its newest 53 predicted weeks, with each state's `alerts`, `noaa` and `noaa_risk` \|\n\| 16 \| /);
         expect(document.info.description).toContain('The listing says what category each model is in, finance or weather. From format 15, a weather model is set beside NOAA\'s week-2 hazards outlook too.');
         expect(document.info.description).toContain('From format 14, so is a weather model\'s newest prediction for each state, and from format 15 its newest 53 predicted weeks.');
     });
@@ -1969,7 +1992,7 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
     });
 
     it('documents format 15\'s predictions for each state: the newest 53 predicted weeks, newest first then by state, with each state\'s alerts, NOAA\'s count and NOAA\'s risk in NOAA\'s words', () => {
-        const section = text.slice(text.indexOf('### A weather model\'s predictions for each state'), text.indexOf('### Answers'));
+        const section = text.slice(text.indexOf('### A weather model\'s predictions for each state'), text.indexOf('### A refiner model\'s calls'));
         const shown = allShownIn(section);
         const [fifteen, fourteen] = shown;
         const weeks = csvRowsOf(fifteen);
@@ -2061,6 +2084,739 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         expect(names.indexOf('weather-summary')).toBe(names.indexOf('list-format-14') + 1);
         expect(names.indexOf('weather-summary-noaa')).toBe(names.indexOf('weather-summary') + 1);
         expect(names.indexOf('weather-track-record-noaa')).toBe(names.indexOf('weather-track-record') + 1);
+    });
+});
+
+//
+// the two refiner models, which call Valero, and five refiners averaged, up or
+// down each night, from flood alerts where the refineries are (#376). The
+// page's examples are made up, as the issue gives them: mlp-refinery-floods'
+// entry in the listing and its summary on the morning of Thu Jun 24, 2027, with
+// 105 scored nights, Dec 21, 2026 to May 21, 2027, and its version of Jun 1 live
+//
+describe('model.md, format 16: the refiner listing and summary (#376)', () => {
+    const text = fs.readFileSync(path.join(OPENAPI, '..', 'model.md'), 'utf8');
+    const page = text.replace(/\s+/g, ' ');
+    const PICK_KEYS = ['name', 'nights', 'right', 'always_up', 'leaned_up_nights', 'rose_leaned_up', 'other_nights', 'rose_other', 'windows'];
+
+    //
+    // the market holidays from May 2026 to May 2027, the days these examples
+    // span: Memorial Day, Juneteenth, Independence Day, observed on Friday,
+    // Labor Day, Thanksgiving, Christmas, New Year's Day, Martin Luther King Jr.
+    // Day, Presidents' Day and Good Friday
+    //
+    const HOLIDAYS = [
+        '2026-05-25', '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-25',
+        '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26',
+    ];
+
+    //
+    // the JSON the page shows in the ```json block that starts with `start`
+    //
+    function shownJson(start) {
+        const from = text.indexOf(`\`\`\`json\n${start}`) + '```json\n'.length;
+
+        return JSON.parse(text.slice(from, text.indexOf('```', from)));
+    }
+
+    //
+    // the trading days from `first` to `last`, both 'YYYY-MM-DD' and both in
+    //
+    function tradingDaysOf(first, last) {
+        const days = [];
+
+        for (let at = new Date(`${first}T12:00:00Z`); at <= new Date(`${last}T12:00:00Z`); at.setUTCDate(at.getUTCDate() + 1)) {
+            const day = at.toISOString().slice(0, 10);
+
+            if (at.getUTCDay() % 6 !== 0 && !HOLIDAYS.includes(day)) {
+                days.push(day);
+            }
+        }
+
+        return days;
+    }
+
+    //
+    // whether a share given to 3 places is a whole number of `nights`
+    //
+    function isShareOf(share, nights) {
+        return Math.abs(share - Math.round(share * nights) / nights) < 0.0005;
+    }
+
+    const task = shownJson('{"id": "refiner-moves"');
+    const entry = shownJson('{"name": "mlp-refinery-floods"');
+    const summary = shownJson('{"picks": ');
+    const fields = text.slice(text.indexOf('From format 16, a refiner model\'s summary counts nights.'), text.indexOf('## Response: a history'));
+
+    it('names format 16, and what it added', () => {
+        expect(text).toMatch(/\| 16 \| the refiner task, `refiner-moves`: its models' entries, with the hold `20d` and `live`'s `held_out` with the `reason` `monthly_refit`, and their summary, with its `picks` and `averages\.picks`;/);
+        expect(text).toMatch(/Also the type `mlp`, with `types` listing only the types in use, and the weather task's `name`, "Alert counts" \|\n\nIt goes up/);
+    });
+
+    it('says what a refiner model calls, how it is scored beside always calling up, its two picks, its no-floods copy, and that each monthly version goes live with no test', () => {
+        expect(page).toContain('From format 16, a refiner model calls, each night, whether a pick goes up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading days later: Valero\'s stock, and five refiners\' stocks averaged. It says only up or down, not how far');
+        expect(page).toContain('A refiner model\'s, from format 16, is `acc_up` alone: up/down accuracy.');
+        expect(page).toContain('Its `acc_up` is each night\'s share of its picks called right, averaged over its latest 20 scored nights. Higher is better. Its baseline is always calling up: the same average of each night\'s share of its picks that went up.');
+        expect(page).toContain('| Valero | `VLO` | Valero\'s stock |');
+        expect(page).toContain('| Five refiners | `refiners5` | Exxon Mobil, Chevron, Valero, Marathon Petroleum and Phillips 66, their five moves averaged |');
+        expect(page).toContain('mlp-refinery-floods calls both picks, so each night\'s share is of two. gnn-refinery-floods calls `VLO` alone.');
+        expect(page).toContain('Each refiner model also trains a copy of itself with every flood number set to 0: its no-floods copy.');
+        expect(page).toContain('A refiner model\'s new version is built from scratch on the first night of each month instead, and goes live at once, with no test.');
+        expect(page).toContain('Its loss on its validation days, which it never trained on, is reported beside its no-floods copy\'s, but there\'s no test it has to pass first.');
+        expect(page).toContain('a weather model\'s predictions for each state and a refiner model\'s nightly calls: see');
+    });
+
+    it('documents the refiner task, sorted by id between option-picks and weather-alerts, the type mlp last among the types in use, and the weather task named Alert counts', () => {
+        const ids = ['weather-alerts', task.id, 'option-picks'];
+
+        expect(task).toEqual({ id: 'refiner-moves', name: 'Refiner moves', description: expect.any(String), scores: ['acc_up'] });
+        expect(task.description).toMatch(/^Whether Valero’s stock, and five refiners’ stocks averaged, go up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading days later\./);
+        expect([...ids].sort()).toEqual(['option-picks', 'refiner-moves', 'weather-alerts']);
+        expect(page).toContain('From format 16 it lists only the types in use, in this order, with the new `mlp`, "MLP", last:');
+        expect(page).toContain('| `type` | from format 13, what type of model it is: one of the `id`s in `types`, `gnn`, `rnn`, `linear` or `formula`, or from format 16 `mlp` |');
+        expect(page).toContain('From format 16, Refiner moves, `refiner-moves`, comes between Option picks, `option-picks`, and the weather task, `weather-alerts`, and `/model` lists it after Option picks, before Home values.');
+        expect(page).toContain('Also from format 16, the weather task\'s `name` is "Alert counts". `/model` shows each task\'s `name` as the listing gives it.');
+    });
+
+    it('shows mlp-refinery-floods\' entry as the issue gives it: acc_up alone on its 20d hold, its monthly version live with the reason monthly_refit, and every attempt live', () => {
+        const NONE = { loss: null, auc_up: null, auc_beats: null };
+        const { days, held_out: heldOut } = entry.live;
+        const validation = tradingDaysOf('2026-05-04', '2027-04-30');
+
+        expect(entry).toMatchObject({ task: 'refiner-moves', type: 'mlp', category: 'finance', started: '2026-12-21', retired: null, scored_days: 105, down: null, behind: [] });
+        expect(entry.live).toMatchObject({ since: '2027-06-01', version: '20270601_mlp-refinery-floods', kind: 'monthly', fine_tune: null });
+        expect(days).toEqual({ training: 4612, stopping: 250, first: '2008-01-02', last: '2027-04-30' });
+        expect(heldOut).toEqual({ days: ['2026-05-04', '...', '2027-04-30'], loss: 0.6874, replaced_loss: null, baseline_loss: 0.6921, reason: 'monthly_refit' });
+        expect(entry.attempts).toEqual({ total: 7, went_live: 7 });
+        expect([entry.score, entry.baseline]).toEqual([{ ...NONE, acc_up: 0.675 }, { ...NONE, acc_up: 0.65 }]);
+        expect(entry.holds).toEqual({ '20d': { days: entry.scored_days, score: { acc_up: entry.score.acc_up }, baseline: { acc_up: entry.baseline.acc_up } } });
+
+        //
+        // the dates add up: 250 validation days, its stopping days, the newest
+        // its last; and 105 scored nights from its started to May 21
+        //
+        expect([validation.length, validation[validation.length - 1]]).toEqual([days.stopping, days.last]);
+        expect(tradingDaysOf(entry.started, '2027-05-21')).toHaveLength(entry.scored_days);
+        expect(page).toContain('From format 16, a **refiner model**\'s entry has only the fields every model\'s has.');
+        expect(page).toContain('- `scored_days` counts the nights that have a result in.');
+        expect(page).toContain('- `live.kind` is `first` for its first version, then `monthly`.');
+        expect(page).toContain('- `live.held_out` is the live version\'s validation days, its stopping days, which it never trained on: `days`, those days; `loss`, its loss on them; `baseline_loss`, its no-floods copy\'s loss on them; `replaced_loss`, `null`; and `reason`, `monthly_refit`.');
+        expect(page).toContain('- `attempts.total` always equals `attempts.went_live`: each monthly version goes live.');
+        expect(page).toContain('- `down` is `null`, and `behind` is empty.');
+        expect(page).toContain('The `held_out` days are cut short here: the listing gives all 250, May 4, 2026 to Apr 30, 2027.');
+        expect(page).toContain('From format 16, a refiner model\'s is `monthly_refit`, below |');
+    });
+
+    it('shows mlp-refinery-floods\' summary: its two picks, the averages its entry has, each pick\'s figures over every scored night adding up, and a trend of its last 60 nights', () => {
+        const { averages, trend } = summary;
+        const [oldest, cut, newest] = trend;
+
+        expect(summary.picks).toEqual([{ id: 'VLO', name: 'Valero' }, { id: 'refiners5', name: 'Five refiners' }]);
+        expect(summary).toMatchObject({ status: 'live', average_days: 20 });
+        expect(averages).toEqual({ days: 20, '20d_days': 20, model: { acc_up: entry.score.acc_up }, baseline: { acc_up: entry.baseline.acc_up }, picks: expect.any(Object) });
+        expect(Object.keys(averages.picks)).toEqual(summary.picks.map((pick) => pick.id));
+        summary.picks.forEach(({ id, name }) => {
+            const pick = averages.picks[id];
+
+            expect({ id, keys: Object.keys(pick) }).toEqual({ id, keys: PICK_KEYS });
+            expect({ id, name: pick.name, nights: pick.nights }).toEqual({ id, name, nights: entry.scored_days });
+            expect({ id, nights: pick.leaned_up_nights + pick.other_nights }).toEqual({ id, nights: pick.nights });
+            expect({ id, windows: pick.windows }).toEqual({ id, windows: Math.floor(pick.nights / 20) });
+
+            //
+            // each share is of whole nights, and the nights it went up are
+            // those the floods pushed it toward up and the others
+            //
+            [['right', pick.nights], ['always_up', pick.nights], ['rose_leaned_up', pick.leaned_up_nights], ['rose_other', pick.other_nights]].forEach(([key, nights]) => {
+                expect({ id, key, whole: isShareOf(pick[key], nights) }).toEqual({ id, key, whole: true });
+            });
+            expect(Math.round(pick.rose_leaned_up * pick.leaned_up_nights) + Math.round(pick.rose_other * pick.other_nights)).toBe(Math.round(pick.always_up * pick.nights));
+        });
+        expect([oldest.day, cut, newest.day]).toEqual(['2027-02-26', '...', '2027-05-21']);
+        expect(tradingDaysOf(oldest.day, newest.day)).toHaveLength(60);
+        expect(newest).toEqual({ day: newest.day, score: averages.model, baseline: averages.baseline });
+        ['picks', 'status', 'average_days', 'averages', 'days', '20d_days', 'model', 'baseline', 'trend', 'day', 'score', ...PICK_KEYS].forEach((field) => {
+            expect({ field, named: fields.includes(`\`${field}\``) }).toEqual({ field, named: true });
+        });
+        expect(page).toContain('From format 16, a refiner model\'s summary counts nights. It has the fields of the model\'s entry in the listing, and:');
+        expect(page).toContain('| `status` | `new` until it has 20 scored nights, then `live`, or `retired` for a retired model |');
+        expect(page).toContain('| `windows` | `nights` divided by 20, rounded down: the separate 20-day windows so far |');
+        expect(page).toContain('Nights next to each other share most of their 20 days, so `windows` counts the separate 20-day windows. About 12 fit in a year, a number the summary doesn\'t give.');
+        expect(page).toContain('Valero was called right on 60 of its 105 nights, 0.571, and went up on 57 of them, 0.543. The floods pushed its call toward up on 39 nights, and it went up on 26 of those, 0.667, against 31 of the other 66, 0.470.');
+    });
+});
+
+//
+// the Refiner moves models (#376), which call each night whether Valero, and
+// five refiners averaged, go up over 20 trading days. Their examples are made
+// up, with the issue's values: the listing, and mlp-refinery-floods' summary,
+// history and track record, on the morning of Thu Jun 24, 2027, after the run
+// that scored its 105th night, May 21; and gnn-refinery-floods' summary while
+// it was New, on the morning of Tue Feb 9, 2027, with 12 scored nights
+//
+describe('model.json, format 16: the Refiner moves models (#376)', () => {
+    const document = documentOf('model');
+    const operation = document.paths['/model'].get;
+    const media = operation.responses['200'].content['application/json'];
+    const said = operation.responses['200'].description;
+    const [listing, , refiner, anySummary, csv] = media.schema.properties.report.anyOf;
+    const model = listing.properties.models.items;
+    const live = model.properties.live.properties;
+    const holds = model.properties.holds;
+    const report = media.examples['list-format-16'].value.report;
+    const named = (name) => report.models.find((each) => each.name === name);
+    const summarized = media.examples['refiner-summary'].value.report;
+    const summarizedNew = media.examples['refiner-summary-new'].value.report;
+    const headerOf = (example) => media.examples[example].value.report.split('\n')[0].split(',');
+    const rowsOf = (example) => csvRowsOf(media.examples[example].value.report);
+    const MODELS = ['gnn-refinery-floods', 'mlp-refinery-floods'];
+    const PICKS = ['VLO', 'refiners5'];
+    const HISTORY = [
+        'day', 'kind', 'went_live', 'reason', 'attempt', 'fitting_days', 'stopping_days', 'started',
+        'training_seconds', 'total_seconds', 'attempt_loss', 'baseline_loss',
+    ];
+    const TRACK = ['day', 'version', 'picks', 'acc_up', 'baseline_acc_up'].concat(
+        PICKS.flatMap((pick) => ['chance', 'chance_none', 'return', 'went_up', 'right', 'leaned_up'].map((column) => `${pick}_${column}`))
+    );
+    const FIGURES = ['name', 'nights', 'right', 'always_up', 'leaned_up_nights', 'rose_leaned_up', 'other_nights', 'rose_other', 'windows'];
+
+    //
+    // the issue's entry for mlp-refinery-floods, its 250 held_out days left
+    // out, as the issue cuts them short
+    //
+    const ISSUE_ENTRY = {
+        name: 'mlp-refinery-floods', task: 'refiner-moves', type: 'mlp', category: 'finance',
+        description: 'MLP that predicts whether Valero, and five refiners averaged, go up over 20 trading days, from floods where refineries are',
+        started: '2026-12-21', retired: null, scored_days: 105, down: null, behind: [],
+        live: {
+            since: '2027-06-01', version: '20270601_mlp-refinery-floods', kind: 'monthly', fine_tune: null,
+            days: { training: 4612, stopping: 250, first: '2008-01-02', last: '2027-04-30' },
+            held_out: { days: [], loss: 0.6874, replaced_loss: null, baseline_loss: 0.6921, reason: 'monthly_refit' },
+        },
+        attempts: { total: 7, went_live: 7 },
+        score: { loss: null, auc_up: null, auc_beats: null, acc_up: 0.675 },
+        baseline: { loss: null, auc_up: null, auc_beats: null, acc_up: 0.65 },
+        holds: { '20d': { days: 105, score: { acc_up: 0.675 }, baseline: { acc_up: 0.65 } } },
+    };
+
+    //
+    // the issue's averages for mlp-refinery-floods, over its 105 scored nights
+    //
+    const ISSUE_AVERAGES = {
+        days: 20, '20d_days': 20, model: { acc_up: 0.675 }, baseline: { acc_up: 0.65 },
+        picks: {
+            VLO: { name: 'Valero', nights: 105, right: 0.571, always_up: 0.543, leaned_up_nights: 39, rose_leaned_up: 0.667, other_nights: 66, rose_other: 0.47, windows: 5 },
+            refiners5: { name: 'Five refiners', nights: 105, right: 0.552, always_up: 0.562, leaned_up_nights: 36, rose_leaned_up: 0.639, other_nights: 69, rose_other: 0.522, windows: 5 },
+        },
+    };
+
+    //
+    // the average of a list of numbers
+    //
+    function averageOf(values) {
+        return values.reduce((total, value) => total + Number(value), 0) / values.length;
+    }
+
+    //
+    // the share of `rows` whose `column` is '1', as a pick's figures count it
+    //
+    function shareOf(rows, column) {
+        return rows.filter((row) => row[column] === '1').length / rows.length;
+    }
+
+    //
+    // whether `day`, 'YYYY-MM-DD', is a weekday
+    //
+    function isWeekday(day) {
+        return new Date(`${day}T12:00:00Z`).getUTCDay() % 6 !== 0;
+    }
+
+    it('names format 16, and what it added', () => {
+        const listed = listing.properties.format_version.description;
+
+        expect(listed).toContain('16: the refiner task, refiner-moves: its models\' listing entries, with the hold 20d and live\'s held_out\'s reason monthly_refit, and the model type mlp; a refiner model\'s summary, with its picks and each pick\'s averages;');
+        expect(listed).toContain('its history, a row per monthly attempt, with fitting_days and stopping_days as counts; its track record, with picks and each pick\'s columns; and its calls, for signed-in readers. It goes up');
+    });
+
+    it('documents mlp, the new type, last among the types, and Refiner moves\' place among the tasks, with the weather task named Alert counts', () => {
+        const types = listing.properties.types;
+        const tasks = listing.properties.tasks;
+
+        expect(types.items.properties.id.enum.slice(-1)).toEqual(['mlp']);
+        expect(model.properties.type.enum.slice(-1)).toEqual(['mlp']);
+        expect(types.items.properties.id.description).toMatch(/; or from format 16, mlp, a multilayer perceptron\.$/);
+        expect(types.items.properties.name.description).toMatch(/Formula or, from format 16, MLP\.$/);
+        expect(types.description).toContain('It lists only the types its models use, in this order: gnn, rnn, linear, formula and, from format 16, mlp. Left out before format 13.');
+        expect(tasks.description).toMatch(/From format 16, Refiner moves, refiner-moves, comes between Option picks and weather-alerts, which the listing names Alert counts from format 16\. \/model lists Refiner moves after the other tasks that count days, before Home values\.$/);
+        expect(['weather-alerts', 'refiner-moves', 'option-picks'].sort()).toEqual(['option-picks', 'refiner-moves', 'weather-alerts']);
+    });
+
+    it('documents a refiner model\'s entry: acc_up alone against always calling up, a monthly version live on schedule, and its validation days beside its no-floods copy\'s', () => {
+        const heldOut = live.held_out;
+
+        expect(model.properties.score.description).toMatch(/From format 16, a refiner model's are its 20d hold's: acc_up alone, the other three null, each night's share of its picks called right, averaged over its latest 20 scored nights\.$/);
+        expect(model.properties.baseline.description).toMatch(/A refiner model's is always calling up: its acc_up is each night's share of its picks that went up\.$/);
+        expect(live.kind.enum).toContain('monthly');
+        expect(live.kind.description).toMatch(/From format 16, a refiner model's is first, then monthly, for the version made on the first night of a month\.$/);
+        expect(live.version).toMatchObject({ type: 'string' });
+        expect(model.properties.live.required).not.toContain('version');
+        expect(heldOut.description).toMatch(/From format 16, a refiner model's days are its validation days, those its live\.days counts as stopping, which decide nothing: it goes live on schedule\. Its baseline_loss is its no-floods copy's, the same model trained with every flood number set to 0, and its replaced_loss is null\.$/);
+        expect(heldOut.properties.reason.enum.slice(-1)).toEqual(['monthly_refit']);
+        expect(heldOut.properties.reason.description).toContain('From format 16, monthly_refit: a refiner model\'s monthly version, which goes live on schedule, whatever its scores. Left out before format 11.');
+        expect(model.properties.attempts.description).toContain('A refiner model\'s went_live always equals its total: each of its monthly attempts goes live.');
+        expect(model.properties.down.description).toMatch(/From format 16, always null for a refiner model too\.$/);
+        expect(model.properties.behind.description).toMatch(/From format 16, always empty for a refiner model too\.$/);
+        expect(holds.description).toMatch(/From format 16, a refiner model has 20d alone, held 20 trading days; its own score and baseline are its 20d's, acc_up alone\. Left out before format 5\.$/);
+    });
+
+    it('documents the 20d hold, a sixth shape of holds, with acc_up alone, and refuses one without its scores', () => {
+        const shape = holds.anyOf[5];
+        const valid = ajv().compile(holds);
+        const scored = (score) => ({ '20d': { days: 105, score: score, baseline: { acc_up: 0.65 } } });
+
+        expect(shape.title).toBe('A refiner model\'s hold, from format 16');
+        expect(shape.required).toEqual(['20d']);
+        expect(Object.keys(shape.properties)).toEqual(['20d']);
+        expect(shape.properties['20d'].required).toEqual(['days', 'score', 'baseline']);
+        ['score', 'baseline'].forEach((side) => expect({ side, required: shape.properties['20d'].properties[side].required }).toEqual({ side, required: ['acc_up'] }));
+        expect(shape.properties['20d'].description).toContain('scored once the sell day\'s prices are in, by the run that night, 21 trading days after the night');
+        expect(valid(scored({ acc_up: 0.675 }))).toBe(true);
+        expect(valid({ '20d': { days: 0, score: { acc_up: null }, baseline: { acc_up: null } } })).toBe(true);
+        expect(valid(scored({}))).toBe(false);
+        expect(valid({ '20d': { days: 105, score: { acc_up: 0.675 } } })).toBe(false);
+        MODELS.forEach((name) => expect({ name, valid: valid(named(name).holds) }).toEqual({ name, valid: true }));
+    });
+
+    it('shows a format 16 listing, held to the listing\'s own schema: the Refiner moves task, the types in use, gnn first, and both models', () => {
+        const validate = ajv().compile(listing);
+        const valid = validate(report);
+        const mlp = named('mlp-refinery-floods');
+        const order = model.properties.type.enum;
+        const ids = report.types.map((type) => type.id);
+
+        expect({ errors: valid ? null : validate.errors }).toEqual({ errors: null });
+        expect(validate({ ...report, types: [{ id: 'perceptron', name: 'Perceptron' }] })).toBe(false);
+        expect(validate({ ...report, models: [{ ...mlp, holds: { '20d': { days: 105, score: {}, baseline: { acc_up: 0.65 } } } }] })).toBe(false);
+        expect(validate({ ...report, models: [{ ...mlp, live: { ...mlp.live, held_out: { ...mlp.live.held_out, reason: 'on_schedule' } } }] })).toBe(false);
+        expect(report.format_version).toBe(16);
+        expect(report.tasks).toEqual([{
+            id: 'refiner-moves',
+            name: 'Refiner moves',
+            description: 'Whether Valero\'s stock, and five refiners\' stocks averaged, go up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading days later. Predicted every night from flood alerts where refineries are, and scored once the sell day\'s prices are in.',
+            scores: ['acc_up'],
+        }]);
+        expect(report.types).toEqual([{ id: 'gnn', name: 'Graph neural network' }, { id: 'mlp', name: 'MLP' }]);
+        expect(ids).toEqual(order.filter((id) => ids.includes(id)));
+        expect(report.categories).toEqual([{ id: 'finance', name: 'Finance' }]);
+        expect(report.models.map((each) => each.name)).toEqual(MODELS);
+        expect(report.models[0].type).toBe(order[0]);
+        expect(report.models[0].category).toBe(model.properties.category.enum[0]);
+        report.models.forEach((each) => expect({ name: each.name, typed: ids.includes(each.type) }).toEqual({ name: each.name, typed: true }));
+    });
+
+    it('shows mlp-refinery-floods as the issue gives it, with all 250 of its validation days, and gnn-refinery-floods beside it', () => {
+        const mlp = named('mlp-refinery-floods');
+        const days = mlp.live.held_out.days;
+
+        expect({ ...mlp, live: { ...mlp.live, held_out: { ...mlp.live.held_out, days: [] } } }).toEqual(ISSUE_ENTRY);
+        expect(days).toHaveLength(mlp.live.days.stopping);
+        expect([days[0], days[days.length - 1]]).toEqual(['2026-05-04', mlp.live.days.last]);
+        expect(days).toEqual([...new Set(days)].sort());
+        expect(days.every(isWeekday)).toBe(true);
+        report.models.forEach((each) => {
+            expect({ name: each.name, live: each.live }).toMatchObject({ name: each.name, live: { since: '2027-06-01', kind: 'monthly', fine_tune: null } });
+            expect(each.live.held_out).toMatchObject({ replaced_loss: null, reason: 'monthly_refit' });
+            expect(each.live.held_out.days).toEqual(days);
+            expect(each.attempts.total).toBe(each.attempts.went_live);
+            expect(each).toMatchObject({ task: 'refiner-moves', category: 'finance', retired: null, down: null, behind: [] });
+            expect(each.holds).toEqual({ '20d': { days: each.scored_days, score: { acc_up: each.score.acc_up }, baseline: { acc_up: each.baseline.acc_up } } });
+            expect([each.score.loss, each.score.auc_up, each.score.auc_beats]).toEqual([null, null, null]);
+        });
+        expect(named('gnn-refinery-floods').type).toBe('gnn');
+    });
+
+    it('documents a refiner model\'s summary, which /model and its page read, and still any other model\'s, which no page reads', () => {
+        const averages = refiner.properties.averages;
+        const validate = ajv().compile(refiner);
+
+        expect(refiner.description).toMatch(/^Asked with Model and Report=summary, from format 16, of a refiner model: its summary, which \/model reads for the model's row, and the model's page reads too\. It has the model's fields from the listing/);
+        expect(refiner.required).toEqual(['picks', 'status', 'average_days', 'averages', 'trend']);
+        expect(refiner.properties.picks.items.properties.id.enum).toEqual(PICKS);
+        expect(refiner.properties.status.enum).toEqual(['new', 'live', 'retired']);
+        expect(averages.required).toEqual(['days', '20d_days', 'model', 'baseline', 'picks']);
+        ['model', 'baseline'].forEach((side) => expect({ side, required: averages.properties[side].required }).toEqual({ side, required: ['acc_up'] }));
+        PICKS.forEach((pick) => expect({ pick, required: averages.properties.picks.properties[pick].required }).toEqual({ pick, required: FIGURES }));
+        expect(averages.properties.picks.properties.VLO.properties.windows.description).toMatch(/^How many separate 20-day windows its nights make so far: nights \/\/ 20\./);
+        expect(refiner.properties.trend).toMatchObject({ type: 'array', maxItems: 60 });
+        expect(refiner.properties.trend.items.required).toEqual(['day', 'score', 'baseline']);
+        expect(validate(media.examples['weather-summary'].value.report)).toBe(false);
+        expect(validate({ ...summarized, status: 'down' })).toBe(false);
+        expect(validate({ ...summarized, picks: [] })).toBe(false);
+        expect(validate({ ...summarized, picks: [{ id: 'XOM', name: 'Exxon Mobil' }] })).toBe(false);
+        expect(validate({ ...summarized, averages: { ...summarized.averages, picks: { VLO: { name: 'Valero', nights: 105 } } } })).toBe(false);
+        expect(anySummary).toEqual({ type: 'object', description: 'Asked with Model and Report=summary, of any other model: its summary. No page reads it, so its fields are not listed here.' });
+        expect(csv.type).toBe('string');
+    });
+
+    it('shows mlp-refinery-floods\' summary, held to its schema: the listing\'s fields, its two picks, and the issue\'s averages', () => {
+        const validate = ajv().compile(refiner);
+        const valid = validate(summarized);
+        const mlp = named('mlp-refinery-floods');
+
+        expect({ errors: valid ? null : validate.errors }).toEqual({ errors: null });
+        Object.entries(mlp).forEach(([key, value]) => expect({ key, value: summarized[key] }).toEqual({ key, value }));
+        expect(summarized.picks).toEqual([{ id: 'VLO', name: 'Valero' }, { id: 'refiners5', name: 'Five refiners' }]);
+        expect([summarized.status, summarized.average_days]).toEqual(['live', 20]);
+        expect(summarized.averages).toEqual(ISSUE_AVERAGES);
+        expect(summarized.trend).toHaveLength(60);
+        expect(summarized.trend[summarized.trend.length - 1]).toEqual({ day: '2027-05-21', score: { acc_up: 0.675 }, baseline: { acc_up: 0.65 } });
+    });
+
+    it('shows gnn-refinery-floods\' summary while it was New, first, as the status list opens on new: Valero alone, over its first 12 scored nights', () => {
+        const validate = ajv().compile(refiner);
+        const valid = validate(summarizedNew);
+        const { VLO } = summarizedNew.averages.picks;
+
+        expect({ errors: valid ? null : validate.errors }).toEqual({ errors: null });
+        expect(summarizedNew.status).toBe(refiner.properties.status.enum[0]);
+        expect(summarizedNew).toMatchObject({ name: 'gnn-refinery-floods', type: 'gnn', scored_days: 12, average_days: 20, attempts: { total: 3, went_live: 3 } });
+        expect(summarizedNew.live).toMatchObject({ since: '2027-02-01', kind: 'monthly', days: { training: 4529, stopping: 250, last: '2026-12-30' } });
+        expect(summarizedNew.picks).toEqual([{ id: 'VLO', name: 'Valero' }]);
+        expect(Object.keys(summarizedNew.averages.picks)).toEqual(['VLO']);
+        expect([summarizedNew.averages.days, summarizedNew.averages['20d_days']]).toEqual([12, 12]);
+        expect([VLO.nights, VLO.leaned_up_nights + VLO.other_nights, VLO.windows]).toEqual([12, 12, 0]);
+        expect(summarizedNew.trend.map((entry) => entry.day).slice(0, 2)).toEqual(['2026-12-21', '2026-12-22']);
+        expect(summarizedNew.trend).toHaveLength(12);
+        expect(summarizedNew.trend[11]).toEqual({ day: '2027-01-07', score: { acc_up: summarizedNew.averages.model.acc_up }, baseline: { acc_up: summarizedNew.averages.baseline.acc_up } });
+        expect(summarizedNew.holds['20d']).toEqual({ days: 12, score: summarizedNew.averages.model, baseline: summarizedNew.averages.baseline });
+    });
+
+    it('averages the track record\'s nights to the summary\'s averages, trend and pick figures, and the listing\'s score', () => {
+        const rows = rowsOf('refiner-track-record');
+        const newest = rows.slice(-summarized.average_days);
+        const { averages } = summarized;
+
+        expect(rows).toHaveLength(named('mlp-refinery-floods').scored_days);
+        expect(averages.model.acc_up).toBeCloseTo(averageOf(newest.map((row) => row.acc_up)), 4);
+        expect(averages.baseline.acc_up).toBeCloseTo(averageOf(newest.map((row) => row.baseline_acc_up)), 4);
+        expect(summarized.trend.map((entry) => entry.day)).toEqual(rows.slice(-60).map((row) => row.day));
+        summarized.trend.forEach((entry) => {
+            const at = rows.findIndex((row) => row.day === entry.day);
+            const nights = rows.slice(Math.max(0, at + 1 - summarized.average_days), at + 1);
+
+            expect(entry.score.acc_up).toBeCloseTo(averageOf(nights.map((row) => row.acc_up)), 4);
+            expect(entry.baseline.acc_up).toBeCloseTo(averageOf(nights.map((row) => row.baseline_acc_up)), 4);
+        });
+        PICKS.forEach((pick) => {
+            const figures = averages.picks[pick];
+            const leaned = rows.filter((row) => row[`${pick}_leaned_up`] === '1');
+            const other = rows.filter((row) => row[`${pick}_leaned_up`] === '0');
+
+            expect({ pick, nights: figures.nights, leaned: figures.leaned_up_nights, other: figures.other_nights, windows: figures.windows })
+                .toEqual({ pick, nights: rows.length, leaned: leaned.length, other: other.length, windows: Math.floor(rows.length / 20) });
+            expect(figures.right).toBeCloseTo(shareOf(rows, `${pick}_right`), 3);
+            expect(figures.always_up).toBeCloseTo(shareOf(rows, `${pick}_went_up`), 3);
+            expect(figures.rose_leaned_up).toBeCloseTo(shareOf(leaned, `${pick}_went_up`), 3);
+            expect(figures.rose_other).toBeCloseTo(shareOf(other, `${pick}_went_up`), 3);
+        });
+    });
+
+    it('shows mlp-refinery-floods\' history: a row per monthly attempt, each built from scratch and live at once, its days as counts, and the issue\'s row for Jun 1', () => {
+        const rows = rowsOf('refiner-history');
+        const newest = rows[rows.length - 1];
+        const mlp = named('mlp-refinery-floods');
+
+        expect(headerOf('refiner-history')).toEqual(HISTORY);
+        expect(rows.map((row) => row.day)).toEqual(['2026-12-21', '2027-01-04', '2027-02-01', '2027-03-01', '2027-04-01', '2027-05-03', '2027-06-01']);
+        expect(media.examples['refiner-history'].value.report).toContain('\n2027-06-01,monthly,true,monthly_refit,20270601_mlp-refinery-floods,4612,250,2027-06-02T05:41:12+00:00,231.4,249.0,0.6874,0.6921\n');
+        rows.forEach((row) => {
+            expect(row).toMatchObject({ kind: 'monthly', went_live: 'true', reason: 'monthly_refit', attempt: `${row.day.replace(/-/g, '')}_mlp-refinery-floods`, stopping_days: '250' });
+            expect({ day: row.day, counts: /^\d+$/.test(row.fitting_days) && /^\d+$/.test(row.stopping_days) }).toEqual({ day: row.day, counts: true });
+        });
+        expect(mlp.attempts).toEqual({ total: rows.length, went_live: rows.length });
+        expect(mlp.started).toBe(rows[0].day);
+        expect(mlp.live).toMatchObject({ since: newest.day, version: newest.attempt, days: { training: Number(newest.fitting_days), stopping: Number(newest.stopping_days) } });
+        expect(mlp.live.held_out).toMatchObject({ loss: Number(newest.attempt_loss), baseline_loss: Number(newest.baseline_loss), reason: newest.reason });
+        expect(said).toContain(`From format 16, a refiner model's history has a row per monthly attempt, oldest first: one on the first night of each month, and its first, whatever night that was. Its columns are ${HISTORY.slice(0, -1).join(', ')} and ${HISTORY[HISTORY.length - 1]}.`);
+        expect(said).toContain('kind is always monthly, went_live always true and reason monthly_refit: each attempt is built from scratch and goes live at once, whatever its scores.');
+        expect(said).toContain('baseline_loss its no-floods copy\'s on the same days: the same model, trained with every flood number set to 0. It has no live_loss.');
+        expect(said).toContain('From format 16, monthly_refit: a refiner model\'s monthly attempt, which goes live on schedule, whatever its scores.');
+    });
+
+    it('shows mlp-refinery-floods\' track record: a row per scored night, each pick\'s call and how it did, and the issue\'s row for May 21', () => {
+        const rows = rowsOf('refiner-track-record');
+        const nights = rowsOf('refiner-history');
+
+        expect(headerOf('refiner-track-record')).toEqual(TRACK);
+        expect([rows[0].day, rows[rows.length - 1].day]).toEqual(['2026-12-21', '2027-05-21']);
+        expect(media.examples['refiner-track-record'].value.report).toContain('\n2027-05-21,20270503_mlp-refinery-floods,2,0.5,0.5,0.5612,0.5655,-0.0183,0,0,0,0.5288,0.5301,0.0214,1,1,0\n');
+        rows.forEach((row) => {
+            const charge = nights.filter((night) => night.day <= row.day).pop();
+
+            expect({ day: row.day, version: row.version, picks: row.picks }).toEqual({ day: row.day, version: charge.attempt, picks: '2' });
+            expect(Number(row.acc_up)).toBeCloseTo(averageOf(PICKS.map((pick) => row[`${pick}_right`])), 6);
+            expect(Number(row.baseline_acc_up)).toBeCloseTo(averageOf(PICKS.map((pick) => row[`${pick}_went_up`])), 6);
+            PICKS.forEach((pick) => {
+                const chance = Number(row[`${pick}_chance`]);
+                const wentUp = row[`${pick}_went_up`] === '1';
+
+                expect({ day: row.day, pick, right: row[`${pick}_right`] === '1', leaned: row[`${pick}_leaned_up`] === '1', rose: Number(row[`${pick}_return`]) > 0 })
+                    .toEqual({ day: row.day, pick, right: (chance > 0.5) === wentUp, leaned: chance > Number(row[`${pick}_chance_none`]), rose: wentUp });
+            });
+        });
+        expect(said).toContain('From format 16, a refiner model\'s track record has a row per night, written once its 20 trading days are over, by the run on its sell day, 21 trading days after the night.');
+        expect(said).toContain('<pick>_leaned_up, 1 where <pick>_chance is higher than <pick>_chance_none, the floods pushing the call toward up, else 0. gnn-refinery-floods calls Valero alone, so its refiners5 columns are empty. A night not in yet has no row.');
+    });
+
+    it('says what a refiner model calls and how it is scored, and that its calls are served to signed-in readers alone', () => {
+        const parameter = operation.parameters.find((each) => each.name === 'Report');
+
+        expect(said).toContain('From format 16, a refiner model, of the task refiner-moves, calls each night whether each of its picks goes up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading days later: VLO, Valero, and refiners5, five refiners averaged, Exxon Mobil, Chevron, Valero, Marathon Petroleum and Phillips 66.');
+        expect(said).toContain('On the first night of each month a new version is trained again from scratch, and goes live at once: its loss on its validation days is reported beside its copy\'s, but it doesn\'t have to beat anything to go live.');
+        expect(parameter.schema.enum).toEqual(['summary', 'history', 'track-record']);
+        expect(parameter.description).toContain('or a refiner model\'s monthly attempt; or track-record, one row per day it predicted, a home-values model\'s month, a weather model\'s scored week, or a refiner model\'s night.');
+        expect(operation.description).toContain('A refiner model\'s history has a row per monthly attempt, and its track record a row per night, once its 20 trading days are over.');
+        expect(operation.description).toMatch(/From format 14, so is a weather model's prediction for each state\. From format 16, so are a refiner model's calls\.$/);
+        expect(document.info.description).toContain('From format 16, a refiner model calls each night whether Valero, and five refiners averaged, go up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading days later');
+        expect(document.info.description).toContain('and from format 15 its newest 53 predicted weeks. From format 16, so are a refiner model\'s calls.');
+    });
+
+    it('starts each of its examples\' summaries with what sets it apart, the two summaries right after the format 16 listing, the New one first, and each report right after the weather model\'s', () => {
+        const names = Object.keys(media.examples);
+
+        expect(media.examples['list-format-16'].summary).toMatch(/^Format 16 listing: /);
+        expect(media.examples['refiner-summary-new'].summary).toMatch(/^gnn-refinery-floods summary: New /);
+        expect(media.examples['refiner-summary'].summary).toMatch(/^mlp-refinery-floods summary: /);
+        expect(media.examples['refiner-history'].summary).toMatch(/^mlp-refinery-floods history: /);
+        expect(media.examples['refiner-track-record'].summary).toMatch(/^mlp-refinery-floods track record: /);
+        expect(names.indexOf('list-format-16')).toBe(names.indexOf('weather-summary-noaa') + 1);
+        expect(names.indexOf('refiner-summary-new')).toBe(names.indexOf('list-format-16') + 1);
+        expect(names.indexOf('refiner-summary')).toBe(names.indexOf('refiner-summary-new') + 1);
+        expect(names.indexOf('refiner-history')).toBe(names.indexOf('weather-history') + 1);
+        expect(names.indexOf('refiner-track-record')).toBe(names.indexOf('weather-track-record-noaa') + 1);
+    });
+});
+
+//
+// the refiner models' reports and calls (#376): a history with a row per
+// monthly attempt, a track record with a row per night once its 20-day hold has
+// sold, and the calls a signed-in reader is served, and how the pages read
+// them. The page's examples are made up, as the issue gives them, around the
+// morning of Thu Jun 24, 2027: mlp-refinery-floods' attempt of the night of Tue
+// Jun 1, its row for the night of Fri May 21, written by the run on its sell
+// day, Wed Jun 23, and its calls of that night, not scored yet
+//
+describe('model.md, format 16: the refiner history, track record and calls (#376)', () => {
+    const text = fs.readFileSync(path.join(OPENAPI, '..', 'model.md'), 'utf8');
+    const flat = (value) => value.replace(/\s+/g, ' ');
+    const page = flat(text);
+    const PICKS = ['VLO', 'refiners5'];
+    const HISTORY = [
+        'day', 'kind', 'went_live', 'reason', 'attempt', 'fitting_days', 'stopping_days', 'started',
+        'training_seconds', 'total_seconds', 'attempt_loss', 'baseline_loss',
+    ];
+    const PICK_COLUMNS = ['chance', 'chance_none', 'return', 'went_up', 'right', 'leaned_up'];
+    const TRACK = ['day', 'version', 'picks', 'acc_up', 'baseline_acc_up']
+        .concat(PICKS.flatMap((pick) => PICK_COLUMNS.map((column) => `${pick}_${column}`)));
+    const CALLS = ['day', 'pick', 'name', 'buy_on', 'sell_on', 'chance', 'chance_none', 'call', 'lean', 'return', 'went_up', 'right'];
+
+    //
+    // the market holidays from the night of May 21, 2027 to Jul 23, the sell
+    // day of the calls of Jun 23: Memorial Day, Juneteenth, observed on Friday,
+    // and Independence Day, observed on Monday
+    //
+    const HOLIDAYS = ['2027-05-31', '2027-06-18', '2027-07-05'];
+
+    //
+    // the page from `from` up to the next `to` after it
+    //
+    function sectionOf(from, to) {
+        const start = text.indexOf(from);
+
+        return text.slice(start, text.indexOf(to, start));
+    }
+
+    //
+    // the day `count` trading days after the night `night`, both 'YYYY-MM-DD'
+    //
+    function tradingDaysAfter(night, count) {
+        const at = new Date(`${night}T12:00:00Z`);
+
+        for (let left = count; left > 0;) {
+            at.setUTCDate(at.getUTCDate() + 1);
+
+            if (at.getUTCDay() % 6 !== 0 && !HOLIDAYS.includes(at.toISOString().slice(0, 10))) {
+                left -= 1;
+            }
+        }
+
+        return at.toISOString().slice(0, 10);
+    }
+
+    //
+    // the csv the page shows in `section`'s first ``` block: its header, and
+    // its rows keyed by it
+    //
+    function shownIn(section) {
+        const [, csv] = /```\n([^`]*)```/.exec(section);
+
+        return { header: csv.split('\n')[0].split(','), rows: csvRowsOf(csv) };
+    }
+
+    const history = sectionOf('From format 16, a refiner model\'s history', '## Response: a track record');
+    const track = sectionOf('From format 16, a refiner model\'s track record', 'The pages work out each day\'s average themselves');
+    const calls = sectionOf('### A refiner model\'s calls', '### Answers');
+    const answers = sectionOf('### Answers', '## Errors');
+    const application = flat(sectionOf('## In the application', '## Try it'));
+
+    it('documents a refiner model\'s history: a row per monthly attempt, each live on schedule, the days it used as counts, and its no-floods copy\'s loss beside its own', () => {
+        const { header, rows } = shownIn(history);
+        const [row] = rows;
+        const from = text.indexOf('```json\n{"name": "mlp-refinery-floods"') + '```json\n'.length;
+        const { live } = JSON.parse(text.slice(from, text.indexOf('```', from)));
+        const morning = new Date(`${row.day}T12:00:00Z`);
+
+        morning.setUTCDate(morning.getUTCDate() + 1);
+        expect(header).toEqual(HISTORY);
+        HISTORY.forEach((column) => expect({ column, named: history.includes(`\`${column}\``) }).toEqual({ column, named: true }));
+        expect(rows).toEqual([{
+            day: '2027-06-01',
+            kind: 'monthly',
+            went_live: 'true',
+            reason: 'monthly_refit',
+            attempt: '20270601_mlp-refinery-floods',
+            fitting_days: '4612',
+            stopping_days: '250',
+            started: '2027-06-02T05:41:12+00:00',
+            training_seconds: '231.4',
+            total_seconds: '249.0',
+            attempt_loss: '0.6874',
+            baseline_loss: '0.6921',
+        }]);
+
+        //
+        // the first night of June, named for it, and run early the next morning,
+        // UTC. It's the live version of mlp-refinery-floods' entry in the listing
+        // above: its days counted there, and its losses on its validation days
+        //
+        expect(row.started.slice(0, 10)).toBe(morning.toISOString().slice(0, 10));
+        expect([live.since, live.version]).toEqual([row.day, row.attempt]);
+        expect([live.days.training, live.days.stopping]).toEqual([Number(row.fitting_days), Number(row.stopping_days)]);
+        expect([live.held_out.loss, live.held_out.baseline_loss, live.held_out.reason]).toEqual([Number(row.attempt_loss), Number(row.baseline_loss), row.reason]);
+        expect(flat(history)).toContain('From format 16, a refiner model\'s history has a row per monthly attempt, oldest first: its first, whatever night that was, then one on the first night of each month. Each attempt is a new version, built from scratch, and it goes live at once: there\'s no test it has to pass first.');
+        expect(flat(history)).toContain('| `kind`, `went_live`, `reason`, `attempt` | as above. `kind` is `monthly`, `went_live` is `true`, and `reason` is `monthly_refit`: it went live on schedule |');
+        expect(flat(history)).toContain('| `fitting_days` | how many days it trained on, as one count |');
+        expect(flat(history)).toContain('| `stopping_days` | how many days it was validated on, as one count: the days that decided when it stopped, which it never trained on |');
+        expect(flat(history)).toContain('| `attempt_loss` | its loss on its validation days |');
+        expect(flat(history)).toContain('| `baseline_loss` | its no-floods copy\'s loss on the same days |');
+        expect(flat(history)).toContain('Here `fitting_days` and `stopping_days` are counts, not lists: a refiner model\'s history lists no days. The listing\'s `live.held_out.days` lists the live version\'s validation days.');
+        expect(flat(history)).toContain('It is the baseline in the history alone: in the listing and the track record, the baseline is always calling up. The history has no `live_loss`, and no `acc_up`');
+        expect(flat(history)).toContain('It trained on 4,612 days and was validated on 250, and its loss on them, 0.6874, was below its no-floods copy\'s, 0.6921:');
+        expect(page).toContain('| `monthly_refit` | from format 16, a refiner model\'s: went live on schedule, as each monthly version does, with no test to pass |');
+        expect(page).toContain('or from format 12, `monthly`, a home-values model\'s monthly retrain, as from format 16 a refiner model\'s monthly attempt is, or from format 13, `check`');
+    });
+
+    it('documents a refiner model\'s track record: a row per night once its 20-day hold has sold, each pick\'s columns, VLO then refiners5, and the night\'s share of its picks right', () => {
+        const { header, rows } = shownIn(track);
+        const [row] = rows;
+        const named = ['day', 'version', 'picks', 'acc_up', 'baseline_acc_up'].concat(PICK_COLUMNS.map((column) => `<pick>_${column}`));
+
+        expect(header).toEqual(TRACK);
+        named.forEach((column) => expect({ column, named: track.includes(`\`${column}\``) }).toEqual({ column, named: true }));
+        expect(rows).toHaveLength(1);
+        expect(row.day).toBe('2027-05-21');
+
+        //
+        // made by the version of the first night of May, Mon May 3, and written
+        // by the run on its sell day: bought on the next trading day, Mon May
+        // 24, and sold 20 trading days after that, Wed Jun 23
+        //
+        expect(row.version).toBe(`${tradingDaysAfter('2027-04-30', 1).replace(/-/g, '')}_mlp-refinery-floods`);
+        expect([tradingDaysAfter(row.day, 1), tradingDaysAfter(row.day, 21)]).toEqual(['2027-05-24', '2027-06-23']);
+
+        //
+        // each pick's call is up where its chance is over 0.5, right where that
+        // is the way it went, and pushed toward up where its chance is over its
+        // no-floods copy's. The night's acc_up is the share of its picks called
+        // right, and baseline_acc_up the share that went up
+        //
+        const picked = PICKS.map((pick) => {
+            const chance = Number(row[`${pick}_chance`]);
+            const up = row[`${pick}_went_up`] === '1';
+
+            expect({ pick, right: row[`${pick}_right`] }).toEqual({ pick, right: (chance > 0.5) === up ? '1' : '0' });
+            expect({ pick, leaned: row[`${pick}_leaned_up`] }).toEqual({ pick, leaned: chance > Number(row[`${pick}_chance_none`]) ? '1' : '0' });
+            expect({ pick, rose: Number(row[`${pick}_return`]) > 0 }).toEqual({ pick, rose: up });
+
+            return { right: row[`${pick}_right`] === '1', up: up };
+        });
+
+        expect(Number(row.picks)).toBe(PICKS.length);
+        expect(Number(row.acc_up)).toBe(picked.filter((pick) => pick.right).length / PICKS.length);
+        expect(Number(row.baseline_acc_up)).toBe(picked.filter((pick) => pick.up).length / PICKS.length);
+        expect(flat(track)).toContain('From format 16, a refiner model\'s track record has a row per predicted night, oldest first.');
+        expect(flat(track)).toContain('A night\'s row is written once that 20-day hold has sold: by the run on the sell day, about 21 trading days after the night.');
+        expect(flat(track)).toContain('| `acc_up`, `baseline_acc_up` | the share of the night\'s picks called right, and the share that went up: always up\'s score |');
+        expect(flat(track)).toContain('| `<pick>_return` | the pick\'s return, bought at the 9:40 AM ask and sold at the 3:40 PM bid: `0.032` is +3.2%. `refiners5`\'s is its five stocks\' returns averaged as log returns, then turned back into a return |');
+        expect(flat(track)).toContain('| `<pick>_leaned_up` | `1` where `<pick>_chance` is higher than `<pick>_chance_none`, else `0`: whether the floods pushed the call toward up |');
+        expect(flat(track)).toContain('`<pick>` is `VLO`, Valero, then `refiners5`, five refiners averaged: Exxon Mobil, Chevron, Valero, Marathon Petroleum and Phillips 66. The call is up where `<pick>_chance` is over 0.5, and down otherwise.');
+        expect(flat(track)).toContain('gnn-refinery-floods calls Valero alone, so its `refiners5` columns are empty. A night not in yet has no row, and no public file lists those nights.');
+        expect(flat(track)).toContain('mlp-refinery-floods\' row for the night of Fri, May 21, 2027, with made-up values, written by the run on Wed, Jun 23.');
+        expect(page).toContain('A refiner model\'s are worked out from its track record, over its latest 20 rows, but its row\'s trend line on `/model` is its summary\'s `trend`.');
+    });
+
+    it('documents a refiner model\'s calls for signed-in readers: no Ticker, its newest 60 nights, newest first and VLO before refiners5, empty results until scored, and a 404 before its first', () => {
+        const { header, rows } = shownIn(calls);
+
+        expect(calls).toMatch(/^### A refiner model's calls\n/);
+        expect(header).toEqual(CALLS);
+        CALLS.forEach((column) => expect({ column, named: calls.includes(`\`${column}\``) }).toEqual({ column, named: true }));
+        expect(rows.map((row) => [row.day, row.pick, row.name])).toEqual([['2027-06-23', 'VLO', 'Valero'], ['2027-06-23', 'refiners5', 'Five refiners']]);
+
+        //
+        // bought on the next trading day, Thu Jun 24, and sold 20 trading days
+        // after that, Fri Jul 23; called up where its chance is over 0.5, and
+        // pushed toward up where it's over its no-floods copy's, each to 4
+        // places; and not scored until its sell day
+        //
+        rows.forEach((row) => {
+            const chance = Number(row.chance);
+
+            expect({ pick: row.pick, days: [row.buy_on, row.sell_on] }).toEqual({ pick: row.pick, days: [tradingDaysAfter(row.day, 1), tradingDaysAfter(row.day, 21)] });
+            expect({ pick: row.pick, call: row.call }).toEqual({ pick: row.pick, call: chance > 0.5 ? 'up' : 'down' });
+            expect({ pick: row.pick, lean: row.lean }).toEqual({ pick: row.pick, lean: chance > Number(row.chance_none) ? 'up' : 'down' });
+            expect({ pick: row.pick, places: [row.chance, row.chance_none].map((cell) => cell.split('.')[1].length) }).toEqual({ pick: row.pick, places: [4, 4] });
+            expect({ pick: row.pick, scored: [row.return, row.went_up, row.right] }).toEqual({ pick: row.pick, scored: ['', '', ''] });
+        });
+        expect(rows[0].sell_on).toBe('2027-07-23');
+        expect(calls).not.toContain('| Status |');
+        expect(flat(calls)).toContain('From format 16, the same request answers a refiner model\'s calls, with no `Ticker`, as for a weather model: `Model=mlp-refinery-floods&Report=picks`.');
+        expect(flat(calls)).toContain('A CSV string with a header row, of its newest 60 predicted nights: the newest night first, and each night\'s `VLO` row before its `refiners5` row.');
+        expect(flat(calls)).toContain('- `call`, `up` where `chance` is over 0.5, else `down`;');
+        expect(flat(calls)).toContain('- `lean`, `up` where `chance` is higher than `chance_none`, so the floods pushed the call toward up, else `down`;');
+        expect(flat(calls)).toContain('and `went_up` and `right`, `true` or `false`, where a track record has `1` or `0`. All three are empty until the night is scored, on its sell day, so the newest nights\' are always empty.');
+        expect(flat(calls)).toContain('mlp-refinery-floods\' newest night after the run on Wednesday night, Jun 23, 2027, with made-up values. Neither call is scored yet:');
+        expect(flat(calls)).toContain('They are the model\'s guesses, not trading advice.');
+        expect(page).toContain('From format 16, so are a refiner model\'s calls.');
+        expect(page).toContain('a weather model\'s own page, `/model/<name>`, its predictions for each state, and a refiner model\'s own page its calls.');
+        expect(answers).toMatch(/\| 200 \| the picks, the predictions, the pairs or the calls, as above,/);
+        expect(answers).toMatch(/\| 404 \| .*; a refiner model before its first calls; a weather model before its first prediction; .*\|/);
+    });
+
+    it('says how the pages read a refiner model: its row\'s summary and track record, its page\'s three reports and, signed in, its calls, and its bell, whose alarm waits on a replaced_loss', () => {
+        expect(application).toContain('a weather model\'s predictions for each state and a refiner model\'s calls are the same request, with no `Ticker`.');
+        expect(application).toContain('The picks, the predictions, the pairs and the calls are asked as the signed-in reader');
+        expect(application).toContain('reads a weather model\'s summary, and from format 16 a refiner model\'s.');
+        expect(application).toContain('Weather alerts, which the listing names Alert counts from format 16, is a list of its own, after Home values, with no hold picker.');
+        expect(application).toContain('From format 16, Refiner moves is a list of its own, after the other tasks that count days, Option picks among them, and before Home values. It has one score, Up/down accuracy, and no hold picker.');
+        expect(application).toContain('Its row reads its summary and its track record: its trend line is the summary\'s `trend`, and a comparison of two refiner models draws their track records.');
+        expect(application).toContain('It is New until it has 20 scored nights, "New \u00b7 day 5 of 20".');
+        expect(application).toContain('Each refiner model\'s page reads its summary, its history and its track record.');
+        expect(application).toContain('for the live version the days it used, from the listing\'s `live.days` and `live.held_out.days`, since the history counts days but lists none.');
+        expect(application).toContain('It marks the nights not in yet: the trading days after the track record\'s newest night, up to the newest trading day before today, since no file lists them.');
+        expect(application).toContain('A refiner model\'s calls, on its page, are for signed-in readers, and show the newest night\'s rows alone, a row for each pick. A signed-out reader sees a line asking them to sign in, and no request is made.');
+        expect(application).toContain('Each refiner model has a bell, on its row and its page, as the other trained models do. Its alarm can go off only on a go-live whose `live.held_out` gives a `replaced_loss`, which format 16 leaves `null`.');
+        expect(application).not.toContain('Neither refiner model has a bell');
     });
 });
 
