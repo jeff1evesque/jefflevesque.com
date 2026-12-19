@@ -3429,8 +3429,8 @@ export function weatherSummaryOf({ noaa = false, count = 4 } = {}) {
 // it (#370): see weatherModelOf. Its scores, plain and on its one hold, `2w`,
 // are its summary's averages over its 4 scored weeks. Its live version's
 // `held_out` says how Nov 30's did on its test weeks, which the worker reads
-// of no model, and so hands none of on. It gives nothing of NOAA's, and no
-// number of weeks to average, which are its summary's
+// of a refiner model alone (#376), and so hands none of on. It gives nothing
+// of NOAA's, and no number of weeks to average, which are its summary's
 //
 function weatherEntry() {
     const nights = weatherHistoryCells();
@@ -3900,4 +3900,786 @@ export function phoneScreen(matches = true) {
 
 export function wideScreen() {
     delete window.matchMedia;
+}
+
+/**
+ * the task of refiner moves as format 16's listing names it (#376): whether
+ * Valero's stock, and five refiners' averaged, go up over a 20-day hold, scored
+ * on up/down accuracy alone. Its description is the trainer's words, as the
+ * listing gives them. The listing sorts its tasks by id, so it comes between
+ * Option picks and Weather alerts -- see format16ListingReport.
+ *
+ * Its two models' reports are the real worker's reading of the api's, as the
+ * weather model's are, at one of two moments: with `results`, the default, the
+ * morning of Thu Jun 24, 2027, once 105 nights have a result, Mon Dec 21, 2026
+ * to Fri May 21, 2027, and 7 monthly versions have gone live; without, the
+ * morning of Tue Dec 22, 2026, after the first night's calls and before any
+ * result. Nights, buy days and sell days are counted on the market's calendar.
+ */
+export const REFINER_TASK = {
+    id: 'refiner-moves',
+    name: 'Refiner moves',
+    description: 'Whether Valero’s stock, and five refiners’ stocks averaged, go up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading days later. Predicted every night from flood alerts where refineries are, and scored once the sell day’s prices are in.',
+    scores: ['acc_up'],
+};
+
+/**
+ * the type of model format 16's listing names after MODEL_TYPES' four (#376):
+ * mlp-refinery-floods', which the site names "MLP".
+ */
+export const MLP_TYPE = { id: 'mlp', name: 'MLP' };
+
+/**
+ * the two models of refiner moves (#376), in the listing's order: the MLP, with
+ * two picks, Valero and five refiners averaged, and the GNN, with Valero alone.
+ */
+export const REFINER_MODELS = ['mlp-refinery-floods', 'gnn-refinery-floods'];
+
+//
+// the refiner models' first night, Mon Dec 21, 2026, when both first versions
+// were made (#376); how many trading days after a night its result comes in,
+// its picks bought on the next trading day and sold 20 trading days after that;
+// how many of the newest scored nights a score averages, and a model needs
+// before it is no longer New; and how many nights have a result with
+// `results`, Dec 21 to Fri May 21, 2027. The 21 after them, Mon May 24 to Wed
+// Jun 23, aren't in yet, so by then each model has made calls on 126 nights
+//
+const REFINERS_FIRST = '2026-12-21';
+const REFINER_RESULT = 21;
+const REFINER_AVERAGE = 20;
+const REFINER_SCORED = 105;
+
+//
+// how many of the newest scored nights a summary's trend has, and how many of
+// the newest nights the signed-in calls hold (#376)
+//
+const REFINER_TREND = 60;
+const REFINER_CALL_NIGHTS = 60;
+
+//
+// whether Valero went up over each scored night's 20-day hold, Dec 21 to May
+// 21, as 1s and 0s (#376): both models', the same stock bought and sold on the
+// same days
+//
+const VALERO_ROSE = '000001111101111111111111000000001000001111111111111111111111111111111000000000000000001110111100000000000';
+
+//
+// each refiner model's picks, made up (#376): each one's id and name, as its
+// summary names them, and over the 105 scored nights, as 1s and 0s, whether
+// the pick went up, `rose`; whether the floods pushed the call toward up -- the
+// model's chance it goes up above its no-floods copy's -- `pushed`; and whether
+// the model called up, `call`. The MLP calls Valero right on 57.1% of them,
+// against 54.3% for always up, and the five refiners on 55.2%, against 56.2%;
+// the GNN calls Valero right on 59.0%. `seed` makes up the rest of its chances
+// -- see refinerChances
+//
+const REFINER_PICKS = {
+    'mlp-refinery-floods': [
+        {
+            id: 'VLO',
+            name: 'Valero',
+            rose: VALERO_ROSE,
+            pushed: '110001111100000101111101000000000000000111000000001111000010000000110000000000000111111111100000001111100',
+            call: '111111111111110101111101111110111100111111111111111111111111111111111111111100111111111111111111111111101',
+            seed: 3,
+        },
+        {
+            id: 'refiners5',
+            name: 'Five refiners',
+            rose: '111111110110000100000000000000000000000011111101011110000000000000111101111111111111111111111111111111011',
+            pushed: '000000100000000000000000000000000000001111110011000000011111111110000000000000000011111000111111111111000',
+            call: '111111111101111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111',
+            seed: 5,
+        },
+    ],
+    'gnn-refinery-floods': [
+        {
+            id: 'VLO',
+            name: 'Valero',
+            rose: VALERO_ROSE,
+            pushed: '000000000000011001100010100000001100011011011111100000000000001001110011000000111100000001101100000000000',
+            call: '111111110111111111111111111111111111111011111111101111011111111111111111111111111110111001101100000000000',
+            seed: 8,
+        },
+    ],
+};
+
+//
+// the chances a few nights' calls give, by model and night (#376), each pick's
+// as [the model's, its no-floods copy's]: Dec 21's, the first; May 21's, the
+// newest scored, the track record's example line; and Jun 23's, the newest,
+// the calls' example lines. Every other night's are made up -- see
+// refinerChances. And the returns May 21's holds made, each pick's the same
+// whichever model called it
+//
+const REFINER_CHANCES = {
+    'mlp-refinery-floods': {
+        '2026-12-21': { VLO: [0.5904, 0.5387], refiners5: [0.5216, 0.5298] },
+        '2027-05-21': { VLO: [0.5612, 0.5655], refiners5: [0.5288, 0.5301] },
+        '2027-06-23': { VLO: [0.6123, 0.5601], refiners5: [0.4712, 0.493] },
+    },
+    'gnn-refinery-floods': {
+        '2026-12-21': { VLO: [0.5731, 0.5862] },
+        '2027-06-23': { VLO: [0.5817, 0.5402] },
+    },
+};
+const REFINER_RETURNS = { '2027-05-21': { VLO: -0.0183, refiners5: 0.0214 } };
+
+//
+// what makes up each pick's returns, the same for both models' Valero (#376)
+//
+const RETURN_SEEDS = { VLO: 13, refiners5: 26 };
+
+//
+// each refiner model's own figures (#376): its type and the description the
+// trainer gives it; the time in UTC each monthly attempt's run started, the
+// morning after its night; how long each of its 7 attempts took in all, in
+// whole seconds, and how much of that wasn't training; and each one's loss on
+// its validation days, beside its no-floods copy's. Every attempt went live,
+// as each does, the MLP's of Mar 1 too, though it did worse than its copy
+//
+const REFINERS = {
+    'mlp-refinery-floods': {
+        type: 'mlp',
+        description: 'MLP that predicts whether Valero, and five refiners averaged, go up over 20 trading days, from floods where refineries are',
+        clock: '05:41:12',
+        seconds: [232, 227, 245, 238, 251, 242, 249],
+        overhead: 17.6,
+        losses: [[0.6871, 0.6903], [0.6884, 0.6899], [0.6866, 0.6912], [0.6902, 0.6897], [0.6879, 0.6908], [0.6858, 0.6894], [0.6874, 0.6921]],
+    },
+    'gnn-refinery-floods': {
+        type: 'gnn',
+        description: 'Graph neural network that calls Valero up or down over 20 trading days, from new flood alerts in the refinery counties of all 48 contiguous states, each state joined to the states it borders',
+        clock: '05:45:37',
+        seconds: [680, 694, 658, 701, 686, 709, 697],
+        overhead: 24.8,
+        losses: [[0.6862, 0.6907], [0.689, 0.6904], [0.6871, 0.6915], [0.6895, 0.6901], [0.6868, 0.691], [0.6861, 0.6899], [0.6866, 0.6918]],
+    },
+};
+
+//
+// the refiner models' monthly attempts, both models' alike (#376): each one's
+// night -- the first night, then the first trading day of each month -- and
+// how many days it trained on: every trading day from Wed Jan 2, 2008 whose
+// result was in by that night, but for its 250 validation days, the newest of
+// them
+//
+const REFINER_MONTHS = [
+    ['2026-12-21', 4502],
+    ['2027-01-04', 4510],
+    ['2027-02-01', 4529],
+    ['2027-03-01', 4548],
+    ['2027-04-01', 4570],
+    ['2027-05-03', 4592],
+    ['2027-06-01', 4612],
+];
+const REFINERS_FROM = '2008-01-02';
+const REFINER_STOPPING = 250;
+
+//
+// whether the market opened on a day from 2025 on (#376): the site's calendar,
+// which starts in 2026, and before it MARKET_CLOSED's closings, so the first
+// version's validation days, which reach back to Nov 2025, pass over that
+// year's Thanksgiving and Christmas
+//
+function refinerOpens(day) {
+    return marketOpens(day) && !MARKET_CLOSED.includes(day);
+}
+
+//
+// the `count` trading days up to and including `last`, oldest first (#376) --
+// see refinerOpens
+//
+function refinerDaysTo(last, count) {
+    const days = [];
+    const at = new Date(`${last}T12:00:00Z`);
+
+    while (days.length < count) {
+        const day = at.toISOString().slice(0, 10);
+
+        if (refinerOpens(day)) {
+            days.unshift(day);
+        }
+
+        at.setUTCDate(at.getUTCDate() - 1);
+    }
+
+    return days;
+}
+
+//
+// a refiner model's live version as the listing gives it (#376): the newest of
+// its first `count` monthly attempts, as each went live. It learned from every
+// trading day from Jan 2, 2008 whose result was in by its night, the newest 21
+// trading days before it; the newest 250 of them are its validation days,
+// `held_out`, on which its loss and its no-floods copy's are its history's
+//
+function refinerLive(name, count) {
+    const at = count - 1;
+    const [day, training] = REFINER_MONTHS[at];
+    const last = tradingDayAfter(day, -REFINER_RESULT);
+    const [loss, baselineLoss] = REFINERS[name].losses[at];
+
+    return {
+        since: day,
+        version: attemptName(day, name),
+        kind: at ? 'monthly' : 'first',
+        fine_tune: null,
+        days: { training: training, stopping: REFINER_STOPPING, first: REFINERS_FROM, last: last },
+        held_out: {
+            days: refinerDaysTo(last, REFINER_STOPPING),
+            loss: loss,
+            replaced_loss: null,
+            baseline_loss: baselineLoss,
+            reason: at ? 'monthly_refit' : 'first',
+        },
+    };
+}
+
+//
+// whether a pick's `bits` say 1 on the `at`th scored night (#376), the 105
+// over again for a night after them
+//
+function bitOn(bits, at) {
+    return bits.charAt(at % REFINER_SCORED) === '1';
+}
+
+//
+// a pick's chances on the `at`th night from Dec 21, oldest 0, `day` (#376): [the
+// model's chance it goes up, its no-floods copy's], each to 4 places. Those
+// REFINER_CHANCES names are as it gives them, and the rest made up from the
+// pick's calls: over 0.5 where the model called up, and the model's above its
+// copy's where the floods pushed the call toward up. A night after the 105
+// makes up its call and its push from `seed` alone
+//
+function refinerChances(name, pick, at, day) {
+    const given = REFINER_CHANCES[name][day];
+
+    if (given) {
+        return given[pick.id];
+    }
+
+    const scored = at < REFINER_SCORED;
+    const up = scored ? bitOn(pick.call, at) : (at + pick.seed) % 3 !== 0;
+    const pushed = scored ? bitOn(pick.pushed, at) : (at + pick.seed) % 4 < 2;
+    const lean = 0.0123 + ((at * 37 + pick.seed * 11) % 97) / 1000;
+    const gap = 0.0017 + ((at * 53 + pick.seed * 7) % 59) / 1000;
+    const chance = fixed(up ? 0.5 + lean : 0.5 - lean);
+
+    return [chance, fixed(pushed ? chance - gap : chance + gap)];
+}
+
+//
+// a pick's return over the `at`th night's 20-day hold (#376), to 4 places: a
+// share, 0.032 for +3.2%, above 0 where it went up and below where it went
+// down, the same for both models' Valero. May 21's are REFINER_RETURNS', and
+// the rest made up
+//
+function refinerReturn(pick, at, day) {
+    const given = REFINER_RETURNS[day];
+
+    if (given) {
+        return given[pick.id];
+    }
+
+    const size = fixed(0.0011 + ((at * 29 + RETURN_SEEDS[pick.id]) % 83) / 1000);
+
+    return bitOn(pick.rose, at) ? size : -size;
+}
+
+//
+// a refiner model's `at`th night from Dec 21, oldest 0, `day` (#376): the
+// version that made its calls, the newest monthly attempt made on or before
+// it; its buy and sell days; and each pick's call -- its chances, its return,
+// whether it went up, whether the call was right, and whether the floods
+// pushed it toward up -- the last four for a scored night alone
+//
+function refinerNight(name, at, day) {
+    const made = REFINER_MONTHS.filter(([month]) => month <= day).pop()[0];
+
+    return {
+        day: day,
+        version: attemptName(made, name),
+        buy_on: tradingDayAfter(day, 1),
+        sell_on: tradingDayAfter(day, REFINER_RESULT),
+        picks: REFINER_PICKS[name].map((pick) => {
+            const [chance, chanceNone] = refinerChances(name, pick, at, day);
+            const wentUp = bitOn(pick.rose, at);
+
+            return {
+                pick: pick,
+                chance: chance,
+                chance_none: chanceNone,
+                return: refinerReturn(pick, at, day),
+                went_up: wentUp,
+                right: (chance > 0.5) === wentUp,
+                leaned_up: chance > chanceNone,
+            };
+        }),
+    };
+}
+
+//
+// a refiner model's first `count` nights from Dec 21, each as refinerNight
+// gives it (#376), with the share of its picks called right and the share that
+// went up each averaged over the 20 nights up to it, `average` and `baseline`,
+// to 4 places, as its track record, its summary and the listing average them
+//
+function refinerNights(name, count) {
+    const nights = nightsFrom(REFINERS_FIRST, count).map((day, at) => refinerNight(name, at, day));
+    const shareOf = (night, field) => night.picks.filter((each) => each[field]).length / night.picks.length;
+    const meanOf = (values) => fixed(values.reduce((sum, value) => sum + value, 0) / values.length);
+
+    return nights.map((night, at) => {
+        const recent = nights.slice(Math.max(0, at - REFINER_AVERAGE + 1), at + 1);
+
+        return {
+            ...night,
+            average: meanOf(recent.map((each) => shareOf(each, 'right'))),
+            baseline: meanOf(recent.map((each) => shareOf(each, 'went_up'))),
+        };
+    });
+}
+
+//
+// how many nights a refiner model has a result for at a moment (#376)
+//
+function refinerScored(results) {
+    return results ? REFINER_SCORED : 0;
+}
+
+//
+// a refiner model's up/down accuracy and always up's at a moment (#376), each
+// averaged over its newest 20 scored nights, or null before the first
+//
+function refinerScores(name, results) {
+    const newest = refinerNights(name, refinerScored(results)).pop();
+
+    return newest ? [newest.average, newest.baseline] : [null, null];
+}
+
+/**
+ * a refiner model's entry in the api's listing, before the worker reads it
+ * (#376), mlp-refinery-floods' by default, as the issue gives it: the task of
+ * refiner moves, in the finance category, and of its type, the MLP 'mlp' and
+ * the GNN 'gnn', each with the description the trainer gives it. Started on
+ * the night of Mon Dec 21, 2026; never down; no take-down checks; every
+ * attempt goes live. Its scores and its one hold's, `20d`, have up/down
+ * accuracy alone, `acc_up`, averaged over its newest 20 scored nights: the
+ * share of its picks it called right, against always up's, the share that went
+ * up. With `results`:
+ *
+ *     scored_days    105, Dec 21 to Fri May 21, 2027
+ *     live           since Tue Jun 1, its 7th version, a monthly retrain, kind
+ *                    'monthly', '20270601_<name>': trained on 4,612 days from
+ *                    Jan 2, 2008, and stopped on 250, May 4, 2026 to Fri Apr
+ *                    30, 2027, its `held_out` days, on which its loss was
+ *                    0.6874 against its no-floods copy's 0.6921 (the GNN's
+ *                    0.6866 against 0.6918), with the reason 'monthly_refit'
+ *     attempts       7 of 7 went live
+ *     score          the MLP's 0.675 against always up's 0.65, over both
+ *                    picks; the GNN's 0.75 against 0.35, over Valero
+ *
+ * Without, as on the morning of Tue Dec 22, 2026: none scored; live since Dec
+ * 21, its first version, kind 'first', trained on 4,502 days and stopped on 250
+ * to Thu Nov 19, 2026, 0.6871 against 0.6903 (the GNN's 0.6862 against
+ * 0.6907), with the reason 'first'; 1 of 1 attempts; and `acc_up` null. See
+ * refinerModelOf for what the worker makes of it.
+ */
+export function refinerEntry(name = REFINER_MODELS[0], { results = true } = {}) {
+    const months = results ? REFINER_MONTHS.length : 1;
+    const scored = refinerScored(results);
+    const [score, baseline] = refinerScores(name, results);
+    const scores = (acc) => ({ loss: null, auc_up: null, auc_beats: null, acc_up: acc });
+
+    return {
+        name: name,
+        task: REFINER_TASK.id,
+        type: REFINERS[name].type,
+        category: 'finance',
+        description: REFINERS[name].description,
+        started: REFINERS_FIRST,
+        retired: null,
+        scored_days: scored,
+        down: null,
+        behind: [],
+        live: refinerLive(name, months),
+        attempts: { total: months, went_live: months },
+        score: scores(score),
+        baseline: scores(baseline),
+        holds: { '20d': { days: scored, score: { acc_up: score }, baseline: { acc_up: baseline } } },
+    };
+}
+
+/**
+ * a format 16 listing as the api answers it, before the worker reads it
+ * (#376): format14ListingOf's models -- the weather model's entry as the api
+ * gives it, and the others as the worker hands them, which it reads back
+ * unchanged -- and both refiner models' entries, refinerEntry's with
+ * `results`. Its types are MODEL_TYPES', then MLP_TYPE; its tasks are in the
+ * listing's order, by id, refiner moves between Option picks and the weather
+ * task, which format 16 names "Alert counts".
+ */
+export function format16ListingReport({ results = true } = {}) {
+    const fourteen = format14ListingOf();
+
+    return {
+        format_version: 16,
+        average_days: 20,
+        types: MODEL_TYPES.concat([MLP_TYPE]).map((type) => ({ ...type })),
+        categories: MODEL_CATEGORIES.map((category) => ({ ...category })),
+        tasks: fourteen.tasks
+            .map((task) => (task.id === WEATHER_TASK.id ? { ...task, name: 'Alert counts' } : task))
+            .concat([{ ...REFINER_TASK, scores: REFINER_TASK.scores.slice() }])
+            .sort((a, b) => (a.id < b.id ? -1 : 1)),
+        models: fourteen.models
+            .map(({ average_days, ...model }) => (model.task === WEATHER_TASK.id ? weatherEntry() : model))
+            .concat(REFINER_MODELS.map((name) => refinerEntry(name, { results: results }))),
+    };
+}
+
+/**
+ * a refiner model as format 16's listing holds it, after the worker (#376): the
+ * real worker's reading of refinerEntry's, mlp-refinery-floods' by default,
+ * with `results` or without. It carries the listing's `average_days`, 20, and
+ * its live version's validation days, `live.held_out`, but not its name,
+ * which the listing gives as `live.version`. `overrides` take the place of any
+ * field.
+ */
+export function refinerModelOf(name = REFINER_MODELS[0], { results = true, ...overrides } = {}) {
+    const read = workerAnswer({
+        kind: 'list',
+        report: {
+            format_version: 16,
+            average_days: 20,
+            types: MODEL_TYPES.concat([MLP_TYPE]),
+            categories: MODEL_CATEGORIES,
+            tasks: [REFINER_TASK],
+            models: [refinerEntry(name, { results: results })],
+        },
+    });
+
+    return { ...read.models[0], ...overrides };
+}
+
+/**
+ * a format 16 listing as the worker hands it (#376), the real worker's reading
+ * of format16ListingReport's, with `results` or without: format14ListingOf's
+ * models, and both refiner models as refinerModelOf gives them. Format 16 adds
+ * the task of refiner moves, its two models and the type 'mlp', and renames the
+ * weather task "Alert counts".
+ */
+export function format16ListingOf({ results = true } = {}) {
+    const read = workerAnswer({ kind: 'list', report: format16ListingReport({ results: results }) });
+
+    return {
+        tasks: read.tasks,
+        models: read.models,
+        average_days: read.average_days,
+        format_version: read.format_version,
+        types: read.types,
+        categories: read.categories,
+    };
+}
+
+//
+// one pick's figures over a model's scored `nights`, as its summary's
+// `averages.picks` gives them (#376): how many nights; how often it was called
+// right and went up; how many nights the floods pushed the call toward up, and
+// how often it went up on them; the same for the other nights; and how many
+// separate 20-day windows the nights make. Each share to 3 places, or null
+// where it is of no night
+//
+function refinerPickFigures(nights, pick) {
+    const calls = nights.map((night) => night.picks.find((each) => each.pick.id === pick.id));
+    const leaned = calls.filter((each) => each.leaned_up);
+    const other = calls.filter((each) => !each.leaned_up);
+    const shareOf = (some, field) => (some.length ? Number((some.filter((each) => each[field]).length / some.length).toFixed(3)) : null);
+
+    return {
+        name: pick.name,
+        nights: calls.length,
+        right: shareOf(calls, 'right'),
+        always_up: shareOf(calls, 'went_up'),
+        leaned_up_nights: leaned.length,
+        rose_leaned_up: shareOf(leaned, 'went_up'),
+        other_nights: other.length,
+        rose_other: shareOf(other, 'went_up'),
+        windows: Math.floor(calls.length / REFINER_AVERAGE),
+    };
+}
+
+/**
+ * a refiner model's summary as the api answers it, before the worker reads it
+ * (#376), mlp-refinery-floods' by default: the listing's fields, refinerEntry's
+ * with `results`, and its picks, `picks` -- Valero, 'VLO', and five refiners,
+ * 'refiners5', the GNN's Valero alone; its `status`, 'new' until 20 scored
+ * nights and 'live' from then; `average_days`, 20; and its averages:
+ *
+ *     days, 20d_days     how many scored nights they take in, up to 20
+ *     model, baseline    `acc_up`, the listing's score and always up's
+ *     picks              each pick's figures over every scored night, by id --
+ *                        see refinerPickFigures. The MLP's Valero: 105 nights,
+ *                        0.571 right, against 0.543 for always up, 39 nights
+ *                        the floods pushed the call toward up, 0.667 of them
+ *                        up, and 66 others, 0.47 up; 5 windows. Its five
+ *                        refiners: 0.552 against 0.562; 36 at 0.639, and 69 at
+ *                        0.522. The GNN's Valero: 0.59 against 0.543; 32 at
+ *                        0.688, and 73 at 0.479
+ *
+ * Its trend has an entry for each of its newest 60 scored nights, oldest
+ * first, Fri Feb 26 to May 21, 2027: its `day`, and the model's and always
+ * up's 20-night averages up to it, `score` and `baseline`, each { acc_up }.
+ * Without `results`: 'new', no night in its averages, each share null, and no
+ * trend.
+ */
+export function refinerSummaryReport(name = REFINER_MODELS[0], { results = true } = {}) {
+    const nights = refinerNights(name, refinerScored(results));
+    const [score, baseline] = refinerScores(name, results);
+    const figures = {};
+
+    REFINER_PICKS[name].forEach((pick) => {
+        figures[pick.id] = refinerPickFigures(nights, pick);
+    });
+
+    return {
+        ...refinerEntry(name, { results: results }),
+        picks: REFINER_PICKS[name].map((pick) => ({ id: pick.id, name: pick.name })),
+        status: nights.length < REFINER_AVERAGE ? 'new' : 'live',
+        average_days: REFINER_AVERAGE,
+        averages: {
+            days: Math.min(nights.length, REFINER_AVERAGE),
+            '20d_days': Math.min(nights.length, REFINER_AVERAGE),
+            model: { acc_up: score },
+            baseline: { acc_up: baseline },
+            picks: figures,
+        },
+        trend: nights.slice(-REFINER_TREND).map((night) => ({
+            day: night.day,
+            score: { acc_up: night.average },
+            baseline: { acc_up: night.baseline },
+        })),
+    };
+}
+
+/**
+ * a refiner model's summary (#376), as the page gets it: the real worker's
+ * reading of refinerSummaryReport's, from the same `name` and `results`.
+ */
+export function refinerSummaryOf(name = REFINER_MODELS[0], { results = true } = {}) {
+    return workerAnswer({ kind: 'summary', report: refinerSummaryReport(name, { results: results }), name: name }).summary;
+}
+
+//
+// a refiner model's history's columns (#376), as the issue gives them
+//
+const REFINER_HISTORY_COLUMNS = [
+    'day', 'kind', 'went_live', 'reason', 'attempt', 'fitting_days', 'stopping_days', 'started',
+    'training_seconds', 'total_seconds', 'attempt_loss', 'baseline_loss',
+];
+
+//
+// a refiner model's first `months` monthly attempts as its history's csv cells
+// (#376) -- see refinerHistoryOf
+//
+function refinerHistoryCells(name, months) {
+    const model = REFINERS[name];
+
+    return REFINER_MONTHS.slice(0, months).map(([day, training], at) => ({
+        day: day,
+        kind: 'monthly',
+        went_live: 'true',
+        reason: at ? 'monthly_refit' : 'first',
+        attempt: attemptName(day, name),
+        fitting_days: String(training),
+        stopping_days: String(REFINER_STOPPING),
+        started: `${dayAfter(day)}T${model.clock}+00:00`,
+        training_seconds: (model.seconds[at] - model.overhead).toFixed(1),
+        total_seconds: model.seconds[at].toFixed(1),
+        attempt_loss: textIn(model.losses[at][0]),
+        baseline_loss: textIn(model.losses[at][1]),
+    }));
+}
+
+/**
+ * a refiner model's history (#376), as the page gets it: the real worker's
+ * reading of the api's csv, mlp-refinery-floods' by default. A row for each of
+ * its first `months` monthly attempts, at most 7, oldest first: Mon Dec 21,
+ * 2026, its first, then the first trading day of each month, Jan 4, Feb 1, Mar
+ * 1, Apr 1, May 3 and Tue Jun 1, 2027. Each is kind 'monthly' and went live,
+ * the reason 'first' for the first and 'monthly_refit' for the rest, and is
+ * named for its night, '20270601_mlp-refinery-floods'. Each ran early the next
+ * morning -- the MLP's at 05:41:12 UTC, the GNN's at 05:45:37 -- so each is
+ * named for that morning, its `tested`: Jun 1's ran on Wed Jun 2.
+ *
+ * Each counts its days rather than listing them: `fitting_days`, the days it
+ * trained on, 4,502 for Dec 21's up to 4,612 for Jun 1's, and `stopping_days`,
+ * its 250 validation days. Each was built in its `total_seconds`, the MLP's Jun
+ * 1 in 249, 4 min 09 s, and the GNN's in 697, 11 min 37 s, and scored on its
+ * validation days beside its no-floods copy: `attempt_loss` and
+ * `baseline_loss`, the MLP's Jun 1 0.6874 against 0.6921 -- see REFINERS.
+ */
+export function refinerHistoryOf(name = REFINER_MODELS[0], months = REFINER_MONTHS.length) {
+    return workerAnswer({ kind: 'history', report: refinerHistoryCsv(name, months), name: name }).rows;
+}
+
+/**
+ * the csv a refiner model's history is read from (#376): refinerHistoryOf's, as
+ * the api answers it. Jun 1's line reads
+ * `2027-06-01,monthly,true,monthly_refit,20270601_mlp-refinery-floods,4612,250,2027-06-02T05:41:12+00:00,231.4,249.0,0.6874,0.6921`.
+ */
+export function refinerHistoryCsv(name = REFINER_MODELS[0], months = REFINER_MONTHS.length) {
+    return csvOf(REFINER_HISTORY_COLUMNS, refinerHistoryCells(name, months));
+}
+
+//
+// a refiner model's track record's columns (#376), as the issue gives them:
+// the night, the version that made its calls, how many picks have a result,
+// the share called right and the share that went up, and each pick's own,
+// Valero's and then the five refiners', which the GNN leaves empty
+//
+const REFINER_PICK_COLUMNS = ['chance', 'chance_none', 'return', 'went_up', 'right', 'leaned_up'];
+const REFINER_TRACK_COLUMNS = ['day', 'version', 'picks', 'acc_up', 'baseline_acc_up']
+    .concat(['VLO', 'refiners5'].flatMap((id) => REFINER_PICK_COLUMNS.map((column) => `${id}_${column}`)));
+
+//
+// a refiner model's first `count` nights as its track record's csv cells
+// (#376) -- see refinerTrackOf
+//
+function refinerTrackCells(name, count) {
+    return nightsFrom(REFINERS_FIRST, count).map((day, at) => {
+        const night = refinerNight(name, at, day);
+        const shareOf = (field) => floatIn(night.picks.filter((each) => each[field]).length / night.picks.length);
+        const flag = (value) => (value ? '1' : '0');
+        const cells = {};
+
+        REFINER_TRACK_COLUMNS.forEach((column) => {
+            cells[column] = '';
+        });
+
+        Object.assign(cells, {
+            day: day,
+            version: night.version,
+            picks: String(night.picks.length),
+            acc_up: shareOf('right'),
+            baseline_acc_up: shareOf('went_up'),
+        });
+
+        night.picks.forEach((each) => {
+            const id = each.pick.id;
+
+            cells[`${id}_chance`] = textIn(each.chance);
+            cells[`${id}_chance_none`] = textIn(each.chance_none);
+            cells[`${id}_return`] = textIn(each.return);
+            cells[`${id}_went_up`] = flag(each.went_up);
+            cells[`${id}_right`] = flag(each.right);
+            cells[`${id}_leaned_up`] = flag(each.leaned_up);
+        });
+
+        return cells;
+    });
+}
+
+/**
+ * a refiner model's track record (#376), as the page gets it: the real worker's
+ * reading of the api's csv, mlp-refinery-floods' by default, its averages over
+ * the listing's 20 rows. A row for each of `nights` scored nights from Mon Dec
+ * 21, 2026, by default the 105 to Fri May 21, 2027, each written on its sell
+ * day, 21 trading days later: Dec 21's on Fri Jan 22, and May 21's on Wed Jun
+ * 23. Each names the version that made its calls, the newest monthly attempt
+ * made on or before it: May 21's '20270503_mlp-refinery-floods'.
+ *
+ * Its `acc_up` is the share of its picks called right that night, and its
+ * `baseline_acc_up` the share that went up, so the MLP's are 0, 0.5 or 1 and
+ * the GNN's 0 or 1. Each pick's columns -- `<pick>_chance`, `_chance_none`,
+ * `_return`, `_went_up`, `_right` and `_leaned_up` -- follow REFINER_PICKS'
+ * calls: a chance over 0.5 where it called up, and above its no-floods copy's
+ * where the floods pushed the call toward up. The GNN's refiners5 columns are
+ * empty. May 21's line is the issue's:
+ * `2027-05-21,20270503_mlp-refinery-floods,2,0.5,0.5,0.5612,0.5655,-0.0183,0,0,0,0.5288,0.5301,0.0214,1,1,0`.
+ * Its newest row averages the MLP's 0.675 against always up's 0.65, and the
+ * GNN's 0.75 against 0.35. After 105 nights, the calls go round again.
+ */
+export function refinerTrackOf(name = REFINER_MODELS[0], nights = REFINER_SCORED) {
+    return workerAnswer({ kind: 'track-record', report: refinerTrackCsv(name, nights), name: name, average_days: REFINER_AVERAGE }).rows;
+}
+
+/**
+ * the csv a refiner model's track record is read from (#376): refinerTrackOf's,
+ * from the same arguments, as the api answers it -- with no nights, its header
+ * alone.
+ */
+export function refinerTrackCsv(name = REFINER_MODELS[0], nights = REFINER_SCORED) {
+    return csvOf(REFINER_TRACK_COLUMNS, refinerTrackCells(name, nights));
+}
+
+//
+// a refiner model's signed-in calls' columns (#376), as the issue gives them
+//
+const CALL_PICKS_COLUMNS = [
+    'day', 'pick', 'name', 'buy_on', 'sell_on', 'chance', 'chance_none', 'call', 'lean', 'return', 'went_up', 'right',
+];
+
+//
+// a refiner model's newest calls as their csv's cells (#376) -- see
+// callPicksOf. Each chance is written to 4 places and each return to 6, as the
+// trainer writes them, 0.493 as '0.4930'
+//
+function callPickCells(name, results) {
+    const scored = refinerScored(results);
+    const made = results ? REFINER_SCORED + REFINER_RESULT : 1;
+
+    return nightsFrom(REFINERS_FIRST, made)
+        .map((day, at) => [refinerNight(name, at, day), at < scored])
+        .slice(-REFINER_CALL_NIGHTS)
+        .reverse()
+        .flatMap(([night, isIn]) => {
+            return night.picks.map((each) => ({
+                day: night.day,
+                pick: each.pick.id,
+                name: each.pick.name,
+                buy_on: night.buy_on,
+                sell_on: night.sell_on,
+                chance: each.chance.toFixed(4),
+                chance_none: each.chance_none.toFixed(4),
+                call: each.chance > 0.5 ? 'up' : 'down',
+                lean: each.leaned_up ? 'up' : 'down',
+                return: isIn ? each.return.toFixed(6) : '',
+                went_up: isIn ? String(each.went_up) : '',
+                right: isIn ? String(each.right) : '',
+            }));
+        });
+}
+
+/**
+ * a refiner model's calls for signed-in readers (#376), as the page gets them:
+ * the real worker's reading of the api's csv, mlp-refinery-floods' by default.
+ * With `results`, its newest 60 nights, Tue Mar 30 to Wed Jun 23, 2027, the
+ * newest first, each night's Valero before its five refiners -- the GNN's
+ * Valero alone -- each bought on the trading day after its night and sold 20
+ * trading days after that: Jun 23's on Thu Jun 24 and Fri Jul 23. Jun 23's are
+ * the issue's: the MLP calls Valero up, 0.6123 against its no-floods copy's
+ * 0.5601, so the floods pushed it toward up, and the five refiners down, 0.4712
+ * against 0.493, toward down; the GNN calls Valero up, 0.5817 against 0.5402.
+ * The oldest 39 nights, to May 21, are scored, each with its return, whether
+ * it went up and whether the call was right, as its track record has them; the
+ * newest 21 aren't, so those are null.
+ *
+ * Without `results`, as on the morning of Tue Dec 22, 2026: Mon Dec 21's calls
+ * alone, bought on Tue Dec 22 and sold on Fri Jan 22, none scored: the MLP's
+ * Valero up, 0.5904 against 0.5387, and its five refiners up, 0.5216 against
+ * 0.5298; the GNN's Valero up, 0.5731 against 0.5862.
+ */
+export function callPicksOf(name = REFINER_MODELS[0], { results = true } = {}) {
+    return workerAnswer({ kind: 'call-picks', report: callPicksCsv(name, { results: results }), name: name }).rows;
+}
+
+/**
+ * the csv a refiner model's calls are read from (#376): callPicksOf's rows as
+ * the api answers them, from the same arguments. Jun 23's lines read
+ * `2027-06-23,VLO,Valero,2027-06-24,2027-07-23,0.6123,0.5601,up,up,,,` and
+ * `2027-06-23,refiners5,Five refiners,2027-06-24,2027-07-23,0.4712,0.4930,down,down,,,`.
+ */
+export function callPicksCsv(name = REFINER_MODELS[0], { results = true } = {}) {
+    return csvOf(CALL_PICKS_COLUMNS, callPickCells(name, results));
 }
