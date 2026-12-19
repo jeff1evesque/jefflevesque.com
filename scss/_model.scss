@@ -6071,3 +6071,350 @@ $dark-pairs-priced: #6f7b88;
 .model-state-weeks-none {
   color: $gray-6;
 }
+
+//
+// the Refiner moves models (#376): Valero, and five refiners averaged, called up
+// or down over 20 trading days from new flood alerts where refineries are
+//
+
+// #376 pick picker
+
+//
+// the Pick picker on a Refiner moves model's page (#376), beside the score
+// picker: drawn as it is, '.model-scores', as the hold picker is -- see
+// parts.jsx's PickPicker. On a phone each menu takes a line of its own, the
+// Pick menu under the Score menu, as a picker on its own takes all of it, and
+// not half the line each, as a Score menu and a Hold menu do: half a phone's
+// line cuts "Up/down accuracy" short. '.model-scores' already spans the line
+// there, so the Pick picker needs no rule of its own
+//
+
+// #376 list
+
+// #376 page
+
+//
+// a Refiner moves model's calls' card, which /model's "See its calls ›" links
+// to, '#calls' (#376), stops below a phone's pinned bar when the link scrolls it
+// into sight, as a weather model's cards do (#370): the bar's 57px, and the
+// 1.5rem the page keeps under it. Only a reader signed out has the bar -- see
+// '_navigation_anonymous.scss'
+//
+#bootstrap-override .small-viewport .anonymous .model-page #calls {
+  scroll-margin-top: calc(57px + 1.5rem);
+}
+
+// #376 attempts by month
+
+//
+// a Refiner moves model's month buttons (#376), over the attempt picked -- see
+// night-panel.jsx's RefinerAttempts: a row of them, 6px apart, that wraps where
+// the card is too narrow for them all
+//
+.model-refit-months {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+//
+// a month's button (#376): an outline, rounded on its own rather than one of a
+// bar of them, as the score picker's are, and filled in once picked, as theirs
+// are
+//
+.model-refit-month {
+  background-color: $white-1;
+  border: 1px solid $gray-3;
+  border-radius: 6px;
+  color: $gray-7;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  min-height: 32px;
+  padding: 4px 12px;
+
+  &[aria-pressed='true'] {
+    background-color: $gray-7;
+    border-color: $gray-7;
+    color: $white-1;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $focus;
+    outline-offset: -2px;
+  }
+}
+
+//
+// how many days a version other than the live one used (#376), in place of the
+// live version's strip: muted, as the line under a strip's key is
+//
+.model-refit-counts {
+  color: $gray-6;
+  font-size: 13px;
+  margin: 0;
+}
+
+// #376 track record
+
+//
+// the night picker under a Refiner moves model's track record (#376) -- see
+// track-chart.jsx's RefinerTrackChart: '‹ Night before', a slider over every
+// night on the chart, and 'Night after ›', on one line where they fit. Each
+// button is outlined, as the numbers' toggle is, and grays out at the end of
+// the nights it steps through
+//
+.model-track-picker {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.model-track-slider {
+  accent-color: $gray-7;
+  flex: 1 1 320px;
+}
+
+.model-track-step {
+  background-color: $white-1;
+  border: 1px solid $gray-3;
+  border-radius: 6px;
+  color: $gray-7;
+  cursor: pointer;
+  font: inherit;
+  min-height: 32px;
+  padding: 4px 12px;
+
+  &:disabled {
+    color: $gray-5;
+    cursor: not-allowed;
+  }
+}
+
+//
+// its numbers' columns: the night, then its call, whether the pick went up and
+// which way the floods pushed the call, each narrower than the two averages
+//
+.model-refiner-track .model-numbers-table thead th {
+  &:nth-child(1) {
+    width: 18%;
+  }
+
+  &:nth-child(2) {
+    width: 10%;
+  }
+
+  &:nth-child(3) {
+    width: 12%;
+  }
+
+  &:nth-child(n + 4) {
+    width: 20%;
+  }
+}
+
+// #376 when and calls
+
+//
+// a Refiner moves model's When card beside its calls' card (#376) -- see
+// calls-table.jsx: a third and two thirds, 16px apart, as the mock draws them,
+// and one over the other from 820px down, where it stacks them. The When card
+// is a model page's card, '.model-stat', with its parts at its top rather than
+// in the rows the page's three cards share, and the calls' card has no margin
+// of its own in the box, its parts at its top however tall the When card
+// stands. The box itself has none in the page's column
+//
+.model-calls {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+
+@media (max-width: 820px) {
+  .model-calls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.model-calls > .model-stat {
+  align-content: start;
+  grid-row: auto;
+  grid-template-rows: none;
+}
+
+.model-calls > .model-card {
+  align-content: start;
+  margin: 0;
+}
+
+//
+// the When card's four days as the weather page draws its three -- see
+// '.model-page > .model-picks-summary .model-picks-when-rows' -- each under its
+// name, in 12px gray capitals, and over what happens on it, in a 13px gray, but
+// one over the other, 10px apart, at every width: the card is a third of the
+// box
+//
+.model-calls .model-picks-when-rows {
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.model-calls .model-picks-when-row {
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 1px;
+}
+
+.model-calls .model-picks-when-name {
+  font-size: 12px;
+  font-weight: normal;
+  letter-spacing: 0.04em;
+}
+
+.model-calls .model-picks-when-day {
+  font-size: 14px;
+}
+
+.model-calls .model-picks-when-time {
+  color: $gray-6;
+  font-size: 13px;
+  grid-column: auto;
+}
+
+//
+// the calls' table, a row for each pick, in a box that scrolls sideways rather
+// than the page where a phone is too narrow for its five columns. Ruled as the
+// ZIP lists' tables are -- see '.model-zips-table' -- a light rule between its
+// rows, a darker one under its heads in their 13px gray, and none under its
+// last row, at the page's 14px, as the mock draws it. Each column the mock's
+// share of the width: the pick in the figures' ink, the two chances read from
+// the right in digits of one width, each cell on its row's middle and each head
+// on its foot
+//
+.model-calls-scroll {
+  overflow-x: auto;
+}
+
+.model-calls-table {
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  width: 100%;
+}
+
+.model-calls-table th,
+.model-calls-table td {
+  border-bottom: 1px solid $gray-1;
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.model-calls-table thead th {
+  border-bottom-color: $gray-3;
+  color: $gray-7;
+  font-size: 13px;
+  font-weight: 600;
+  vertical-align: bottom;
+}
+
+.model-calls-table tbody th {
+  color: $gray-9;
+  font-weight: normal;
+}
+
+.model-calls-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.model-calls-table .model-calls-pick {
+  width: 24%;
+}
+
+.model-calls-table .model-calls-call {
+  width: 14%;
+}
+
+.model-calls-table .model-calls-num {
+  text-align: right;
+  width: 18%;
+}
+
+.model-calls-table .model-calls-lean {
+  width: 26%;
+}
+
+//
+// a phone, too narrow for the five columns: the box framed as a weather
+// model's state table is -- see '.model-alerts-scroll' -- and each head and
+// cell on one line, as the hold's picks keep theirs -- see '.model-picks-table'
+// -- so the table runs past the box's edge and scrolls sideways in it, rather
+// than squeezing a head onto four lines and a pick's name onto two
+//
+@media (max-width: 767.98px) {
+  .model-calls-scroll {
+    border: 1px solid $gray-2;
+    border-radius: 6px;
+  }
+
+  .model-calls-table th,
+  .model-calls-table td {
+    white-space: nowrap;
+  }
+}
+
+//
+// a call, a step heavier: up in the theme's green and down in the dark red, as
+// the arrow before how a score stands is -- see '.model-gap-worse
+// .model-gap-arrow' -- and in a miss's red on a dark page, where the red's own
+// pair reads as pink. The word says which without its color
+//
+.model-calls-up {
+  color: $green-6;
+  font-weight: 600;
+}
+
+.model-calls-down {
+  color: $red-2;
+  font-weight: 600;
+
+  @include dark {
+    color: var(--stream-missed);
+  }
+}
+
+//
+// the key under the table, in a card's 13px muted gray
+//
+.model-calls-key {
+  color: $gray-6;
+  font-size: 13px;
+  margin: 0;
+}
+
+//
+// what the card says under its title where there are no calls to show: why, at
+// 16px in the figures' ink, 6px over a line in the page's gray -- the way to
+// sign in, or that there are none yet -- and, where they could not be read, the
+// page's muted line, with no margin of its own in the card
+//
+.model-calls-message {
+  display: grid;
+  gap: 6px;
+
+  p {
+    color: $gray-7;
+    margin: 0;
+  }
+
+  .model-calls-message-title {
+    color: $gray-9;
+    font-size: 16px;
+    font-weight: 600;
+  }
+}
+
+.model-calls-card > .model-status {
+  margin: 0;
+}

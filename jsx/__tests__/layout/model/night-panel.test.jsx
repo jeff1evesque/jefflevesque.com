@@ -1,7 +1,8 @@
 /**
  * night-panel.test.jsx: the night picked on a model's attempts' charts, in a
  * panel under them (#318), and a home-values model's attempts by month, in
- * their place (#350).
+ * their place (#350), as a Refiner moves model's are, by a button for each
+ * month (#376).
  *
  * Note: each night is attempts-chart.jsx's attemptPoints' of a history, as the
  *       chart hands it to the panel, so the real nights of pt-options and pt-gnn
@@ -16,6 +17,8 @@ import NightPanel, {
     AttemptsByMonth,
     MONTH_ABOUT,
     MONTH_TITLE,
+    REFIT_ABOUT,
+    RefinerAttempts,
     SCRATCH_NOTE,
     TUNED,
     builtWords,
@@ -28,6 +31,8 @@ import NightPanel, {
     monthList,
     monthsUsed,
     ranOn,
+    refitCounts,
+    refitWords,
     resultWords,
     startedFrom,
     startedNote,
@@ -40,12 +45,15 @@ import { attemptPoints } from '../../../import/layout/model/attempts-chart.jsx';
 import { readLayout, writeLayout } from '../../../import/general/layout-preference.js';
 import {
     HOUSING_TASK,
+    REFINER_MODELS,
     historyOf,
     housingHistoryOf,
     phoneScreen,
     pricesHistoryOf,
     ptGnnHistory,
     ptOptionsHistory,
+    refinerHistoryOf,
+    refinerModelOf,
     timedHistoryOf,
     weekdays,
     wideScreen,
@@ -452,6 +460,11 @@ describe('dayRange (#361)', () => {
 
     it('gives one day as itself', () => {
         expect(dayRange(['2026-12-11'])).toBe('Dec 11, 2026, 1 day');
+    });
+
+    it('says how many by the count given, where one is (#376), with a comma past a thousand', () => {
+        expect(dayRange(['2008-01-02', '2026-05-01'], 4612)).toBe('Jan 2, 2008 to May 1, 2026, 4,612 days');
+        expect(dayRange(['2026-05-04', '2027-04-30'], 1)).toBe('May 4, 2026 to Apr 30, 2027, 1 day');
     });
 });
 
@@ -1591,6 +1604,10 @@ describe('whyWords (#350)', () => {
             .toBe('Same prediction for every ZIP code, so kept back though it beat both simple guesses.');
     });
 
+    it('says a Refiner moves model\'s monthly version went live on schedule, as each does (#376)', () => {
+        expect(whyWords({ reason: 'monthly_refit' })).toBe('Went live on schedule, as each monthly version does.');
+    });
+
     it('says nothing for a reason a monthly retrain doesn\'t give, nor for none', () => {
         ['first', 'ahead_of_live', 'behind_live', 'same_for_every_stock', null, undefined].forEach((reason) => expect(whyWords({ reason: reason })).toBe(''));
     });
@@ -1662,5 +1679,481 @@ describe('trainedSpan (#350)', () => {
 
     it('gives one month as itself', () => {
         expect(trainedSpan(['2026-03-01'], 1)).toBe('Mar 2026: 1 month');
+    });
+});
+
+describe('RefinerAttempts (#376)', () => {
+    // a fold is kept, as a reader's is: none is left for the cases after these
+    beforeEach(() => window.localStorage.clear());
+    afterEach(() => window.localStorage.clear());
+
+    const [MLP, GNN] = REFINER_MODELS;
+
+    //
+    // a Refiner moves model's attempts by month, mlp-refinery-floods' by
+    // default, as on the morning of Thu Jun 24, 2027: its 7 monthly attempts,
+    // Dec 21, 2026 to Jun 1, 2027, each live in its turn, Jun 1's live now
+    //
+    function drawRefits(rows = refinerHistoryOf(), model = refinerModelOf()) {
+        return render(<RefinerAttempts rows={rows} model={model} />);
+    }
+
+    //
+    // mlp-refinery-floods with its live version changed by `change`
+    //
+    function withLive(change) {
+        const model = refinerModelOf();
+
+        return { ...model, live: change(model.live) };
+    }
+
+    const pick = (month) => userEvent.click(screen.getByRole('button', { name: month }));
+
+    //
+    // each month's button, its words and whether it is pressed
+    //
+    const monthsOf = () => within(screen.getByRole('group', { name: 'Months' })).getAllByRole('button')
+        .map((button) => [button.textContent, button.getAttribute('aria-pressed')]);
+
+    //
+    // the picked attempt's result line, as a screen reader reads it; its counts
+    // of days, where it has no strip; the strip's key; and the strip's kinds in
+    // words, each its name and its days
+    //
+    const resultOf = (container) => container.querySelector('.model-night-result').textContent;
+    const countsOf = (container) => container.querySelector('.model-refit-counts');
+    const keyOf = (container) => [...container.querySelectorAll('.model-day-legend li')].map((item) => item.textContent);
+    const listsOf = (container) => [...container.querySelectorAll('.model-day-lists > div')]
+        .map((line) => [line.querySelector('dt').textContent, line.querySelector('dd').textContent]);
+
+    //
+    // the live version's strip, Jun 1's: a row for each year, 2008 to 2027, the
+    // days it trained on from Wed Jan 2, 2008 to Fri May 1, 2026, then its 250
+    // validation days, Mon May 4, 2026 to Fri Apr 30, 2027
+    //
+    const LIVE_YEARS = [
+        { year: '2008', boxes: boxesIn('model-day-studied', ['Jan 2–31', ...MONTH_NAMES.slice(1)]) },
+        ...Array.from({ length: 17 }, (_, at) => ({ year: String(2009 + at), boxes: boxesIn('model-day-studied', MONTH_NAMES) })),
+        {
+            year: '2026',
+            boxes: [
+                ...boxesIn('model-day-studied', ['Jan', 'Feb', 'Mar', 'Apr', 'May 1']),
+                ...boxesIn('model-day-stopping', ['May 4–29', ...MONTH_NAMES.slice(5)]),
+            ],
+        },
+        { year: '2027', boxes: boxesIn('model-day-stopping', ['Jan', 'Feb', 'Mar', 'Apr 1–30']) },
+    ];
+
+    it('is a card of its own, titled as home values\' is, with the morning the newest attempt ran beside its title, and what an attempt is under it', () => {
+        const { container } = drawRefits();
+        const card = screen.getByRole('region', { name: MONTH_TITLE });
+
+        expect(card).toHaveClass('model-card', 'model-refit-attempts');
+        expect(card).not.toHaveClass('model-month-attempts');
+        expect(screen.getByRole('heading', { level: 5, name: 'Attempts by month' })).toHaveClass('model-fold-title');
+        expect(container.querySelector('.model-attempts-top .model-attempts-newest').textContent).toBe('Newest attempt: Wed Jun 2');
+        expect(container.querySelector('.model-card-sub').textContent).toBe(REFIT_ABOUT);
+        expect(REFIT_ABOUT).toBe(
+            'One attempt a month, built from scratch on the first night of each month. Each one goes live: there’s no test it has to pass first. '
+            + 'Pick a month to see how it did on its validation days.',
+        );
+    });
+
+    it('gives each attempt\'s month a button, oldest first, the newest pressed at first, and has no table', () => {
+        const { container } = drawRefits();
+
+        expect(monthsOf()).toEqual([
+            ['Dec 2026', 'false'], ['Jan 2027', 'false'], ['Feb 2027', 'false'], ['Mar 2027', 'false'], ['Apr 2027', 'false'], ['May 2027', 'false'],
+            ['Jun 2027', 'true'],
+        ]);
+        container.querySelectorAll('.model-refit-months button').forEach((button) => {
+            expect(button).toHaveClass('model-refit-month');
+            expect(button).toHaveAttribute('type', 'button');
+        });
+        expect(screen.queryByRole('table')).toBeNull();
+        expect(container.querySelector('table, .model-month-table, .model-month-used')).toBeNull();
+    });
+
+    it('shows the newest attempt at first: the morning it ran, that it went live in a pill, how long it took and its loss beside its no-floods copy\'s, as one sentence to a screen reader', () => {
+        const { container } = drawRefits();
+        const panel = screen.getByRole('region', { name: 'Ran Wed Jun 2, 2027' });
+        const pill = panel.querySelector('.model-night-pill');
+
+        expect(panel).toHaveClass('model-night-panel');
+        expect(screen.getByRole('heading', { level: 6, name: 'Ran Wed Jun 2, 2027' })).toHaveClass('model-night-title');
+        expect([pill.textContent, pill.className]).toEqual(['Went live', 'model-night-pill model-night-pill-took']);
+        expect(panel.querySelector('.model-night-result .visually-hidden').textContent).toBe('.');
+        expect(resultOf(container)).toBe(
+            'Went live. Built from scratch in 4 min 09 s. On its 250 validation days its loss was 0.6874, against 0.6921 for the same model without the floods.',
+        );
+        expect(container.textContent).not.toMatch(/its first version/);
+    });
+
+    it('draws the live version\'s days as a strip by the month, from the listing\'s: a row for each year from 2008, the days it trained on, then its validation days', () => {
+        const { container } = drawRefits();
+        const strip = container.querySelector('.model-day-strip');
+        const titles = [...container.querySelectorAll('.model-day-span')].map((box) => box.getAttribute('title'));
+        const cut = titles.indexOf('May 1: trained on');
+
+        expect(screen.getByRole('heading', { level: 6, name: 'Which days it used' })).toHaveClass('model-night-days-title');
+        expect(strip.className).toBe('model-day-strip model-day-rows model-day-years');
+        expect(strip).toHaveAttribute('aria-hidden', 'true');
+        expect(yearsOf(container)).toEqual(LIVE_YEARS);
+        expect([titles[0], titles[cut + 1], titles[titles.length - 1]])
+            .toEqual(['Jan 2–31: trained on', 'May 4–29: validation, never trained on', 'Apr 1–30: validation, never trained on']);
+        expect(container.querySelector('.model-day-pending, .model-day-test, .model-day-left-out, .model-refit-counts')).toBeNull();
+    });
+
+    it('keys the two kinds with how many days the listing says each has, the validation days with their note, and gives a screen reader each kind\'s first and last day', () => {
+        const { container } = drawRefits();
+        const key = [...container.querySelectorAll('.model-day-legend li')];
+        const noted = container.querySelectorAll('.model-day-legend .model-noted');
+
+        expect(keyOf(container)).toEqual(['Trained on, 4,612 days', 'Validation, never trained on, 250 days']);
+        expect(key.map((item) => item.querySelector('.model-day-swatch').className)).toEqual([
+            'model-day-swatch model-day-studied', 'model-day-swatch model-day-stopping',
+        ]);
+        expect(noted).toHaveLength(1);
+        expect(noted[0]).toHaveTextContent(/^Validation, never trained on, 250 days$/);
+        expect(noted[0]).toHaveAccessibleDescription(/^The model never trains on these days\./);
+        expect(container.querySelector('.model-day-lists')).toHaveClass('visually-hidden');
+        expect(listsOf(container)).toEqual([
+            ['Trained on', 'Jan 2, 2008 to May 1, 2026, 4,612 days'],
+            ['Validation', 'May 4, 2026 to Apr 30, 2027, 250 days'],
+        ]);
+    });
+
+    it.each([
+        ['Dec 2026', 'Ran Tue Dec 22, 2026, its first version', '3 min 52 s', '0.6871', '0.6903', '4,502'],
+        ['Jan 2027', 'Ran Tue Jan 5, 2027', '3 min 47 s', '0.6884', '0.6899', '4,510'],
+        ['Feb 2027', 'Ran Tue Feb 2, 2027', '4 min 05 s', '0.6866', '0.6912', '4,529'],
+        ['Mar 2027', 'Ran Tue Mar 2, 2027', '3 min 58 s', '0.6902', '0.6897', '4,548'],
+        ['Apr 2027', 'Ran Fri Apr 2, 2027', '4 min 11 s', '0.6879', '0.6908', '4,570'],
+        ['May 2027', 'Ran Tue May 4, 2027', '4 min 02 s', '0.6858', '0.6894', '4,592'],
+    ])('shows %s by its button: "%s", went live, built in %s, its loss %s against %s, and its %s days counted in place of a strip', async (month, title, took, loss, copy, trained) => {
+        const { container } = drawRefits();
+
+        await pick(month);
+
+        expect(monthsOf().filter(([, pressed]) => pressed === 'true')).toEqual([[month, 'true']]);
+        expect(screen.getByRole('heading', { level: 6, name: title })).toHaveClass('model-night-title');
+        expect(resultOf(container)).toBe(
+            `Went live. Built from scratch in ${took}. On its 250 validation days its loss was ${loss}, against ${copy} for the same model without the floods.`,
+        );
+        expect(screen.getByRole('heading', { level: 6, name: 'Which days it used' })).toBeInTheDocument();
+        expect(countsOf(container).textContent)
+            .toBe(`Trained on ${trained} days, and validated on 250. The days themselves are listed for the live version only.`);
+        expect(container.querySelector('.model-day-strip, .model-day-legend, .model-day-lists')).toBeNull();
+    });
+
+    it('names the first attempt its first version, and no other', async () => {
+        drawRefits();
+
+        await pick('Dec 2026');
+
+        expect(screen.getByRole('heading', { level: 6, name: 'Ran Tue Dec 22, 2026, its first version' })).toBeInTheDocument();
+
+        await pick('Jan 2027');
+
+        expect(screen.getByRole('heading', { level: 6, name: 'Ran Tue Jan 5, 2027' })).toBeInTheDocument();
+        expect(screen.queryByText(/its first version/)).toBeNull();
+    });
+
+    it('goes back to the live version\'s strip on its own button', async () => {
+        const { container } = drawRefits();
+
+        await pick('Mar 2027');
+        await pick('Jun 2027');
+
+        expect(monthsOf().slice(-4)).toEqual([['Mar 2027', 'false'], ['Apr 2027', 'false'], ['May 2027', 'false'], ['Jun 2027', 'true']]);
+        expect(screen.getByRole('heading', { level: 6, name: 'Ran Wed Jun 2, 2027' })).toBeInTheDocument();
+        expect(yearsOf(container)).toEqual(LIVE_YEARS);
+        expect(countsOf(container)).toBeNull();
+    });
+
+    it('marks an attempt kept back in a pill of its own, though each so far has gone live', () => {
+        const rows = refinerHistoryOf();
+
+        rows[6] = { ...rows[6], went_live: false };
+
+        const { container } = drawRefits(rows);
+        const pill = container.querySelector('.model-night-pill');
+
+        expect([pill.textContent, pill.className]).toEqual(['Kept back', 'model-night-pill model-night-pill-kept']);
+        expect(resultOf(container)).toBe(
+            'Kept back. Built from scratch in 4 min 09 s. On its 250 validation days its loss was 0.6874, against 0.6921 for the same model without the floods.',
+        );
+    });
+
+    it('reads the GNN\'s own history, its times and losses, and draws the same days for its live version as the MLP\'s', async () => {
+        const mlp = drawRefits();
+        const strip = yearsOf(mlp.container);
+
+        mlp.unmount();
+
+        const { container } = drawRefits(refinerHistoryOf(GNN), refinerModelOf(GNN));
+
+        expect(container.querySelector('.model-attempts-newest').textContent).toBe('Newest attempt: Wed Jun 2');
+        expect(monthsOf()).toHaveLength(7);
+        expect(resultOf(container)).toBe(
+            'Went live. Built from scratch in 11 min 37 s. On its 250 validation days its loss was 0.6866, against 0.6918 for the same model without the floods.',
+        );
+        expect(yearsOf(container)).toEqual(strip);
+        expect(keyOf(container)).toEqual(['Trained on, 4,612 days', 'Validation, never trained on, 250 days']);
+
+        await pick('Dec 2026');
+
+        expect(screen.getByRole('heading', { level: 6, name: 'Ran Tue Dec 22, 2026, its first version' })).toBeInTheDocument();
+        expect(resultOf(container)).toBe(
+            'Went live. Built from scratch in 11 min 20 s. On its 250 validation days its loss was 0.6862, against 0.6907 for the same model without the floods.',
+        );
+    });
+
+    it('has one month before the first result, its first version, live, with the strip of its days back to 2008', () => {
+        const { container } = drawRefits(refinerHistoryOf(MLP, 1), refinerModelOf(MLP, { results: false }));
+
+        expect(monthsOf()).toEqual([['Dec 2026', 'true']]);
+        expect(container.querySelector('.model-attempts-newest').textContent).toBe('Newest attempt: Tue Dec 22');
+        expect(screen.getByRole('heading', { level: 6, name: 'Ran Tue Dec 22, 2026, its first version' })).toBeInTheDocument();
+        expect(resultOf(container)).toBe(
+            'Went live. Built from scratch in 3 min 52 s. On its 250 validation days its loss was 0.6871, against 0.6903 for the same model without the floods.',
+        );
+        expect(yearsOf(container)).toEqual([
+            { year: '2008', boxes: boxesIn('model-day-studied', ['Jan 2–31', ...MONTH_NAMES.slice(1)]) },
+            ...Array.from({ length: 16 }, (_, at) => ({ year: String(2009 + at), boxes: boxesIn('model-day-studied', MONTH_NAMES) })),
+            {
+                year: '2025',
+                boxes: [
+                    ...boxesIn('model-day-studied', [...MONTH_NAMES.slice(0, 10), 'Nov 3–20']),
+                    ...boxesIn('model-day-stopping', ['Nov 21–28', 'Dec']),
+                ],
+            },
+            { year: '2026', boxes: boxesIn('model-day-stopping', [...MONTH_NAMES.slice(0, 10), 'Nov 2–19']) },
+        ]);
+        expect(keyOf(container)).toEqual(['Trained on, 4,502 days', 'Validation, never trained on, 250 days']);
+        expect(listsOf(container)).toEqual([
+            ['Trained on', 'Jan 2, 2008 to Nov 20, 2025, 4,502 days'],
+            ['Validation', 'Nov 21, 2025 to Nov 19, 2026, 250 days'],
+        ]);
+        expect(countsOf(container)).toBeNull();
+    });
+
+    it('says no monthly attempts yet, under its title and what an attempt is, where the history has none', () => {
+        const { container } = drawRefits([]);
+
+        expect(container.querySelector('.model-status.model-status-empty').textContent).toBe('No monthly attempts yet.');
+        expect(container.querySelector('.model-card-sub').textContent).toBe(REFIT_ABOUT);
+        expect(screen.getByRole('heading', { level: 5, name: 'Attempts by month' })).toBeInTheDocument();
+        expect(screen.queryByRole('group', { name: 'Months' })).toBeNull();
+        expect(container.querySelector('.model-attempts-newest, .model-night-panel, .model-night-days')).toBeNull();
+    });
+
+    it('keeps the month picked as the history is drawn again, and goes back to the newest once it is gone', async () => {
+        const model = refinerModelOf();
+        const { container, rerender } = drawRefits(refinerHistoryOf(), model);
+
+        await pick('Feb 2027');
+        rerender(<RefinerAttempts rows={refinerHistoryOf()} model={model} />);
+
+        expect(monthsOf()[2]).toEqual(['Feb 2027', 'true']);
+        expect(screen.getByRole('heading', { level: 6, name: 'Ran Tue Feb 2, 2027' })).toBeInTheDocument();
+
+        rerender(<RefinerAttempts rows={refinerHistoryOf().filter((row) => row.day !== '2027-02-01')} model={model} />);
+
+        expect(monthsOf().map(([month]) => month)).not.toContain('Feb 2027');
+        expect(monthsOf().slice(-1)).toEqual([['Jun 2027', 'true']]);
+        expect(screen.getByRole('heading', { level: 6, name: 'Ran Wed Jun 2, 2027' })).toBeInTheDocument();
+        expect(container.querySelector('.model-day-years')).not.toBeNull();
+    });
+
+    it.each([
+        ['no validation days', (live) => ({ ...live, held_out: null })],
+        ['no list of them', (live) => ({ ...live, held_out: { ...live.held_out, days: null } })],
+        ['an empty list of them', (live) => ({ ...live, held_out: { ...live.held_out, days: [] } })],
+        ['no count of the days it trained on', (live) => ({ ...live, days: { ...live.days, training: null } })],
+        ['no first day it trained on', (live) => ({ ...live, days: { ...live.days, first: null } })],
+        ['none of its days', (live) => ({ ...live, days: null })],
+    ])('gives the live version its counts alone, with no strip, where the listing has %s', (name, change) => {
+        const { container } = drawRefits(refinerHistoryOf(), withLive(change));
+
+        expect(screen.getByRole('button', { name: 'Which days it used' })).toHaveAttribute('aria-expanded', 'true');
+        expect(countsOf(container).textContent).toBe('Trained on 4,612 days, and validated on 250.');
+        expect(container.querySelector('.model-day-strip, .model-day-legend, .model-day-lists')).toBeNull();
+    });
+
+    it('says nothing of the live version\'s days, not even their title, where neither the listing nor the history has them, and an older month\'s only where they are listed', async () => {
+        const rows = refinerHistoryOf().map((row) => ({ ...row, fitting_count: null, stopping_count: null }));
+        const { container } = drawRefits(rows, withLive((live) => ({ ...live, held_out: null })));
+
+        expect(screen.queryByRole('button', { name: 'Which days it used' })).toBeNull();
+        expect(container.querySelector('.model-night-days')).toBeNull();
+        expect(resultOf(container)).toBe(
+            'Went live. Built from scratch in 4 min 09 s. On its validation days its loss was 0.6874, against 0.6921 for the same model without the floods.',
+        );
+
+        await pick('May 2027');
+
+        expect(screen.getByRole('button', { name: 'Which days it used' })).toBeInTheDocument();
+        expect(countsOf(container).textContent).toBe('The days themselves are listed for the live version only.');
+    });
+
+    it('counts the days the live version trained on by the market\'s calendar, and keeps a box for each where its days cover less than a year, as a night\'s strip does', () => {
+        const held = ['2027-04-01', '2027-03-31'];
+        const { container } = drawRefits(refinerHistoryOf(), withLive((live) => ({
+            ...live,
+            days: { ...live.days, training: 4, first: '2027-03-24' },
+            held_out: { ...live.held_out, days: held },
+        })));
+
+        expect(container.querySelector('.model-day-strip').className).toBe('model-day-strip model-day-rows');
+        expect(stripOf(container)).toEqual([
+            {
+                month: 'Mar',
+                days: [['24', 'model-day-studied'], ['25', 'model-day-studied'], ['29', 'model-day-studied'], ['30', 'model-day-studied'], ['31', 'model-day-stopping']],
+            },
+            { month: 'Apr', days: [['1', 'model-day-stopping']] },
+        ]);
+        expect(keyOf(container)).toEqual(['Trained on', 'Validation, never trained on']);
+        expect(listsOf(container)).toEqual([['Trained on', 'Mar 24, 25, 29 and 30'], ['Validation', 'Mar 31, and Apr 1']]);
+        expect(held).toEqual(['2027-04-01', '2027-03-31']);
+    });
+
+    it('draws its validation days alone where the listing\'s first day is the first of them', () => {
+        const { container } = drawRefits(refinerHistoryOf(), withLive((live) => ({
+            ...live,
+            days: { ...live.days, first: '2027-03-31' },
+            held_out: { ...live.held_out, days: ['2027-03-31', '2027-04-01'] },
+        })));
+
+        expect(stripOf(container)).toEqual([
+            { month: 'Mar', days: [['31', 'model-day-stopping']] },
+            { month: 'Apr', days: [['1', 'model-day-stopping']] },
+        ]);
+        expect(keyOf(container)).toEqual(['Validation, never trained on']);
+    });
+
+    it('folds "Which days it used" down to its title, by the name a strip by the month folds by, and keeps it folded as another month is picked', async () => {
+        const { container } = drawRefits();
+        const title = () => screen.getByRole('button', { name: 'Which days it used' });
+
+        expect(title()).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('heading', { level: 6, name: 'Which days it used' })).toBe(title().parentElement);
+
+        await userEvent.click(title());
+
+        expect(title()).toHaveAttribute('aria-expanded', 'false');
+        expect(container.querySelector('.model-night-days').textContent).toBe('Which days it used');
+        expect(container.querySelector('.model-day-strip')).toBeNull();
+        expect(container.querySelector('.model-night-result')).not.toBeNull();
+        expect(readLayout('model-page', 'wide').fold).toEqual({ days_by_month: true });
+
+        await pick('May 2027');
+
+        expect(title()).toHaveAttribute('aria-expanded', 'false');
+        expect(countsOf(container)).toBeNull();
+
+        await userEvent.click(title());
+
+        expect(title()).toHaveAttribute('aria-expanded', 'true');
+        expect(countsOf(container).textContent).toBe('Trained on 4,592 days, and validated on 250. The days themselves are listed for the live version only.');
+        expect(readLayout('model-page', 'wide').fold).toEqual({ days_by_month: false });
+    });
+
+    it('folds down to its title, by the name the attempts card folds by, and opens again on the month picked, or the newest on the next visit', async () => {
+        const first = drawRefits();
+        const title = () => screen.getByRole('button', { name: MONTH_TITLE });
+
+        await pick('May 2027');
+        await userEvent.click(title());
+
+        expect(title()).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.getByRole('region', { name: MONTH_TITLE })).toHaveClass('model-card', 'model-refit-attempts');
+        expect(screen.getByRole('region', { name: MONTH_TITLE }).textContent).toBe(MONTH_TITLE);
+        expect(first.container.querySelector('.model-card-sub, .model-attempts-newest, .model-refit-months, .model-night-panel')).toBeNull();
+        expect(readLayout('model-page', 'wide').fold).toEqual({ attempts: true });
+
+        await userEvent.click(title());
+
+        expect(title()).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('heading', { level: 6, name: 'Ran Tue May 4, 2027' })).toBeInTheDocument();
+
+        await userEvent.click(title());
+        first.unmount();
+        drawRefits();
+
+        expect(title()).toHaveAttribute('aria-expanded', 'false');
+
+        await userEvent.click(title());
+
+        expect(monthsOf().slice(-1)).toEqual([['Jun 2027', 'true']]);
+        expect(readLayout('model-page', 'wide').fold).toEqual({ attempts: false });
+    });
+});
+
+describe('refitWords (#376)', () => {
+    const JUNE = refinerHistoryOf().slice(-1)[0];
+
+    it('says a Refiner moves model\'s monthly version was built from scratch, in how long, and its loss on its validation days beside its no-floods copy\'s, each to 4 places', () => {
+        expect(refitWords(JUNE))
+            .toBe('Built from scratch in 4 min 09 s. On its 250 validation days its loss was 0.6874, against 0.6921 for the same model without the floods.');
+        expect(refitWords({ ...JUNE, attempt: { loss: 0.69 }, baseline: { loss: 0.6 } }))
+            .toBe('Built from scratch in 4 min 09 s. On its 250 validation days its loss was 0.6900, against 0.6000 for the same model without the floods.');
+    });
+
+    it('gives the seconds after the minutes two digits, as the issue writes them, and leaves a time under a minute as it is', () => {
+        const took = (seconds) => refitWords({ ...JUNE, total_seconds: seconds }).split('.')[0];
+
+        expect([took(245), took(251), took(697), took(60)]).toEqual([
+            'Built from scratch in 4 min 05 s', 'Built from scratch in 4 min 11 s', 'Built from scratch in 11 min 37 s', 'Built from scratch in 1 min 00 s',
+        ]);
+        expect(took(45)).toBe('Built from scratch in 45 s');
+        expect(refitWords({ ...JUNE, total_seconds: 9.4 })).toMatch(/^Built from scratch in 9\.4 s\. On its 250/);
+    });
+
+    it('says it was built from scratch without the time where the history has none', () => {
+        [null, undefined, -1].forEach((seconds) => expect(refitWords({ ...JUNE, total_seconds: seconds }))
+            .toBe('Built from scratch. On its 250 validation days its loss was 0.6874, against 0.6921 for the same model without the floods.'));
+    });
+
+    it('gives its own loss alone where the history has no copy\'s, and no loss where it has none of its own', () => {
+        expect(refitWords({ ...JUNE, baseline: { loss: null } })).toBe('Built from scratch in 4 min 09 s. On its 250 validation days its loss was 0.6874.');
+        expect(refitWords({ ...JUNE, baseline: null })).toBe('Built from scratch in 4 min 09 s. On its 250 validation days its loss was 0.6874.');
+        expect(refitWords({ ...JUNE, attempt: { loss: null } })).toBe('Built from scratch in 4 min 09 s.');
+        expect(refitWords({ day: '2027-06-01' })).toBe('Built from scratch.');
+    });
+
+    it('says its validation days without a count where the history has no whole number of them, one as a day, and a comma past a thousand', () => {
+        [null, undefined, 249.5].forEach((count) => expect(refitWords({ ...JUNE, stopping_count: count }))
+            .toBe('Built from scratch in 4 min 09 s. On its validation days its loss was 0.6874, against 0.6921 for the same model without the floods.'));
+        expect(refitWords({ ...JUNE, stopping_count: 1 })).toMatch(/ On its 1 validation day its loss was 0\.6874,/);
+        expect(refitWords({ ...JUNE, stopping_count: 1250 })).toMatch(/ On its 1,250 validation days its loss/);
+    });
+});
+
+describe('refitCounts (#376)', () => {
+    const ROWS = refinerHistoryOf();
+    const LISTED = 'The days themselves are listed for the live version only.';
+
+    it('says how many days an older monthly version trained on and was validated on, and that the days are listed for the live version only', () => {
+        expect(refitCounts(ROWS[5])).toBe(`Trained on 4,592 days, and validated on 250. ${LISTED}`);
+        expect(refitCounts(ROWS[0])).toBe(`Trained on 4,502 days, and validated on 250. ${LISTED}`);
+    });
+
+    it('gives the live version\'s counts alone, for where the listing lists none of its days', () => {
+        expect(refitCounts(ROWS[6], true)).toBe('Trained on 4,612 days, and validated on 250.');
+    });
+
+    it('says either count alone where the history has only it, one day as a day, and a comma past a thousand', () => {
+        expect(refitCounts({ fitting_count: 4592, stopping_count: null })).toBe(`Trained on 4,592 days. ${LISTED}`);
+        expect(refitCounts({ fitting_count: null, stopping_count: 250 })).toBe(`Validated on 250 days. ${LISTED}`);
+        expect(refitCounts({ fitting_count: 1, stopping_count: 1 }, true)).toBe('Trained on 1 day, and validated on 1.');
+        expect(refitCounts({ stopping_count: 1 }, true)).toBe('Validated on 1 day.');
+        expect(refitCounts({ fitting_count: 12592, stopping_count: 1250 }, true)).toBe('Trained on 12,592 days, and validated on 1,250.');
+    });
+
+    it('counts nothing where the history has no whole number of days: only that the days are listed for the live version, and nothing at all for the live version', () => {
+        expect(refitCounts({})).toBe(LISTED);
+        expect(refitCounts({ fitting_count: 4592.5, stopping_count: '250' })).toBe(LISTED);
+        expect(refitCounts({}, true)).toBe('');
     });
 });

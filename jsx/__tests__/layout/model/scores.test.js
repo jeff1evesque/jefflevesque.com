@@ -33,6 +33,16 @@
  * risks, in NOAA's words -- and the categories of model a format 14 listing
  * names, of which a format 13 listing names none.
  *
+ * From #376, the Refiner moves: their task, told by its id, which /model lists
+ * after every other task of days, its lines, each pick's own and the notes, a
+ * pick's figures on a model's score card, the trend from the summary, the years
+ * a live version trained on, and the NYSE's trading days each call is bought,
+ * sold and scored on -- the first result among them -- and the nights whose
+ * results aren't in yet. And their three scores, Loss, Up/down AUC and Up/down
+ * accuracy, whatever the listing names: the one the list and pages open on, a
+ * format 16 listing's Up/down accuracy and a format 17 one's Loss, each one's
+ * baseline, figure and notes, and its trend.
+ *
  * The rule every chart and figure leans on is betterBy's: a difference is
  * positive where it is better, whichever way the score runs. Loss is lower-is-
  * better and the other three higher-is-better, so a sign written the wrong way
@@ -40,6 +50,7 @@
  */
 
 import {
+    ALWAYS_UP,
     BASELINE_DASH,
     CATEGORIES_FORMAT,
     COMBINED,
@@ -70,8 +81,16 @@ import {
     PAIRS,
     PAIR_HOLDS,
     PAIR_SCORES,
+    PICK_NOTE,
     PREDICTS_ONLY,
     RATES_CREDIT,
+    REFINERS,
+    REFINER_AUC_NOTE,
+    REFINER_LINE,
+    REFINER_LOSS_NOTE,
+    REFINER_NOTE,
+    REFINER_SCORES,
+    RESULT_NIGHTS,
     RISKS,
     SCORES,
     SCORING_OPACITY,
@@ -86,6 +105,7 @@ import {
     WEEK_LINE,
     WEEK_NOTE,
     WINDOW,
+    WITHOUT_FLOODS,
     alignDays,
     attemptSeconds,
     averageDays,
@@ -93,6 +113,7 @@ import {
     baselineGuess,
     besideModel,
     betterBy,
+    buyDay,
     categoriesOf,
     categoryOf,
     chartColors,
@@ -108,7 +129,9 @@ import {
     daysAveraged,
     daysWaiting,
     fineTuneWords,
+    firstCallResult,
     firstMonthLine,
+    firstNight,
     firstResult,
     firstResultComes,
     firstResultDay,
@@ -136,6 +159,7 @@ import {
     inMinutes,
     inMonths,
     inPairs,
+    inRefiners,
     inWeeks,
     isFormula,
     modelTypeName,
@@ -146,6 +170,7 @@ import {
     isScore,
     isWeekHold,
     isWeekly,
+    levelWith,
     listLine,
     listedHolds,
     liveKind,
@@ -159,10 +184,12 @@ import {
     monthsAfter,
     monthsIn,
     namedHold,
+    newestNight,
     newestTest,
     nextBusinessDay,
     nightName,
     nightWords,
+    nightsWaiting,
     noResultsYet,
     noaaOf,
     noaaWords,
@@ -172,12 +199,19 @@ import {
     onlyWords,
     orderTasks,
     partsOf,
+    percentOf,
     periodOf,
+    pickLine,
+    pickRows,
     predictedWeek,
     predictsLine,
     predictsOnly,
     readsRates,
     recentDays,
+    refinerBaseline,
+    refinerCardNote,
+    refinerFigure,
+    refinerTrend,
     resultDays,
     resultLag,
     resultName,
@@ -193,6 +227,7 @@ import {
     emptyHolds,
     scoresAt,
     scoresOn,
+    sellDay,
     sharedScores,
     shortDay,
     shortMonth,
@@ -3322,6 +3357,10 @@ describe('trading days, as the NYSE keeps them (#365)', () => {
         expect(tradingDaysAfter('2027-01-15', 1)).toBe('2027-01-19');
     });
 
+    it('count into 2028 on its own holidays: 21 trading days after Mon, Dec 20, 2027 is Thu, Jan 20, Martin Luther King, Jr. Day passed over (#376)', () => {
+        expect(tradingDaysAfter('2027-12-20', 21)).toBe('2028-01-20');
+    });
+
     it('give a pairs file\'s sell days: 20 and 30 trading days after a Mon, Dec 14 buy day', () => {
         expect(tradingDaysAfter('2026-12-14', 20)).toBe('2027-01-13');
         expect(tradingDaysAfter('2026-12-14', 30)).toBe('2027-01-28');
@@ -4607,5 +4646,799 @@ describe('every other task, as before weather alerts (#370)', () => {
     it('keeps the attempts\' short name for a night', () => {
         expect(nightName('2026-11-30')).toBe('Mon Nov 30');
         expect(nightName(liveNight('2026-10-27', ptGnnHistory()))).toBe('Wed Oct 28');
+    });
+});
+
+//
+// the Refiner moves (#376), as the issue gives them: their task as the listing
+// names it, a model's picks as its summary gives them, and each pick's figures
+// over every scored night, its entry in the summary's `averages.picks`
+//
+const REFINER = {
+    id: 'refiner-moves',
+    name: 'Refiner moves',
+    description: 'Whether Valero’s stock, and five refiners’ stocks averaged, go up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading days later.',
+    scores: ['acc_up'],
+};
+
+const REFINER_PICKS = [{ id: 'VLO', name: 'Valero' }, { id: 'refiners5', name: 'Five refiners' }];
+
+const VALERO = {
+    name: 'Valero',
+    nights: 105,
+    right: 0.571,
+    always_up: 0.543,
+    leaned_up_nights: 39,
+    rose_leaned_up: 0.667,
+    other_nights: 66,
+    rose_other: 0.470,
+    windows: 5,
+};
+
+const FIVE_REFINERS = {
+    name: 'Five refiners',
+    nights: 105,
+    right: 0.552,
+    always_up: 0.562,
+    leaned_up_nights: 36,
+    rose_leaned_up: 0.639,
+    other_nights: 69,
+    rose_other: 0.522,
+    windows: 5,
+};
+
+//
+// what a Refiner moves model's score card says of its score, over two picks or
+// one, before it says whose the rows under it are
+//
+const TWO_PICKS = 'The percent of calls, up or down, that were right, over both picks, averaged over the last 20 scored nights. Higher is better. The baseline is always calling up: how often the picks went up.';
+const ONE_PICK = 'The percent of calls, up or down, that were right, averaged over the last 20 scored nights. Higher is better. The baseline is always calling up: how often Valero went up.';
+
+//
+// mlp-refinery-floods as the listing holds it, from its first night, Mon, Dec 21,
+// 2026, to its seventh monthly version, live since Jun 1, 2027
+//
+function refinerOf(overrides = {}) {
+    return modelOf({
+        name: 'mlp-refinery-floods',
+        task: 'refiner-moves',
+        type: 'mlp',
+        category: 'finance',
+        started: '2026-12-21',
+        scored_days: 105,
+        average_days: 20,
+        live: {
+            since: '2027-06-01',
+            kind: 'monthly',
+            fine_tune: null,
+            days: { training: 4612, stopping: 250, first: '2008-01-02', last: '2027-04-30' },
+        },
+        attempts: { total: 7, went_live: 7 },
+        score: { loss: null, auc_up: null, auc_beats: null, acc_up: 0.675 },
+        baseline: { loss: null, auc_up: null, auc_beats: null, acc_up: 0.65 },
+        holds: { '20d': { days: 105, score: { acc_up: 0.675 }, baseline: { acc_up: 0.65 } } },
+        ...overrides,
+    });
+}
+
+describe('the Refiner moves, a task of their own (#376)', () => {
+    it('are told by their id, a task by its `id` and a model by its `task`', () => {
+        expect(REFINERS).toBe('refiner-moves');
+        expect(inRefiners(REFINER)).toBe(true);
+        expect(inRefiners({ id: REFINERS })).toBe(true);
+        expect(inRefiners({ task: REFINERS })).toBe(true);
+        expect(inRefiners(refinerOf())).toBe(true);
+        expect(inRefiners(refinerOf({ name: 'gnn-refinery-floods', type: 'gnn' }))).toBe(true);
+    });
+
+    it('are no other task, and no other task or model is of theirs, nor nothing', () => {
+        [modelOf(), TASKS[0], PAIRS_TASK, pairsModelOf(), WEATHER, HOUSING, { name: REFINERS }, {}].forEach((source) => {
+            expect(inRefiners(source)).toBe(false);
+        });
+        [null, undefined].forEach((source) => expect(inRefiners(source)).toBe(false));
+        [REFINER, refinerOf()].forEach((source) => {
+            expect(inPairs(source)).toBe(false);
+            expect(inWeeks(source)).toBe(false);
+            expect(inMonths(source)).toBe(false);
+            expect(inMinutes(source)).toBe(false);
+        });
+    });
+
+    it('count days, their nights being trading days, and open on Up/down accuracy where the listing names it alone, but keep a picked score', () => {
+        expect(periodOf(REFINER)).toBe('day');
+        expect(periodOf(refinerOf())).toBe('day');
+        expect(scoresFor(REFINER)).toEqual(REFINER_SCORES);
+        expect(chosenScore({}, REFINER)).toBe('acc_up');
+        expect(chosenScore({ [REFINERS]: 'loss' }, REFINER)).toBe('loss');
+        expect(tradesOptions(REFINER)).toBe(false);
+    });
+
+    it('read a model\'s score on its one hold, 20 days, from the listing\'s `holds`', () => {
+        const model = refinerOf();
+
+        expect(listedHolds(model)).toEqual([{ days: 20, label: '20 days' }]);
+        expect(scoresOn(model, 20)).toEqual({ score: { acc_up: 0.675 }, baseline: { acc_up: 0.65 }, days: 105, hold: 20 });
+        expect(scoresAt(model, 20, undefined)).toEqual(scoresOn(model, 20));
+    });
+
+    it('say "New · day 5 of 20" until 20 nights are scored, and Live from then, as any model of days', () => {
+        expect(statusLabel(refinerOf({ scored_days: 0 }))).toBe('New');
+        expect(statusLabel(refinerOf({ scored_days: 5 }))).toBe('New · day 5 of 20');
+        expect(statusLabel(refinerOf({ scored_days: 19 }))).toBe('New · day 19 of 20');
+        expect(statusLabel(refinerOf({ scored_days: 20 }))).toBe('Live');
+        expect(statusLabel(refinerOf())).toBe('Live');
+    });
+
+    it('name the years a live version trained on, and its monthly retrain', () => {
+        expect(trainedOn(refinerOf().live, true)).toBe('Jan 2008 – Apr 2027');
+        expect(liveKind(refinerOf().live.kind)).toBe('monthly retrain');
+        expect(liveKind('first')).toBe('first version');
+    });
+});
+
+describe('the Refiner moves\' words (#376)', () => {
+    it('name the baseline always up, after a score\'s gap', () => {
+        expect(ALWAYS_UP).toBe('always up');
+        expect(`${formatGap(betterBy(0.675, 0.65, 'acc_up'), 'acc_up')} better than ${ALWAYS_UP}, ${percentOf(0.65)}`)
+            .toBe('2.5 pts better than always up, 65.0%');
+    });
+
+    it('say every pick\'s hold under the list\'s score picker, on its 20 days or none', () => {
+        expect(REFINER_LINE).toBe('20-day hold: each pick is bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later. Its picks are Valero, and five refiners averaged: Exxon Mobil, Chevron, Valero, Marathon Petroleum and Phillips 66. Not every model has both.');
+        expect(listLine(REFINER)).toBe(REFINER_LINE);
+        expect(listLine(REFINER, 20)).toBe(REFINER_LINE);
+        expect(listLine(refinerOf(), 20)).toBe(REFINER_LINE);
+        expect(holdLine(REFINER)).toBe(REFINER_LINE);
+        expect(holdLine(REFINER, 20)).toBe(REFINER_LINE);
+        expect(holdLine(refinerOf(), null)).toBe(REFINER_LINE);
+    });
+
+    it('leave every other task\'s lines as they were', () => {
+        expect(listLine(TASKS[0], 20)).toBe('20-day hold: bought at 9:40 AM on the next trading day and sold at 3:40 PM 20 trading days later. Each result comes in 21 trading days after its prediction.');
+        expect(holdLine(TASKS[0], DEFAULT_HOLD)).toBe('1-day hold: from 9:40 AM to 3:40 PM on the next trading day, as the model predicts today. Each result comes in the next trading day.');
+        expect(holdLine(WEATHER)).toBe(WEEK_LINE);
+        expect(listLine(PAIRS_TASK, 20)).toBe('20-day hold: the call and the put are bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later.');
+    });
+
+    it('say the picked pick\'s own hold under a model\'s pickers', () => {
+        expect(pickLine('VLO')).toBe('20-day hold: Valero’s shares are bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later.');
+        expect(pickLine('refiners5')).toBe('20-day hold: Exxon Mobil, Chevron, Valero, Marathon Petroleum and Phillips 66 are each bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later, and their five moves averaged.');
+    });
+
+    it('say nothing under the pickers for any other pick, or none', () => {
+        ['XOM', 'vlo', 'Valero', 'constructor', 'toString', '', null, undefined].forEach((id) => expect(pickLine(id)).toBe(''));
+    });
+
+    it('note what a pick is, after the Pick picker\'s name', () => {
+        expect(PICK_NOTE).toBe('Which stock, or group of stocks, each figure is of.');
+    });
+
+    it('note on a model\'s row that Up/down accuracy is over its picks, for the task or a model of it, on any hold', () => {
+        expect(REFINER_NOTE).toBe('The percent of calls, up or down, that were right, over its picks, averaged over the last 20 scored nights. Higher is better. The baseline is always calling up: how often its picks went up.');
+        expect(noteOf('acc_up', REFINER)).toBe(REFINER_NOTE);
+        expect(noteOf('acc_up', refinerOf())).toBe(REFINER_NOTE);
+        expect(noteOf('acc_up', REFINER, 20)).toBe(REFINER_NOTE);
+    });
+
+    it('leave every other score\'s note, and every other task\'s Up/down accuracy, as they were', () => {
+        expect(noteOf('auc_beats', REFINER)).toBe(scoreOf('auc_beats').note);
+        expect(noteOf('acc_up', TASKS[0])).toBe(scoreOf('acc_up').note);
+        expect(noteOf('acc_up', null)).toBe(scoreOf('acc_up').note);
+        expect(noteOf('acc_up', PAIRS_TASK)).toBe(scoreOf('acc_up').note);
+    });
+});
+
+describe('a Refiner moves model\'s score card (#376)', () => {
+    it('prints a share as Up/down accuracy does, to one place, and a dash for none', () => {
+        expect(percentOf(0.571)).toBe('57.1%');
+        expect(percentOf(0.47)).toBe('47.0%');
+        expect(percentOf(0)).toBe('0.0%');
+        expect(percentOf(1)).toBe('100.0%');
+        [0.571, 0.675, 0.65, 0].forEach((value) => expect(percentOf(value)).toBe(formatScore(value, 'acc_up')));
+        [null, undefined, NaN, Infinity, '0.5'].forEach((value) => expect(percentOf(value)).toBe('–'));
+    });
+
+    it('notes that a model with two picks is scored over both, and whose the rows under its score are, over every night scored', () => {
+        expect(refinerCardNote(REFINER_PICKS, 'VLO', VALERO)).toBe(`${TWO_PICKS} The rows under it are Valero’s, over all 105 scored nights. Nights next to each other share most of their 20 days, so 105 nights make 5 separate 20-day windows. About 12 fit in a year.`);
+        expect(refinerCardNote(REFINER_PICKS, 'refiners5', FIVE_REFINERS)).toBe(`${TWO_PICKS} The rows under it are the five refiners’, over all 105 scored nights. Nights next to each other share most of their 20 days, so 105 nights make 5 separate 20-day windows. About 12 fit in a year.`);
+    });
+
+    it('names a model\'s one pick, as gnn-refinery-floods has Valero alone', () => {
+        expect(refinerCardNote([REFINER_PICKS[0]], 'VLO', VALERO)).toBe(`${ONE_PICK} The rows under it are Valero’s, over all 105 scored nights. Nights next to each other share most of their 20 days, so 105 nights make 5 separate 20-day windows. About 12 fit in a year.`);
+        expect(refinerCardNote([REFINER_PICKS[0]], 'VLO', null)).toBe(ONE_PICK);
+        expect(refinerCardNote(undefined, 'VLO', null)).toBe(ONE_PICK);
+    });
+
+    it('says nothing of the rows under the score before a night is scored, or without the pick\'s figures', () => {
+        [null, undefined, {}, { ...VALERO, nights: 0 }, { ...VALERO, nights: null }, { ...VALERO, nights: -1 }, { ...VALERO, nights: 1.5 }]
+            .forEach((stats) => expect(refinerCardNote(REFINER_PICKS, 'VLO', stats)).toBe(TWO_PICKS));
+    });
+
+    it('says one night and one window as one, and counts the windows from the nights where the summary gives none', () => {
+        expect(refinerCardNote(REFINER_PICKS, 'VLO', { ...VALERO, nights: 1, windows: 0 })).toBe(`${TWO_PICKS} The rows under it are Valero’s, over its 1 scored night. Nights next to each other share most of their 20 days, so 1 night makes 0 separate 20-day windows. About 12 fit in a year.`);
+        expect(refinerCardNote(REFINER_PICKS, 'VLO', { ...VALERO, nights: 20, windows: 1 })).toContain('so 20 nights make 1 separate 20-day window. About 12 fit in a year.');
+        expect(refinerCardNote(REFINER_PICKS, 'VLO', { ...VALERO, nights: 45, windows: null })).toContain('over all 45 scored nights. Nights next to each other share most of their 20 days, so 45 nights make 2 separate 20-day windows.');
+    });
+
+    it('names a pick it has no words of its own for by the name its model\'s picks give it, or as the pick', () => {
+        expect(refinerCardNote([{ id: 'XOM', name: 'Exxon Mobil' }], 'XOM', { nights: 40, windows: 2 }))
+            .toBe('The percent of calls, up or down, that were right, averaged over the last 20 scored nights. Higher is better. The baseline is always calling up: how often Exxon Mobil went up. The rows under it are Exxon Mobil’s, over all 40 scored nights. Nights next to each other share most of their 20 days, so 40 nights make 2 separate 20-day windows. About 12 fit in a year.');
+        expect(refinerCardNote([{ id: 'XOM' }], 'XOM', null)).toContain('how often the pick went up.');
+        expect(refinerCardNote(null, 'XOM', { nights: 20, windows: 1 })).toContain('how often the pick went up. The rows under it are the pick’s, over all 20 scored nights.');
+        expect(refinerCardNote([null, { id: 'XOM', name: 'Exxon Mobil' }], 'XOM', { nights: 20, windows: 1 }))
+            .toBe(`${TWO_PICKS} The rows under it are Exxon Mobil’s, over all 20 scored nights. Nights next to each other share most of their 20 days, so 20 nights make 1 separate 20-day window. About 12 fit in a year.`);
+    });
+
+    it('lists a pick\'s figures over every scored night: called right beside always up, the nights the floods pushed toward up, the others, and the windows', () => {
+        expect(pickRows(VALERO)).toEqual([
+            { name: 'Valero, called right', value: '57.1%, always up 54.3%' },
+            { name: 'Went up when the floods pushed toward up', value: '66.7% of 39 nights' },
+            { name: 'Went up on the other nights', value: '47.0% of 66 nights' },
+            { name: 'Separate 20-day windows', value: '5, about 12 a year' },
+        ]);
+        expect(pickRows(FIVE_REFINERS)).toEqual([
+            { name: 'Five refiners, called right', value: '55.2%, always up 56.2%' },
+            { name: 'Went up when the floods pushed toward up', value: '63.9% of 36 nights' },
+            { name: 'Went up on the other nights', value: '52.2% of 69 nights' },
+            { name: 'Separate 20-day windows', value: '5, about 12 a year' },
+        ]);
+    });
+
+    it('says one night as one, and a dash for a share of no nights, as where the floods never pushed toward up', () => {
+        const one = { name: 'Valero', nights: 1, right: 1, always_up: 0, leaned_up_nights: 0, rose_leaned_up: null, other_nights: 1, rose_other: 0, windows: 0 };
+
+        expect(pickRows(one)).toEqual([
+            { name: 'Valero, called right', value: '100.0%, always up 0.0%' },
+            { name: 'Went up when the floods pushed toward up', value: '– of 0 nights' },
+            { name: 'Went up on the other nights', value: '0.0% of 1 night' },
+            { name: 'Separate 20-day windows', value: '0, about 12 a year' },
+        ]);
+    });
+
+    it('says a dash for a figure the summary gives none of, counts the windows from the nights, and has no rows with no figures', () => {
+        const none = { name: null, nights: null, right: null, always_up: null, leaned_up_nights: null, rose_leaned_up: 0.5, other_nights: 2.5, rose_other: 0.5, windows: null };
+
+        expect(pickRows(none)).toEqual([
+            { name: 'Called right', value: '–, always up –' },
+            { name: 'Went up when the floods pushed toward up', value: '–' },
+            { name: 'Went up on the other nights', value: '–' },
+            { name: 'Separate 20-day windows', value: '–' },
+        ]);
+        expect(pickRows({ ...VALERO, leaned_up_nights: -1 })[1].value).toBe('–');
+        expect(pickRows({ ...VALERO, nights: 45, windows: null })[3].value).toBe('2, about 12 a year');
+        expect(pickRows(null)).toEqual([]);
+        expect(pickRows(undefined)).toEqual([]);
+    });
+});
+
+describe('a Refiner moves call\'s days (#376)', () => {
+    it('are scored 21 trading days after the night, once the sell day\'s prices are in', () => {
+        expect(RESULT_NIGHTS).toBe(21);
+    });
+
+    it('buy each pick at the 9:40 AM ask on the trading day after the night', () => {
+        expect(buyDay('2026-12-21')).toBe('2026-12-22');
+        expect(buyDay('2027-06-23')).toBe('2027-06-24');
+        expect(buyDay('2026-12-18')).toBe('2026-12-21');
+        expect(buyDay('2026-12-24')).toBe('2026-12-28');
+        expect(buyDay('')).toBe('');
+        expect(buyDay(null)).toBe('');
+    });
+
+    it('sell it at the 3:40 PM bid 20 trading days after that, passing over Christmas, New Year\'s Day and Martin Luther King, Jr. Day', () => {
+        expect(sellDay('2026-12-21')).toBe('2027-01-22');
+        expect(weekDay(sellDay('2026-12-21'))).toBe('Fri, Jan 22');
+        expect(tradingDaysAfter(buyDay('2026-12-21'), 20)).toBe(sellDay('2026-12-21'));
+        expect(sellDay('2026-12-22')).toBe('2027-01-25');
+    });
+
+    it('sell past every other market holiday too, as Memorial Day, Juneteenth and Independence Day', () => {
+        expect(sellDay('2027-05-21')).toBe('2027-06-23');
+        expect(sellDay('2027-06-23')).toBe('2027-07-23');
+        expect(weekDay(sellDay('2027-06-23'))).toBe('Fri, Jul 23');
+        expect(sellDay('')).toBe('');
+        expect(sellDay(undefined)).toBe('');
+    });
+});
+
+describe('a Refiner moves model\'s first night and first result (#376)', () => {
+    it('makes its first call on the night it started, a trading day', () => {
+        expect(firstNight(refinerOf())).toBe('2026-12-21');
+    });
+
+    it('makes it on the first trading day after a start on a weekend or a market holiday', () => {
+        expect(firstNight(refinerOf({ started: '2026-12-19' }))).toBe('2026-12-21');
+        expect(firstNight(refinerOf({ started: '2026-12-20' }))).toBe('2026-12-21');
+        expect(firstNight(refinerOf({ started: '2026-12-25' }))).toBe('2026-12-28');
+        expect(firstNight(refinerOf({ started: '2027-01-01' }))).toBe('2027-01-04');
+    });
+
+    it('counts by the NYSE\'s days, not business days: Good Friday is none, and Columbus Day is one', () => {
+        expect(firstNight(refinerOf({ started: '2027-03-26' }))).toBe('2027-03-29');
+        expect(firstTradingDay('2027-03-26')).toBe('2027-03-26');
+        expect(firstNight(refinerOf({ started: '2026-10-12' }))).toBe('2026-10-12');
+        expect(firstTradingDay('2026-10-12')).toBe('2026-10-13');
+    });
+
+    it('counts from its live version\'s `since` where the listing gives no start, or one that is no day', () => {
+        expect(firstNight(refinerOf({ started: null }))).toBe('2027-06-01');
+        expect(firstNight({ live: { since: '2027-05-01' } })).toBe('2027-05-03');
+        expect(firstNight(refinerOf({ started: 'soon' }))).toBe('2027-06-01');
+        expect(firstNight(refinerOf({ started: '2026-02-30' }))).toBe('2027-06-01');
+    });
+
+    it('has none without either, as for no model', () => {
+        expect(firstNight(refinerOf({ started: null, live: { since: null } }))).toBeNull();
+        expect(firstNight(refinerOf({ started: undefined, live: null }))).toBeNull();
+        expect(firstNight({})).toBeNull();
+        expect(firstNight(null)).toBeNull();
+        expect(firstNight(undefined)).toBeNull();
+    });
+
+    it('has its first result in on its first night\'s sell day, Fri, Jan 22 for a start of Mon, Dec 21 or the weekend before', () => {
+        expect(firstCallResult(refinerOf())).toBe('2027-01-22');
+        expect(firstCallResult(refinerOf({ started: '2026-12-19' }))).toBe('2027-01-22');
+        expect(weekDay(firstCallResult(refinerOf()))).toBe('Fri, Jan 22');
+        expect(firstCallResult(refinerOf({ started: null }))).toBe(sellDay('2027-06-01'));
+    });
+
+    it('has no first result without a first night', () => {
+        expect(firstCallResult(refinerOf({ started: null, live: { since: null } }))).toBeNull();
+        expect(firstCallResult({})).toBeNull();
+        expect(firstCallResult(null)).toBeNull();
+    });
+});
+
+describe('a Refiner moves model\'s newest night, and the nights not in yet (#376)', () => {
+    it('makes its newest calls on the trading day before today', () => {
+        expect(newestNight('2027-06-24')).toBe('2027-06-23');
+        expect(newestNight('2026-12-22')).toBe('2026-12-21');
+    });
+
+    it('made them on the Friday before a Monday, and before a weekend', () => {
+        expect(newestNight('2026-12-21')).toBe('2026-12-18');
+        expect(newestNight('2026-12-19')).toBe('2026-12-18');
+        expect(newestNight('2026-12-20')).toBe('2026-12-18');
+    });
+
+    it('made them before a market holiday, on it, and after it', () => {
+        expect(newestNight('2026-12-25')).toBe('2026-12-24');
+        expect(newestNight('2026-12-26')).toBe('2026-12-24');
+        expect(newestNight('2026-12-28')).toBe('2026-12-24');
+        expect(newestNight('2027-01-19')).toBe('2027-01-15');
+    });
+
+    it('has none for no day', () => {
+        [null, undefined, '', 'today', '2026-02-30', '2026-12-28T05:00:00Z'].forEach((today) => expect(newestNight(today)).toBe(''));
+    });
+
+    it('waits on every trading night after the newest scored, through the newest night', () => {
+        const waiting = nightsWaiting('2027-05-21', '2027-06-24');
+
+        expect(waiting).toHaveLength(21);
+        expect(waiting[0]).toBe('2027-05-24');
+        expect(waiting[waiting.length - 1]).toBe('2027-06-23');
+        expect(waiting).not.toContain('2027-05-31');
+        expect(waiting).not.toContain('2027-06-18');
+        waiting.slice(1).forEach((night, at) => expect(night).toBe(buyDay(waiting[at])));
+    });
+
+    it('waits on just the nights whose sell day is not yet over', () => {
+        const today = '2027-06-24';
+
+        expect(sellDay('2027-05-21') < today).toBe(true);
+        nightsWaiting('2027-05-21', today).forEach((night) => expect(sellDay(night) >= today).toBe(true));
+    });
+
+    it('waits across a weekend and a market holiday', () => {
+        expect(nightsWaiting('2026-12-17', '2026-12-29')).toEqual(['2026-12-18', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-28']);
+        expect(nightsWaiting('2026-12-17', '2026-12-21')).toEqual(['2026-12-18']);
+    });
+
+    it('waits on none where the newest night is scored, or scored past', () => {
+        expect(nightsWaiting('2027-06-23', '2027-06-24')).toEqual([]);
+        expect(nightsWaiting('2026-12-18', '2026-12-21')).toEqual([]);
+        expect(nightsWaiting('2027-06-24', '2027-06-24')).toEqual([]);
+    });
+
+    it('waits on none with no night scored to count from, or no today', () => {
+        [null, undefined, '', 'never'].forEach((last) => expect(nightsWaiting(last, '2027-06-24')).toEqual([]));
+        [null, undefined, ''].forEach((today) => expect(nightsWaiting('2027-05-21', today)).toEqual([]));
+    });
+});
+
+describe('a Refiner moves model\'s trend, from its summary (#376)', () => {
+    const TREND = [
+        { day: '2027-06-22', acc_up: 0.66, baseline_acc_up: 0.64 },
+        { day: '2027-06-23', acc_up: 0.675, baseline_acc_up: 0.65 },
+    ];
+
+    it('is each scored night\'s 20-night average beside always up\'s, as a track record\'s rows, oldest first', () => {
+        const rows = refinerTrend({ status: 'live', trend: TREND });
+
+        expect(rows).toEqual([
+            { day: '2027-06-22', average: { acc_up: 0.66 }, baseline_average: { acc_up: 0.64 } },
+            { day: '2027-06-23', average: { acc_up: 0.675 }, baseline_average: { acc_up: 0.65 } },
+        ]);
+        expect(scoreIn(rows[1].average, 'acc_up')).toBe(0.675);
+        expect(scoreIn(rows[1].baseline_average, 'acc_up')).toBe(0.65);
+    });
+
+    it('keeps a night with no average as one, for its line to break at', () => {
+        expect(refinerTrend({ trend: [{ day: '2027-06-23', acc_up: null, baseline_acc_up: 0.65 }] }))
+            .toEqual([{ day: '2027-06-23', average: { acc_up: null }, baseline_average: { acc_up: 0.65 } }]);
+    });
+
+    it('is undefined while the summary is on its way, and null where it could not be had, as a track record is', () => {
+        expect(refinerTrend(undefined)).toBeUndefined();
+        expect(refinerTrend(null)).toBeNull();
+    });
+
+    it('has no rows for a summary with no trend, as before the first night is scored', () => {
+        expect(refinerTrend({})).toEqual([]);
+        expect(refinerTrend({ trend: null })).toEqual([]);
+        expect(refinerTrend({ trend: [] })).toEqual([]);
+    });
+});
+
+describe('orderTasks, with the Refiner moves after every other task of days (#376)', () => {
+    const tasks = format14ListingOf().tasks;
+    const byId = (a, b) => (a.id < b.id ? -1 : 1);
+
+    it('lists them after Option picks and before Home values, as a format 16 listing sorts its tasks', () => {
+        const listed = tasks.concat([REFINER]).sort(byId);
+
+        expect(listed.map((task) => task.id)).toEqual(['home-values', 'next-5-minutes', 'next-day-move', 'option-pairs', 'option-picks', 'refiner-moves', 'weather-alerts']);
+        expect(orderTasks(listed).map((task) => task.id)).toEqual(['next-5-minutes', 'next-day-move', 'option-pairs', 'option-picks', 'refiner-moves', 'home-values', 'weather-alerts']);
+        expect(orderTasks(listed)[4]).toBe(REFINER);
+    });
+
+    it('lists them after every other task of days whatever the listing\'s order, one whose id sorts after theirs among them', () => {
+        expect(orderTasks([REFINER].concat(tasks)).map((task) => task.id)).toEqual(['next-5-minutes', 'next-day-move', 'option-pairs', 'option-picks', 'refiner-moves', 'home-values', 'weather-alerts']);
+        expect(orderTasks([REFINER, { id: 'stock-moves' }]).map((task) => task.id)).toEqual(['stock-moves', 'refiner-moves']);
+        expect(orderTasks([WEATHER, REFINER, HOUSING]).map((task) => task.id)).toEqual(['refiner-moves', 'home-values', 'weather-alerts']);
+        expect(orderTasks([REFINER])).toEqual([REFINER]);
+    });
+
+    it('lists every other task as it did without them', () => {
+        expect(orderTasks(tasks).map((task) => task.id)).toEqual(['next-5-minutes', 'next-day-move', 'option-pairs', 'option-picks', 'home-values', 'weather-alerts']);
+        expect(orderTasks(listingOf().tasks)).toEqual(listingOf().tasks);
+        expect(orderTasks(undefined)).toEqual([]);
+    });
+});
+
+//
+// the Refiner moves' task as a format 17 listing names it (#376): Loss and
+// Up/down AUC, which the trainer adds in its format 17, before Up/down accuracy
+//
+const REFINER_17 = { ...REFINER, scores: ['loss', 'auc_up', 'acc_up'] };
+
+//
+// what a Refiner moves model's score card says of Loss and Up/down AUC (#376),
+// over two picks or of its one by name, and then whose the rows under it are,
+// Valero's over 105 scored nights
+//
+const LOSS_TWO = 'How far off its chances of going up were, over both picks, averaged over the last 20 scored nights. Lower is better, and a 50% chance on every pick scores 0.693. The baseline is the same model trained without the floods.';
+const LOSS_ONE = 'How far off its chances of going up were, for Valero, averaged over the last 20 scored nights. Lower is better, and a 50% chance on every pick scores 0.693. The baseline is the same model trained without the floods.';
+const AUC_TWO = 'How well its chances rank the calls that went up above the ones that went down, over both picks on the last 20 scored nights: 0.5 is a coin flip, and higher is better. The baseline is the same model trained without the floods.';
+const AUC_ONE = 'How well its chances rank the calls that went up above the ones that went down, for Valero on the last 20 scored nights: 0.5 is a coin flip, and higher is better. The baseline is the same model trained without the floods.';
+const VALERO_ROWS = ' The rows under it are Valero’s, over all 105 scored nights. Nights next to each other share most of their 20 days, so 105 nights make 5 separate 20-day windows. About 12 fit in a year.';
+
+describe('the Refiner moves\' three scores, whatever the listing names (#376)', () => {
+    it('are Loss, Up/down AUC and Up/down accuracy, in that order, as their pickers name them', () => {
+        expect(REFINER_SCORES).toEqual(['loss', 'auc_up', 'acc_up']);
+        expect(REFINER_SCORES.map((key) => scoreOf(key).label)).toEqual(['Loss', 'Up/down AUC', 'Up/down accuracy']);
+        REFINER_SCORES.forEach((key) => expect(isScore(key)).toBe(true));
+    });
+
+    it('are offered on a format 16 listing, which names Up/down accuracy alone, and on a format 17 one, which names all three', () => {
+        expect(scoresFor(REFINER)).toBe(REFINER_SCORES);
+        expect(scoresFor(REFINER_17)).toBe(REFINER_SCORES);
+        expect(scoresBy(refinerOf(), REFINER)).toBe(REFINER_SCORES);
+        expect(scoresBy(refinerOf(), REFINER_17)).toBe(REFINER_SCORES);
+    });
+
+    it('are offered whatever else the listing names, or none, for the task or a model of it', () => {
+        [['acc_up', 'loss'], ['auc_beats'], ['profit_auc', 'top10_gain'], ['nonsense'], [], null, 'loss'].forEach((scores) => {
+            expect(scoresFor({ ...REFINER, scores: scores })).toBe(REFINER_SCORES);
+        });
+        expect(scoresFor({ id: REFINERS })).toBe(REFINER_SCORES);
+        expect(scoresFor({ task: REFINERS })).toBe(REFINER_SCORES);
+        expect(tradesOptions(REFINER_17)).toBe(false);
+        expect(tradesOptions({ ...REFINER, scores: ['profit_auc'] })).toBe(false);
+    });
+
+    it('leave every other task\'s scores as the listing names them', () => {
+        expect(scoresFor({ id: 'stock-moves', scores: ['acc_up'] })).toEqual(['acc_up']);
+        expect(scoresFor(TASKS[0])).toEqual(['loss', 'auc_up', 'auc_beats', 'acc_up']);
+        expect(scoresFor(null)).toEqual(['loss', 'auc_up', 'auc_beats', 'acc_up']);
+        expect(scoresFor(PAIRS_TASK)).toEqual(['top10_right', 'top10_gain', 'top10_wins', 'loss']);
+        expect(scoresFor(WEATHER)).toEqual(['loss']);
+        expect(scoresFor(HOUSING)).toEqual(['loss']);
+    });
+});
+
+describe('the score the Refiner moves\' list and pages open on (#376)', () => {
+    it('is Up/down accuracy for a format 16 listing, which names it alone', () => {
+        [{}, null, undefined].forEach((scores) => expect(chosenScore(scores, REFINER)).toBe('acc_up'));
+        expect(chosenScore({}, REFINER, refinerOf())).toBe('acc_up');
+    });
+
+    it('is Loss for a format 17 listing, which names it first', () => {
+        [{}, null, undefined].forEach((scores) => expect(chosenScore(scores, REFINER_17)).toBe('loss'));
+        expect(chosenScore({}, REFINER_17, refinerOf())).toBe('loss');
+    });
+
+    it('is the first of theirs the listing names, in the listing\'s order', () => {
+        expect(chosenScore({}, { ...REFINER, scores: ['auc_up', 'acc_up'] })).toBe('auc_up');
+        expect(chosenScore({}, { ...REFINER, scores: ['acc_up', 'loss'] })).toBe('acc_up');
+        expect(chosenScore({}, { ...REFINER, scores: ['auc_beats', 'top10_gain', 'auc_up'] })).toBe('auc_up');
+    });
+
+    it('is Up/down accuracy where the listing names none of theirs, or no scores at all', () => {
+        [[], ['auc_beats'], ['nonsense'], null, 'loss'].forEach((scores) => expect(chosenScore({}, { ...REFINER, scores: scores })).toBe('acc_up'));
+        expect(chosenScore({}, { id: REFINERS })).toBe('acc_up');
+        expect(chosenScore({}, { id: REFINERS }, refinerOf())).toBe('acc_up');
+    });
+
+    it('is the score the reader picked, kept under the task, on either listing', () => {
+        expect(scoreKeeper(refinerOf())).toBe(REFINERS);
+        expect(chosenScore({ [REFINERS]: 'loss' }, REFINER)).toBe('loss');
+        expect(chosenScore({ [REFINERS]: 'auc_up' }, REFINER)).toBe('auc_up');
+        expect(chosenScore({ [REFINERS]: 'acc_up' }, REFINER_17)).toBe('acc_up');
+        expect(chosenScore({ [REFINERS]: 'auc_up' }, REFINER_17, refinerOf())).toBe('auc_up');
+        expect(chosenScore({ [REFINERS]: 'loss' }, { id: REFINERS }, refinerOf())).toBe('loss');
+    });
+
+    it('opens as the listing says where the score kept is none of theirs, or is kept under another task or the model', () => {
+        expect(chosenScore({ [REFINERS]: 'top10_gain' }, REFINER)).toBe('acc_up');
+        expect(chosenScore({ [REFINERS]: 'auc_beats' }, REFINER_17)).toBe('loss');
+        expect(chosenScore({ [REFINERS]: 'nonsense' }, REFINER_17)).toBe('loss');
+        expect(chosenScore({ direction: 'auc_up' }, REFINER)).toBe('acc_up');
+        expect(chosenScore({ 'mlp-refinery-floods': 'auc_up' }, REFINER_17, refinerOf())).toBe('loss');
+    });
+
+    it('leaves every other task\'s as it was', () => {
+        expect(chosenScore({}, TASKS[0])).toBe('loss');
+        expect(chosenScore({ direction: 'acc_up' }, TASKS[0])).toBe('acc_up');
+        expect(chosenScore({}, null)).toBe('loss');
+        expect(chosenScore({}, PAIRS_TASK)).toBe('top10_right');
+        expect(chosenScore({}, WEATHER)).toBe('loss');
+        expect(chosenScore({}, HOUSING)).toBe('loss');
+        expect(chosenScore({}, { id: 'stock-moves', scores: ['auc_up', 'acc_up'] })).toBe('auc_up');
+        expect(chosenScore({ 'stock-moves': 'loss' }, { id: 'stock-moves', scores: ['acc_up'] })).toBe('acc_up');
+    });
+});
+
+describe('the Refiner moves\' baselines, always up and the same model without the floods (#376)', () => {
+    it('name always up on Up/down accuracy, and the same model trained without the floods on Loss and Up/down AUC', () => {
+        expect(WITHOUT_FLOODS).toBe('without the floods');
+        expect(refinerBaseline('acc_up')).toBe(ALWAYS_UP);
+        expect(refinerBaseline('loss')).toBe(WITHOUT_FLOODS);
+        expect(refinerBaseline('auc_up')).toBe(WITHOUT_FLOODS);
+        expect(REFINER_SCORES.map((key) => refinerBaseline(key))).toEqual(['without the floods', 'without the floods', 'always up']);
+    });
+
+    it('name always up on any score none of theirs, or none', () => {
+        ['auc_beats', 'top10_gain', 'nonsense', '', null, undefined].forEach((score) => expect(refinerBaseline(score)).toBe(ALWAYS_UP));
+    });
+
+    it('are named after the gap, as a model\'s row and score card say it', () => {
+        const gapOf = (value, baseline, score) => {
+            const gap = betterBy(value, baseline, score);
+
+            return `${formatGap(gap, score)} ${standing(gap, score)} than ${refinerBaseline(score)}, ${refinerFigure(baseline, score)}`;
+        };
+
+        expect(gapOf(0.688, 0.692, 'loss')).toBe('0.004 better than without the floods, 0.692');
+        expect(gapOf(0.561, 0.534, 'auc_up')).toBe('0.027 better than without the floods, 0.534');
+        expect(gapOf(0.531, 0.534, 'auc_up')).toBe('0.003 worse than without the floods, 0.534');
+        expect(gapOf(0.675, 0.65, 'acc_up')).toBe('2.5 pts better than always up, 65.0%');
+    });
+
+    it('say a tie as the same as without the floods, and as level with any other baseline', () => {
+        expect(levelWith(WITHOUT_FLOODS)).toBe('the same as without the floods');
+        expect(REFINER_SCORES.map((key) => levelWith(refinerBaseline(key)))).toEqual(['the same as without the floods', 'the same as without the floods', 'level with always up']);
+        expect(levelWith('baseline')).toBe('level with baseline');
+    });
+});
+
+describe('a Refiner moves model\'s figures on each of its scores (#376)', () => {
+    it('print Loss and Up/down AUC to three places, and Up/down accuracy as a percent to one', () => {
+        expect(refinerFigure(0.6874, 'loss')).toBe('0.687');
+        expect(refinerFigure(0.6921, 'loss')).toBe('0.692');
+        expect(refinerFigure(0.5612, 'auc_up')).toBe('0.561');
+        expect(refinerFigure(0.5, 'auc_up')).toBe('0.500');
+        expect(refinerFigure(0.571, 'acc_up')).toBe('57.1%');
+        expect(refinerFigure(0, 'acc_up')).toBe('0.0%');
+    });
+
+    it('print a dash for none, as on Loss and Up/down AUC until the api gives them', () => {
+        const model = refinerOf();
+
+        REFINER_SCORES.forEach((score) => {
+            [null, undefined, NaN, Infinity, '0.5'].forEach((value) => expect(refinerFigure(value, score)).toBe('–'));
+        });
+        expect(refinerFigure(scoreIn(model.score, 'loss'), 'loss')).toBe('–');
+        expect(refinerFigure(scoreIn(model.baseline, 'auc_up'), 'auc_up')).toBe('–');
+    });
+
+    it('print a format 17 model\'s Loss and Up/down AUC, and its baseline\'s, from the listing', () => {
+        const model = refinerOf({
+            score: { loss: 0.6874, auc_up: 0.5612, auc_beats: null, acc_up: 0.675 },
+            baseline: { loss: 0.6921, auc_up: 0.5341, auc_beats: null, acc_up: 0.65 },
+        });
+
+        expect(REFINER_SCORES.map((key) => refinerFigure(scoreIn(model.score, key), key))).toEqual(['0.687', '0.561', '67.5%']);
+        expect(REFINER_SCORES.map((key) => refinerFigure(scoreIn(model.baseline, key), key))).toEqual(['0.692', '0.534', '65.0%']);
+    });
+
+    it('print a share as percentOf does, which is Up/down accuracy\'s', () => {
+        [0.571, 0.47, 0, 1, null, undefined, NaN].forEach((value) => expect(percentOf(value)).toBe(refinerFigure(value, 'acc_up')));
+    });
+
+    it('print Loss and Up/down AUC as every other model\'s do, whatever the task, but for home values\' loss, to four places', () => {
+        [0.6874, 0.6921, 0.5612, 0.5, 0.0004, -0.0004, 1.2345].forEach((value) => {
+            ['loss', 'auc_up'].forEach((score) => {
+                const printed = formatScore(value, score);
+
+                expect(refinerFigure(value, score)).toBe(printed);
+                [REFINER, REFINER_17, refinerOf(), TASKS[0], WEATHER].forEach((task) => expect(formatScore(value, score, task)).toBe(printed));
+                expect(formatGap(value, score, REFINER)).toBe(formatGap(value, score));
+                expect(formatTick(value, score, REFINER)).toBe(formatTick(value, score));
+            });
+        });
+        expect(formatScore(0.6874, 'loss', REFINER)).toBe('0.687');
+        expect(formatScore(0.6874, 'loss', HOUSING)).toBe('0.6874');
+    });
+});
+
+describe('the notes on the Refiner moves\' Loss and Up/down AUC (#376)', () => {
+    it('say what each is over a model\'s picks, and that its baseline is the same model trained without the floods', () => {
+        expect(REFINER_LOSS_NOTE).toBe('How far off its chances of going up were, over its picks, averaged over the last 20 scored nights. Lower is better, and a 50% chance on every pick scores 0.693. The baseline is the same model trained without the floods.');
+        expect(REFINER_AUC_NOTE).toBe('How well its chances rank the calls that went up above the ones that went down, over its picks on the last 20 scored nights: 0.5 is a coin flip, and higher is better. The baseline is the same model trained without the floods.');
+    });
+
+    it('are each score\'s note for the task or a model of it, on either listing and any hold, beside Up/down accuracy\'s', () => {
+        [REFINER, REFINER_17, refinerOf(), { id: REFINERS }].forEach((task) => {
+            expect(noteOf('loss', task)).toBe(REFINER_LOSS_NOTE);
+            expect(noteOf('auc_up', task)).toBe(REFINER_AUC_NOTE);
+            expect(noteOf('acc_up', task)).toBe(REFINER_NOTE);
+            expect(noteOf('loss', task, 20)).toBe(REFINER_LOSS_NOTE);
+            expect(noteOf('auc_up', task, 20, refinerOf())).toBe(REFINER_AUC_NOTE);
+        });
+        expect(REFINER_SCORES.map((key) => noteOf(key, REFINER))).toEqual([REFINER_LOSS_NOTE, REFINER_AUC_NOTE, REFINER_NOTE]);
+    });
+
+    it('leave a score none of theirs with its own note, and every other task\'s Loss and Up/down AUC as they were', () => {
+        ['auc_beats', 'top10_gain', 'top10_wins'].forEach((key) => expect(noteOf(key, REFINER)).toBe(scoreOf(key).note));
+        expect(noteOf('loss', TASKS[0])).toBe(scoreOf('loss').note);
+        expect(noteOf('auc_up', TASKS[0])).toBe(scoreOf('auc_up').note);
+        expect(noteOf('loss', null)).toBe(scoreOf('loss').note);
+        expect(noteOf('auc_up', null)).toBe(scoreOf('auc_up').note);
+        expect(noteOf('loss', WEATHER)).toBe(WEATHER_LOSS_NOTE);
+        expect(noteOf('loss', HOUSING)).toBe(HOME_LOSS_NOTE);
+        expect(noteOf('loss', PAIRS_TASK)).toBe(scoreOf('loss').pairsNote);
+        expect(noteOf('loss', OPTIONS_TASK)).toBe(scoreOf('loss').optionsNote);
+        expect(noteOf('auc_up', OPTIONS_TASK)).toBe(scoreOf('auc_up').note);
+    });
+});
+
+describe('a Refiner moves model\'s score card on Loss and Up/down AUC (#376)', () => {
+    it('notes over both picks what each score\'s note says, where a model has two', () => {
+        expect(refinerCardNote(REFINER_PICKS, 'VLO', null, 'loss')).toBe(LOSS_TWO);
+        expect(refinerCardNote(REFINER_PICKS, 'VLO', null, 'auc_up')).toBe(AUC_TWO);
+        expect(LOSS_TWO).toBe(REFINER_LOSS_NOTE.replace('over its picks', 'over both picks'));
+        expect(AUC_TWO).toBe(REFINER_AUC_NOTE.replace('over its picks', 'over both picks'));
+    });
+
+    it('names a model\'s one pick in it, as gnn-refinery-floods has Valero alone', () => {
+        expect(refinerCardNote([REFINER_PICKS[0]], 'VLO', null, 'loss')).toBe(LOSS_ONE);
+        expect(refinerCardNote([REFINER_PICKS[0]], 'VLO', null, 'auc_up')).toBe(AUC_ONE);
+        expect(refinerCardNote(undefined, 'VLO', null, 'loss')).toBe(LOSS_ONE);
+        expect(refinerCardNote([REFINER_PICKS[1]], 'refiners5', null, 'loss')).toBe('How far off its chances of going up were, for the five refiners, averaged over the last 20 scored nights. Lower is better, and a 50% chance on every pick scores 0.693. The baseline is the same model trained without the floods.');
+    });
+
+    it('says whose the rows under it are, over every night scored, after it, as on Up/down accuracy', () => {
+        expect(refinerCardNote(REFINER_PICKS, 'VLO', VALERO, 'loss')).toBe(`${LOSS_TWO}${VALERO_ROWS}`);
+        expect(refinerCardNote(REFINER_PICKS, 'VLO', VALERO, 'auc_up')).toBe(`${AUC_TWO}${VALERO_ROWS}`);
+        expect(refinerCardNote([REFINER_PICKS[0]], 'VLO', VALERO, 'loss')).toBe(`${LOSS_ONE}${VALERO_ROWS}`);
+        expect(refinerCardNote([REFINER_PICKS[0]], 'VLO', VALERO, 'auc_up')).toBe(`${AUC_ONE}${VALERO_ROWS}`);
+        expect(refinerCardNote(REFINER_PICKS, 'refiners5', FIVE_REFINERS, 'auc_up')).toBe(`${AUC_TWO} The rows under it are the five refiners’, over all 105 scored nights. Nights next to each other share most of their 20 days, so 105 nights make 5 separate 20-day windows. About 12 fit in a year.`);
+        expect(refinerCardNote(REFINER_PICKS, 'VLO', { ...VALERO, nights: 1, windows: 0 }, 'loss')).toBe(`${LOSS_TWO} The rows under it are Valero’s, over its 1 scored night. Nights next to each other share most of their 20 days, so 1 night makes 0 separate 20-day windows. About 12 fit in a year.`);
+        REFINER_SCORES.forEach((score) => expect(refinerCardNote(REFINER_PICKS, 'VLO', VALERO, score).endsWith(VALERO_ROWS)).toBe(true));
+    });
+
+    it('says nothing of the rows under it before a night is scored, or without the pick\'s figures', () => {
+        [null, undefined, {}, { ...VALERO, nights: 0 }].forEach((stats) => {
+            expect(refinerCardNote(REFINER_PICKS, 'VLO', stats, 'loss')).toBe(LOSS_TWO);
+            expect(refinerCardNote([REFINER_PICKS[0]], 'VLO', stats, 'auc_up')).toBe(AUC_ONE);
+        });
+    });
+
+    it('names a pick it has no words of its own for by its name, or as the pick', () => {
+        expect(refinerCardNote([{ id: 'XOM', name: 'Exxon Mobil' }], 'XOM', { nights: 40, windows: 2 }, 'loss'))
+            .toBe('How far off its chances of going up were, for Exxon Mobil, averaged over the last 20 scored nights. Lower is better, and a 50% chance on every pick scores 0.693. The baseline is the same model trained without the floods. The rows under it are Exxon Mobil’s, over all 40 scored nights. Nights next to each other share most of their 20 days, so 40 nights make 2 separate 20-day windows. About 12 fit in a year.');
+        expect(refinerCardNote(null, 'XOM', null, 'auc_up')).toBe('How well its chances rank the calls that went up above the ones that went down, for the pick on the last 20 scored nights: 0.5 is a coin flip, and higher is better. The baseline is the same model trained without the floods.');
+    });
+
+    it('is Up/down accuracy\'s, as before, on it, with no score, and on any score none of theirs', () => {
+        expect(refinerCardNote(REFINER_PICKS, 'VLO', VALERO, 'acc_up')).toBe(refinerCardNote(REFINER_PICKS, 'VLO', VALERO));
+        expect(refinerCardNote(REFINER_PICKS, 'VLO', VALERO, 'acc_up')).toBe(`${TWO_PICKS}${VALERO_ROWS}`);
+        expect(refinerCardNote(REFINER_PICKS, 'VLO', null, 'acc_up')).toBe(TWO_PICKS);
+        expect(refinerCardNote([REFINER_PICKS[0]], 'VLO', null, 'acc_up')).toBe(ONE_PICK);
+        expect(refinerCardNote(REFINER_PICKS, 'VLO', null, undefined)).toBe(TWO_PICKS);
+        ['auc_beats', 'top10_gain', 'constructor', 'toString', '', null].forEach((score) => {
+            expect(refinerCardNote(REFINER_PICKS, 'VLO', null, score)).toBe(TWO_PICKS);
+            expect(refinerCardNote([REFINER_PICKS[0]], 'VLO', VALERO, score)).toBe(`${ONE_PICK}${VALERO_ROWS}`);
+        });
+    });
+});
+
+describe('a Refiner moves model\'s trend on Loss and Up/down AUC, from its summary (#376)', () => {
+    //
+    // a summary's trend as the worker reads a format 17 one: each night's three
+    // averages, and the same model's without the floods and always up's
+    //
+    const TREND_17 = [
+        { day: '2027-06-22', loss: 0.689, auc_up: 0.556, acc_up: 0.66, baseline_loss: 0.693, baseline_auc_up: 0.531, baseline_acc_up: 0.64 },
+        { day: '2027-06-23', loss: 0.688, auc_up: 0.561, acc_up: 0.675, baseline_loss: 0.692, baseline_auc_up: 0.534, baseline_acc_up: 0.65 },
+    ];
+
+    it('is each night\'s figure on the score beside the same model\'s without the floods, oldest first', () => {
+        expect(refinerTrend({ trend: TREND_17 }, 'loss')).toEqual([
+            { day: '2027-06-22', average: { loss: 0.689 }, baseline_average: { loss: 0.693 } },
+            { day: '2027-06-23', average: { loss: 0.688 }, baseline_average: { loss: 0.692 } },
+        ]);
+        expect(refinerTrend({ trend: TREND_17 }, 'auc_up')).toEqual([
+            { day: '2027-06-22', average: { auc_up: 0.556 }, baseline_average: { auc_up: 0.531 } },
+            { day: '2027-06-23', average: { auc_up: 0.561 }, baseline_average: { auc_up: 0.534 } },
+        ]);
+    });
+
+    it('is each night\'s Up/down accuracy beside always up\'s, as before, on it or with no score', () => {
+        const rows = [
+            { day: '2027-06-22', average: { acc_up: 0.66 }, baseline_average: { acc_up: 0.64 } },
+            { day: '2027-06-23', average: { acc_up: 0.675 }, baseline_average: { acc_up: 0.65 } },
+        ];
+
+        expect(refinerTrend({ trend: TREND_17 }, 'acc_up')).toEqual(rows);
+        expect(refinerTrend({ trend: TREND_17 })).toEqual(rows);
+    });
+
+    it('carries the score alone, which a trend line reads its rows on', () => {
+        const rows = refinerTrend({ trend: TREND_17 }, 'loss');
+
+        expect(Object.keys(rows[1].average)).toEqual(['loss']);
+        expect(Object.keys(rows[1].baseline_average)).toEqual(['loss']);
+        expect(scoreIn(rows[1].average, 'loss')).toBe(0.688);
+        expect(scoreIn(rows[1].baseline_average, 'loss')).toBe(0.692);
+        expect(scoreIn(rows[1].average, 'acc_up')).toBeNull();
+    });
+
+    it('has none on Loss and Up/down AUC on a format 16 summary\'s nights, so the line draws nothing', () => {
+        const trend = [{ day: '2027-06-23', loss: null, auc_up: null, acc_up: 0.675, baseline_loss: null, baseline_auc_up: null, baseline_acc_up: 0.65 }];
+
+        expect(refinerTrend({ trend: trend }, 'loss')).toEqual([{ day: '2027-06-23', average: { loss: null }, baseline_average: { loss: null } }]);
+        expect(refinerTrend({ trend: trend }, 'auc_up')).toEqual([{ day: '2027-06-23', average: { auc_up: null }, baseline_average: { auc_up: null } }]);
+        expect(refinerTrend({ trend: trend }, 'acc_up')).toEqual([{ day: '2027-06-23', average: { acc_up: 0.675 }, baseline_average: { acc_up: 0.65 } }]);
+    });
+
+    it('has none on a score a night doesn\'t give at all', () => {
+        const rows = refinerTrend({ trend: [{ day: '2027-06-23', acc_up: 0.675, baseline_acc_up: 0.65 }] }, 'auc_up');
+
+        expect(rows).toHaveLength(1);
+        expect(rows[0].day).toBe('2027-06-23');
+        expect(scoreIn(rows[0].average, 'auc_up')).toBeNull();
+        expect(scoreIn(rows[0].baseline_average, 'auc_up')).toBeNull();
+    });
+
+    it('is undefined while the summary is on its way, null where it could not be had, and no rows without a trend, on any score', () => {
+        REFINER_SCORES.forEach((score) => {
+            expect(refinerTrend(undefined, score)).toBeUndefined();
+            expect(refinerTrend(null, score)).toBeNull();
+            expect(refinerTrend({}, score)).toEqual([]);
+            expect(refinerTrend({ trend: null }, score)).toEqual([]);
+        });
     });
 });

@@ -91,7 +91,7 @@ function onSignUp(pathname) {
 }
 
 /**
- * the wide header's 'Login in' and 'Sign up', less the one for the page on
+ * the wide header's 'Log in' and 'Sign up', less the one for the page on
  * screen. A function component beside the class, as GraphMenu is, because it
  * reads the address.
  */

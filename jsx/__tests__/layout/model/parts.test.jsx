@@ -9,7 +9,9 @@
  * minutes of 5-minute moves there, handed up as '15m', and tables-gnn-prices' two
  * scores and its weekly attempts' two marks. From #365, the option-pairs models'
  * four scores and their 20 and 30 days, and no bell for a formula. From #370, a
- * model's category's badge.
+ * model's category's badge. From #376, the pick picker of a Refiner moves
+ * model's page, with its note, and the bell of either Refiner moves model, drawn
+ * as any trained model's.
  */
 
 import React from 'react';
@@ -27,6 +29,7 @@ import {
     Mark,
     NoBox,
     Numbers,
+    PickPicker,
     Readout,
     ScorePicker,
     StatusPill,
@@ -44,7 +47,7 @@ import {
     usePopup,
     valueAxis,
 } from '../../../import/layout/model/parts.jsx';
-import { MINUTE_HOLDS, PAIR_HOLDS, PAIR_SCORES, holdNote, inPairs } from '../../../import/layout/model/scores.js';
+import { MINUTE_HOLDS, PAIR_HOLDS, PAIR_SCORES, PICK_NOTE, REFINERS, holdNote, inPairs } from '../../../import/layout/model/scores.js';
 import { readLayout, writeLayout } from '../../../import/general/layout-preference.js';
 import { downModelOf, minutesListingOf, modelOf, phoneScreen, wideScreen } from '../../../test-support/model-fixtures.js';
 import { PAIRS_TASK, format12Of, format13ListingOf, pairsModelOf } from '../../../test-support/model-fixtures.js';
@@ -432,6 +435,97 @@ describe('HoldPicker (#279)', () => {
     });
 });
 
+describe('PickPicker, a Refiner moves model\'s picks (#376)', () => {
+    //
+    // mlp-refinery-floods' picks, as its summary gives them
+    //
+    const PICKS = [{ id: 'VLO', name: 'Valero' }, { id: 'refiners5', name: 'Five refiners' }];
+    const nameOf = () => document.querySelector('.model-pick-picker > .model-control-label');
+
+    it('offers the two picks as buttons, by name, the one shown pressed', () => {
+        render(<PickPicker pick='refiners5' onPick={() => {}} picks={PICKS} />);
+
+        const buttons = within(screen.getByRole('group', { name: 'Pick' })).getAllByRole('button');
+
+        expect(buttons.map((button) => button.textContent)).toEqual(['Valero', 'Five refiners']);
+        expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+        expect(buttons.some((button) => button.disabled)).toBe(false);
+    });
+
+    it('is drawn as the score and hold pickers are, and is no hold picker', () => {
+        render(<PickPicker pick='VLO' onPick={() => {}} picks={PICKS} />);
+
+        expect(document.querySelector('.model-pick-picker')).toHaveClass('model-scores');
+        expect(document.querySelector('.model-pick-picker > .model-score-buttons > .model-score')).not.toBeNull();
+        expect(document.querySelector('.model-holds')).toBeNull();
+        expect(screen.queryByRole('group', { name: 'Hold' })).toBeNull();
+    });
+
+    it('hands up the pick picked, by its id, from a button or a phone\'s menu', async () => {
+        const onPick = jest.fn();
+
+        render(<PickPicker pick='VLO' onPick={onPick} picks={PICKS} />);
+
+        await userEvent.click(screen.getByRole('button', { name: 'Five refiners' }));
+        expect(onPick).toHaveBeenLastCalledWith('refiners5');
+
+        const menu = screen.getByRole('combobox', { name: 'Pick' });
+
+        expect(menu).toHaveValue('VLO');
+        expect(within(menu).getAllByRole('option').map((option) => option.textContent)).toEqual(['Valero', 'Five refiners']);
+        await userEvent.selectOptions(menu, 'refiners5');
+        expect(onPick).toHaveBeenLastCalledWith('refiners5');
+        await userEvent.selectOptions(menu, 'VLO');
+        expect(onPick).toHaveBeenLastCalledWith('VLO');
+    });
+
+    it('draws the info icon after "Pick", which a reader can tab to, and which its note describes', () => {
+        render(<PickPicker pick='VLO' onPick={() => {}} picks={PICKS} />);
+
+        expect(nameOf()).toHaveTextContent(/^Pick$/);
+        expect(nameOf()).toHaveClass('model-noted');
+        expect(nameOf()).not.toHaveAttribute('aria-hidden');
+        expect(nameOf()).toHaveAttribute('tabindex', '0');
+        expect(nameOf()).toHaveAccessibleDescription('Which stock, or group of stocks, each figure is of.');
+        expect(nameOf()).toHaveAccessibleDescription(PICK_NOTE);
+        expect(nameOf().querySelector('svg')).toHaveAttribute('data-testid', 'InfoOutlinedIcon');
+    });
+
+    it('shows its note under the pointer', async () => {
+        render(<PickPicker pick='VLO' onPick={() => {}} picks={PICKS} />);
+
+        await userEvent.hover(nameOf());
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(PICK_NOTE);
+    });
+
+    it('takes a note it is handed in place of its own', () => {
+        render(<PickPicker pick='VLO' onPick={() => {}} picks={PICKS} note='Whose figures these are.' />);
+
+        expect(nameOf()).toHaveAccessibleDescription('Whose figures these are.');
+    });
+
+    it('names a pick by its id where the summary gives it no name', () => {
+        render(<PickPicker pick='VLO' onPick={() => {}} picks={[PICKS[0], { id: 'refiners5', name: null }]} />);
+
+        expect(within(screen.getByRole('group', { name: 'Pick' })).getAllByRole('button').map((button) => button.textContent))
+            .toEqual(['Valero', 'refiners5']);
+    });
+
+    it.each([
+        ['a model with one pick, as gnn-refinery-floods has', [PICKS[0]]],
+        ['a model with no picks', []],
+        ['picks still on their way', undefined],
+        ['picks that are no list', null],
+    ])('draws nothing for %s: there is nothing to pick between', (_, picks) => {
+        const { container } = render(<PickPicker pick='VLO' onPick={() => {}} picks={picks} />);
+
+        expect(container).toBeEmptyDOMElement();
+        expect(screen.queryByRole('group', { name: 'Pick' })).toBeNull();
+        expect(screen.queryByRole('combobox', { name: 'Pick' })).toBeNull();
+    });
+});
+
 describe('gapWords (#274, #300)', () => {
     const words = (...args) => render(<span className='holder'>{gapWords(...args)}</span>).container.querySelector('.holder');
 
@@ -730,6 +824,85 @@ describe('AlarmBell (#255)', () => {
                 expect(now.container.querySelector('a')).toHaveAttribute('href', `/model/${name}/alarm`);
                 now.unmount();
             });
+        });
+    });
+
+    describe('beside the Refiner moves models, from format 16 (#376)', () => {
+        //
+        // a Refiner moves model as the listing holds it: `scored` nights in,
+        // each version live on the first night of a month
+        //
+        const refinerOf = (name, type, scored) => modelOf({
+            name: name,
+            task: REFINERS,
+            type: type,
+            category: 'finance',
+            scored_days: scored,
+            average_days: 20,
+            live: { since: '2027-06-01', kind: 'monthly' },
+            attempts: { total: 7, went_live: 7 },
+        });
+
+        it.each([
+            ['mlp-refinery-floods', 'mlp'],
+            ['gnn-refinery-floods', 'gnn'],
+        ])('is drawn for %s, new or live, leading to its alarm page: plain for a reader who holds nothing', (name, type) => {
+            [0, 5, 105].forEach((scored) => {
+                const { container, unmount } = bell({ model: refinerOf(name, type, scored) });
+                const link = screen.getByRole('link', { name: `Alarm for ${name}` });
+
+                expect(link).toHaveAttribute('href', `/model/${name}/alarm`);
+                expect(link).toHaveClass('control-button');
+                expect(container.querySelector('.control-tray.model-bell')).not.toBeNull();
+                expect(container.querySelector('svg')).toHaveAttribute('data-testid', 'NotificationsIcon');
+                expect(container.querySelector('svg')).not.toHaveClass('subscribed');
+                unmount();
+            });
+        });
+
+        it.each([
+            ['mlp-refinery-floods', 'mlp'],
+            ['gnn-refinery-floods', 'gnn'],
+        ])('rings %s\'s in green for a reader who holds its alarm, new or live, saying so under the pointer', async (name, type) => {
+            [0, 5].forEach((scored) => {
+                const { container, unmount } = bell({ model: refinerOf(name, type, scored), held: true });
+
+                expect(screen.getByRole('link', { name: `Alarm for ${name}: subscribed` })).toHaveAttribute('href', `/model/${name}/alarm`);
+                expect(container.querySelector('svg')).toHaveAttribute('data-testid', 'NotificationsActiveIcon');
+                expect(container.querySelector('svg')).toHaveClass('control-icon', 'notification', 'subscribed');
+                unmount();
+            });
+
+            const { container } = bell({ model: refinerOf(name, type, 105), held: true });
+
+            await userEvent.hover(container.querySelector('svg'));
+
+            expect(await screen.findByRole('tooltip')).toHaveTextContent('Subscribed');
+        });
+
+        it('is drawn as any day model\'s bell of its name, held or not', () => {
+            [false, true].forEach((held) => {
+                const plain = bell({ model: modelOf({ name: 'mlp-refinery-floods' }), held: held });
+                const drawn = plain.container.innerHTML;
+
+                plain.unmount();
+
+                const refiner = bell({ model: refinerOf('mlp-refinery-floods', 'mlp', 105), held: held });
+
+                expect(refiner.container.innerHTML).toBe(drawn);
+                refiner.unmount();
+            });
+        });
+
+        it('is not drawn for one that has retired, as for any retired model, held or not', () => {
+            [false, true].forEach((held) => {
+                const { container, unmount } = bell({ model: { ...refinerOf('gnn-refinery-floods', 'gnn', 105), retired: '2027-08-02' }, held: held });
+
+                expect(container).toBeEmptyDOMElement();
+                unmount();
+            });
+
+            expect(screen.queryByRole('link')).toBeNull();
         });
     });
 });

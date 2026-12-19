@@ -12,6 +12,12 @@
  * other model's beside them, from format 13 (#365). From format 14, each page's
  * category badge, and a weather model's page, in weeks, from its summary beside
  * its two reports, with each state's predictions for a signed-in reader (#370).
+ * From format 16, the two Refiner moves models' pages, from their summaries
+ * beside their two reports: the pick picker, the picked pick's figures, and
+ * their calls for a signed-in reader (#376) -- and their three scores, Loss and
+ * Up/down AUC from format 17, which builds no fixture of its own: its scores are
+ * set on format 16's listing case by case. Neither a weather model's page nor a
+ * refiner model's has a tag naming its task.
  */
 
 jest.mock('recharts', () => require('../../../test-support/model-fixtures.js').sizedRecharts());
@@ -19,7 +25,8 @@ jest.mock('recharts', () => require('../../../test-support/model-fixtures.js').s
 //
 // the model api, and from #370 a weather model's summary, and its newest
 // prediction for each state, which a signed-in reader is shown, with what
-// source.js says in its place, as zips-page.test.jsx has them
+// source.js says in its place, as zips-page.test.jsx has them -- and from #376
+// a refiner model's calls, which a signed-in reader is shown
 //
 jest.mock('../../../import/layout/model/source.js', () => ({
     loadListing: jest.fn(),
@@ -27,6 +34,7 @@ jest.mock('../../../import/layout/model/source.js', () => ({
     loadSummary: jest.fn(),
     loadOptionPicks: jest.fn(),
     loadStatePicks: jest.fn(),
+    loadCallPicks: jest.fn(),
     PICKS_SIGNED_OUT: 'signed-out',
     NO_PICKS: 'none',
     PICKS_FAILED: 'failed',
@@ -73,6 +81,7 @@ import ModelPageRoute, {
     ChecksTable,
     FORMULA_DOWN_LINE,
     FORMULA_NOTE,
+    GNN_REFINER_HOW,
     HowItWorks,
     IN_CHARGE,
     IN_CHARGE_SHORT,
@@ -83,8 +92,12 @@ import ModelPageRoute, {
     PAIRS_HOW,
     PAIRS_WENT_NOTE,
     PICKS_MORE,
+    REFINER_ATTEMPTS_LINE,
+    REFINER_FOOT,
+    REFINER_HOW,
     RatesCard,
     SCORED_LINE,
+    VALERO_PICKS,
     WEEK_ATTEMPTS_LINE,
     WEEK_FOOT,
     WEEK_HOW,
@@ -94,6 +107,7 @@ import ModelPageRoute, {
     attemptRows,
     beforeRows,
     checksOf,
+    firstCallLine,
     firstWeekLine,
     liveFigure,
     liveLine,
@@ -101,9 +115,16 @@ import ModelPageRoute, {
     monthLiveRows,
     ordinal,
     pairsHow,
+    pickStats,
     placeAmong,
     rankAmong,
     rankOverDays,
+    refinerAttemptRows,
+    refinerHow,
+    refinerLiveFigure,
+    refinerLiveRows,
+    refinerPicks,
+    refinerScoreOf,
     sentence,
     trainingAdds,
     weekAttemptRows,
@@ -113,11 +134,12 @@ import ModelPageRoute, {
 } from '../../../import/layout/model/model-page.jsx';
 import { TITLE as ATTEMPTS_TITLE, WEEKLY_TITLE } from '../../../import/layout/model/attempts-chart.jsx';
 import { MONTH_TITLE } from '../../../import/layout/model/night-panel.jsx';
-import { loadListing, loadOptionPicks, loadReport, loadStatePicks, loadSummary } from '../../../import/layout/model/source.js';
+import { loadCallPicks, loadListing, loadOptionPicks, loadReport, loadStatePicks, loadSummary } from '../../../import/layout/model/source.js';
 import { listSubscriptions, signedIn } from '../../../import/general/account-api.js';
 import {
     HOME_LOSS_NOTE,
     NOAA_NOTE,
+    PICK_NOTE,
     SCORES,
     WEATHER_LOSS_NOTE,
     WEEK_LINE,
@@ -126,6 +148,9 @@ import {
     formatScore,
     noResultsYet,
     noteOf,
+    pickLine,
+    pickRows,
+    refinerCardNote,
     scoreOf,
 } from '../../../import/layout/model/scores.js';
 import {
@@ -133,16 +158,19 @@ import {
     OPTIONS_TASK,
     PAIRS_TASK,
     RATES,
+    REFINER_TASK,
     STOCK_TASK,
     TASKS,
     WEATHER_TASK,
     behindOf,
+    callPicksOf,
     downModelOf,
     format12ListingOf,
     format12Of,
     format13ListingOf,
     format13Of,
     format14ListingOf,
+    format16ListingOf,
     historyOf,
     housingHistoryOf,
     housingModelOf,
@@ -164,6 +192,10 @@ import {
     ratesHistoryOf,
     ratesModelOf,
     ratesTrackOf,
+    refinerHistoryOf,
+    refinerModelOf,
+    refinerSummaryOf,
+    refinerTrackOf,
     twinTrackOf,
     heldListingOf,
     heldModelOf,
@@ -278,6 +310,10 @@ beforeEach(() => {
     loadSummary.mockResolvedValue(null);
     loadOptionPicks.mockReset();
     loadStatePicks.mockReset();
+    // a refiner model's calls (#376), which no other page asks for: a reader
+    // signed out, unless a case says otherwise
+    loadCallPicks.mockReset();
+    loadCallPicks.mockResolvedValue('signed-out');
     listSubscriptions.mockReset();
     listSubscriptions.mockResolvedValue(null);
     signedIn.mockReset();
@@ -5949,14 +5985,14 @@ describe('the category badge in a model page\'s title (#370)', () => {
         expect(badges()).toEqual(['Finance']);
     });
 
-    it('says Weather on a weather model\'s page, between its type\'s badge and its task\'s tag', async () => {
+    it('says Weather on a weather model\'s page, between its type\'s badge and its bell, with no tag naming its task (#376)', async () => {
         reports(format14ListingOf(), () => weatherHistoryOf(), () => weatherTrackOf());
         await open('linear-flood-alerts');
 
-        expect(parts().slice(2, 5)).toEqual([
+        expect(parts().slice(2)).toEqual([
             'model-pill model-pill-type',
             'model-pill model-pill-category model-pill-weather',
-            'model-pill model-pill-task',
+            'control-tray model-bell',
         ]);
         expect(badges()).toEqual(['Weather']);
     });
@@ -6059,7 +6095,7 @@ describe('a weather model\'s page, in weeks (#370)', () => {
     const NOAA_HOW = 'It’s also set beside NOAA’s week-2 hazards outlook, turned into a count for each state and scored the same way.';
 
     describe('its header', () => {
-        it('has its status in weeks, its type\'s and its category\'s badges, a tag naming its task, then its bell', async () => {
+        it('has its status in weeks, its type\'s and its category\'s badges, then its bell, and no tag naming its task (#376)', async () => {
             weather();
             await open(NAME);
 
@@ -6068,13 +6104,14 @@ describe('a weather model\'s page, in weeks (#370)', () => {
                 'model-pill model-pill-new',
                 'model-pill model-pill-type',
                 'model-pill model-pill-category model-pill-weather',
-                'model-pill model-pill-task',
                 'control-tray model-bell',
             ]);
             expect(status().textContent).toBe('New · week 4 of 13');
             expect(heading().querySelector('.model-pill-type').textContent).toBe('Linear regression');
             expect(heading().querySelector('.model-pill-category').textContent).toBe('Weather');
-            expect(heading().querySelector('.model-pill-task').textContent).toBe('Weather alerts');
+            expect(heading().querySelector('.model-pill-task')).toBeNull();
+            expect(heading()).not.toHaveTextContent(WEATHER_TASK.name);
+            expect(heading().querySelector('.model-bell a[href$="/alarm"]')).toHaveAttribute('href', `/model/${NAME}/alarm`);
             expect(document.querySelector('.model-lede').textContent).toBe(`${WEATHER_TASK.description} ${weatherModelOf().description}`);
         });
 
@@ -6175,7 +6212,7 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             ['a daily model\'s', 'tables-gnn', () => historyOf(), () => twinTrackOf()],
             ['tables-housing\'s', 'tables-housing', () => housingHistoryOf(), () => housingTrackOf()],
             ['an option pairs model\'s', 'tables-pairs-lstm', (name) => pairsHistoryOf(name), (name) => pairsTrackOf(name, 24)],
-        ])('is the one page that asks for a summary: %s asks for none', async (page, name, historyFor, trackFor) => {
+        ])('is one of the pages that ask for a summary, with the Refiner moves models\' (#376): %s asks for none', async (page, name, historyFor, trackFor) => {
             mockToday = '2027-02-22';
             loadListing.mockResolvedValue(format14ListingOf());
             loadReport.mockImplementation((asked, kind) => Promise.resolve(kind === 'history' ? historyFor(asked) : trackFor(asked)));
@@ -6821,6 +6858,1539 @@ describe('a weather model\'s cards, piece by piece (#370)', () => {
         it('adds what NOAA\'s outlook is where its summary has NOAA\'s loss, from format 15', () => {
             expect(weekHow(weatherSummaryOf({ noaa: true }))).toEqual(WEEK_HOW.concat([WEEK_NOAA_HOW]));
             expect(WEEK_NOAA_HOW).toBe('It’s also set beside NOAA’s week-2 hazards outlook, turned into a count for each state and scored the same way.');
+        });
+    });
+});
+
+describe('the Refiner moves models\' pages (#376)', () => {
+    const MLP = 'mlp-refinery-floods';
+    const GNN = 'gnn-refinery-floods';
+
+    //
+    // New York's today on a page: Thu, Jun 24, 2027, the morning after its newest
+    // night, Wed, Jun 23, with 105 nights scored -- or before any result is in,
+    // Tue, Dec 22, 2026, the morning after its first night, Mon, Dec 21
+    //
+    const AFTER = '2027-06-24';
+    const BEFORE = '2026-12-22';
+
+    //
+    // what a refiner model's page is given: format 16's listing, and its
+    // history, track record and summary, with five months of results by
+    // `results`, or before the first -- or what a case gives in their place, any
+    // of them a promise it holds back
+    //
+    function refiners({ results = true, listing = format16ListingOf({ results: results }), history, track, summary } = {}) {
+        mockToday = results ? AFTER : BEFORE;
+        loadListing.mockResolvedValue(listing);
+        loadReport.mockImplementation((name, kind) => {
+            if (kind === 'history') {
+                return Promise.resolve(history === undefined ? refinerHistoryOf(name, results ? 7 : 1) : history);
+            }
+
+            return Promise.resolve(track === undefined ? refinerTrackOf(name, results ? 105 : 0) : track);
+        });
+        loadSummary.mockImplementation((name) => Promise.resolve(summary === undefined ? refinerSummaryOf(name, { results: results }) : summary));
+    }
+
+    //
+    // format 16's listing with `name` as `overrides` make it
+    //
+    function listingWith(overrides, name = MLP, results = true) {
+        const listing = format16ListingOf({ results: results });
+
+        return { ...listing, models: listing.models.map((model) => (model.name === name ? { ...model, ...overrides } : model)) };
+    }
+
+    //
+    // format 16's listing with `name`'s scores, `score` and `baseline`, as
+    // `scores` make them, on the model and on its one hold alike, as the
+    // listing gives them in both places
+    //
+    function heldWith(scores, name = MLP) {
+        const held = refinerModelOf(name).holds['20d'];
+
+        return listingWith({ ...scores, holds: { '20d': { ...held, ...scores } } }, name);
+    }
+
+    //
+    // format 17's scores, made up (#376): each model's Loss and Up/down AUC
+    // beside the same model trained without the floods, and Up/down accuracy
+    // beside always up, as format 16 gives it
+    //
+    const F17 = {
+        [MLP]: {
+            score: { loss: 0.671, auc_up: 0.583, auc_beats: null, acc_up: 0.675 },
+            baseline: { loss: 0.688, auc_up: 0.541, auc_beats: null, acc_up: 0.65 },
+        },
+        [GNN]: {
+            score: { loss: 0.662, auc_up: 0.611, auc_beats: null, acc_up: 0.75 },
+            baseline: { loss: 0.674, auc_up: 0.598, auc_beats: null, acc_up: 0.35 },
+        },
+    };
+
+    //
+    // format 17's listing (#376): format 16's, with the Refiner moves' task
+    // naming its three scores, Loss first, and each refiner model's scores as
+    // F17 gives them -- on the model alone, its hold giving Up/down accuracy
+    // alone as format 16's does, or with `held`, on its hold as well, as each
+    // `held` gives them by the model's name
+    //
+    function format17ListingOf({ held = {} } = {}) {
+        const listing = format16ListingOf();
+        const scored = (model) => {
+            const hold = { ...model.holds['20d'], ...held[model.name] };
+
+            return { ...model, ...F17[model.name], holds: { '20d': hold } };
+        };
+
+        return {
+            ...listing,
+            format_version: 17,
+            tasks: listing.tasks.map((task) => (task.id === REFINER_TASK.id ? { ...task, scores: ['loss', 'auc_up', 'acc_up'] } : task)),
+            models: listing.models.map((model) => (model.task === REFINER_TASK.id ? scored(model) : model)),
+        };
+    }
+
+    //
+    // a refiner model's summary with `picks` in place of its averages' figures
+    // for each pick, by its id
+    //
+    function summaryWith(name, picks) {
+        const summary = refinerSummaryOf(name);
+
+        return { ...summary, averages: { ...summary.averages, picks: picks } };
+    }
+
+    //
+    // the page as /model's store keeps it (#376): the score picked for each
+    // task, which the page hands up -- see redux/container/model.jsx -- so
+    // picking a score on it switches the page to it
+    //
+    function KeptScores({ name, start }) {
+        const [scores, setScores] = React.useState(start);
+
+        return <ModelPage name={name} scores={scores} onScore={(task, key) => setScores((now) => ({ ...now, [task]: key }))} />;
+    }
+
+    async function openKept(name, start = {}) {
+        await act(async () => {
+            render(
+                <MemoryRouter>
+                    <KeptScores name={name} start={start} />
+                </MemoryRouter>
+            );
+        });
+    }
+
+    async function chooseScore(label) {
+        await userEvent.click(within(screen.getByRole('group', { name: 'Score' })).getByRole('button', { name: label }));
+    }
+
+    const heading = () => document.querySelector('.model-heading');
+    const parts = () => [...heading().children].map((part) => (part.tagName === 'H4' ? part.textContent : part.className));
+    const status = () => heading().querySelector('h4 + .model-pill');
+    const bell = () => heading().querySelector('.model-bell a[href$="/alarm"]');
+    const labels = () => textsOf('.model-summary-cards .model-stat-label');
+    const details = (card) => [...card.querySelectorAll('.model-stat-detail')].map((line) => [line.textContent, line.className]);
+    const head = (card) => card.querySelector('.model-stat-head');
+    const holdLine = () => document.querySelector('.model-page > .model-hold-line').textContent;
+    const pickNote = () => screen.getByRole('group', { name: 'Pick' }).parentElement.querySelector('.model-control-label');
+    const how = () => textsOf('.model-how .model-how-text');
+    const page = () => document.querySelector('.model-page');
+    const trackSub = () => screen.getByRole('region', { name: 'Track record' }).querySelector('.model-card-sub').textContent;
+    const readout = () => screen.getByRole('region', { name: 'Track record' }).querySelector('.model-month-readout').textContent;
+
+    async function pick(name) {
+        await userEvent.click(within(screen.getByRole('group', { name: 'Pick' })).getByRole('button', { name: name }));
+    }
+
+    const OFFERED = ['Loss', 'Up/down AUC', 'Up/down accuracy'];
+    const SCORE = 'Up/down accuracy, last 20 nights';
+    const LOSS = 'Loss, last 20 nights';
+    const AUC = 'Up/down AUC, last 20 nights';
+    const NONE_YET = 'Up/down accuracy, no scored nights yet';
+    const GAP = '▲ 2.5 pts better than always up, 65.0%';
+    const LOSS_GAP = '▲ 0.017 better than without the floods, 0.688';
+    const AUC_GAP = '▲ 0.042 better than without the floods, 0.541';
+    const FIRST = 'Its first result comes in on Fri, Jan 22.';
+    const VALERO_LINE = '20-day hold: Valero’s shares are bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later.';
+    const FIVE_LINE = '20-day hold: Exxon Mobil, Chevron, Valero, Marathon Petroleum and Phillips 66 are each bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later, and their five moves averaged.';
+    const VALERO_ROWS = [
+        ['Valero, called right', '57.1%, always up 54.3%'],
+        ['Went up when the floods pushed toward up', '66.7% of 39 nights'],
+        ['Went up on the other nights', '47.0% of 66 nights'],
+        ['Separate 20-day windows', '5, about 12 a year'],
+    ];
+    const FIVE_ROWS = [
+        ['Five refiners, called right', '55.2%, always up 56.2%'],
+        ['Went up when the floods pushed toward up', '63.9% of 36 nights'],
+        ['Went up on the other nights', '52.2% of 69 nights'],
+        ['Separate 20-day windows', '5, about 12 a year'],
+    ];
+    const GNN_ROWS = [
+        ['Valero, called right', '59.0%, always up 54.3%'],
+        ['Went up when the floods pushed toward up', '68.8% of 32 nights'],
+        ['Went up on the other nights', '47.9% of 73 nights'],
+        ['Separate 20-day windows', '5, about 12 a year'],
+    ];
+    const BOTH_NOTE = 'The percent of calls, up or down, that were right, over both picks, averaged over the last 20 scored nights. Higher is better. The baseline is always calling up: how often the picks went up.';
+    const VALERO_NOTE = 'The percent of calls, up or down, that were right, averaged over the last 20 scored nights. Higher is better. The baseline is always calling up: how often Valero went up.';
+    const WINDOWS = 'Nights next to each other share most of their 20 days, so 105 nights make 5 separate 20-day windows. About 12 fit in a year.';
+    const FOOT = 'The model’s guesses, not trading advice.';
+
+    //
+    // the MLP's track record: the line under its title, and what it says of its
+    // newest scored night, Fri, May 21, for each pick -- see track-chart.test.jsx
+    //
+    const TRACK_SUB = 'Each night’s calls, scored once their 20 trading days are over. The lines are the last 20 nights’ averages over both picks, beside always calling up. Pick a night to see its numbers.';
+    const MAY_21 = 'Night of Fri, May 21: it called up, and Valero went down, so the call was wrong. The floods pushed the call toward down. Made by the version of Tue May 4. Last 20 nights, over both picks: 67.5% right, against 65.0% for always up.';
+    const MAY_21_FIVE = 'Night of Fri, May 21: it called up, and the five refiners went up, so the call was right. The floods pushed the call toward down. Made by the version of Tue May 4. Last 20 nights, over both picks: 67.5% right, against 65.0% for always up.';
+
+    //
+    // How it works, in the issue's words: the MLP's five paragraphs, and the
+    // GNN's, which differ in three
+    //
+    const READS = 'Each day, for Texas, Louisiana, California and Illinois, the share of the state’s oil refining capacity in counties that got a new flood alert that day. It adds each state’s shares up over five stretches: that day, and 1 to 6, 7 to 13, 14 to 29 and 30 to 89 days back. It reads the time of year too. The flood alerts are the National Weather Service’s. The refineries and their capacity come from the EIA’s yearly refinery capacity report.';
+    const PREDICTS = 'Each night, whether Valero goes up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading days later, and whether five oil refiners do, averaged: Exxon Mobil, Chevron, Valero, Marathon Petroleum and Phillips 66. It says only which way, up or down, not how far.';
+    const WITHOUT = 'Each month it also trains a copy of itself that reads no floods: every flood number is set to 0. On a night the model gives a higher chance of going up than its copy does, the floods pushed the call toward up. The copy isn’t a model of its own on the site.';
+    const GRADED = 'Once a sell day’s prices are in: the percent of calls that were right over both picks, averaged over the last 20 scored nights, beside always calling up. For each pick, over every night so far: how often it was called right, and how often it went up on the nights the floods pushed the call toward up, beside the other nights. Nights next to each other share most of their 20 days, so these also count the separate 20-day windows. About 12 fit in a year, so they take about a year to mean much.';
+    const LIVE = 'On the first night of each month, it’s trained again from scratch, on every day from 2008 on with a result in, and the new version goes live at once. It’s scored on its validation days beside its copy without the floods, but there’s no test it has to pass first.';
+    const GNN_READS = 'Each day, for each of the 48 contiguous states, the share of the state’s oil refining capacity in counties that got a new flood alert that day. It adds each state’s shares up over five stretches: that day, and 1 to 6, 7 to 13, 14 to 29 and 30 to 89 days back. A state with no refineries reads 0. Each state is joined to the states it borders, and it reads the time of year too. The flood alerts are the National Weather Service’s. The refineries and their capacity come from the EIA’s yearly refinery capacity report.';
+    const GNN_PREDICTS = 'Each night, whether Valero goes up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading days later. It says only which way, up or down, not how far.';
+    const GNN_GRADED = GRADED.replace(' over both picks', '').replace('For each pick', 'For Valero');
+    const LEADS = ['What it reads.', 'What it predicts.', 'Without the floods.', 'How it’s graded.', 'When it goes live.'];
+
+    describe('its header', () => {
+        it.each([
+            [MLP, 'MLP'],
+            [GNN, 'GNN'],
+        ])('%s has its status, its type\'s and its category\'s badges, then its bell, and no gray tag naming its task', async (name, type) => {
+            refiners();
+            await open(name);
+
+            expect(parts()).toEqual([
+                name,
+                'model-pill model-pill-live',
+                'model-pill model-pill-type',
+                'model-pill model-pill-category model-pill-finance',
+                'control-tray model-bell',
+            ]);
+            expect(status().textContent).toBe('Live');
+            expect(heading().querySelector('.model-pill-type').textContent).toBe(type);
+            expect(heading().querySelector('.model-pill-category').textContent).toBe('Finance');
+            expect(heading().querySelector('.model-pill-task')).toBeNull();
+            expect(heading()).not.toHaveTextContent(REFINER_TASK.name);
+            expect(bell()).toHaveAttribute('href', `/model/${name}/alarm`);
+            expect(bell()).toHaveAccessibleName(`Alarm for ${name}`);
+            expect(bell().querySelector('svg')).toHaveAttribute('data-testid', 'NotificationsIcon');
+            expect(document.querySelector('.model-lede').textContent).toBe(refinerModelOf(name).description);
+        });
+
+        it.each([MLP, GNN])('%s rings its bell in green for a reader who holds its alarm, and keeps it plain for one who holds the other\'s', async (name) => {
+            const other = name === MLP ? GNN : MLP;
+
+            listSubscriptions.mockResolvedValue([{ model: name, alarm: 'live', since: '2027-06-02T12:00:00Z', terms: '2027-06' }]);
+            refiners();
+
+            const view = await open(name);
+
+            expect(listSubscriptions).toHaveBeenCalledTimes(1);
+            expect(bell()).toHaveAccessibleName(`Alarm for ${name}: subscribed`);
+            expect(bell().querySelector('svg')).toHaveClass('subscribed');
+
+            view.unmount();
+            await open(other);
+
+            expect(bell()).toHaveAccessibleName(`Alarm for ${other}`);
+            expect(bell().querySelector('svg')).toHaveAttribute('data-testid', 'NotificationsIcon');
+        });
+
+        it('has no bell once it is retired, as no model\'s page does', async () => {
+            refiners({ listing: listingWith({ retired: '2027-07-01' }) });
+            await open(MLP);
+
+            expect(status().textContent).toBe('Retired');
+            expect(heading().querySelector('.model-bell')).toBeNull();
+        });
+
+        it('says New before its first result, then how far it is through its 20 nights, then Live', async () => {
+            refiners({ results: false });
+
+            let view = await open(MLP);
+
+            expect(status()).toHaveClass('model-pill-new');
+            expect(status().textContent).toBe('New');
+
+            view.unmount();
+            refiners({ listing: listingWith({ scored_days: 5 }) });
+            view = await open(MLP);
+
+            expect(status()).toHaveClass('model-pill-new');
+            expect(status().textContent).toBe('New · day 5 of 20');
+
+            view.unmount();
+            refiners({ listing: listingWith({ scored_days: 20 }) });
+            await open(MLP);
+
+            expect(status()).toHaveClass('model-pill-live');
+            expect(status().textContent).toBe('Live');
+        });
+
+        it('is still a refiner model\'s page where the listing doesn\'t name its task, in its own words, with its three scores, on Up/down accuracy', async () => {
+            const listing = format16ListingOf();
+
+            refiners({ listing: { ...listing, tasks: listing.tasks.filter((task) => task.id !== REFINER_TASK.id) } });
+            await open(MLP);
+
+            expect(heading().querySelector('.model-pill-task')).toBeNull();
+            expect(parts()).toEqual([
+                MLP,
+                'model-pill model-pill-live',
+                'model-pill model-pill-type',
+                'model-pill model-pill-category model-pill-finance',
+                'control-tray model-bell',
+            ]);
+            expect(bell()).toHaveAttribute('href', `/model/${MLP}/alarm`);
+            expect(document.querySelector('.model-lede').textContent).toBe(refinerModelOf(MLP).description);
+            expect(choices('Score')).toEqual(OFFERED);
+            expect(picked('Score')).toEqual(['Up/down accuracy']);
+            expect(choices('Pick')).toEqual(['Valero', 'Five refiners']);
+            expect(holdLine()).toBe(VALERO_LINE);
+            expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(`${BOTH_NOTE} The rows under it are Valero’s, over all 105 scored nights. ${WINDOWS}`);
+        });
+
+        it('says its own description under its name, never its task\'s, which /model says over its list', async () => {
+            refiners();
+            await open(MLP);
+
+            expect(document.querySelector('.model-lede').textContent).toBe('MLP that predicts whether Valero, and five refiners averaged, go up over 20 trading days, from floods where refineries are');
+            expect(document.querySelector('.model-intro')).not.toHaveTextContent(REFINER_TASK.description);
+        });
+
+        it('asks for its summary beside its history and its track record, over the listing\'s 20 days', async () => {
+            refiners();
+            await open(MLP);
+
+            expect(loadReport.mock.calls).toEqual([[MLP, 'history', 20], [MLP, 'track-record', 20]]);
+            expect(loadSummary.mock.calls).toEqual([[MLP]]);
+        });
+
+        it('sets nothing once it has gone, whenever its summary lands', async () => {
+            const summary = deferred();
+
+            refiners({ summary: summary.promise });
+
+            const { unmount } = await open(MLP);
+            const set = jest.spyOn(ModelPage.prototype, 'setState');
+
+            unmount();
+            await act(async () => summary.resolve(refinerSummaryOf(MLP)));
+
+            expect(set).not.toHaveBeenCalled();
+            set.mockRestore();
+        });
+    });
+
+    describe('its pickers', () => {
+        it('offers Loss, Up/down AUC and Up/down accuracy, on Up/down accuracy for a format 16 listing, then its two picks, on Valero, with the pick\'s note, and no hold', async () => {
+            refiners();
+            await open(MLP);
+
+            expect(choices('Score')).toEqual(OFFERED);
+            expect(picked('Score')).toEqual(['Up/down accuracy']);
+            expect(grayed('Score')).toEqual([]);
+            expect(choices('Pick')).toEqual(['Valero', 'Five refiners']);
+            expect(picked('Pick')).toEqual(['Valero']);
+            expect(pickNote()).toHaveTextContent(/^Pick$/);
+            expect(pickNote()).toHaveAccessibleDescription(PICK_NOTE);
+            expect(PICK_NOTE).toBe('Which stock, or group of stocks, each figure is of.');
+            expect(screen.queryByRole('group', { name: 'Hold' })).toBeNull();
+        });
+
+        it('opens on the score kept for its task, hands up each one picked, kept for its task, and keeps a pick to itself', async () => {
+            const onScore = jest.fn();
+            const onHold = jest.fn();
+
+            refiners();
+            await open(MLP, { scores: { 'refiner-moves': 'loss' }, onScore: onScore, onHold: onHold });
+
+            expect(picked('Score')).toEqual(['Loss']);
+            expect(labels()[0]).toBe(LOSS);
+
+            await chooseScore('Up/down AUC');
+            await chooseScore('Up/down accuracy');
+            await pick('Five refiners');
+
+            expect(onScore.mock.calls).toEqual([['refiner-moves', 'auc_up'], ['refiner-moves', 'acc_up']]);
+            expect(onHold).not.toHaveBeenCalled();
+            expect(picked('Pick')).toEqual(['Five refiners']);
+        });
+
+        it('opens on Up/down accuracy where the score kept for its task is one it doesn\'t offer', async () => {
+            refiners();
+            await open(MLP, { scores: { 'refiner-moves': 'top10_gain' } });
+
+            expect(picked('Score')).toEqual(['Up/down accuracy']);
+            expect(labels()[0]).toBe(SCORE);
+        });
+
+        it('says the picked pick\'s hold under the pickers, and switches it, the score card\'s rows and its note with the pick', async () => {
+            refiners();
+            await open(MLP);
+
+            const line = document.querySelector('.model-page > .model-hold-line');
+
+            expect(line.previousElementSibling).toHaveClass('model-controls');
+            expect(line.nextElementSibling).toHaveClass('model-summary');
+            expect(holdLine()).toBe(VALERO_LINE);
+            expect(rowsOf(cardOf(SCORE))).toEqual(VALERO_ROWS);
+            expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(`${BOTH_NOTE} The rows under it are Valero’s, over all 105 scored nights. ${WINDOWS}`);
+
+            await pick('Five refiners');
+
+            expect(picked('Pick')).toEqual(['Five refiners']);
+            expect(holdLine()).toBe(FIVE_LINE);
+            expect(rowsOf(cardOf(SCORE))).toEqual(FIVE_ROWS);
+            expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(`${BOTH_NOTE} The rows under it are the five refiners’, over all 105 scored nights. ${WINDOWS}`);
+
+            //
+            // the score over both picks, the listing's, stays as it was
+            //
+            expect(cardOf(SCORE).querySelector('.model-stat-value').textContent).toBe('67.5%');
+            expect(details(cardOf(SCORE))).toEqual([[GAP, 'model-stat-detail model-gap-better']]);
+
+            await pick('Valero');
+
+            expect(picked('Pick')).toEqual(['Valero']);
+            expect(holdLine()).toBe(VALERO_LINE);
+            expect(rowsOf(cardOf(SCORE))).toEqual(VALERO_ROWS);
+        });
+
+        it('gives the lines and rows scores.js gives each pick', async () => {
+            const summary = refinerSummaryOf(MLP);
+            const named = (stats) => pickRows(stats).map((row) => [row.name, row.value]);
+
+            refiners();
+            await open(MLP);
+
+            expect(holdLine()).toBe(pickLine('VLO'));
+            expect(rowsOf(cardOf(SCORE))).toEqual(named(summary.averages.picks.VLO));
+            expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(refinerCardNote(summary.picks, 'VLO', summary.averages.picks.VLO));
+
+            await pick('Five refiners');
+
+            expect(holdLine()).toBe(pickLine('refiners5'));
+            expect(rowsOf(cardOf(SCORE))).toEqual(named(summary.averages.picks.refiners5));
+            expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(refinerCardNote(summary.picks, 'refiners5', summary.averages.picks.refiners5));
+        });
+
+        it('has no pick picker on the GNN\'s page, whose one pick is Valero, and says Valero\'s hold and figures, with the same three scores, on Up/down accuracy', async () => {
+            refiners();
+            await open(GNN);
+
+            expect(choices('Score')).toEqual(OFFERED);
+            expect(picked('Score')).toEqual(['Up/down accuracy']);
+            expect(screen.queryByRole('group', { name: 'Pick' })).toBeNull();
+            expect(screen.queryByRole('group', { name: 'Hold' })).toBeNull();
+            expect(holdLine()).toBe(VALERO_LINE);
+            expect(rowsOf(cardOf(SCORE))).toEqual(GNN_ROWS);
+            expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(`${VALERO_NOTE} The rows under it are Valero’s, over all 105 scored nights. ${WINDOWS}`);
+        });
+
+        it('is on Valero, with no pick picker and a bar for each of Valero\'s figures, until the track record or the summary is in, then on its first pick', async () => {
+            const summary = deferred();
+            const track = deferred();
+
+            refiners({ summary: summary.promise, track: track.promise });
+            await open(MLP);
+
+            const card = cardOf(SCORE);
+
+            expect(screen.queryByRole('group', { name: 'Pick' })).toBeNull();
+            expect(holdLine()).toBe(VALERO_LINE);
+            expect(card.querySelector('.model-stat-value').textContent).toBe('67.5%');
+            expect(details(card)).toEqual([[GAP, 'model-stat-detail model-gap-better']]);
+            expect(rowsOf(card)).toEqual(VALERO_ROWS.map(([name]) => [name, '']));
+            expect(card.querySelectorAll('.model-stat-row-value .graph-pending-bar')).toHaveLength(4);
+
+            //
+            // the track record has a call for each pick, so the picker comes in
+            // with it, and the bars stay until the summary is in
+            //
+            await act(async () => track.resolve(refinerTrackOf(MLP)));
+
+            expect(choices('Pick')).toEqual(['Valero', 'Five refiners']);
+            expect(picked('Pick')).toEqual(['Valero']);
+            expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(BOTH_NOTE);
+            expect(rowsOf(cardOf(SCORE))).toEqual(VALERO_ROWS.map(([name]) => [name, '']));
+
+            await act(async () => summary.resolve(refinerSummaryOf(MLP)));
+
+            expect(choices('Pick')).toEqual(['Valero', 'Five refiners']);
+            expect(picked('Pick')).toEqual(['Valero']);
+            expect(rowsOf(cardOf(SCORE))).toEqual(VALERO_ROWS);
+            expect(cardOf(SCORE).querySelector('.graph-pending-bar')).toBeNull();
+        });
+
+        it('takes the MLP\'s two picks from its track record while the summary is on its way, over both picks, with a bar for each of the picked pick\'s figures', async () => {
+            refiners({ summary: new Promise(() => {}) });
+            await open(MLP);
+
+            expect(choices('Pick')).toEqual(['Valero', 'Five refiners']);
+            expect(picked('Pick')).toEqual(['Valero']);
+            expect(pickNote()).toHaveAccessibleDescription(PICK_NOTE);
+            expect(holdLine()).toBe(VALERO_LINE);
+            expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(BOTH_NOTE);
+            expect(rowsOf(cardOf(SCORE))).toEqual(VALERO_ROWS.map(([name]) => [name, '']));
+            expect(trackSub()).toBe(TRACK_SUB);
+            expect(readout()).toBe(MAY_21);
+
+            await pick('Five refiners');
+
+            expect(picked('Pick')).toEqual(['Five refiners']);
+            expect(holdLine()).toBe(FIVE_LINE);
+            expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(BOTH_NOTE);
+            expect(rowsOf(cardOf(SCORE))).toEqual(FIVE_ROWS.map(([name]) => [name, '']));
+            expect(cardOf(SCORE).querySelectorAll('.model-stat-row-value .graph-pending-bar')).toHaveLength(4);
+            expect(readout()).toBe(MAY_21_FIVE);
+        });
+
+        it('opens on the summary\'s first pick, in the summary\'s order', async () => {
+            const summary = refinerSummaryOf(MLP);
+
+            refiners({ summary: { ...summary, picks: summary.picks.slice().reverse() } });
+            await open(MLP);
+
+            expect(choices('Pick')).toEqual(['Five refiners', 'Valero']);
+            expect(picked('Pick')).toEqual(['Five refiners']);
+            expect(holdLine()).toBe(FIVE_LINE);
+            expect(rowsOf(cardOf(SCORE))).toEqual(FIVE_ROWS);
+        });
+
+        it('takes the MLP\'s two picks from its track record where the summary could not be had, over both picks, with no pick\'s rows', async () => {
+            refiners({ summary: null });
+            await open(MLP);
+
+            expect(choices('Pick')).toEqual(['Valero', 'Five refiners']);
+            expect(picked('Pick')).toEqual(['Valero']);
+            expect(holdLine()).toBe(VALERO_LINE);
+            expect(cardOf(SCORE).querySelector('.model-stat-value').textContent).toBe('67.5%');
+            expect(details(cardOf(SCORE))).toEqual([[GAP, 'model-stat-detail model-gap-better']]);
+            expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(BOTH_NOTE);
+            expect(rowsOf(cardOf(SCORE))).toEqual([]);
+            expect(phoneLines()).toEqual([`${SCORE}: ${GAP}`, SCORED_LINE, ['Trained on', 'Jan 2008 – Apr 2027']]);
+            expect(trackSub()).toBe(TRACK_SUB);
+            expect(readout()).toBe(MAY_21);
+
+            await pick('Five refiners');
+
+            expect(picked('Pick')).toEqual(['Five refiners']);
+            expect(holdLine()).toBe(FIVE_LINE);
+            expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(BOTH_NOTE);
+            expect(rowsOf(cardOf(SCORE))).toEqual([]);
+            expect(readout()).toBe(MAY_21_FIVE);
+            expect(page()).not.toHaveTextContent(/null|undefined|NaN/);
+        });
+
+        it('stays on Valero alone on the GNN\'s page, with no pick picker, while the summary is on its way or where it could not be had, as its track record calls Valero alone', async () => {
+            refiners({ summary: null });
+
+            const view = await open(GNN);
+
+            expect(screen.queryByRole('group', { name: 'Pick' })).toBeNull();
+            expect(holdLine()).toBe(VALERO_LINE);
+            expect(cardOf(SCORE).querySelector('.model-stat-value').textContent).toBe('75.0%');
+            expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(VALERO_NOTE);
+            expect(rowsOf(cardOf(SCORE))).toEqual([]);
+            expect(trackSub()).toBe(TRACK_SUB.replace(' over both picks', ''));
+            expect(readout()).toMatch(/^Night of Fri, May 21: .* Last 20 nights: 75\.0% right, against 35\.0% for always up\.$/);
+            expect(page()).not.toHaveTextContent(/null|undefined|NaN|both picks/);
+
+            view.unmount();
+            refiners({ summary: new Promise(() => {}) });
+            await open(GNN);
+
+            expect(screen.queryByRole('group', { name: 'Pick' })).toBeNull();
+            expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(VALERO_NOTE);
+            expect(rowsOf(cardOf(SCORE))).toEqual(GNN_ROWS.map(([name]) => [name, '']));
+            expect(trackSub()).toBe(TRACK_SUB.replace(' over both picks', ''));
+        });
+    });
+
+    describe('its score card', () => {
+        it('comes first, then the live version\'s card and the attempts\'', async () => {
+            refiners();
+            await open(MLP);
+
+            expect(labels()).toEqual([SCORE, 'Live version', 'Attempts that went live']);
+        });
+
+        it('gives the listing\'s 20-night accuracy over both picks against always up, what it is, then the picked pick\'s rows', async () => {
+            refiners();
+            await open(MLP);
+
+            const card = cardOf(SCORE);
+
+            expect(card.querySelector('.model-stat-value').textContent).toBe('67.5%');
+            expect(details(card)).toEqual([[GAP, 'model-stat-detail model-gap-better']]);
+            expect(card.querySelector('.model-stat-detail .model-gap-arrow').textContent).toBe('▲');
+            expect(card.querySelector('.model-stat-scored').textContent).toBe(SCORED_LINE);
+            expect(SCORED_LINE).toBe('How its published predictions did, scored after the fact.');
+            expect(rowsOf(card)).toEqual(VALERO_ROWS);
+        });
+
+        it('says level with always up, or worse, from the two figures as they print', async () => {
+            const at = (acc) => heldWith({ score: { ...refinerModelOf(MLP).score, acc_up: acc } });
+
+            refiners({ listing: at(0.6504) });
+
+            let view = await open(MLP);
+
+            expect(details(cardOf(SCORE))).toEqual([['level with always up, 65.0%', 'model-stat-detail model-gap-level']]);
+            expect(cardOf(SCORE).querySelector('.model-gap-arrow')).toBeNull();
+
+            view.unmount();
+            refiners({ listing: at(0.62) });
+            view = await open(MLP);
+
+            expect(details(cardOf(SCORE))).toEqual([['▼ 3.0 pts worse than always up, 65.0%', 'model-stat-detail model-gap-worse']]);
+            expect(cardOf(SCORE).querySelector('.model-gap-arrow').textContent).toBe('▼');
+        });
+
+        it('sets it beside nothing where the listing has no always up', async () => {
+            refiners({ listing: heldWith({ baseline: null }) });
+            await open(MLP);
+
+            expect(cardOf(SCORE).querySelector('.model-stat-value').textContent).toBe('67.5%');
+            expect(details(cardOf(SCORE))).toEqual([]);
+            expect(rowsOf(cardOf(SCORE))).toEqual(VALERO_ROWS);
+        });
+
+        it('takes its score and always up\'s from its hold where the listing gives them there, and from the model where the hold gives none', async () => {
+            const model = refinerModelOf(MLP);
+
+            refiners({ listing: listingWith({ holds: { '20d': { ...model.holds['20d'], score: { acc_up: 0.7 }, baseline: null } } }) });
+
+            const view = await open(MLP);
+
+            expect(cardOf(SCORE).querySelector('.model-stat-value').textContent).toBe('70.0%');
+            expect(details(cardOf(SCORE))).toEqual([['▲ 5.0 pts better than always up, 65.0%', 'model-stat-detail model-gap-better']]);
+
+            view.unmount();
+            refiners({ listing: listingWith({ holds: null }) });
+            await open(MLP);
+
+            expect(cardOf(SCORE).querySelector('.model-stat-value').textContent).toBe('67.5%');
+            expect(details(cardOf(SCORE))).toEqual([[GAP, 'model-stat-detail model-gap-better']]);
+        });
+
+        it('gives the GNN\'s own score over Valero alone, against always up, with Valero\'s rows', async () => {
+            refiners();
+            await open(GNN);
+
+            const card = cardOf(SCORE);
+            const summary = refinerSummaryOf(GNN);
+
+            expect(summary.picks).toEqual([{ id: 'VLO', name: 'Valero' }]);
+            expect(card.querySelector('.model-stat-value').textContent).toBe('75.0%');
+            expect(details(card)).toEqual([['▲ 40.0 pts better than always up, 35.0%', 'model-stat-detail model-gap-better']]);
+            expect(card.querySelector('.model-stat-scored').textContent).toBe(SCORED_LINE);
+            expect(rowsOf(card)).toEqual(GNN_ROWS);
+            expect(card.querySelector('.model-noted')).toHaveAccessibleDescription(refinerCardNote(summary.picks, 'VLO', summary.averages.picks.VLO));
+        });
+
+        it('says nothing of the rows in its note, and has none, where the summary has no figures for the pick picked', async () => {
+            refiners({ summary: summaryWith(MLP, { refiners5: refinerSummaryOf(MLP).averages.picks.refiners5 }) });
+            await open(MLP);
+
+            expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(BOTH_NOTE);
+            expect(rowsOf(cardOf(SCORE))).toEqual([]);
+            expect(cardOf(SCORE).querySelector('.model-stat-value').textContent).toBe('67.5%');
+            expect(details(cardOf(SCORE))).toEqual([[GAP, 'model-stat-detail model-gap-better']]);
+
+            await pick('Five refiners');
+
+            expect(rowsOf(cardOf(SCORE))).toEqual(FIVE_ROWS);
+            expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(`${BOTH_NOTE} The rows under it are the five refiners’, over all 105 scored nights. ${WINDOWS}`);
+        });
+
+        it('names its nights so far until it has 20, then its last 20, as a retired model always does', async () => {
+            refiners({ listing: listingWith({ scored_days: 1 }) });
+
+            let view = await open(MLP);
+
+            expect(labels()[0]).toBe('Up/down accuracy, 1 night so far');
+
+            view.unmount();
+            refiners({ listing: listingWith({ scored_days: 19 }) });
+            view = await open(MLP);
+
+            expect(labels()[0]).toBe('Up/down accuracy, 19 nights so far');
+            expect(cardOf('Up/down accuracy, 19 nights so far').querySelector('.model-stat-value').textContent).toBe('67.5%');
+
+            view.unmount();
+            refiners({ listing: listingWith({ scored_days: 19, retired: '2027-07-01' }) });
+            await open(MLP);
+
+            expect(labels()[0]).toBe(SCORE);
+        });
+    });
+
+    describe('its three scores, Loss and Up/down AUC from format 17', () => {
+        const box = () => document.querySelector('.model-summary-boxes .stream-focus-figure-value');
+        const noteOn = (label) => cardOf(label).querySelector('.model-noted');
+        const record = () => screen.getByRole('region', { name: 'Track record' });
+        const LOSS_NOTE_BOTH = 'How far off its chances of going up were, over both picks, averaged over the last 20 scored nights. Lower is better, and a 50% chance on every pick scores 0.693. The baseline is the same model trained without the floods.';
+        const AUC_NOTE_BOTH = 'How well its chances rank the calls that went up above the ones that went down, over both picks on the last 20 scored nights: 0.5 is a coin flip, and higher is better. The baseline is the same model trained without the floods.';
+        const ROWS_VALERO = ` The rows under it are Valero’s, over all 105 scored nights. ${WINDOWS}`;
+
+        it.each([MLP, GNN])('opens %s on Loss for a format 17 listing, offering the same three scores', async (name) => {
+            refiners({ listing: format17ListingOf() });
+            await open(name);
+
+            expect(choices('Score')).toEqual(OFFERED);
+            expect(picked('Score')).toEqual(['Loss']);
+            expect(labels()).toEqual([LOSS, 'Live version', 'Attempts that went live']);
+        });
+
+        it('gives the MLP\'s Loss and Up/down AUC beside the same model without the floods, and Up/down accuracy beside always up, switching with the score picked', async () => {
+            const summary = refinerSummaryOf(MLP);
+            const valero = summary.averages.picks.VLO;
+
+            refiners({ listing: format17ListingOf() });
+            await openKept(MLP);
+
+            expect(cardOf(LOSS).querySelector('.model-stat-value').textContent).toBe('0.671');
+            expect(details(cardOf(LOSS))).toEqual([[LOSS_GAP, 'model-stat-detail model-gap-better']]);
+            expect(cardOf(LOSS).querySelector('.model-gap-arrow').textContent).toBe('▲');
+            expect(cardOf(LOSS).querySelector('.model-stat-scored').textContent).toBe(SCORED_LINE);
+            expect(rowsOf(cardOf(LOSS))).toEqual(VALERO_ROWS);
+            expect(noteOn(LOSS)).toHaveAccessibleDescription(`${LOSS_NOTE_BOTH}${ROWS_VALERO}`);
+            expect(noteOn(LOSS)).toHaveAccessibleDescription(refinerCardNote(summary.picks, 'VLO', valero, 'loss'));
+            expect(phoneBoxes()[0]).toEqual(['Loss', '0.671']);
+            expect(box()).toHaveClass('stream-focus-figure-good');
+            expect(phoneLines()[0]).toBe(`${LOSS}: ${LOSS_GAP}`);
+
+            //
+            // the track record is on the score picked too, beside the same
+            // model without the floods -- see track-chart.test.jsx
+            //
+            expect(record()).toHaveTextContent('Without the floods, 20-night average');
+
+            await chooseScore('Up/down AUC');
+
+            expect(picked('Score')).toEqual(['Up/down AUC']);
+            expect(labels()[0]).toBe(AUC);
+            expect(cardOf(AUC).querySelector('.model-stat-value').textContent).toBe('0.583');
+            expect(details(cardOf(AUC))).toEqual([[AUC_GAP, 'model-stat-detail model-gap-better']]);
+            expect(rowsOf(cardOf(AUC))).toEqual(VALERO_ROWS);
+            expect(noteOn(AUC)).toHaveAccessibleDescription(`${AUC_NOTE_BOTH}${ROWS_VALERO}`);
+            expect(phoneBoxes()[0]).toEqual(['Up/down AUC', '0.583']);
+            expect(phoneLines()[0]).toBe(`${AUC}: ${AUC_GAP}`);
+
+            await chooseScore('Up/down accuracy');
+
+            expect(labels()[0]).toBe(SCORE);
+            expect(cardOf(SCORE).querySelector('.model-stat-value').textContent).toBe('67.5%');
+            expect(details(cardOf(SCORE))).toEqual([[GAP, 'model-stat-detail model-gap-better']]);
+            expect(noteOn(SCORE)).toHaveAccessibleDescription(`${BOTH_NOTE}${ROWS_VALERO}`);
+            expect(phoneBoxes()[0]).toEqual(['Up/down accuracy', '67.5%']);
+            expect(record()).toHaveTextContent('Always up, 20-night average');
+            expect(record()).not.toHaveTextContent('Without the floods');
+
+            //
+            // the pick stays as the score switches, and the rows and the note
+            // follow the pick on Loss as on Up/down accuracy
+            //
+            await chooseScore('Loss');
+            await pick('Five refiners');
+
+            expect(picked('Pick')).toEqual(['Five refiners']);
+            expect(cardOf(LOSS).querySelector('.model-stat-value').textContent).toBe('0.671');
+            expect(rowsOf(cardOf(LOSS))).toEqual(FIVE_ROWS);
+            expect(noteOn(LOSS)).toHaveAccessibleDescription(`${LOSS_NOTE_BOTH} The rows under it are the five refiners’, over all 105 scored nights. ${WINDOWS}`);
+
+            await chooseScore('Up/down AUC');
+
+            expect(picked('Pick')).toEqual(['Five refiners']);
+            expect(rowsOf(cardOf(AUC))).toEqual(FIVE_ROWS);
+            expect(page()).not.toHaveTextContent(/null|undefined|NaN/);
+        });
+
+        it('says a tie on Loss as the same as without the floods', async () => {
+            refiners({ listing: format17ListingOf({ held: { [MLP]: { score: { loss: 0.688, acc_up: 0.675 }, baseline: { loss: 0.688, acc_up: 0.65 } } } }) });
+
+            await open(MLP);
+
+            expect(details(cardOf(LOSS))).toEqual([['the same as without the floods, 0.688', 'model-stat-detail model-gap-level']]);
+        });
+
+        it('gives the GNN\'s own, of Valero by name', async () => {
+            refiners({ listing: format17ListingOf() });
+
+            const view = await open(GNN);
+
+            expect(cardOf(LOSS).querySelector('.model-stat-value').textContent).toBe('0.662');
+            expect(details(cardOf(LOSS))).toEqual([['▲ 0.012 better than without the floods, 0.674', 'model-stat-detail model-gap-better']]);
+            expect(rowsOf(cardOf(LOSS))).toEqual(GNN_ROWS);
+            expect(noteOn(LOSS)).toHaveAccessibleDescription(`${LOSS_NOTE_BOTH.replace('over both picks', 'for Valero')}${ROWS_VALERO}`);
+
+            view.unmount();
+            refiners({ listing: format17ListingOf() });
+            await open(GNN, { scores: { 'refiner-moves': 'auc_up' } });
+
+            expect(cardOf(AUC).querySelector('.model-stat-value').textContent).toBe('0.611');
+            expect(details(cardOf(AUC))).toEqual([['▲ 0.013 better than without the floods, 0.598', 'model-stat-detail model-gap-better']]);
+            expect(noteOn(AUC)).toHaveAccessibleDescription(`${AUC_NOTE_BOTH.replace('over both picks', 'for Valero')}${ROWS_VALERO}`);
+            expect(page()).not.toHaveTextContent(/both picks/);
+        });
+
+        it('takes each score from its hold where the listing gives it there, and from the model where the hold gives none, worse where its loss is higher, as lower is better', async () => {
+            const held = { [MLP]: { score: { loss: 0.695, acc_up: 0.675 }, baseline: { loss: 0.688, acc_up: 0.65 } } };
+
+            refiners({ listing: format17ListingOf({ held: held }) });
+            await openKept(MLP);
+
+            expect(cardOf(LOSS).querySelector('.model-stat-value').textContent).toBe('0.695');
+            expect(details(cardOf(LOSS))).toEqual([['▼ 0.007 worse than without the floods, 0.688', 'model-stat-detail model-gap-worse']]);
+            expect(cardOf(LOSS).querySelector('.model-gap-arrow').textContent).toBe('▼');
+            expect(box()).toHaveClass('stream-focus-figure-bad');
+            expect(phoneLines()[0]).toBe(`${LOSS}: ▼ 0.007 worse than without the floods, 0.688`);
+
+            await chooseScore('Up/down AUC');
+
+            expect(cardOf(AUC).querySelector('.model-stat-value').textContent).toBe('0.583');
+            expect(details(cardOf(AUC))).toEqual([[AUC_GAP, 'model-stat-detail model-gap-better']]);
+        });
+
+        it('says Loss and Up/down AUC with a dash, and nothing beside their baseline, where the listing gives neither, as format 16\'s doesn\'t', async () => {
+            refiners();
+            await openKept(MLP, { 'refiner-moves': 'loss' });
+
+            expect(picked('Score')).toEqual(['Loss']);
+            expect(labels()[0]).toBe(LOSS);
+            expect(cardOf(LOSS).querySelector('.model-stat-value').textContent).toBe('–');
+            expect(details(cardOf(LOSS))).toEqual([]);
+            expect(rowsOf(cardOf(LOSS))).toEqual(VALERO_ROWS);
+            expect(noteOn(LOSS)).toHaveAccessibleDescription(`${LOSS_NOTE_BOTH}${ROWS_VALERO}`);
+            expect(phoneBoxes()[0]).toEqual(['Loss', '–']);
+            expect(box().className).toBe('stream-focus-figure-value');
+            expect(phoneLines()[0]).toBe(`${LOSS}: –`);
+
+            await chooseScore('Up/down AUC');
+
+            expect(cardOf(AUC).querySelector('.model-stat-value').textContent).toBe('–');
+            expect(details(cardOf(AUC))).toEqual([]);
+            expect(phoneBoxes()[0]).toEqual(['Up/down AUC', '–']);
+            expect(phoneLines()[0]).toBe(`${AUC}: –`);
+            expect(screen.getByRole('region', { name: 'Summary' })).not.toHaveTextContent(/null|undefined|NaN|without the floods/);
+
+            await chooseScore('Up/down accuracy');
+
+            expect(cardOf(SCORE).querySelector('.model-stat-value').textContent).toBe('67.5%');
+            expect(details(cardOf(SCORE))).toEqual([[GAP, 'model-stat-detail model-gap-better']]);
+        });
+
+        it('says a dash on the GNN\'s page too, with its own note', async () => {
+            refiners();
+            await open(GNN, { scores: { 'refiner-moves': 'loss' } });
+
+            expect(cardOf(LOSS).querySelector('.model-stat-value').textContent).toBe('–');
+            expect(details(cardOf(LOSS))).toEqual([]);
+            expect(rowsOf(cardOf(LOSS))).toEqual(GNN_ROWS);
+            expect(noteOn(LOSS)).toHaveAccessibleDescription(`${LOSS_NOTE_BOTH.replace('over both picks', 'for Valero')}${ROWS_VALERO}`);
+        });
+
+        it('says before its first result when it comes in, and that no night is scored yet, on Loss as on Up/down accuracy', async () => {
+            const summary = refinerSummaryOf(MLP, { results: false });
+
+            refiners({ results: false });
+            await open(MLP, { scores: { 'refiner-moves': 'loss' } });
+
+            const card = cardOf('Loss, no scored nights yet');
+
+            expect(card.querySelector('.model-stat-value').textContent).toBe('–');
+            expect(details(card)).toEqual([[FIRST, 'model-stat-detail model-gap-level']]);
+            expect(rowsOf(card)).toEqual([['Scored nights', 'none yet'], ['Each result comes in', '21 trading days later']]);
+            expect(card.querySelector('.model-noted')).toHaveAccessibleDescription(refinerCardNote(summary.picks, 'VLO', summary.averages.picks.VLO, 'loss'));
+            expect(phoneBoxes()[0]).toEqual(['Loss', '–']);
+            expect(phoneLines()[0]).toBe(FIRST);
+        });
+    });
+
+    describe('before its first result', () => {
+        it('says New, a dash, when its first result comes in, and that no night is scored yet', async () => {
+            refiners({ results: false });
+            await open(MLP);
+
+            const card = cardOf(NONE_YET);
+
+            expect(status().textContent).toBe('New');
+            expect(labels()[0]).toBe(NONE_YET);
+            expect(card.querySelector('.model-stat-value').textContent).toBe('–');
+            expect(details(card)).toEqual([[FIRST, 'model-stat-detail model-gap-level']]);
+            expect(card.querySelector('.model-stat-scored').textContent).toBe(SCORED_LINE);
+            expect(rowsOf(card)).toEqual([['Scored nights', 'none yet'], ['Each result comes in', '21 trading days later']]);
+            expect(card.querySelector('.model-noted')).toHaveAccessibleDescription(BOTH_NOTE);
+            expect(page()).not.toHaveTextContent(/null|undefined|NaN/);
+        });
+
+        it('says the same on the GNN\'s page, with its own note', async () => {
+            refiners({ results: false });
+            await open(GNN);
+
+            const card = cardOf(NONE_YET);
+
+            expect(details(card)).toEqual([[FIRST, 'model-stat-detail model-gap-level']]);
+            expect(rowsOf(card)).toEqual([['Scored nights', 'none yet'], ['Each result comes in', '21 trading days later']]);
+            expect(card.querySelector('.model-noted')).toHaveAccessibleDescription(VALERO_NOTE);
+        });
+
+        it('says its live version is its first, and its one attempt went live', async () => {
+            refiners({ results: false });
+            await open(MLP);
+
+            expect(head(cardOf('Live version'))).toHaveTextContent(/^Live versionDec 22its first version$/);
+            expect(cardOf('Live version').querySelector('.model-stat-value').textContent).toBe('Dec 22');
+            expect(details(cardOf('Live version'))).toEqual([['its first version', 'model-stat-detail']]);
+            expect(rowsOf(cardOf('Live version'))).toEqual([['Trained on', 'Jan 2008 – Nov 2026'], ['Predicts', 'every night']]);
+            expect(head(cardOf('Attempts that went live'))).toHaveTextContent(/^Attempts that went live1 of 1/);
+            expect(rowsOf(cardOf('Attempts that went live'))).toEqual([['Newest attempt', 'Tue Dec 22, went live']]);
+        });
+
+        it('says, in its empty track record, when its first result comes in', async () => {
+            refiners({ results: false });
+            await open(MLP);
+
+            const record = screen.getByRole('region', { name: 'Track record' });
+
+            expect(record.querySelector('.model-track-none').textContent).toBe('Its first result comes in on Fri, Jan 22, once the first night’s 20 trading days are over.');
+        });
+
+        it('names no day for its first result once that day has gone by with none in, and still says none is scored', async () => {
+            refiners({ results: false });
+            mockToday = '2027-01-25';
+            await open(MLP);
+
+            const card = cardOf(NONE_YET);
+
+            expect(card.querySelector('.model-stat-value').textContent).toBe('–');
+            expect(details(card)).toEqual([]);
+            expect(rowsOf(card)).toEqual([['Scored nights', 'none yet'], ['Each result comes in', '21 trading days later']]);
+            expect(phoneLines()[0]).toBe(SCORED_LINE);
+            expect(page()).not.toHaveTextContent(/comes in on/);
+        });
+    });
+
+    describe('its Live version and Attempts cards', () => {
+        it.each([MLP, GNN])('%s names the morning its live version ran, a monthly retrain, the months it trained on, and that it predicts every night', async (name) => {
+            refiners();
+            await open(name);
+
+            const card = cardOf('Live version');
+
+            expect(head(card)).toHaveTextContent(/^Live versionJun 2a monthly retrain$/);
+            expect(card.querySelector('.model-stat-value').textContent).toBe('Jun 2');
+            expect(details(card)).toEqual([['a monthly retrain', 'model-stat-detail']]);
+            expect(rowsOf(card)).toEqual([['Trained on', 'Jan 2008 – Apr 2027'], ['Predicts', 'every night']]);
+        });
+
+        it.each([MLP, GNN])('%s counts its attempts, each of which went live, and says the morning the newest ran', async (name) => {
+            refiners();
+            await open(name);
+
+            const card = cardOf('Attempts that went live');
+
+            expect(head(card)).toHaveTextContent(/^Attempts that went live7 of 7one attempt on the first night of each month, and each one goes live$/);
+            expect(card.querySelector('.model-stat-value').textContent).toBe('7 of 7');
+            expect(details(card)).toEqual([[REFINER_ATTEMPTS_LINE, 'model-stat-detail']]);
+            expect(rowsOf(card)).toEqual([['Newest attempt', 'Wed Jun 2, went live']]);
+        });
+
+        it('says each in its own words, never a daily model\'s: nothing beaten, and no attempt that took over', async () => {
+            const said = () => [cardOf('Live version'), cardOf('Attempts that went live')].map((card) => card.textContent).join(' ');
+
+            refiners();
+
+            const view = await open(MLP);
+
+            expect(said()).not.toMatch(/not yet beaten|took over|Last attempt/);
+
+            view.unmount();
+            refiners({ results: false });
+            await open(MLP);
+
+            expect(said()).not.toMatch(/not yet beaten|took over|Last attempt/);
+        });
+
+        it('says nothing of the newest attempt while the history is on its way, or where it could not be had', async () => {
+            refiners({ history: new Promise(() => {}) });
+
+            const view = await open(MLP);
+
+            expect(rowsOf(cardOf('Attempts that went live'))).toEqual([]);
+            expect(head(cardOf('Attempts that went live'))).toHaveTextContent(/^Attempts that went live7 of 7/);
+
+            view.unmount();
+            refiners({ history: null });
+            await open(MLP);
+
+            expect(rowsOf(cardOf('Attempts that went live'))).toEqual([]);
+        });
+
+        it('says nothing of how its live version came to be live for a kind the site has no words for', async () => {
+            refiners({ listing: listingWith({ live: { ...refinerModelOf(MLP).live, kind: 'quarterly_refit' } }) });
+            await open(MLP);
+
+            expect(head(cardOf('Live version'))).toHaveTextContent(/^Live versionJun 2$/);
+            expect(details(cardOf('Live version'))).toEqual([]);
+        });
+    });
+
+    describe('on a phone', () => {
+        const boxes = () => [...screen.getByRole('region', { name: 'Summary' }).querySelectorAll('.model-summary-boxes .stream-focus-figure')];
+        const labelOf = (box) => box.querySelector('.stream-focus-figure-label');
+        const valueOf = (box) => box.querySelector('.stream-focus-figure-value');
+        const VALERO_NOTED = `${BOTH_NOTE} The rows under it are Valero’s, over all 105 scored nights. ${WINDOWS}`;
+        const WENT_NOTE = 'One attempt on the first night of each month, and each one goes live.';
+        const TRAINED = ['Trained on', 'Jan 2008 – Apr 2027'];
+
+        it('draws its three figures as boxes, in the cards\' order, each note saying what its figure is', async () => {
+            refiners();
+            await open(MLP);
+
+            expect(phoneBoxes()).toEqual([['Up/down accuracy', '67.5%'], ['Live version', 'Jun 2'], ['Went live', '7 of 7']]);
+            expect(boxes().map((box) => valueOf(box).textContent)).toEqual(textsOf('.model-summary-cards .model-stat-value'));
+            expect(labelOf(boxes()[0]).querySelector('.stream-focus-long').textContent).toBe(SCORE);
+            expect(labelOf(boxes()[2]).querySelector('.stream-focus-long').textContent).toBe('Attempts that went live');
+            expect(boxes().map((box) => valueOf(box).className)).toEqual([
+                'stream-focus-figure-value stream-focus-figure-good',
+                'stream-focus-figure-value',
+                'stream-focus-figure-value stream-focus-figure-total',
+            ]);
+            expect(labelOf(boxes()[0])).toHaveAccessibleDescription(VALERO_NOTED);
+            expect(labelOf(boxes()[1])).toHaveAccessibleDescription('A monthly retrain.');
+            expect(labelOf(boxes()[2])).toHaveAccessibleDescription(WENT_NOTE);
+        });
+
+        it('says under them how its score stands against always up, what it is, the picked pick\'s rows, then the months it trained on', async () => {
+            refiners();
+            await open(MLP);
+
+            expect(phoneLines()).toEqual([`${SCORE}: ${GAP}`, SCORED_LINE, ...VALERO_ROWS, TRAINED]);
+            expect(document.querySelector('.model-summary-details .model-score-line')).toHaveClass('model-gap-better');
+
+            await pick('Five refiners');
+
+            expect(phoneLines()).toEqual([`${SCORE}: ${GAP}`, SCORED_LINE, ...FIVE_ROWS, TRAINED]);
+            expect(phoneBoxes()).toEqual([['Up/down accuracy', '67.5%'], ['Live version', 'Jun 2'], ['Went live', '7 of 7']]);
+            expect(labelOf(boxes()[0])).toHaveAccessibleDescription(`${BOTH_NOTE} The rows under it are the five refiners’, over all 105 scored nights. ${WINDOWS}`);
+        });
+
+        it('gives the GNN\'s own score and Valero\'s rows', async () => {
+            refiners();
+            await open(GNN);
+
+            expect(phoneBoxes()[0]).toEqual(['Up/down accuracy', '75.0%']);
+            expect(boxes().map((box) => valueOf(box).textContent)).toEqual(textsOf('.model-summary-cards .model-stat-value'));
+            expect(phoneLines()).toEqual([`${SCORE}: ▲ 40.0 pts better than always up, 35.0%`, SCORED_LINE, ...GNN_ROWS, TRAINED]);
+            expect(labelOf(boxes()[0])).toHaveAccessibleDescription(`${VALERO_NOTE} The rows under it are Valero’s, over all 105 scored nights. ${WINDOWS}`);
+        });
+
+        it('says before its first result when it comes in, then that none is scored yet and how long each takes', async () => {
+            refiners({ results: false });
+            await open(MLP);
+
+            expect(phoneBoxes()).toEqual([['Up/down accuracy', '–'], ['Live version', 'Dec 22'], ['Went live', '1 of 1']]);
+            expect(labelOf(boxes()[0]).querySelector('.stream-focus-long').textContent).toBe(NONE_YET);
+            expect(valueOf(boxes()[0]).className).toBe('stream-focus-figure-value');
+            expect(labelOf(boxes()[0])).toHaveAccessibleDescription(BOTH_NOTE);
+            expect(labelOf(boxes()[1])).toHaveAccessibleDescription('Its first version.');
+            expect(phoneLines()).toEqual([
+                FIRST,
+                SCORED_LINE,
+                ['Scored nights', 'none yet'],
+                ['Each result comes in', '21 trading days later'],
+                ['Trained on', 'Jan 2008 – Nov 2026'],
+            ]);
+            expect(document.querySelector('.model-summary-details .model-score-line')).toHaveClass('model-gap-level');
+        });
+
+        it('colors a score worse than always up as worse, and one level with it as neither', async () => {
+            const at = (acc) => heldWith({ score: { ...refinerModelOf(MLP).score, acc_up: acc } });
+
+            refiners({ listing: at(0.62) });
+
+            const view = await open(MLP);
+
+            expect(valueOf(boxes()[0]).className).toBe('stream-focus-figure-value stream-focus-figure-bad');
+            expect(phoneLines()[0]).toBe(`${SCORE}: ▼ 3.0 pts worse than always up, 65.0%`);
+
+            view.unmount();
+            refiners({ listing: at(0.6504) });
+            await open(MLP);
+
+            expect(valueOf(boxes()[0]).className).toBe('stream-focus-figure-value');
+            expect(phoneLines()[0]).toBe(`${SCORE}: level with always up, 65.0%`);
+        });
+
+        it('says its score alone where the listing has no always up', async () => {
+            refiners({ listing: heldWith({ baseline: null }) });
+            await open(MLP);
+
+            expect(phoneLines()).toEqual([`${SCORE}: 67.5%`, SCORED_LINE, ...VALERO_ROWS, TRAINED]);
+            expect(valueOf(boxes()[0]).className).toBe('stream-focus-figure-value');
+        });
+
+        it('says nothing it trained on where the listing has no record of it, and no note for a live version it has no words for', async () => {
+            refiners({ listing: listingWith({ live: { ...refinerModelOf(MLP).live, days: null, kind: 'quarterly_refit' } }) });
+            await open(MLP);
+
+            expect(phoneLines()).toEqual([`${SCORE}: ${GAP}`, SCORED_LINE, ...VALERO_ROWS]);
+            expect(rowsOf(cardOf('Live version'))).toEqual([['Predicts', 'every night']]);
+            expect(labelOf(boxes()[1])).not.toHaveClass('stream-focus-noted');
+            expect(labelOf(boxes()[1])).not.toHaveAccessibleDescription();
+        });
+
+        it('draws a bar for each of the pick\'s figures while the summary is on its way', async () => {
+            refiners({ summary: new Promise(() => {}) });
+            await open(MLP);
+
+            const lines = phoneLines();
+
+            expect(lines.slice(0, 2)).toEqual([`${SCORE}: ${GAP}`, SCORED_LINE]);
+            expect(lines.slice(2, 6)).toEqual(VALERO_ROWS.map(([name]) => [name, '']));
+            expect(document.querySelectorAll('.model-summary-details .model-trained-value .graph-pending-bar')).toHaveLength(4);
+            expect(lines[6]).toEqual(TRAINED);
+        });
+    });
+
+    describe('its cards', () => {
+        it('has its attempts by month, its track record, when its calls are made beside them, how it works and its foot, in that order', async () => {
+            refiners();
+            await open(MLP);
+
+            const own = [...page().children].filter((part) => !part.matches('.model-back, .model-intro'));
+
+            expect(MONTH_TITLE).toBe('Attempts by month');
+            expect(own).toEqual([
+                page().querySelector(':scope > .model-controls'),
+                page().querySelector(':scope > .model-hold-line'),
+                screen.getByRole('region', { name: 'Summary' }),
+                screen.getByRole('region', { name: MONTH_TITLE }),
+                screen.getByRole('region', { name: 'Track record' }),
+                document.getElementById('calls').parentElement,
+                screen.getByRole('region', { name: 'How it works' }),
+                page().lastElementChild,
+            ]);
+            expect(own.every((part) => part.parentElement === page())).toBe(true);
+            expect(page().lastElementChild.textContent).toBe(FOOT);
+            expect(page().querySelector('.model-attempts, .model-month-attempts, .model-by-hold, .model-when, .model-rates, .model-against, .model-before, .model-intro-links, #model-states')).toBeNull();
+        });
+
+        it('closes with how it works, in five paragraphs for the MLP, then its foot', async () => {
+            refiners();
+            await open(MLP);
+
+            expect(how()).toEqual([READS, PREDICTS, WITHOUT, GRADED, LIVE].map((text, at) => `${LEADS[at]} ${text}`));
+            expect(textsOf('.model-how .model-how-text strong')).toEqual(LEADS);
+            expect(page().lastElementChild.textContent).toBe(FOOT);
+        });
+
+        it('says how the GNN works in its own words where they differ: what it reads, what it predicts and how it\'s graded', async () => {
+            refiners();
+            await open(GNN);
+
+            expect(how()).toEqual([GNN_READS, GNN_PREDICTS, WITHOUT, GNN_GRADED, LIVE].map((text, at) => `${LEADS[at]} ${text}`));
+            expect(GNN_GRADED).toMatch(/^Once a sell day’s prices are in: the percent of calls that were right, averaged over the last 20 scored nights, beside always calling up\. For Valero, over every night so far: /);
+            expect(page().lastElementChild.textContent).toBe(FOOT);
+        });
+
+        it('asks a signed-in reader\'s calls once, and shows them', async () => {
+            signedIn.mockResolvedValue(true);
+            loadCallPicks.mockResolvedValue(callPicksOf(MLP));
+            refiners();
+            await open(MLP);
+
+            expect(loadCallPicks.mock.calls.map((call) => call[0])).toEqual([MLP]);
+            expect(within(document.getElementById('calls')).getByRole('heading', { name: 'Its calls for Wed, Jun 23' })).toBeInTheDocument();
+        });
+
+        it('shows a reader signed out the way to sign in, and when the newest night\'s calls are bought and sold', async () => {
+            refiners();
+            await open(MLP);
+
+            expect(within(document.getElementById('calls')).getByText('Sign in to see its calls')).toBeInTheDocument();
+            expect(page()).toHaveTextContent(/Wed, Jun 23/);
+            expect(loadCallPicks).not.toHaveBeenCalled();
+        });
+
+        it('lands once on its calls for a link to them, as /model\'s "See its calls ›" is, once they have drawn', async () => {
+            const scrolled = [];
+
+            Element.prototype.scrollIntoView = function scrollIntoView(options) {
+                scrolled.push([this.id, options]);
+            };
+            window.history.replaceState(null, '', `/model/${MLP}#calls`);
+
+            try {
+                refiners();
+                await open(MLP);
+
+                expect(scrolled).toEqual([['calls', { block: 'start' }]]);
+            } finally {
+                delete Element.prototype.scrollIntoView;
+                window.history.replaceState(null, '', '/');
+            }
+        });
+
+        it('holds its calls back for a link to them until what is over them is in, so it lands where they end up', async () => {
+            const scrolled = [];
+            const track = deferred();
+
+            Element.prototype.scrollIntoView = function scrollIntoView(options) {
+                scrolled.push([this.id, options]);
+            };
+            window.history.replaceState(null, '', `/model/${MLP}#calls`);
+
+            try {
+                refiners({ track: track.promise });
+                await open(MLP);
+
+                expect(screen.getByRole('region', { name: MONTH_TITLE })).toBeInTheDocument();
+                expect(document.getElementById('calls')).toBeNull();
+                expect(scrolled).toEqual([]);
+
+                await act(async () => track.resolve(refinerTrackOf(MLP)));
+
+                expect(document.getElementById('calls')).not.toBeNull();
+                expect(scrolled).toEqual([['calls', { block: 'start' }]]);
+            } finally {
+                delete Element.prototype.scrollIntoView;
+                window.history.replaceState(null, '', '/');
+            }
+        });
+
+        it('leaves the page where it is without a link to its calls', async () => {
+            const scrolled = [];
+
+            Element.prototype.scrollIntoView = function scrollIntoView(options) {
+                scrolled.push([this.id, options]);
+            };
+            window.history.replaceState(null, '', `/model/${MLP}`);
+
+            try {
+                refiners();
+                await open(MLP);
+
+                expect(scrolled).toEqual([]);
+            } finally {
+                delete Element.prototype.scrollIntoView;
+                window.history.replaceState(null, '', '/');
+            }
+        });
+
+        it('draws each card\'s placeholder while its report is on its way, and says so to a screen reader', async () => {
+            loadListing.mockResolvedValue(format16ListingOf());
+            loadReport.mockReturnValue(new Promise(() => {}));
+            loadSummary.mockReturnValue(new Promise(() => {}));
+            mockToday = AFTER;
+
+            await open(MLP);
+
+            expect(screen.getAllByRole('status').map((line) => line.textContent)).toEqual(expect.arrayContaining(['Loading the track record…']));
+            expect(page().querySelector('.model-how')).not.toBeNull();
+        });
+
+        it('says a report could not be loaded where it could not be had', async () => {
+            refiners({ history: null, track: null });
+            await open(MLP);
+
+            expect(screen.getByText('The track record could not be loaded.')).toBeInTheDocument();
+            expect(page().querySelector('.model-track')).toBeNull();
+            expect(page().lastElementChild.textContent).toBe(FOOT);
+        });
+    });
+});
+
+describe('every other model\'s page beside the Refiner moves models, from format 16 (#376)', () => {
+    //
+    // a page's text, and the tag and classes of each of its parts, which ids
+    // made afresh on each drawing are not
+    //
+    function drawn() {
+        const page = document.querySelector('.model-page');
+        const tag = page.querySelector('.model-heading .model-pill-task');
+
+        return {
+            text: page.textContent,
+            shape: [...page.querySelectorAll('*')].map((each) => `${each.tagName}.${each.getAttribute('class') || ''}`),
+            tag: tag ? tag.textContent : null,
+        };
+    }
+
+    //
+    // a page over `listing`, with each model's history and track record as
+    // `historyFor` and `trackFor` give them, by its name
+    //
+    async function drawnOver(listing, name, historyFor, trackFor) {
+        loadListing.mockResolvedValue(listing);
+        loadReport.mockImplementation((asked, kind) => Promise.resolve(kind === 'history' ? historyFor(asked) : trackFor(asked)));
+
+        const view = await open(name);
+        const shown = drawn();
+
+        view.unmount();
+
+        return shown;
+    }
+
+    //
+    // format 15's listing: format 14's, whose models format 15 left as they were
+    //
+    const format15 = () => ({ ...format14ListingOf(), format_version: 15 });
+
+    it.each([
+        ['a daily model\'s', 'tables-gnn', () => historyOf(), () => twinTrackOf()],
+        ['tables-housing\'s', 'tables-housing', () => housingHistoryOf(), () => housingTrackOf()],
+        ['an option pairs model\'s', 'tables-pairs-lstm', (name) => pairsHistoryOf(name), (name) => pairsTrackOf(name, 24)],
+    ])('draws %s page as format 15\'s listing does, and asks for no summary and no calls', async (which, name, historyFor, trackFor) => {
+        mockToday = '2027-02-22';
+
+        const before = await drawnOver(format15(), name, historyFor, trackFor);
+        const after = await drawnOver(format16ListingOf(), name, historyFor, trackFor);
+
+        expect(after).toEqual(before);
+        expect(loadSummary).not.toHaveBeenCalled();
+        expect(loadCallPicks).not.toHaveBeenCalled();
+    });
+
+    it('draws the weather model\'s page as format 15\'s listing does, naming its task by neither the old name nor the new one, Alert counts, as it has no tag for it', async () => {
+        loadSummary.mockImplementation(() => Promise.resolve(weatherSummaryOf()));
+
+        const before = await drawnOver(format15(), 'linear-flood-alerts', () => weatherHistoryOf(), () => weatherTrackOf());
+        const after = await drawnOver(format16ListingOf(), 'linear-flood-alerts', () => weatherHistoryOf(), () => weatherTrackOf());
+
+        expect(before.tag).toBeNull();
+        expect(after.tag).toBeNull();
+        expect(after.text).toBe(before.text);
+        expect(after.text).not.toMatch(/Weather alerts|Alert counts/);
+        expect(after.shape).toEqual(before.shape);
+        expect(loadSummary.mock.calls).toEqual([['linear-flood-alerts'], ['linear-flood-alerts']]);
+        expect(loadCallPicks).not.toHaveBeenCalled();
+    });
+});
+
+describe('a Refiner moves model\'s page, piece by piece (#376)', () => {
+    const MLP = 'mlp-refinery-floods';
+    const GNN = 'gnn-refinery-floods';
+    const named = (rows) => rows.map((row) => [row.name, row.value]);
+    const withLive = (change, name = MLP) => refinerModelOf(name, { live: { ...refinerModelOf(name).live, ...change } });
+
+    describe('refinerPicks', () => {
+        const BOTH = [{ id: 'VLO', name: 'Valero' }, { id: 'refiners5', name: 'Five refiners' }];
+
+        it('gives the summary\'s picks, in its order: the MLP\'s two, and the GNN\'s Valero, whatever the track record calls', () => {
+            const summary = refinerSummaryOf(MLP);
+
+            expect(refinerPicks(summary)).toEqual(BOTH);
+            expect(refinerPicks({ ...summary, picks: summary.picks.slice().reverse() }).map((each) => each.id)).toEqual(['refiners5', 'VLO']);
+            expect(refinerPicks(refinerSummaryOf(GNN))).toEqual([{ id: 'VLO', name: 'Valero' }]);
+            expect(refinerPicks(summary, refinerTrackOf(GNN))).toBe(summary.picks);
+            expect(refinerPicks(refinerSummaryOf(GNN), refinerTrackOf(MLP))).toEqual([{ id: 'VLO', name: 'Valero' }]);
+        });
+
+        it('gives the picks the track record calls where the summary lists none, named as the summary names them: the MLP\'s two, and the GNN\'s Valero', () => {
+            [undefined, null, {}, { picks: null }, { picks: 'VLO' }, { picks: [] }].forEach((summary) => {
+                expect(refinerPicks(summary, refinerTrackOf(MLP))).toEqual(BOTH);
+                expect(refinerPicks(summary, refinerTrackOf(GNN))).toEqual([{ id: 'VLO', name: 'Valero' }]);
+            });
+            expect(refinerPicks(null, refinerTrackOf(MLP))).toEqual(refinerSummaryOf(MLP).picks);
+            expect(refinerPicks(null, refinerTrackOf(GNN))).toEqual(refinerSummaryOf(GNN).picks);
+        });
+
+        it('counts a pick called on any night, in its columns\' order, Valero\'s first, and no pick it has no name for', () => {
+            const call = { chance: 0.56, chance_none: 0.55, return: 0.01, went_up: true, right: true, leaned_up: true };
+
+            expect(refinerPicks(null, [{ day: '2027-05-20', by_pick: { refiners5: call } }, { day: '2027-05-21', by_pick: { VLO: call } }])).toEqual(BOTH);
+            expect(refinerPicks(null, [{ day: '2027-05-21', by_pick: { XOM: call } }])).toBe(VALERO_PICKS);
+        });
+
+        it('gives Valero while neither the summary nor the track record is in, where neither could be had, and where neither names a pick', () => {
+            [undefined, null, {}, { picks: null }, { picks: 'VLO' }, { picks: [] }].forEach((summary) => {
+                expect(refinerPicks(summary)).toBe(VALERO_PICKS);
+                [undefined, null, [], refinerTrackOf(MLP, 0), trackOf()].forEach((track) => {
+                    expect(refinerPicks(summary, track)).toBe(VALERO_PICKS);
+                });
+            });
+            expect(VALERO_PICKS).toEqual([{ id: 'VLO', name: 'Valero' }]);
+        });
+    });
+
+    describe('pickStats', () => {
+        it('gives a pick\'s figures over every scored night, from the summary\'s averages, by its id', () => {
+            const summary = refinerSummaryOf(MLP);
+
+            expect(pickStats(summary, 'VLO')).toBe(summary.averages.picks.VLO);
+            expect(pickStats(summary, 'refiners5')).toBe(summary.averages.picks.refiners5);
+            expect(pickStats(summary, 'VLO')).toEqual(expect.objectContaining({ nights: 105, right: 0.571, always_up: 0.543, windows: 5 }));
+        });
+
+        it('is undefined while the summary is on its way, and null where it could not be had or has none for the pick', () => {
+            expect(pickStats(undefined, 'VLO')).toBeUndefined();
+            expect(pickStats(null, 'VLO')).toBeNull();
+            expect(pickStats({}, 'VLO')).toBeNull();
+            expect(pickStats({ averages: { picks: null } }, 'VLO')).toBeNull();
+            expect(pickStats(refinerSummaryOf(GNN), 'refiners5')).toBeNull();
+            expect(pickStats({ averages: { picks: { VLO: null } } }, 'VLO')).toBeNull();
+        });
+    });
+
+    describe('refinerScoreOf', () => {
+        const model = refinerModelOf(MLP);
+        const held = model.holds['20d'];
+
+        it('gives a format 16 listing\'s Up/down accuracy and always up\'s, and none on Loss or Up/down AUC', () => {
+            expect(refinerScoreOf(model, 'acc_up')).toBe(0.675);
+            expect(refinerScoreOf(model, 'acc_up', 'baseline')).toBe(0.65);
+            ['loss', 'auc_up'].forEach((key) => {
+                expect(refinerScoreOf(model, key)).toBeNull();
+                expect(refinerScoreOf(model, key, 'baseline')).toBeNull();
+            });
+        });
+
+        it('takes a score from its hold where the listing gives it there, and from the model where the hold gives none', () => {
+            const both = {
+                ...model,
+                score: { ...model.score, loss: 0.671, auc_up: 0.583 },
+                baseline: { ...model.baseline, loss: 0.688 },
+                holds: { '20d': { ...held, score: { ...held.score, loss: 0.666 }, baseline: null } },
+            };
+
+            expect(refinerScoreOf(both, 'loss')).toBe(0.666);
+            expect(refinerScoreOf(both, 'auc_up')).toBe(0.583);
+            expect(refinerScoreOf(both, 'loss', 'baseline')).toBe(0.688);
+            expect(refinerScoreOf(both, 'auc_up', 'baseline')).toBeNull();
+            expect(refinerScoreOf(both, 'acc_up', 'baseline')).toBe(0.65);
+        });
+
+        it('takes the model\'s own where the listing gives it no hold, and none where neither gives one', () => {
+            expect(refinerScoreOf({ ...model, holds: null }, 'acc_up')).toBe(0.675);
+            expect(refinerScoreOf({ ...model, holds: null, score: null }, 'acc_up')).toBeNull();
+        });
+    });
+
+    describe('refinerLiveFigure', () => {
+        it('names the morning its live version ran, by its history, and how it came to be live', () => {
+            expect(refinerLiveFigure(refinerModelOf(MLP), refinerHistoryOf(MLP))).toEqual({ value: 'Jun 2', detail: 'a monthly retrain' });
+            expect(refinerLiveFigure(refinerModelOf(GNN), refinerHistoryOf(GNN))).toEqual({ value: 'Jun 2', detail: 'a monthly retrain' });
+            expect(refinerLiveFigure(refinerModelOf(MLP, { results: false }), refinerHistoryOf(MLP, 1))).toEqual({ value: 'Dec 22', detail: 'its first version' });
+        });
+
+        it('takes the morning after its night without a history, and gives a dash for no night', () => {
+            expect(refinerLiveFigure(refinerModelOf(MLP))).toEqual({ value: 'Jun 2', detail: 'a monthly retrain' });
+            expect(refinerLiveFigure(refinerModelOf(MLP), null).value).toBe('Jun 2');
+            expect(refinerLiveFigure(withLive({ since: null }))).toEqual({ value: '–', detail: 'a monthly retrain' });
+        });
+
+        it('says a retired model\'s, and one taken down, as every other page does', () => {
+            const retired = refinerModelOf(MLP, { retired: '2027-07-01' });
+            const down = refinerModelOf(MLP, { down: downModelOf().down });
+
+            expect(refinerLiveFigure(retired, refinerHistoryOf(MLP))).toEqual(liveFigure(retired, refinerHistoryOf(MLP)));
+            expect(refinerLiveFigure(retired, refinerHistoryOf(MLP)).value).toMatch(/^Retired /);
+            expect(refinerLiveFigure(down)).toEqual(liveFigure(down));
+        });
+    });
+
+    describe('refinerLiveRows', () => {
+        it('says the months and years it trained on, back to 2008, and that it predicts every night', () => {
+            expect(named(refinerLiveRows(refinerModelOf(MLP)))).toEqual([['Trained on', 'Jan 2008 – Apr 2027'], ['Predicts', 'every night']]);
+            expect(named(refinerLiveRows(refinerModelOf(GNN)))).toEqual([['Trained on', 'Jan 2008 – Apr 2027'], ['Predicts', 'every night']]);
+        });
+
+        it('leaves out what it trained on where the listing has no record of it, and when it predicts once nothing does', () => {
+            expect(named(refinerLiveRows(withLive({ days: null })))).toEqual([['Predicts', 'every night']]);
+            expect(named(refinerLiveRows(refinerModelOf(MLP, { retired: '2027-07-01' }))).map(([name]) => name)).toEqual(['Trained on']);
+            expect(named(refinerLiveRows(refinerModelOf(MLP, { down: downModelOf().down }))).map(([name]) => name)).toEqual(['Trained on']);
+        });
+    });
+
+    describe('refinerAttemptRows', () => {
+        it('says what became of the newest attempt, by the morning it ran', () => {
+            expect(named(refinerAttemptRows(refinerHistoryOf(MLP)))).toEqual([['Newest attempt', 'Wed Jun 2, went live']]);
+            expect(named(refinerAttemptRows(refinerHistoryOf(MLP, 1)))).toEqual([['Newest attempt', 'Tue Dec 22, went live']]);
+            expect(named(refinerAttemptRows(refinerHistoryOf(GNN, 6)))).toEqual([['Newest attempt', 'Tue May 4, went live']]);
+        });
+
+        it('says one kept back, should one ever be, and the morning after its night where the history has no run of it', () => {
+            const history = refinerHistoryOf(MLP);
+            const last = history[history.length - 1];
+
+            expect(named(refinerAttemptRows(history.slice(0, -1).concat([{ ...last, went_live: false }])))).toEqual([['Newest attempt', 'Wed Jun 2, kept back']]);
+            expect(named(refinerAttemptRows(history.slice(0, -1).concat([{ ...last, tested: null }])))).toEqual([['Newest attempt', 'Wed Jun 2, went live']]);
+        });
+
+        it('has none without a history', () => {
+            [undefined, null, []].forEach((history) => {
+                expect(refinerAttemptRows(history)).toEqual([]);
+            });
+        });
+    });
+
+    describe('firstCallLine', () => {
+        const unscored = refinerModelOf(MLP, { results: false });
+
+        it('says the sell day of its first night\'s calls, until that day has gone by', () => {
+            expect(firstCallLine(unscored, '2026-12-22')).toBe('Its first result comes in on Fri, Jan 22.');
+            expect(firstCallLine(unscored, '2027-01-22')).toBe('Its first result comes in on Fri, Jan 22.');
+            expect(firstCallLine(unscored, '2027-01-25')).toBe('');
+        });
+
+        it('counts from the first trading day on or after its start, or its live version\'s night where the listing gives no start', () => {
+            expect(firstCallLine({ ...unscored, started: '2026-12-19' }, '2026-12-22')).toBe('Its first result comes in on Fri, Jan 22.');
+            expect(firstCallLine({ ...unscored, started: null, live: { ...unscored.live, since: '2026-12-22' } }, '2026-12-22')).toBe('Its first result comes in on Mon, Jan 25.');
+        });
+
+        it('says nothing for a model with no night to count from', () => {
+            expect(firstCallLine({ ...unscored, started: null, live: { ...unscored.live, since: null } }, '2026-12-22')).toBe('');
+        });
+    });
+
+    describe('refinerHow', () => {
+        it('says how the MLP works in five paragraphs, each after its words in bold', () => {
+            expect(refinerHow(refinerModelOf(MLP))).toEqual(REFINER_HOW);
+            expect(REFINER_HOW.map((each) => each.lead)).toEqual(['What it reads.', 'What it predicts.', 'Without the floods.', 'How it’s graded.', 'When it goes live.']);
+        });
+
+        it('says the GNN\'s own three where they differ, and the MLP\'s two where they don\'t', () => {
+            const gnn = refinerHow(refinerModelOf(GNN));
+
+            expect(gnn.map((each) => each.key)).toEqual(REFINER_HOW.map((each) => each.key));
+            expect(gnn.map((each) => each.lead)).toEqual(REFINER_HOW.map((each) => each.lead));
+            expect(gnn.map((each) => each.text)).toEqual([
+                GNN_REFINER_HOW.reads,
+                GNN_REFINER_HOW.predicts,
+                REFINER_HOW[2].text,
+                GNN_REFINER_HOW.graded,
+                REFINER_HOW[4].text,
+            ]);
+            expect(Object.keys(GNN_REFINER_HOW)).toEqual(['reads', 'predicts', 'graded']);
+        });
+
+        it('says the MLP\'s for no model, or one of another type', () => {
+            expect(refinerHow(null)).toEqual(REFINER_HOW);
+            expect(refinerHow(undefined)).toEqual(REFINER_HOW);
+            expect(refinerHow(refinerModelOf(MLP, { type: 'rnn' }))).toEqual(REFINER_HOW);
+        });
+
+        it('keeps its apostrophes curly, as its foot and its attempts\' line do, each in the issue\'s words', () => {
+            const all = refinerHow(refinerModelOf(MLP)).concat(refinerHow(refinerModelOf(GNN))).map((each) => `${each.lead} ${each.text}`).join(' ');
+
+            expect(all).not.toMatch(/'/);
+            expect(REFINER_FOOT).toBe('The model’s guesses, not trading advice.');
+            expect(REFINER_ATTEMPTS_LINE).toBe('one attempt on the first night of each month, and each one goes live');
         });
     });
 });

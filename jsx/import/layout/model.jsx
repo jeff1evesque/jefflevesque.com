@@ -77,6 +77,21 @@
  * see scores.js's withSummary -- so the Status filter counts and hides it by its
  * summary once that is in. The listing gives it neither.
  *
+ * From format 16 a task of Refiner moves (#376) is listed after the other daily
+ * tasks, before Home values -- see scores.js's orderTasks. Its models call
+ * Valero, and five refiners averaged, up or down over 20 trading days, on their
+ * one hold, so its list has no hold picker, and the line under its score picker
+ * says what the hold is and which picks a model may have. Its score picker
+ * offers Loss, Up/down AUC and Up/down accuracy, and opens on the first of them
+ * the listing gives: Up/down accuracy until format 17 gives the other two, which
+ * print a dash till then -- see scores.js's scoresFor and chosenScore. Its rows
+ * are sorted on the figures they print -- see sortedOn. Its new type, MLP, and
+ * the task itself are rows of the filters as any listing's are. A refiner
+ * model's summary is asked for beside its track record: its row's trend line is
+ * the summary's, and so are the picks the comparison names under its title --
+ * see model/compare-chart.jsx's picksNote -- while the comparison draws its
+ * track record.
+ *
  * Ticking two or three models of one task draws their track records on one chart
  * over the lists, on the score its list shows; see model/compare-chart.jsx. A
  * model of another task can be ticked beside them only on a score of what each
@@ -97,7 +112,8 @@
  *       lists and the filters are drawn from it alone, and each row's
  *       track record fills its trend line in as it arrives. A weather
  *       model's summary fills in its row's trend line, and its status too,
- *       which the Status filter counts it by (#370).
+ *       which the Status filter counts it by (#370), and a refiner model's
+ *       its trend line alone (#376).
  *
  * Note: the model api is built after this page (#243). Until it answers, the
  *       page says it has no models to show, rather than that something failed:
@@ -111,7 +127,7 @@ import Tooltip from '@mui/material/Tooltip';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import ErrorFallback from '../formatter/boundary-error.jsx';
-import ModelRow from './model/model-row.jsx';
+import ModelRow, { refinerOn } from './model/model-row.jsx';
 import CompareChart from './model/compare-chart.jsx';
 import { FoldTitle, HoldPicker, ScorePicker, modelsHeld, useFolds } from './model/parts.jsx';
 import { isPhone } from '../general/phone.js';
@@ -139,12 +155,14 @@ import {
     holdsAmong,
     holdsFor,
     inMonths,
+    inRefiners,
     inWeeks,
     listLine,
     modelTypeName,
     orderTasks,
     periodOf,
     recentDays,
+    refinerTrend,
     scoreOnHold,
     scoresFor,
     sharedScores,
@@ -165,6 +183,23 @@ function tasksOf(models, tasks) {
         .map((model) => model.task)
         .filter((id, at, all) => all.indexOf(id) === at)
         .map((id) => tasks.find((task) => task.id === id) || { id: id, name: id });
+}
+
+//
+// a list's models, the best on its `score` first, on its `hold` -- see
+// scores.js's sortModels -- and a Refiner moves list's on the figures its rows
+// print (#376): each one's hold's, or its own for a score the hold gives none
+// of, as from format 17 its loss and Up/down AUC may be -- see
+// model/model-row.jsx's refinerOn. `records` are the track records by name
+//
+function sortedOn(models, task, score, hold, records) {
+    if (!inRefiners(task)) {
+        return sortModels(models, 'score', score, hold, records);
+    }
+
+    const figured = models.map((model) => ({ ...model, score: refinerOn(model, hold, records[model.name]).score }));
+
+    return sortModels(figured, 'score', score).map((each) => models.find((model) => model.name === each.name));
 }
 
 /**
@@ -378,7 +413,8 @@ class ModelLayout extends Component {
         // with none is on 1 day, Home values on 1 month, '1m' (#350), 5-minute
         // moves on 5 minutes, '5m' (#361), and Option pairs on 20 days (#365).
         // Weather alerts has one hold, '2w', the week that starts the Monday
-        // after it runs, and no picker to choose another (#370)
+        // after it runs, and no picker to choose another (#370), and so has
+        // Refiner moves, 20 days (#376)
         //
         holds: PropTypes.objectOf(PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)])),
         onHold: PropTypes.func,
@@ -409,9 +445,10 @@ class ModelLayout extends Component {
             // A weather model's is never asked for: see summaries (#370)
             records: {},
             // each weather model's summary by name, asked for in place of its
-            // track record (#370): undefined while it is on its way, null where
-            // it could not be had, and the summary once it is in -- see
-            // source.js's loadSummary
+            // track record (#370), and each refiner model's, asked for beside
+            // it (#376): undefined while it is on its way, null where it could
+            // not be had, and the summary once it is in -- see source.js's
+            // loadSummary
             summaries: {},
             // the categories (#370), the tasks, the types of model (#365) and
             // the statuses unticked in the filters
@@ -445,6 +482,7 @@ class ModelLayout extends Component {
         this.onDrag = this.onDrag.bind(this);
         this.releaseDrag = this.releaseDrag.bind(this);
         this.toggleFilter = this.toggleFilter.bind(this);
+        this.loadReports = this.loadReports.bind(this);
         this.loadRecord = this.loadRecord.bind(this);
         this.loadSummaryOf = this.loadSummaryOf.bind(this);
         this.loadSubscriptions = this.loadSubscriptions.bind(this);
@@ -469,7 +507,7 @@ class ModelLayout extends Component {
                 }
 
                 writeCompare(picked.map((each) => each.name));
-                listing.models.forEach((model) => (inWeeks(model) ? this.loadSummaryOf(model.name) : this.loadRecord(model)));
+                listing.models.forEach((model) => this.loadReports(model));
             });
         });
 
@@ -558,6 +596,23 @@ class ModelLayout extends Component {
     }
 
     //
+    // what a model's row asks for once the listing is in: its track record, or
+    // a weather model's summary in its place (#370) -- or a refiner model's
+    // summary beside it (#376), as its row's trend line and the picks the
+    // comparison's note names are the summary's, and the comparison draws its
+    // track record
+    //
+    loadReports(model) {
+        if (inWeeks(model) || inRefiners(model)) {
+            this.loadSummaryOf(model.name);
+        }
+
+        if (!inWeeks(model)) {
+            this.loadRecord(model);
+        }
+    }
+
+    //
     // a model's track record, averaged over its own scored days (#293): the
     // listing's, which the worker gives every model, but a home-values model's
     // 12 months (#350) -- see scores.js's averageDays. Asked for once the
@@ -579,7 +634,9 @@ class ModelLayout extends Component {
     // place of its track record, which its row has no use for: its trend, each
     // scored week's average beside the baseline's, and how many weeks its
     // scores average, which its status counts up to -- see scores.js's
-    // withSummary. Null where it could not be had
+    // withSummary. A refiner model's too (#376): its trend, each scored night's
+    // 20-night average beside always calling up's, and its picks. Null where it
+    // could not be had
     //
     loadSummaryOf(name) {
         loadSummary(name).then((summary) => {
@@ -593,10 +650,11 @@ class ModelLayout extends Component {
     // a model's status, as its row's pill says it: a weather model's by how
     // many weeks its summary says its scores average, once that is in (#370)
     // -- see scores.js's withSummary -- and every other model's by the listing
-    // alone. What the Status filter counts and hides each model by
+    // alone, a refiner model's among them, whose summary is in too (#376). What
+    // the Status filter counts and hides each model by
     //
     statusFor(model) {
-        return statusOf(withSummary(model, this.state.summaries[model.name]));
+        return statusOf(inWeeks(model) ? withSummary(model, this.state.summaries[model.name]) : model);
     }
 
     //
@@ -608,9 +666,11 @@ class ModelLayout extends Component {
 
     //
     // the score a task's list shows (#279): the one the reader picked for its
-    // task, and loss until they do, or Top 10 right for Option pairs (#365) --
-    // see scores.js's chosenScore -- and on Combined, loss in place of a top
-    // 10's, which Combined has none of (#300)
+    // task, and loss until they do, or Top 10 right for Option pairs (#365), or
+    // for Refiner moves the first of its scores the listing gives, Up/down
+    // accuracy before format 17 and Loss from it (#376) -- see scores.js's
+    // chosenScore -- and on Combined, loss in place of a top 10's, which
+    // Combined has none of (#300)
     //
     scoreFor(task) {
         return scoreOnHold(chosenScore(this.props.scores, task), this.holdFor(task).hold);
@@ -624,7 +684,8 @@ class ModelLayout extends Component {
     // task's three and Combined -- or Home values' 1, 3 and 12 months (#350), or
     // the 5, 15 and 30 minutes of 5-minute moves (#361), or the 20 and 30 days
     // of Option pairs (#365), or Weather alerts' one, '2w', which its list
-    // names under its score picker and offers no picker for (#370). And
+    // names under its score picker and offers no picker for (#370), as Refiner
+    // moves' one, 20 days, which the listing gives its models (#376). And
     // the one it is on: the one picked for the task, where it is offered, and
     // the first otherwise, 1 day, 1 month, 5 minutes or 20 days. A hold none of
     // its models has a result on yet, `empty`, is offered grayed out until one
@@ -927,10 +988,12 @@ class ModelLayout extends Component {
     //
     // over the lists: the comparison, once two models ticked are in it, and
     // until then, how to start or finish one -- each on or under the lists'
-    // first line (#306)
+    // first line (#306). The comparison is handed the summaries too, as one of
+    // Refiner moves models says under its title whose score is over which
+    // picks (#376) -- see model/compare-chart.jsx's picksNote
     //
     comparison() {
-        const { picked, records } = this.state;
+        const { picked, records, summaries } = this.state;
         const chosen = this.chosen();
         const { compared, tasks, score } = this.comparing(chosen);
 
@@ -957,6 +1020,7 @@ class ModelLayout extends Component {
                         score={score}
                         task={tasks[0]}
                         tasks={tasks}
+                        summaries={summaries}
                         onScore={tasks.length > 1 ? (key) => this.setState({ compare_score: key }) : null}
                         onClear={this.clear}
                     />
@@ -970,9 +1034,10 @@ class ModelLayout extends Component {
     //
     // one list per task the filters leave, each sorted, and none for a task
     // they leave no model of. Each under a score picker of its own, of the
-    // scores its task has (#279), in the listing's order, then Home values
-    // (#350), and Weather alerts last (#370). A list shows only the models that
-    // have the score and hold it is on (#361)
+    // scores its task has (#279), in the listing's order, Refiner moves after
+    // the other daily tasks (#376), then Home values (#350), and Weather alerts
+    // last (#370). A list shows only the models that have the score and hold it
+    // is on (#361)
     //
     groups(shown) {
         const { listing, records, summaries, picked, subscribed } = this.state;
@@ -989,13 +1054,22 @@ class ModelLayout extends Component {
         // model's track record is never asked for. A month's row is keyed by
         // its first day, and a week's trend by its Monday, and would otherwise
         // have stood among the days, every daily row's line drawn up to it. Each
-        // kept under its period -- see scores.js's periodOf
+        // kept under its period -- see scores.js's periodOf. A refiner model's
+        // row draws its summary's trend, a point a scored night, among the days
+        // (#376), so the days are those of its trend rather than its record's,
+        // the same nights whatever the score its list is on
         //
         const held = { day: {}, month: {}, week: {} };
 
         listing.models.forEach((model) => {
             const summary = summaries[model.name];
-            const rows = inWeeks(model) ? summary && summary.trend : records[model.name];
+            let rows = records[model.name];
+
+            if (inWeeks(model)) {
+                rows = summary && summary.trend;
+            } else if (inRefiners(model)) {
+                rows = refinerTrend(summary);
+            }
 
             if (rows) {
                 held[periodOf(model)][model.name] = rows;
@@ -1019,6 +1093,7 @@ class ModelLayout extends Component {
             const score = this.scoreFor(task);
             const months = inMonths(task);
             const weeks = inWeeks(task);
+            const refiners = inRefiners(task);
             const axis = axes[periodOf(task)];
             const listed = models.filter((model) => hasScore(model, score, hold));
 
@@ -1031,9 +1106,10 @@ class ModelLayout extends Component {
             // its row with NOAA's line, where its summary has one, over the
             // baseline's. Nor for a model of Option pairs, whose loss has none
             // either (#365): on Loss its list is laid out as on any other score
-            // -- see scores.js's showsParts
+            // -- see scores.js's showsParts -- nor of Refiner moves, whose loss
+            // has none either (#376)
             //
-            const parts = showsParts(score, task) && !months && !weeks;
+            const parts = showsParts(score, task) && !months && !weeks && !refiners;
             let list = 'model-list';
 
             if (parts) {
@@ -1049,7 +1125,12 @@ class ModelLayout extends Component {
             // say what they are. Weather alerts has one hold, '2w', and so no
             // hold picker: the line under its score picker says what its hold
             // is (#370). A weather model's row is handed its summary, which it
-            // draws its trend line and its status from
+            // draws its trend line and its status from. So has Refiner moves one
+            // hold, 20 days, and no hold picker, and no picker of its picks
+            // either, which a model's page has (#376): the line under its score
+            // picker says what its hold is and what its picks may be, and a
+            // refiner model's row is handed its summary, which it draws its trend
+            // line from
             //
             return (
                 <TaskGroup key={task.id} task={task} index={index} count={models.length} listed={listed.length}>
@@ -1060,7 +1141,7 @@ class ModelLayout extends Component {
                             offered={scoresFor(task)}
                             disabled={heldOut(task, hold)}
                         />
-                        {weeks
+                        {weeks || refiners
                             ? null
                             : <HoldPicker hold={hold} onHold={(key) => onHold(task.id, key)} holds={holds} disabled={empty} note={holdNote(task, empty.length > 0)} />}
                     </div>
@@ -1069,7 +1150,7 @@ class ModelLayout extends Component {
                         ? (
                             <div className={list}>
                                 <div role='list' aria-label={`${task.name} models`}>
-                                    {sortModels(listed, 'score', score, hold, records).map((model) => {
+                                    {sortedOn(listed, task, score, hold, records).map((model) => {
                                         const tick = picked.find((each) => each.name === model.name);
 
                                         return (

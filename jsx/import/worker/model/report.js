@@ -1,8 +1,8 @@
 /**
  * report.js: web-worker for the model api's answers (#243): the listing of models,
  * a model's two reports, an options model's picks (#279), a home-values model's
- * predictions (#350), a pairs model's pairs (#365), and a weather model's
- * predictions for each state (#370).
+ * predictions (#350), a pairs model's pairs (#365), a weather model's
+ * predictions for each state (#370), and a refiner model's calls (#376).
  *
  *     list            the listing, as the api's json: every task, every model
  *                     with its latest scores, and which layout every model report
@@ -19,12 +19,20 @@
  *                     pairs model's scores on its holds of 20 and 30 trading
  *                     days (#365). From format 14, the categories of model it
  *                     names, each model's category, and a weather model's
- *                     scores on its one hold, of 2 weeks (#370)
+ *                     scores on its one hold, of 2 weeks (#370). From format
+ *                     16, a refiner model's on its one hold, of 20 trading
+ *                     days, and how its live version did on its validation
+ *                     days (#376)
  *     summary         a weather model's summary (#370): whether it is new or
  *                     live, how many scored weeks its averages take in, its
  *                     averages beside the baseline's, its two simple guesses'
  *                     and, once the api has them, NOAA's outlook's, and its
- *                     trend, an average for each scored week
+ *                     trend, an average for each scored week. From format 16,
+ *                     a refiner model's (#376): the picks it calls, its
+ *                     accuracy beside always calling up's, each pick's over
+ *                     every scored night, and its trend, an average for each
+ *                     scored night. From format 17, its loss and its up/down
+ *                     AUC too, beside its no-floods copy's
  *     history         a model's csv, one row per nightly training attempt: the
  *                     attempt's scores, the live version's and the know-nothing
  *                     baseline's, on the same held-out days, and from 2026-10-15
@@ -38,7 +46,12 @@
  *                     a pairs model's 30-day hold (#365). From format 14, the
  *                     newest finished week a weather model's Monday night
  *                     learned from, the weeks it was tested on, how many it
- *                     trained on, and its two simple guesses' scores (#370)
+ *                     trained on, and its two simple guesses' scores (#370).
+ *                     From format 16, a refiner model's monthly attempts,
+ *                     each of which goes live on schedule, and how many days
+ *                     each fit on and was validated on (#376), and from
+ *                     format 17 their up/down AUC and the loss of the version
+ *                     each would replace
  *     track-record    a model's csv, one row per day it predicted, written once
  *                     that day is scored: its scores and the baseline's, with each
  *                     day's averages worked out here, over the days it is sent
@@ -50,7 +63,11 @@
  *                     how many pairs each hold graded and what all of them made
  *                     (#365). From format 14, a weather model's, one row per
  *                     week, with its alerts, beside two simple guesses and,
- *                     where the record has it, NOAA's outlook (#370)
+ *                     where the record has it, NOAA's outlook (#370). From
+ *                     format 16, a refiner model's, one row per night, with
+ *                     its call on each pick and how the pick did (#376), and
+ *                     from format 17 its loss and its up/down AUC, the AUC
+ *                     already pooled over the nights an average takes in
  *
  *     option-picks    an options model's csv of its nightly picks (#279): each
  *                     hold's top 10, or one stock's options best first, up to
@@ -65,6 +82,10 @@
  *                     row per state, the alerts it expects in the week it
  *                     predicts beside the usual for that week of the year and
  *                     last week's count, and NOAA's risk where the file has it
+ *     call-picks      a refiner model's csv of its calls (#376): a row per
+ *                     night and pick, the newest 60 nights, each the model's
+ *                     chance the pick goes up beside its copy's that reads no
+ *                     floods, and once the night is scored, how the pick did
  *
  * It is handed { kind, report, name, average_days } -- `report` as the api's
  * envelope held it, and `average_days` the listing's, for a track record --
@@ -137,6 +158,28 @@
  * them, NOAA's outlook's, scored the same way, on the weeks NOAA issued one.
  * The listing does not say how many scored weeks its scores average: its
  * summary does -- see summary.
+ *
+ * From format 16 the refiner models call, each night, whether a pick goes up
+ * (#376) -- see REFINERS: Valero, `VLO`, and five refiners averaged,
+ * `refiners5`, each bought at the 9:40 AM ask on the next trading day and sold
+ * at the 3:40 PM bid 20 trading days later, from the flood alerts in the
+ * counties where oil refineries are. Their one hold is `20d`, which the listing
+ * gives as it gives any model's holds, and their one score is acc_up, the share
+ * of their calls that were right, beside always calling up's. Each also trains
+ * a copy of itself that reads no floods, the baseline its history's losses are
+ * set beside. On the first night of each month a new version is built from
+ * scratch and goes live at once, whatever its scores, so a history has a row a
+ * month. Their summary names the picks they call and gives each pick's averages
+ * over every scored night; their track record, each pick's call on each night
+ * and how the pick did; and their calls, each pick's chance of going up beside
+ * the copy's.
+ *
+ * From format 17 they are scored on their loss and their up/down AUC too, each
+ * beside the copy's that reads no floods, whose chances are its baseline's
+ * (#376) -- see REFINER_SCORES. acc_up's baseline stays always calling up. A
+ * night has one or two picks, too few for an AUC, so each night's pools the
+ * picks of the nights an average takes in, and is never averaged again -- see
+ * pooledAuc.
  *
  * Note: everything this needs is written inside the exported function. A worker
  *       is built from the function's TEXT -- see web-worker.js -- so a helper
@@ -295,6 +338,25 @@ export default () => {
     const WEEK_KEYS = ['2w'];
 
     //
+    // the task of the models that call, each night, whether a pick goes up from
+    // the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading
+    // days later, from format 16 (#376), and the key the listing gives their
+    // one hold under: `20d`, their plain scores. The key is read for that task
+    // alone, as PAIR_KEYS are for pairs: a `1d` or a `combined` on a refiner
+    // model is none of its holds
+    //
+    const REFINERS = 'refiner-moves';
+    const REFINER_KEYS = ['20d'];
+
+    //
+    // the scores a refiner model's summary gives (#376), in the order its task
+    // names them from format 17: its log loss over its picks, how well its
+    // chances rank the picks that went up above those that went down, and the
+    // share of its calls that were right. Format 16 gives acc_up alone
+    //
+    const REFINER_SCORES = ['loss', 'auc_up', 'acc_up'];
+
+    //
     // the sets of scores a report gives beside the model's and the baseline's,
     // each only where it has their columns: a home-values model's two simple
     // guesses, from format 12 (#350) -- every ZIP code's home value stays the
@@ -331,7 +393,7 @@ export default () => {
     //
     // how a live version came to be live: the model's first version, a nightly
     // update, or a weekly retrain, and from format 12 a home-values model's
-    // monthly retrain (#350)
+    // monthly retrain (#350), as from format 16 a refiner model's is (#376)
     //
     const LIVE_KINDS = ['first', 'nightly', 'weekly', 'monthly'];
 
@@ -343,8 +405,10 @@ export default () => {
 
     //
     // why a night's new version went live or was kept back, as a history gives
-    // it from format 11 on, and from format 12 a home-values model's kept back
-    // for giving every ZIP code the same prediction (#350) -- see history
+    // it from format 11 on, from format 12 a home-values model's kept back for
+    // giving every ZIP code the same prediction (#350), and from format 16 a
+    // refiner model's monthly version, which goes live on schedule, whatever
+    // its scores (#376) -- see history
     //
     const NIGHT_REASONS = [
         'first',
@@ -354,6 +418,7 @@ export default () => {
         'behind_live',
         'same_for_every_stock',
         'same_for_every_zip',
+        'monthly_refit',
     ];
 
     const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
@@ -381,6 +446,19 @@ export default () => {
     // of the state, in NOAA's words. Its flood outlook has no levels
     //
     const RISKS = ['none', 'heavy precipitation', 'flooding possible', 'flooding likely', 'flooding occurring or imminent'];
+
+    //
+    // which way a refiner model calls a pick, and which way the floods pushed
+    // the call, as its calls give them from format 16 (#376)
+    //
+    const DIRECTIONS = ['up', 'down'];
+
+    //
+    // the ending of the column a refiner model's track record gives each
+    // pick's chance under, from format 16 (#376): `VLO_chance`, and beside it
+    // `VLO_chance_none`, `VLO_return` and the rest -- see pickIdsIn
+    //
+    const CHANCE = '_chance';
 
     function isRecord(value) {
         return value !== null && value !== undefined && value === Object(value) && !Array.isArray(value);
@@ -579,6 +657,37 @@ export default () => {
     }
 
     //
+    // how a refiner model's live version did on the days its go-live was
+    // decided on, its validation days, which it never trained on, from format
+    // 16 (#376): `days`, those days, oldest first, each a day on the calendar,
+    // anything else passed over; `loss`, its loss on them; `baseline_loss`, its
+    // copy's that reads no floods; and `replaced_loss`, the version it replaced,
+    // which format 16 gives as null, a monthly version having to beat none, and
+    // format 17 as a number but for a first version: each a number or null.
+    // Format 17's AUCs, `auc_up` and `baseline_auc_up`, no page draws, so they
+    // are passed over. And `reason`, why it went live, as its row of the
+    // history says, `monthly_refit`: the text, or null. None where the listing
+    // gives none, or gives something other than an object, as it gives null for
+    // a version with no row in its history
+    //
+    function heldOutOf(value) {
+        if (!isRecord(value)) {
+            return null;
+        }
+
+        return {
+            days: (Array.isArray(value.days) ? value.days : [])
+                .map(calendarDayOf)
+                .filter(function (day) { return day !== null; })
+                .sort(),
+            loss: finiteOf(value.loss),
+            baseline_loss: finiteOf(value.baseline_loss),
+            replaced_loss: finiteOf(value.replaced_loss),
+            reason: nameOf(value.reason),
+        };
+    }
+
+    //
     // the rates a rates model's newest predictions read, from format 12 (#350):
     // `day`, the day whose 3:40 PM prices they were made from, and for each rate
     // `series`, which it is -- the 30 and 15-year mortgage rates, `apor_30y` and
@@ -740,8 +849,8 @@ export default () => {
     //
     // the keys a task's models have their holds under: days and Combined, or a
     // home-values model's months (#350), the minutes of 5-minute moves (#361),
-    // a pairs model's 20 and 30 days (#365), or a weather model's one hold of
-    // 2 weeks (#370)
+    // a pairs model's 20 and 30 days (#365), a weather model's one hold of 2
+    // weeks (#370), or a refiner model's one hold of 20 trading days (#376)
     //
     function keysOf(task) {
         if (task === HOME_VALUES) {
@@ -754,6 +863,10 @@ export default () => {
 
         if (task === WEATHER_ALERTS) {
             return WEEK_KEYS;
+        }
+
+        if (task === REFINERS) {
+            return REFINER_KEYS;
         }
 
         return task === MINUTE_MOVES ? MINUTE_KEYS : HOLD_KEYS;
@@ -909,6 +1022,17 @@ export default () => {
     }
 
     //
+    // a day on the calendar, or null for anything else (#376): a day a page
+    // writes out as a date, as a refiner model's validation days and its calls'
+    // nights are -- see heldOutOf and callPicks
+    //
+    function calendarDayOf(value) {
+        const day = dayOf(value);
+
+        return day && onCalendar(day) ? day : null;
+    }
+
+    //
     // one row per day, oldest first, each keyed by its `key` column: `day`, or
     // a track record's `month`, read as a day (#350), or its `week` (#370) --
     // see keyOf. A day written twice keeps the later row, as a rerun night
@@ -992,7 +1116,22 @@ export default () => {
     // hold of 2 weeks alone -- see WEEK_KEYS. It carries no `average_days`:
     // how many scored weeks its scores average, and how many it has to have
     // before it is no longer New, is in its summary, not the listing, whose
-    // `average_days` counts the daily models' days
+    // `average_days` counts the daily models' days.
+    //
+    // From format 16 (#376) a refiner model's holds are read in its one hold of
+    // 20 trading days alone -- see REFINER_KEYS -- and its live version carries
+    // how it did on its validation days, `held_out`, where the listing gives it
+    // as an object -- see heldOutOf -- for its attempts' days. The listing has
+    // given every model's live version one since format 10, but no page draws
+    // another's, so every other model reads as it did, without it.
+    //
+    // From format 17 (#376) the task of refiner moves names loss and auc_up
+    // before acc_up, and a refiner model's scores and its hold's give them,
+    // each read as any score is: its loss averaged over its newest scored
+    // nights, and its AUC its newest night's, already pooled over them. Its
+    // `held_out` gives a number for the loss of the version it replaced, read
+    // as before, and its AUCs on its validation days, which no page draws, so
+    // they are passed over -- see heldOutOf
     //
     function listing(report) {
         if (!isRecord(report) || !Array.isArray(report.models)) {
@@ -1023,6 +1162,7 @@ export default () => {
             const rates = ratesOf(entry.rates);
             const type = textOf(entry.type);
             const category = textOf(entry.category);
+            const heldOut = task === REFINERS ? heldOutOf(live.held_out) : null;
 
             seen[name] = true;
 
@@ -1057,6 +1197,10 @@ export default () => {
             //
             if (task === WEATHER_ALERTS) {
                 delete model.average_days;
+            }
+
+            if (heldOut) {
+                model.live.held_out = heldOut;
             }
 
             if (holds) {
@@ -1193,7 +1337,11 @@ export default () => {
     //                     rows do -- see byDay
     //
     // It says nothing of how many weeks it ought to average or show: the api's
-    // numbers are the pages', whatever they are
+    // numbers are the pages', whatever they are.
+    //
+    // From format 16 a summary whose `picks` is a list is a refiner model's
+    // (#376), and is read as one -- see refinerSummary. One with no list of
+    // picks, a weather model's, reads as it did
     //
     function summary(report) {
         if (!isRecord(report)) {
@@ -1201,9 +1349,14 @@ export default () => {
         }
 
         const averages = isRecord(report.averages) ? report.averages : {};
+        const trend = (Array.isArray(report.trend) ? report.trend : []).filter(isRecord);
+
+        if (Array.isArray(report.picks)) {
+            return refinerSummary(report, averages, trend);
+        }
+
         const days = wholeOf(averages.days, 0);
         const model = averagedOf(averages.model);
-        const trend = (Array.isArray(report.trend) ? report.trend : []).filter(isRecord);
 
         if (model) {
             model.alerts = finiteOf(averages.model.alerts);
@@ -1224,6 +1377,165 @@ export default () => {
                 return { day: day, loss: lossOf(entry.score), baseline: lossOf(entry.baseline) };
             }, 'day'),
         };
+    }
+
+    //
+    // a refiner model's summary, from format 16 (#376): one whose `picks` is a
+    // list -- see summary -- its `averages` and its `trend`, each entry an
+    // object, as summary hands them on. Its status and its average_days are
+    // read as a weather model's are, and:
+    //
+    //     picks           the picks it calls, in the summary's order, each
+    //                     { id, name } -- see summaryPicksOf
+    //     averages        `days`, how many scored nights they take in so far, a
+    //                     whole number of 0 or more, given as `days`, or as
+    //                     `20d_days`, its one hold's; the model's scores and
+    //                     the baseline's over those nights, `model` and
+    //                     `baseline` -- see refinerAverageOf -- and none of a
+    //                     weather model's guesses, nor NOAA's; and `picks`,
+    //                     each pick's averages over every scored night, by its
+    //                     id -- see pickAveragesOf
+    //     trend           an entry for each scored night, oldest first: its
+    //                     `day`, and the model's and the baseline's scores over
+    //                     the nights up to it, `loss`, `auc_up` and `acc_up`,
+    //                     and `baseline_loss`, `baseline_auc_up` and
+    //                     `baseline_acc_up`, each a number or null -- see
+    //                     refinerScoresOf -- its entries read as a weather
+    //                     model's are -- see byDay. Format 16 gives each the
+    //                     acc_up pair alone, so the rest are null
+    //
+    function refinerSummary(report, averages, trend) {
+        const days = wholeOf(averages.days, 0);
+
+        return {
+            status: nameOf(report.status),
+            average_days: wholeOf(report.average_days, 1),
+            picks: summaryPicksOf(report.picks),
+            averages: {
+                days: days === null ? wholeOf(averages['20d_days'], 0) : days,
+                model: refinerAverageOf(averages.model),
+                baseline: refinerAverageOf(averages.baseline),
+                usual: null,
+                last_week: null,
+                noaa: null,
+                picks: pickAveragesOf(averages.picks),
+            },
+            trend: byDay(trend, function (entry, day) {
+                const score = refinerScoresOf(entry.score);
+                const baseline = refinerScoresOf(entry.baseline);
+                const point = { day: day };
+
+                REFINER_SCORES.forEach(function (name) {
+                    point[name] = score[name];
+                });
+
+                REFINER_SCORES.forEach(function (name) {
+                    point['baseline_' + name] = baseline[name];
+                });
+
+                return point;
+            }, 'day'),
+        };
+    }
+
+    //
+    // the picks a refiner model's summary names (#376), in its order, each
+    // { id, name }: `VLO`, Valero, and `refiners5`, five refiners averaged --
+    // the GNN's VLO alone. Each as text, trimmed. An entry with no id, or that
+    // is not an object, is passed over, as is an id given twice, which keeps
+    // its first; one with no name is named by its id
+    //
+    function summaryPicksOf(value) {
+        const picks = [];
+        const named = {};
+
+        value.forEach(function (entry) {
+            const id = isRecord(entry) ? textOf(entry.id) : '';
+
+            if (id && !has(named, id)) {
+                named[id] = true;
+                picks.push({ id: id, name: textOf(entry.name) || id });
+            }
+        });
+
+        return picks;
+    }
+
+    //
+    // a set of a refiner model's scores in its summary (#376), the model's or
+    // the baseline's: { loss, auc_up, acc_up } -- see REFINER_SCORES -- each a
+    // number or null, and each null for a set that is not an object. acc_up is
+    // the share of its calls that were right, or for the baseline, the share of
+    // its picks that went up, always calling up's score. From format 17, loss
+    // is its log loss over its picks, and auc_up how well its chances ranked
+    // the picks that went up above those that went down, the baseline's of
+    // each its copy's that reads no floods. Any other score the set gives is
+    // passed over, as format 16's acc_up alone was read
+    //
+    function refinerScoresOf(set) {
+        const scores = {};
+
+        REFINER_SCORES.forEach(function (name) {
+            scores[name] = isRecord(set) ? finiteOf(set[name]) : null;
+        });
+
+        return scores;
+    }
+
+    //
+    // one of a refiner model's averages, the model's or the baseline's (#376):
+    // its scores -- see refinerScoresOf -- or null where none of them is a
+    // number, as before its first scored night, and for a set that is not an
+    // object
+    //
+    function refinerAverageOf(set) {
+        const scores = refinerScoresOf(set);
+        const scored = REFINER_SCORES.some(function (name) {
+            return scores[name] !== null;
+        });
+
+        return scored ? scores : null;
+    }
+
+    //
+    // each pick's averages in a refiner model's summary (#376), over every
+    // scored night, keyed by its id: its `name`, the text or null; how many
+    // nights have a result, `nights`, how many of them the floods pushed the
+    // call toward up, `leaned_up_nights`, and how many they did not,
+    // `other_nights`, and how many separate 20-day windows the nights make,
+    // `windows`, each a whole number of 0 or more, or null; and the share of
+    // the nights it was called right, `right`, the share it went up,
+    // `always_up`, always calling up's score, and the share it went up on the
+    // nights the floods pushed toward up and on the others, `rose_leaned_up`
+    // and `rose_other`, each a number or null. An entry that is not an object
+    // is passed over, and averages that are not an object give none
+    //
+    function pickAveragesOf(value) {
+        const picks = {};
+
+        if (!isRecord(value)) {
+            return picks;
+        }
+
+        Object.keys(value).forEach(function (id) {
+            const pick = value[id];
+
+            if (isRecord(pick)) {
+                picks[id] = {
+                    name: nameOf(pick.name),
+                    nights: wholeOf(pick.nights, 0),
+                    right: finiteOf(pick.right),
+                    always_up: finiteOf(pick.always_up),
+                    leaned_up_nights: wholeOf(pick.leaned_up_nights, 0),
+                    rose_leaned_up: finiteOf(pick.rose_leaned_up),
+                    other_nights: wholeOf(pick.other_nights, 0),
+                    rose_other: finiteOf(pick.rose_other),
+                    windows: wholeOf(pick.windows, 0),
+                };
+            }
+        });
+
+        return picks;
     }
 
     //
@@ -1297,7 +1609,25 @@ export default () => {
     // trained on, `training_weeks`; and its two simple guesses' scores beside
     // the baseline's, `usual` and `last_week` -- see WEEK_GUESSES. It gives no
     // `live_loss`, so the version in charge's scores are null, as any column a
-    // history does not have. A night still goes by its `day`
+    // history does not have. A night still goes by its `day`.
+    //
+    // From format 16 (#376) a refiner model's night is the first night of a
+    // month, a monthly attempt, built from scratch, so it has no `from`, and it
+    // goes live at once, whatever its scores, its reason `monthly_refit`. Its
+    // baseline's scores are those of its copy that reads no floods, on the same
+    // validation days. Its history counts the days rather than listing them:
+    // how many it fit on, `fitting_days`, and was validated on,
+    // `stopping_days`, read as `fitting_count` and `stopping_count`, each a
+    // whole number of 0 or more, or null -- only where the history has a
+    // `fitting_days` column, so every other history reads as it did. Its
+    // `stopping_days` lists none.
+    //
+    // From format 17 (#376) a refiner model's night gives its up/down AUC on
+    // its validation days beside its copy's, `attempt_auc_up` and
+    // `baseline_auc_up`, and the loss there of the live version it would
+    // replace, `live_loss`, each read as any score is, into `attempt`,
+    // `baseline` and `live`. Each is empty on a night that has none, as a
+    // first version replaces none, so null
     //
     function history(csv) {
         const rows = byDay(rowsOf(csv), function (row, day) {
@@ -1349,6 +1679,11 @@ export default () => {
                 night.held_out = daysIn(row.held_out_weeks);
             }
 
+            if (has(row, 'fitting_days')) {
+                night.fitting_count = countCellOf(row.fitting_days);
+                night.stopping_count = countCellOf(row.stopping_days);
+            }
+
             withScores(night, row, ['no_rates'].concat(GUESSES));
 
             return withScores(night, row, WEEK_GUESSES, 'baseline_');
@@ -1372,9 +1707,10 @@ export default () => {
 
     //
     // what a night's attempt was: a weekly retrain, or from format 12 a
-    // home-values model's monthly retrain (#350), or from format 13 a formula's
-    // go-live check (#365), only where it says so, in capitals or not, and a
-    // nightly update otherwise
+    // home-values model's monthly retrain (#350), as from format 16 a refiner
+    // model's monthly attempt is (#376), or from format 13 a formula's go-live
+    // check (#365), only where it says so, in capitals or not, and a nightly
+    // update otherwise
     //
     const NIGHT_KINDS = ['weekly', 'monthly', 'check'];
 
@@ -1463,7 +1799,10 @@ export default () => {
     // before format 6 has an empty cell, and a history written before the
     // column has none: either way it is null, a night the live version's loss
     // judged too. A rates model's `rates`, from format 12 (#350), says whether
-    // the night's new version reads the rates
+    // the night's new version reads the rates. From format 16 a refiner model's
+    // track record and calls say with it whether each pick went up, and was
+    // called right, and its track record whether the floods pushed the call
+    // toward up (#376)
     //
     function flagOf(value) {
         const text = textOf(value);
@@ -1535,6 +1874,72 @@ export default () => {
     };
 
     //
+    // the picks a refiner model's track record has columns for, from format 16
+    // (#376): one for each column whose name ends `_chance`, named by what comes
+    // before it, in the header's order -- `VLO`, then `refiners5`. A column
+    // ending `_chance_none` is a pick's copy's chance, not a pick. None for
+    // every other model's record, which has no such column, as for a record
+    // with no rows
+    //
+    function pickIdsIn(rows) {
+        return (rows.length ? Object.keys(rows[0]) : [])
+            .filter(function (name) { return name.length > CHANCE.length && endsWith(name, CHANCE); })
+            .map(function (name) { return name.slice(0, -CHANCE.length); });
+    }
+
+    //
+    // a night's call on each of `picks` in a refiner model's track record
+    // (#376), keyed by its id: the model's chance the pick goes up, `chance`,
+    // its copy's that reads no floods, `chance_none`, and the pick's return,
+    // bought at the 9:40 AM ask and sold at the 3:40 PM bid, `return`, each a
+    // number or null; and whether it went up, `went_up`, was called right,
+    // `right`, and the floods pushed the call toward up, `leaned_up`, each true
+    // or false, or null -- see flagOf. A pick whose chance cell is empty is
+    // left out, as the GNN's five refiners are on every night: it calls Valero
+    // alone
+    //
+    function byPickOf(row, picks) {
+        const read = {};
+
+        picks.forEach(function (pick) {
+            if (row[pick + CHANCE] === '') {
+                return;
+            }
+
+            read[pick] = {
+                chance: numberOf(row[pick + CHANCE]),
+                chance_none: numberOf(row[pick + '_chance_none']),
+                return: numberOf(row[pick + '_return']),
+                went_up: flagOf(row[pick + '_went_up']),
+                right: flagOf(row[pick + '_right']),
+                leaned_up: flagOf(row[pick + '_leaned_up']),
+            };
+        });
+
+        return read;
+    }
+
+    //
+    // a refiner model's up/down AUC on a night of its track record, from format
+    // 17 (#376), the model's and the baseline's. A night has too few picks for
+    // one, so the row's already pools the picks of that night and the scored
+    // nights before it that an average takes in, `recent`. Its average is the
+    // row's own, then, never averaged again -- averaging 20 rows that each pool
+    // 20 nights would count every night 20 times -- and takes in each of those
+    // nights, or none where the row has no AUC: it has none until the nights it
+    // pools have a pick that went up and one that went down. A record before
+    // format 17 has no AUC, so each is null, of no nights, as averaging gave it
+    //
+    function pooledAuc(row, recent) {
+        [['score', 'average'], ['baseline', 'baseline_average']].forEach(function (sets) {
+            const auc = row[sets[0]].auc_up;
+
+            row[sets[1]].auc_up = auc;
+            row[sets[1] + '_counts'].auc_up = auc === null ? 0 : recent.length;
+        });
+    }
+
+    //
     // the track record: every scored day, with the averages ending at it, the
     // model's and the baseline's, over `averageDays` days -- the listing's
     // `average_days` (#293). A hold's columns are averaged over its own latest
@@ -1583,12 +1988,29 @@ export default () => {
     // `last_week_average` and `noaa_average`, over `averageDays` rows, as any
     // record's, though no page draws them: NOAA's over the weeks among them
     // with an outlook alone, as any score's are over the rows that have it. Its
-    // record has no holds' columns
+    // record has no holds' columns.
+    //
+    // From format 16 a refiner model's has a row per night (#376), written once
+    // its 20 trading days are over, by the run on its sell day: its acc_up, the
+    // share of its picks called right, and the baseline's, the share that went
+    // up, each averaged over `averageDays` rows as any record's are, and the
+    // version that made the call. Beside them, how many picks have a result,
+    // `pick_count`, a whole number of 0 or more, or null, and each pick's call
+    // and how it did, `by_pick` -- see byPickOf -- each only where the record
+    // has a column ending `_chance` -- see pickIdsIn -- so every other record
+    // reads as it did. Its record has no holds' columns.
+    //
+    // From format 17 a refiner model's row gives its loss and its up/down AUC
+    // too, and the baseline's, its no-floods copy's, each read as any score is.
+    // Its loss is averaged as its acc_up is, but its AUC already pools the
+    // nights an average takes in, so its average is the row's own -- see
+    // pooledAuc
     //
     function trackRecord(csv, averageDays) {
         const written = rowsOf(csv);
         const key = keyOf(written);
         const averageOver = key === 'month' ? MONTHS : averageDays;
+        const picks = pickIdsIn(written);
         const rows = byDay(written, function (row, day) {
             const scored = {
                 day: day,
@@ -1611,6 +2033,11 @@ export default () => {
 
             if (has(row, 'pairs')) {
                 withColumns(scored, row, PAIR_COUNTS);
+            }
+
+            if (picks.length) {
+                scored.pick_count = countCellOf(row.picks);
+                scored.by_pick = byPickOf(row, picks);
             }
 
             if (key === 'week') {
@@ -1642,6 +2069,10 @@ export default () => {
             row.average = averageOf(recent, 'score', row.average_counts);
             row.baseline_average_counts = {};
             row.baseline_average = averageOf(recent, 'baseline', row.baseline_average_counts);
+
+            if (picks.length) {
+                pooledAuc(row, recent);
+            }
 
             guesses.forEach(function (set) {
                 row[set + '_average'] = averageOf(recent, set);
@@ -1866,6 +2297,69 @@ export default () => {
         return rows.length ? rows : null;
     }
 
+    //
+    // which way a refiner model's call goes, or the floods' push on it (#376):
+    // 'up' or 'down', in capitals or not, or null for an empty cell and
+    // anything else
+    //
+    function directionOf(value) {
+        const direction = textOf(value).toLowerCase();
+
+        return DIRECTIONS.indexOf(direction) >= 0 ? direction : null;
+    }
+
+    //
+    // a refiner model's calls (#376): a row per night and pick, the newest
+    // night first, and each night's in the file's order, `VLO` before
+    // `refiners5`. The file has the newest 60 nights the model called. A row
+    // names the night the call was made, `day`, and its pick's id, `pick`; one
+    // without them is passed over, as is one whose night is not on the
+    // calendar. It also names the pick, `name`, as text; the day it is bought
+    // at the 9:40 AM ask, `buy_on`, and sold at the 3:40 PM bid, `sell_on`,
+    // each a day on the calendar or null; the model's chance the pick goes up,
+    // `chance`, and its copy's that reads no floods, `chance_none`, each a
+    // number or null; its call, `call`, up where its chance is over 0.5, and
+    // which way the floods pushed it, `lean`, up where its chance is higher
+    // than the copy's -- see directionOf. Once the night is scored, the pick's
+    // return, `return`, a number, and whether it went up, `went_up`, and was
+    // called right, `right` -- see flagOf. Until then their cells are empty,
+    // and each is null
+    //
+    function callPicks(csv) {
+        const nights = {};
+
+        rowsOf(csv).forEach(function (row) {
+            const call = {
+                day: calendarDayOf(row.day),
+                pick: textOf(row.pick),
+                name: textOf(row.name),
+                buy_on: calendarDayOf(row.buy_on),
+                sell_on: calendarDayOf(row.sell_on),
+                chance: numberOf(row.chance),
+                chance_none: numberOf(row.chance_none),
+                call: directionOf(row.call),
+                lean: directionOf(row.lean),
+                return: numberOf(row.return),
+                went_up: flagOf(row.went_up),
+                right: flagOf(row.right),
+            };
+
+            if (call.day && call.pick) {
+                if (!has(nights, call.day)) {
+                    nights[call.day] = [];
+                }
+
+                nights[call.day].push(call);
+            }
+        });
+
+        const rows = Object.keys(nights).sort().reverse().reduce(function (all, day) {
+            return all.concat(nights[day]);
+        }, []);
+
+        return rows.length ? rows : null;
+    }
+
     self.onmessage = (event) => {
         const asked = isRecord(event.data) ? event.data : {};
         const answer = { kind: asked.kind, name: asked.name || null };
@@ -1899,6 +2393,8 @@ export default () => {
             answer.rows = typeof csv === 'string' ? pairPicks(csv) : null;
         } else if (asked.kind === 'state-picks') {
             answer.rows = typeof csv === 'string' ? statePicks(csv) : null;
+        } else if (asked.kind === 'call-picks') {
+            answer.rows = typeof csv === 'string' ? callPicks(csv) : null;
         } else {
             answer.rows = null;
         }

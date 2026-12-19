@@ -18,6 +18,11 @@
  * as its pages name it, and every other model's page reads with a format 14
  * listing as with a format 13 one (#370).
  *
+ * A Refiner moves model's page offers its alarm as any trained model's does, and
+ * says what sets it off on the new version's validation days, against the same
+ * model without the floods, as its pages name it, and every other model's page
+ * reads with a format 16 listing as with a format 14 one (#376).
+ *
  * Note: 'general/account-api.js' is mocked, as alarm.test.jsx mocks it, and each call
  *       is pending by default -- so a case that does not care sees the page as it
  *       first draws, and a case that does answers the calls it is about. The model
@@ -52,10 +57,11 @@ import {
 import { loadListing } from '../../../import/layout/model/source.js';
 import { TERMS, TERMS_VERSION } from '../../../import/general/notice-terms.jsx';
 import ModelAlarmRoute, { ModelAlarm } from '../../../import/layout/model/model-alarm.jsx';
-import { inPairs, inWeeks } from '../../../import/layout/model/scores.js';
+import { inPairs, inRefiners, inWeeks } from '../../../import/layout/model/scores.js';
 import { HOUSING_TASK, format12ListingOf, listingOf, modelOf, pricesListingOf } from '../../../test-support/model-fixtures.js';
 import { format12Of, format13ListingOf } from '../../../test-support/model-fixtures.js';
 import { format13Of, format14ListingOf } from '../../../test-support/model-fixtures.js';
+import { REFINER_MODELS, format16ListingOf, refinerModelOf } from '../../../test-support/model-fixtures.js';
 
 //
 // a call that never answers: the default, so the page stays as it first draws
@@ -762,6 +768,134 @@ describe('every other model with a format 14 listing (#370)', () => {
     it.each(OTHERS)('reads as it does with a format 13 listing: %s', async (name) => {
         const before = await pageOf(format13Of(format14ListingOf()), name);
         const after = await pageOf(format14ListingOf(), name);
+
+        expect(after).toBe(before);
+    });
+});
+
+describe('a Refiner moves model, from format 16 (#376)', () => {
+    //
+    // format 16's listing: both refiner models beside format 14's thirteen --
+    // see test-support/model-fixtures.js. Each of their versions goes live on a
+    // schedule, the first night of each month, whatever its scores, and the
+    // alarm goes off for one whose loss on its validation days is also lower
+    // than both the version it replaced and the same model without the floods,
+    // the listing's `live.held_out.baseline_loss`. Their pages' baseline is
+    // always calling up, so the copy without the floods is named, not "the
+    // baseline"
+    //
+    const [MLP] = REFINER_MODELS;
+    const about = () => screen.getByRole('region', { name: 'What sets it off' });
+    const firstParagraph = () => about().querySelector('p').textContent;
+    const alarmOf = (name) => ({ id: 'live', name: `${name} goes live ahead of its previous version` });
+
+    beforeEach(() => {
+        loadListing.mockResolvedValue(format16ListingOf());
+    });
+
+    it.each(REFINER_MODELS)('says what sets %s\'s alarm off: on its validation days, its loss is lower than both the version it replaced and the same model without the floods', async (name) => {
+        await openAlarm(name);
+
+        expect(firstParagraph()).toBe(`It emails you when a new version of ${name} goes live ahead of its previous version: on its validation days, which it was not trained on, its loss is lower than both the version it replaced and the same model without the floods. Lower is better.`);
+    });
+
+    it('says nothing of days it was tested on, a baseline, always up, simple guesses, nights, weeks or months, and the rest as every model does', async () => {
+        await openAlarm(MLP);
+
+        expect(about()).not.toHaveTextContent('tested on');
+        expect(about()).not.toHaveTextContent('baseline');
+        expect(about()).not.toHaveTextContent(/always/i);
+        expect(about()).not.toHaveTextContent(/guess/);
+        expect(about()).not.toHaveTextContent(/\b(nights?|weeks?|months?)\b/);
+        expect(about()).toHaveTextContent('Not every new version that goes live beats both, so it goes off less often than a model goes live. A model’s first version never sets it off: it has no live version to beat.');
+    });
+
+    it('says the same before its first result, once it has no scored night', async () => {
+        loadListing.mockResolvedValue(format16ListingOf({ results: false }));
+
+        await openAlarm(MLP);
+
+        expect(firstParagraph()).toBe(`It emails you when a new version of ${MLP} goes live ahead of its previous version: on its validation days, which it was not trained on, its loss is lower than both the version it replaced and the same model without the floods. Lower is better.`);
+    });
+
+    it('offers its terms signed out, with the way to sign in, as any model that can still go live, asking the account api nothing', async () => {
+        signedIn.mockResolvedValue(false);
+
+        await openAlarm(MLP);
+
+        expect(document.querySelector('.agreement .border-bottom').textContent).toBe(TERMS);
+        expect(document.querySelector('.model-alarm')).not.toHaveTextContent('can’t be subscribed to');
+        expect(listSubscriptions).not.toHaveBeenCalled();
+        expect(modelAlarms).not.toHaveBeenCalled();
+    });
+
+    it.each(REFINER_MODELS)('offers %s\'s switch to a reader signed in, off until they subscribe, held still until the terms are accepted', async (name) => {
+        await openSignedIn({ name: name, alarms: [alarmOf(name)] });
+
+        expect(modelAlarms).toHaveBeenCalledWith(name);
+
+        const toggle = await screen.findByLabelText(alarmOf(name).name);
+
+        await waitFor(() => expect(toggle).toBeDisabled());
+        expect(toggle).not.toBeChecked();
+        expect(acceptBox()).not.toBeChecked();
+        expect(screen.getByText(/Accept the terms and conditions above/)).toBeInTheDocument();
+    });
+
+    it('shows its alarm switched on for a reader who holds it', async () => {
+        await openSignedIn({ name: MLP, held: [{ ...HELD, model: MLP }], alarms: [alarmOf(MLP)] });
+
+        await waitFor(() => expect(screen.getByLabelText(alarmOf(MLP).name)).toBeChecked());
+        expect(screen.queryByRole('button', { name: 'Unsubscribe' })).toBeNull();
+    });
+
+    it('subscribes once the terms are accepted, sending their version', async () => {
+        subscribeModel.mockResolvedValue({ ...HELD, model: MLP });
+
+        await openSignedIn({ name: MLP, alarms: [alarmOf(MLP)] });
+
+        const toggle = await screen.findByLabelText(alarmOf(MLP).name);
+
+        fireEvent.click(acceptBox());
+        await waitFor(() => expect(toggle).toBeEnabled());
+
+        fireEvent.click(toggle);
+
+        await waitFor(() => expect(toggle).toBeChecked());
+        expect(subscribeModel).toHaveBeenCalledWith(MLP, 'live', TERMS_VERSION);
+    });
+
+    it('says a retired one is retired, with no terms and no switch, as any retired model\'s page does', async () => {
+        const listing = format16ListingOf();
+
+        loadListing.mockResolvedValue({
+            ...listing,
+            models: listing.models.map((model) => (model.name === MLP ? refinerModelOf(MLP, { retired: '2027-08-02' }) : model)),
+        });
+        signedIn.mockResolvedValue(false);
+
+        await openAlarm(MLP);
+
+        expect(screen.getByText(`${MLP} retired Aug 2. It is no longer trained, so it can’t go live again, and its alarm can’t be subscribed to.`)).toBeInTheDocument();
+        expect(document.querySelector('.agreement')).toBeNull();
+        expect(screen.queryByRole('region', { name: 'What sets it off' })).toBeNull();
+    });
+});
+
+describe('every other model with a format 16 listing (#376)', () => {
+    //
+    // format 16's models that are no refiner model's, each of whose alarm pages
+    // reads as with format 14's listing, whose models they are
+    //
+    const OTHERS = format16ListingOf().models.filter((model) => !inRefiners(model)).map((model) => model.name);
+
+    it('are format 14\'s thirteen', () => {
+        expect(OTHERS).toEqual(format14ListingOf().models.map((model) => model.name));
+    });
+
+    it.each(OTHERS)('reads as it does with a format 14 listing: %s', async (name) => {
+        const before = await pageOf(format14ListingOf(), name);
+        const after = await pageOf(format16ListingOf(), name);
 
         expect(after).toBe(before);
     });

@@ -48,15 +48,23 @@
  * market month counts, and AttemptsByMonth draws them in their place -- a table
  * of them, newest first, and under it the months the one picked used.
  *
+ * Nor has a Refiner moves model's (#376): each of its attempts is built from
+ * scratch on the first night of a month and goes live at once, and
+ * RefinerAttempts draws them in their place -- a button for each month, and
+ * under them the one picked: when it ran, how long it took, its loss on its
+ * validation days beside its no-floods copy's, and the days it used, as a strip
+ * by the month for the live version, whose days the listing gives.
+ *
  * Note: which earlier days a night trained on, and which it stopped on, skipped,
  *       had no results for yet or didn't pick, are the trainer's to list. Until
  *       a history lists the days a night trained on, the strip is its test days
  *       alone, and the earlier days a count.
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 import InfoNote from '../../general/info-note.jsx';
+import { marketHoliday } from '../../general/market-calendar.js';
 import { FoldTitle, useFolds } from './parts.jsx';
 import {
     FINE_TUNE_OLDER,
@@ -301,21 +309,23 @@ export function dayList(days) {
 }
 
 //
-// how many days there are, in words: '400 days', or '1 day'
+// how many days there are, in words: '400 days', '4,612 days', or '1 day'
 //
-function dayCount(days) {
-    return `${days.length} ${days.length === 1 ? 'day' : 'days'}`;
+function dayCount(count) {
+    return `${count.toLocaleString('en-US')} ${count === 1 ? 'day' : 'days'}`;
 }
 
 /**
  * a kind's days over more than a year in words (#361), for a screen reader: the
  * first and the last, with their years, and how many, 'Dec 5, 2024 to Jul 14,
  * 2026, 400 days', or 'Dec 11, 2026, 1 day'. dayList would read out 400 dates.
+ * How many is `count` where it is given (#376): a monthly version's days trained
+ * on are drawn from the market's calendar, but counted by the listing.
  */
-export function dayRange(days) {
+export function dayRange(days, count = days.length) {
     const first = yearDay(days[0]);
 
-    return `${days.length === 1 ? first : `${first} to ${yearDay(days[days.length - 1])}`}, ${dayCount(days)}`;
+    return `${days.length === 1 ? first : `${first} to ${yearDay(days[days.length - 1])}`}, ${dayCount(count)}`;
 }
 
 /**
@@ -364,6 +374,12 @@ const KINDS = [
         title: 'not picked this night',
     },
 ];
+
+//
+// the two kinds a Refiner moves model's live version's strip draws (#376): the
+// days it trained on, and its validation days, with their note
+//
+const [STUDIED, STOPPING] = KINDS;
 
 /**
  * the days fine-tuning trained on (#334), as the key, the lists and a day's title
@@ -486,6 +502,43 @@ FullStrip.propTypes = {
     })).isRequired,
     tuned: PropTypes.arrayOf(PropTypes.string).isRequired,
 };
+
+//
+// whether the market opened on a day, 'YYYY-MM-DD' (#376): a weekday that is no
+// market holiday -- see general/market-calendar.js
+//
+function marketOpens(day) {
+    const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+
+    return weekday !== 0 && weekday !== 6 && !marketHoliday(day);
+}
+
+//
+// the day after a day, each 'YYYY-MM-DD'
+//
+function nextDay(day) {
+    const date = new Date(`${day}T12:00:00Z`);
+
+    date.setUTCDate(date.getUTCDate() + 1);
+
+    return date.toISOString().slice(0, 10);
+}
+
+//
+// the days the market opened from `from` up to the day before `until`, oldest
+// first (#376) -- see marketOpens
+//
+function marketDays(from, until) {
+    const days = [];
+
+    for (let day = from; day < until; day = nextDay(day)) {
+        if (marketOpens(day)) {
+            days.push(day);
+        }
+    }
+
+    return days;
+}
 
 //
 // a night's days by the month (#361), where a box for each would be too many --
@@ -622,11 +675,12 @@ KeyItem.propTypes = {
 
 //
 // a kind's name in the key of a strip by the month (#361), with how many days it
-// has, which its boxes don't show: 'Trained on, 400 days'. The days whose results
-// aren't in yet have no count, as their box says which they are
+// has, which its boxes don't show: 'Trained on, 400 days' -- or its `count`
+// where it has one (#376), 'Trained on, 4,612 days', as dayRange's. The days
+// whose results aren't in yet have no count, as their box says which they are
 //
-function countedName({ key, name, days }) {
-    return key === 'pending' ? name : `${name}, ${dayCount(days)}`;
+function countedName({ key, name, days, count = days.length }) {
+    return key === 'pending' ? name : `${name}, ${dayCount(count)}`;
 }
 
 /**
@@ -904,11 +958,13 @@ const MONTH_KINDS = [
 //
 // why a monthly retrain's new version went live or was kept back, by the
 // history's `reason`, but for one kept back behind a simple guess -- see
-// whyWords
+// whyWords -- and why a Refiner moves model's monthly version went live (#376):
+// each does on the first night of its month, with no test to pass first
 //
 const WHY = {
     ahead_of_baseline: 'Beat both simple guesses.',
     same_for_every_zip: 'Same prediction for every ZIP code, so kept back though it beat both simple guesses.',
+    monthly_refit: 'Went live on schedule, as each monthly version does.',
 };
 
 //
@@ -933,8 +989,9 @@ function betterGuess(row) {
  * words, from the history's `reason`: 'Beat both simple guesses.'; 'Worse than
  * no change.' or 'Worse than carried forward.', naming the better guess, the
  * one it didn't beat; or 'Same prediction for every ZIP code, so kept back
- * though it beat both simple guesses.' Nothing for any other reason, nor for a
- * guess it can't name.
+ * though it beat both simple guesses.' A Refiner moves model's monthly version
+ * (#376): 'Went live on schedule, as each monthly version does.' Nothing for any
+ * other reason, nor for a guess it can't name.
  */
 export function whyWords(row) {
     if (row.reason === 'behind_baseline') {
@@ -946,14 +1003,22 @@ export function whyWords(row) {
     return WHY[row.reason] || '';
 }
 
+//
+// the morning a monthly retrain ran (#350, #376), as every attempt is named for
+// the morning it ran: its `tested`, or the day after its own where it has none,
+// as scores.js's liveNight gives it. Nothing for a row with no day
+//
+function morningOf(row) {
+    return row.tested || liveNight(row.day);
+}
+
 /**
- * the morning a monthly retrain ran (#350), as every attempt is named for the
- * morning it ran -- its `tested`, or the day after its own where it has none,
- * as scores.js's liveNight gives it -- with its year, since its months run
- * across years: 'Tue Dec 22, 2026'. Nothing for a row with no day.
+ * the morning a monthly retrain ran (#350) -- see morningOf -- with its year,
+ * since its months run across years: 'Tue Dec 22, 2026'. Nothing for a row with
+ * no day.
  */
 export function ranOn(row) {
-    const morning = row.tested || liveNight(row.day);
+    const morning = morningOf(row);
 
     return morning ? `${nightName(morning)}, ${morning.slice(0, 4)}` : '';
 }
@@ -1243,4 +1308,313 @@ AttemptsByMonth.propTypes = {
     task: PropTypes.shape({
         id: PropTypes.string.isRequired,
     }),
+};
+
+//
+// the line under a Refiner moves model's attempts' title (#376): what an
+// attempt is, that it goes live with no test to pass, and what picking one shows
+//
+export const REFIT_ABOUT = 'One attempt a month, built from scratch on the first night of each month. Each one goes live: there’s no test it has '
+    + 'to pass first. Pick a month to see how it did on its validation days.';
+
+//
+// a count of days the history gives (#376), as the worker reads one: a whole
+// number, or null
+//
+function countIn(value) {
+    return Number.isInteger(value) ? value : null;
+}
+
+/**
+ * how a Refiner moves model's monthly version was made, and how it did (#376):
+ * 'Built from scratch in 4 min 09 s. On its 250 validation days its loss was
+ * 0.6874, against 0.6921 for the same model without the floods.' -- its whole
+ * time, as builtWords says a weekly attempt's, but with two digits for the
+ * seconds after the minutes, as the issue writes them, and its loss on its
+ * validation days beside its no-floods copy's, each to 4 places: the two are
+ * near 0.69 and part in the third place or after, so at the 3 a daily model's
+ * loss prints to they would read alike. 'Built from scratch.' where the history
+ * has no time, its own loss alone where it has no copy's, neither where it has
+ * none of its own, and no count of the days where it has none.
+ */
+export function refitWords(row) {
+    const took = formatDuration(row.total_seconds).replace(/ min (\d) s$/, ' min 0$1 s');
+    const built = took ? `Built from scratch in ${took}.` : 'Built from scratch.';
+    const loss = scoreIn(row.attempt, 'loss');
+
+    if (loss === null) {
+        return built;
+    }
+
+    const days = countIn(row.stopping_count);
+    const on = days === null ? 'On its validation days' : `On its ${days.toLocaleString('en-US')} validation ${days === 1 ? 'day' : 'days'}`;
+    const copy = scoreIn(row.baseline, 'loss');
+    const against = copy === null ? '' : `, against ${copy.toFixed(4)} for the same model without the floods`;
+
+    return `${built} ${on} its loss was ${loss.toFixed(4)}${against}.`;
+}
+
+/**
+ * how many days a Refiner moves model's monthly version trained on and was
+ * validated on (#376), where no strip shows them: 'Trained on 4,592 days, and
+ * validated on 250. The days themselves are listed for the live version only.'
+ * The history counts each version's days, and the listing lists the live
+ * version's alone -- so for the live version itself, `live`, where the listing
+ * gives none, the counts alone. Either count alone where the history has only
+ * it, and none where it has neither.
+ */
+export function refitCounts(row, live = false) {
+    const trained = countIn(row.fitting_count);
+    const validated = countIn(row.stopping_count);
+    const said = [];
+
+    if (trained !== null) {
+        said.push(validated === null
+            ? `Trained on ${dayCount(trained)}.`
+            : `Trained on ${dayCount(trained)}, and validated on ${validated.toLocaleString('en-US')}.`);
+    } else if (validated !== null) {
+        said.push(`Validated on ${dayCount(validated)}.`);
+    }
+
+    if (!live) {
+        said.push('The days themselves are listed for the live version only.');
+    }
+
+    return said.join(' ');
+}
+
+//
+// whether the listing gives the days a live version used (#376): how many it
+// trained on and the first of them, and its validation days, `held_out`
+//
+function listsDays(live) {
+    const days = live.days || {};
+    const held = live.held_out ? live.held_out.days : null;
+
+    return Number.isInteger(days.training) && Boolean(days.first) && Array.isArray(held) && held.length > 0;
+}
+
+//
+// the days a Refiner moves model's live version used, as its strip draws them
+// (#376), each kind's oldest first: those it trained on, every day the market
+// opened from the listing's first day up to its first validation day -- the
+// listing counts them rather than listing them -- and its validation days, the
+// listing's `held_out`. Each with its `count`, as the key says it: the listing's
+// count of the days trained on. A kind with no days is left out
+//
+function liveKinds(live) {
+    const held = live.held_out.days.slice().sort();
+
+    return [
+        { ...STUDIED, days: marketDays(live.days.first, held[0]), count: live.days.training },
+        { ...STOPPING, days: held, count: held.length },
+    ].filter((kind) => kind.days.length);
+}
+
+//
+// which days a Refiner moves model's live version used (#376) -- see liveKinds:
+// a strip by the month, as a night's of more than a year of days is -- see
+// daysByMonth -- and a key of the two kinds, each with how many days the
+// listing says it has, the validation days' with their note. The same in words,
+// each kind's first and last day, is for a screen reader alone (#334). Less
+// than a year of days keeps a box for each day, as a night's strip does, and
+// its key and its words with it -- see DaysUsed
+//
+function LiveDays({ live }) {
+    const { kinds, months } = useMemo(() => {
+        const used = liveKinds(live);
+
+        return { kinds: used, months: daysByMonth(used, []) };
+    }, [live]);
+
+    return (
+        <>
+            {months ? <MonthStrip years={months.years} /> : <FullStrip drawn={kinds} tuned={[]} />}
+            <ul className='model-day-legend'>
+                {kinds.map((kind) => <KeyItem key={kind.key} look={kind.look} name={months ? countedName(kind) : kind.name} note={kind.note} />)}
+            </ul>
+            <dl className='model-day-lists visually-hidden'>
+                {kinds.map((kind) => (
+                    <div key={kind.key}>
+                        <dt>{kind.list}</dt>
+                        <dd>{months ? dayRange(kind.days, kind.count) : dayList(kind.days)}</dd>
+                    </div>
+                ))}
+            </dl>
+        </>
+    );
+}
+
+//
+// a live version as the listing gives it (#376) -- see worker/model/report.js:
+// the night it went live, and the days it learned from -- how many it trained
+// on and the first of them -- and its validation days, `held_out`
+//
+const LIVE = PropTypes.shape({
+    since: PropTypes.string,
+    days: PropTypes.shape({
+        training: PropTypes.number,
+        first: PropTypes.string,
+    }),
+    held_out: PropTypes.shape({
+        days: PropTypes.arrayOf(PropTypes.string),
+    }),
+});
+
+LiveDays.propTypes = {
+    live: LIVE.isRequired,
+};
+
+//
+// the attempt picked on a Refiner moves model's card (#376), in the night
+// panel's look: the morning it ran, with its year, and ', its first version'
+// for the first; whether it went live, in a pill, then how it was made and how
+// it did -- see refitWords -- as one sentence to a screen reader; and which days
+// it used, the live version's as a strip -- see LiveDays -- and any other's as
+// counts -- see refitCounts. No title for the days where there is nothing to
+// say of them.
+//
+// Which days it used folds away under its title, as a night's does (#363), and
+// by the name a night's strip by the month folds by, whichever attempt is
+// picked: the panel stays as the reader picks another month, and the fold with
+// it
+//
+function RefitPanel({ row, first, live }) {
+    const [folds, toggle] = useFolds('model-page');
+    const isLive = row.day === live.since;
+    const strip = isLive && listsDays(live);
+    const counts = strip ? '' : refitCounts(row, isLive);
+    const folded = Boolean(folds.days_by_month);
+    const used = strip ? <LiveDays live={live} /> : <p className='model-refit-counts'>{counts}</p>;
+
+    return (
+        <section className='model-night-panel' aria-labelledby='model-refit-title'>
+            <h6 id='model-refit-title' className='model-night-title'>{`Ran ${ranOn(row)}${first ? ', its first version' : ''}`}</h6>
+            <p className='model-night-result'>
+                <span className={`model-night-pill model-night-pill-${row.went_live ? 'took' : 'kept'}`}>
+                    {row.went_live ? 'Went live' : 'Kept back'}
+                </span>
+                <span className='visually-hidden'>.</span>
+                {` ${refitWords(row)}`}
+            </p>
+            {strip || counts
+                ? (
+                    <div className='model-night-days'>
+                        <FoldTitle
+                            className='model-night-days-title'
+                            title='Which days it used'
+                            folded={folded}
+                            onFold={() => toggle('days_by_month')}
+                        />
+                        {folded ? null : used}
+                    </div>
+                ) : null}
+        </section>
+    );
+}
+
+//
+// a Refiner moves model's monthly attempt, as its history gives it (#376) --
+// see worker/model/report.js
+//
+const REFIT = PropTypes.shape({
+    day: PropTypes.string.isRequired,
+    tested: PropTypes.string,
+    went_live: PropTypes.bool.isRequired,
+    total_seconds: PropTypes.number,
+    fitting_count: PropTypes.number,
+    stopping_count: PropTypes.number,
+    attempt: PropTypes.object,
+    baseline: PropTypes.object,
+});
+
+RefitPanel.propTypes = {
+    row: REFIT.isRequired,
+    first: PropTypes.bool.isRequired,
+    live: LIVE.isRequired,
+};
+
+/**
+ * a Refiner moves model's attempts, by month (#376), in place of the attempts'
+ * charts and their night panel, from its history, `rows`, oldest first, and the
+ * listing's `model`: one attempt a month, built from scratch on the first night
+ * of the month, each live at once, with no test to pass.
+ *
+ * Its title, with the morning the newest attempt ran at its right, and under
+ * it what an attempt is. Then a button for each attempt's month, oldest first,
+ * and no table: the newest picked at first, and under the buttons, the one
+ * picked -- see RefitPanel. 'No monthly attempts yet.' before the first. Its
+ * title folds it down to itself, as the attempts' card does, by the same name:
+ * a page has one or the other.
+ */
+export function RefinerAttempts({ rows, model }) {
+    const [folds, toggle] = useFolds('model-page');
+    const [picked, setPicked] = useState(null);
+    const newest = rows[rows.length - 1];
+    const shown = rows.find((row) => row.day === picked) || newest;
+    const title = (
+        <FoldTitle
+            as='h5'
+            id='model-refit-attempts-title'
+            title={MONTH_TITLE}
+            folded={Boolean(folds.attempts)}
+            onFold={() => toggle('attempts')}
+        />
+    );
+
+    if (folds.attempts) {
+        return (
+            <section className='model-card model-refit-attempts' aria-labelledby='model-refit-attempts-title'>
+                <div className='model-card-head'>{title}</div>
+            </section>
+        );
+    }
+
+    const attempts = shown
+        ? (
+            <>
+                <div className='model-refit-months' role='group' aria-label='Months'>
+                    {rows.map((row) => (
+                        <button
+                            key={row.day}
+                            type='button'
+                            className='model-refit-month'
+                            aria-pressed={row === shown}
+                            onClick={() => setPicked(row.day)}
+                        >
+                            {shortMonth(row.day)}
+                        </button>
+                    ))}
+                </div>
+                <RefitPanel row={shown} first={shown === rows[0]} live={model.live} />
+            </>
+        )
+        : <p className='model-status model-status-empty'>No monthly attempts yet.</p>;
+
+    return (
+        <section className='model-card model-refit-attempts' aria-labelledby='model-refit-attempts-title'>
+            <div className='model-card-head'>
+                <div className='model-attempts-top'>
+                    {title}
+                    {newest ? <p className='model-attempts-newest'>{`Newest attempt: ${nightName(morningOf(newest))}`}</p> : null}
+                </div>
+                <p className='model-card-sub'>{REFIT_ABOUT}</p>
+            </div>
+            {attempts}
+        </section>
+    );
+}
+
+RefinerAttempts.propTypes = {
+    //
+    // the model's history, oldest first: one row per monthly attempt -- see
+    // worker/model/report.js
+    //
+    rows: PropTypes.arrayOf(REFIT).isRequired,
+    //
+    // the model as the listing gives it, for its live version -- see LIVE
+    //
+    model: PropTypes.shape({
+        live: LIVE.isRequired,
+    }).isRequired,
 };

@@ -24,6 +24,14 @@
  * NOAA's loss, from format 15, is not its baseline, and the alarm says nothing
  * of it: this page reads no summary. See scores.js's inWeeks and periodOf.
  *
+ * From format 16 a Refiner moves model has the same alarm (#376), though each of
+ * its versions goes live on a schedule, the first night of each month, whatever
+ * its scores: it goes off when, on the new version's validation days, which it
+ * was not trained on, its loss is lower than both the version it replaced and
+ * the same model without the floods, the listing's `live.held_out.baseline_loss`.
+ * This page names that copy as the model's pages do, not "the baseline": theirs
+ * is always calling up. See scores.js's inRefiners.
+ *
  * The page is the stream alarm page's subscribing and no more -- see
  * layout/stream/alarm.jsx, whose archive, workflows and performance summary are a
  * stream's. Under the model's name, which leads back to its page, and a heading:
@@ -65,12 +73,13 @@ import {
 } from '../../general/account-api.js';
 import { emailSettingsPath } from '../../general/settings-path.js';
 import { loadListing } from './source.js';
-import { inMonths, inWeeks, isFormula, periodOf, shortDay, statusOf } from './scores.js';
+import { inMonths, inRefiners, inWeeks, isFormula, periodOf, shortDay, statusOf } from './scores.js';
 
 //
 // whether a model's alarm can be subscribed to: not once it has retired, as it
 // can't go live again, nor ever for a formula (#365), which never gets a new
-// version
+// version. A Refiner moves model's can (#376): its versions go live on a
+// schedule, and its alarm goes off for one that is also ahead
 //
 function subscribable(model) {
     return statusOf(model) !== 'retired' && !isFormula(model);
@@ -335,23 +344,29 @@ class ModelAlarm extends Component {
     // home-values model's on the months it was tested on, and against both simple
     // guesses in place of the baseline (#350), a weather model's on the weeks it
     // was tested on, and against its baseline, the closer of its two simple
-    // guesses each week, named as its pages name it (#370), and every other
-    // model's on its days, against the know-nothing baseline
+    // guesses each week, named as its pages name it (#370), a Refiner moves
+    // model's on the new version's validation days, and against the same model
+    // without the floods, as its pages name it (#376), and every other model's on
+    // its days, against the know-nothing baseline
     //
     explained(model) {
+        let days = `the ${periodOf(model)}s it was tested on`;
         let against = 'the know-nothing baseline’s';
 
         if (inMonths(model)) {
             against = 'both simple guesses’';
         } else if (inWeeks(model)) {
             against = 'the baseline’s';
+        } else if (inRefiners(model)) {
+            days = 'its validation days';
+            against = 'the same model without the floods';
         }
 
         return (
             <section className='model-alarm-about' aria-labelledby='model-alarm-about'>
                 <h5 id='model-alarm-about'>What sets it off</h5>
                 <p>
-                    {`It emails you when a new version of ${model.name} goes live ahead of its previous version: on the ${periodOf(model)}s it was tested on, which it was not trained on, its loss is lower than both the version it replaced and ${against}. Lower is better.`}
+                    {`It emails you when a new version of ${model.name} goes live ahead of its previous version: on ${days}, which it was not trained on, its loss is lower than both the version it replaced and ${against}. Lower is better.`}
                 </p>
                 <p>
                     {'Not every new version that goes live beats both, so it goes off less often than a model goes live. A model’s first version never sets it off: it has no live version to beat.'}

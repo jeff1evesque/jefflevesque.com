@@ -8,7 +8,8 @@
  * months too, and its gaps print to 4 places. From #361 the hold picker offers
  * the 5, 15 and 30 minutes of 5-minute moves. From #365 it offers the 20 and 30
  * days of the option-pairs models, and a formula has no bell. From #370 a model's
- * category has a badge after its type's.
+ * category has a badge after its type's. From #376 a Refiner moves model's page
+ * has a pick picker, of its picks' figures, and its models have a bell.
  *
  * Note: a series' color is only ever a mark's -- a line, a dot, a bar or a swatch
  *       -- and the words beside it are the page's own text. A name written in its
@@ -26,6 +27,7 @@ import {
     DEFAULT_SCORE,
     HOLDS,
     NAMED_HOLDS,
+    PICK_NOTE,
     SCORES,
     SCORING_OPACITY,
     betterBy,
@@ -170,6 +172,42 @@ HoldPicker.propTypes = {
 };
 
 /**
+ * which of a Refiner moves model's picks its page's figures are of, beside the
+ * score picker (#376): its summary's `picks`, each { id, name } -- Valero and
+ * Five refiners -- drawn as the hold picker is, its name with the info icon after
+ * it, whose `note` says what a pick is, PICK_NOTE. A pick is named by its id where
+ * the summary gives it no name, and handed up by its id. None for a model with
+ * one pick, as gnn-refinery-floods has, or none yet: there is nothing to pick
+ * between.
+ */
+export function PickPicker({ pick, onPick, picks, note = PICK_NOTE }) {
+    if (!Array.isArray(picks) || picks.length < 2) {
+        return null;
+    }
+
+    return (
+        <Choices
+            className='model-scores model-pick-picker'
+            name='Pick'
+            choices={picks.map((each) => ({ key: each.id, label: each.name || each.id }))}
+            chosen={pick}
+            onChoose={onPick}
+            note={note}
+        />
+    );
+}
+
+PickPicker.propTypes = {
+    pick: PropTypes.string.isRequired,
+    onPick: PropTypes.func.isRequired,
+    picks: PropTypes.arrayOf(PropTypes.shape({
+        id: PropTypes.string.isRequired,
+        name: PropTypes.string,
+    })),
+    note: PropTypes.string,
+};
+
+/**
  * how far a score is from the baseline's, and which way, after the arrow every
  * "better" and "worse" carries, on /model's list (#274) and from #300 on a
  * model's page too: '▲ 0.034 better than baseline'. Only the arrow takes the
@@ -292,7 +330,11 @@ export function modelsHeld(subscriptions) {
  * pointer, and plain for anyone else. A retired model has none: it is no longer
  * trained, and can't go live again. Nor has a formula, tables-pairs (#365), in
  * /model's list or on its page: it never gets a new version, so its alarm would
- * never ring -- see scores.js's isFormula.
+ * never ring -- see scores.js's isFormula. A Refiner moves model has one, as
+ * every trained model has (#376): each of its versions goes live on a schedule,
+ * the first night of each month, and its alarm rings when one also beats both
+ * the version it replaced and the same model without the floods, on its
+ * validation days -- see model-alarm.jsx.
  *
  * Note: drawn with the stream bell's classes, so its grays and greens are that
  *       bell's -- see '.control-tray' in '_article.scss' -- and '_model.scss'
