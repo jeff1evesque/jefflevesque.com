@@ -19,6 +19,12 @@
  * the baseline, and NOAA's outlook where its record has it and the page shows
  * NOAA's, from format 15, across the whole width of its card (#370).
  *
+ * A Refiner moves model's record by night, beside always calling up, with a
+ * tick where each monthly version went live and a band over the nights not in
+ * yet; a night picked by its buttons, its slider or the pointer, the line under
+ * the chart saying the call that night for the pick picked over the page; and
+ * its numbers (#376).
+ *
  * Note: recharts is drawn for real, in a container given a size -- see
  *       sizedRecharts in test-support/model-fixtures.js -- which is kept
  *       track of, so a test can see the width each chart asks for.
@@ -44,7 +50,9 @@ import TrackChart, {
     MonthTick,
     MonthTrackChart,
     MonthWentLiveTick,
+    NightWentLiveTick,
     NotInBand,
+    RefinerTrackChart,
     ShadedBand,
     TITLE,
     TakenDownTick,
@@ -54,12 +62,15 @@ import TrackChart, {
     WentLiveTick,
     againstPoints,
     againstVerdict,
+    firstRefinerLine,
     gapScale,
     monthLine,
     monthPoints,
     monthScale,
     monthsNotIn,
     notIn,
+    refinerLine,
+    refinerPoints,
     trackPoints,
     trackTitle,
     weekLine,
@@ -69,6 +80,7 @@ import TrackChart, {
 import { chartColors, firstMonthLine, onlyWords, trackLine } from '../../../import/layout/model/scores.js';
 import { ThemeModeContext } from '../../../import/general/theme-mode.jsx';
 import { COMPARE_COLORS } from '../../../import/layout/model/scores.js';
+import { holdClockOn } from '../../../test-support/pinned-clock.js';
 import {
     HOUSING_TASK,
     heldTrackOf,
@@ -81,6 +93,9 @@ import {
     pricesRecordsOf,
     ratesHistoryOf,
     ratesTrackOf,
+    refinerHistoryOf,
+    refinerModelOf,
+    refinerTrackOf,
     tapAt,
     trackOf,
     twinTrackOf,
@@ -3382,5 +3397,659 @@ describe('Against tables-gnn, tables-gnn-prices beside the model it starts from 
 
         expect(container.querySelector('.model-chart')).toHaveAttribute('aria-label', expect.stringMatching(new RegExp(`^Loss on the ${name} of tables-minutes and other on the same 17 scored days`)));
         expect(verdict(container).textContent).toBe('tables-minutes beat other on 0 of 17 scored days so far, and the two were level on average.');
+    });
+});
+
+//
+// mlp-refinery-floods' record and history (#376), as its page hands them on the
+// morning of Thu Jun 24, 2027: 105 nights scored, Mon Dec 21, 2026 to Fri May
+// 21, 2027, and the 21 after them, Mon May 24 to Wed Jun 23, not in yet; and
+// its seven monthly versions, the first on Dec 21 -- see refinerTrackOf. Its
+// two picks, as its summary names them, and Valero alone, the GNN's
+//
+const REFINER_TODAY = '2027-06-24';
+const REFINER_TRACK = refinerTrackOf();
+const REFINER_HISTORY = refinerHistoryOf();
+const REFINER_MODEL = refinerModelOf();
+const BOTH_PICKS = [{ id: 'VLO', name: 'Valero' }, { id: 'refiners5', name: 'Five refiners' }];
+const VALERO_ONLY = [{ id: 'VLO', name: 'Valero' }];
+const REFINER_NIGHTS = refinerPoints(REFINER_TRACK, 'VLO', REFINER_TODAY).map((point) => point.night);
+
+//
+// the line under the chart on the newest scored night, Fri May 21, for Valero,
+// as the issue gives it -- with its version named by the morning it ran
+//
+const MAY_21 = 'Night of Fri, May 21: it called up, and Valero went down, so the call was wrong. The floods pushed the call toward down. Made by the version of Tue May 4. Last 20 nights, over both picks: 67.5% right, against 65.0% for always up.';
+
+describe('refinerPoints, refinerLine and firstRefinerLine (#376)', () => {
+    const pointOn = (night, pick = 'VLO', rows = REFINER_TRACK) => refinerPoints(rows, pick, REFINER_TODAY).find((point) => point.night === night);
+
+    it('lay out each scored night oldest first, then each night not in yet, through the night before today', () => {
+        const points = refinerPoints(REFINER_TRACK.slice().reverse(), 'VLO', REFINER_TODAY);
+
+        expect(points).toHaveLength(126);
+        expect(points[0]).toEqual({
+            night: '2026-12-21',
+            model: 0.5,
+            baseline: 0.5,
+            count: 1,
+            version: '20261221_mlp-refinery-floods',
+            call: { up: true, wentUp: false, pushedUp: true },
+            waiting: false,
+        });
+        expect(points[104]).toMatchObject({ night: '2027-05-21', model: 0.675, baseline: 0.65, count: 20, waiting: false });
+        expect(points[105]).toEqual({ night: '2027-05-24', model: null, baseline: null, count: null, version: null, call: null, waiting: true });
+        expect(points[125].night).toBe('2027-06-23');
+        expect(points.filter((point) => point.waiting)).toHaveLength(21);
+    });
+
+    it('give the call for the pick asked for, and none for a pick a night has no call on', () => {
+        expect(pointOn('2027-05-21', 'refiners5').call).toEqual({ up: true, wentUp: true, pushedUp: false });
+        expect(pointOn('2027-05-21', 'refiners5', refinerTrackOf('gnn-refinery-floods')).call).toBeNull();
+        expect(pointOn('2027-05-21', 'VLO', REFINER_TRACK.map(({ by_pick, ...row }) => row)).call).toBeNull();
+        expect(pointOn('2027-05-21', 'VLO', REFINER_TRACK.map((row) => ({ ...row, by_pick: { VLO: { ...row.by_pick.VLO, chance: null } } }))).call).toBeNull();
+        expect(pointOn('2027-05-21', 'VLO', REFINER_TRACK.map((row) => ({ ...row, by_pick: { VLO: { chance: 0.4, went_up: null } } }))).call)
+            .toEqual({ up: false, wentUp: null, pushedUp: null });
+        expect(pointOn('2027-05-21', 'VLO', REFINER_TRACK.map(({ version, ...row }) => row)).version).toBeNull();
+    });
+
+    it('have no nights not in yet for a retired model, before today passes the newest scored night, or with no scored night', () => {
+        expect(refinerPoints(REFINER_TRACK, 'VLO', REFINER_TODAY, true)).toHaveLength(105);
+        expect(refinerPoints(REFINER_TRACK, 'VLO', '2027-05-24')).toHaveLength(105);
+        expect(refinerPoints(REFINER_TRACK, 'VLO', '2027-05-25')).toHaveLength(106);
+        expect(refinerPoints([], 'VLO', REFINER_TODAY)).toEqual([]);
+    });
+
+    it('say the call on a scored night, whether it was right, which way the floods pushed it, the version and the averages', () => {
+        expect(refinerLine(pointOn('2027-05-21'), 'Valero', true, REFINER_HISTORY)).toBe(MAY_21);
+        expect(refinerLine(pointOn('2027-05-21', 'refiners5'), 'the five refiners', true, REFINER_HISTORY)).toBe(
+            'Night of Fri, May 21: it called up, and the five refiners went up, so the call was right. The floods pushed the call toward down. Made by the version of Tue May 4. Last 20 nights, over both picks: 67.5% right, against 65.0% for always up.'
+        );
+        expect(refinerLine(pointOn('2027-05-20'), 'Valero', true, REFINER_HISTORY)).toBe(
+            'Night of Thu, May 20: it called down, and Valero went down, so the call was right. The floods pushed the call toward down. Made by the version of Tue May 4. Last 20 nights, over both picks: 67.5% right, against 65.0% for always up.'
+        );
+        expect(refinerLine(pointOn('2027-01-12'), 'Valero', true, REFINER_HISTORY)).toMatch(/^Night of Tue, Jan 12: it called down, and Valero went up, so the call was wrong\. The floods pushed the call toward down\. Made by the version of Tue Jan 5\./);
+        expect(refinerLine(pointOn('2027-05-03'), 'Valero', true, REFINER_HISTORY)).toBe(
+            'Night of Mon, May 3: it called up, and Valero went up, so the call was right. The floods pushed the call toward up. Made by the version of Tue May 4. Last 20 nights, over both picks: 65.0% right, against 60.0% for always up.'
+        );
+    });
+
+    it('say nothing of both picks for a model with one, and count the nights an average takes in while it has fewer than 20', () => {
+        expect(refinerLine(pointOn('2027-05-21'), 'Valero', false, REFINER_HISTORY)).toMatch(/ Last 20 nights: 67\.5% right, against 65\.0% for always up\.$/);
+        expect(refinerLine(pointOn('2026-12-21'), 'Valero', true, REFINER_HISTORY)).toBe(
+            'Night of Mon, Dec 21: it called up, and Valero went down, so the call was wrong. The floods pushed the call toward up. Made by the version of Tue Dec 22. That night, over both picks: 50.0% right, against 50.0% for always up.'
+        );
+        expect(refinerLine(pointOn('2026-12-23'), 'Valero', true, REFINER_HISTORY)).toMatch(/ Last 3 nights, over both picks: 50\.0% right, against 50\.0% for always up\.$/);
+        expect(refinerLine({ ...pointOn('2027-05-21'), count: null }, 'Valero')).toMatch(/ Last 20 nights: 67\.5% right/);
+        expect(refinerLine(pointOn('2027-05-21'), 'Valero', false, REFINER_HISTORY, 10)).toMatch(/ Last 10 nights: 67\.5% right/);
+    });
+
+    it('leave out the version while the history is not in, or where it has no version by that name', () => {
+        const words = /Made by/;
+
+        expect(refinerLine(pointOn('2027-05-21'), 'Valero')).not.toMatch(words);
+        expect(refinerLine(pointOn('2027-05-21'), 'Valero', true, undefined)).not.toMatch(words);
+        expect(refinerLine(pointOn('2027-05-21'), 'Valero', true, refinerHistoryOf(undefined, 5))).not.toMatch(words);
+        expect(refinerLine({ ...pointOn('2027-05-21'), version: null }, 'Valero', true, REFINER_HISTORY)).not.toMatch(words);
+    });
+
+    it('say so where a night has no call on the pick, or no result for it, and leave out the floods where the row does not say', () => {
+        const point = pointOn('2027-05-21');
+
+        expect(refinerLine({ ...point, call: null }, 'Valero', true, REFINER_HISTORY)).toBe(
+            'Night of Fri, May 21: there’s no call for Valero. Made by the version of Tue May 4. Last 20 nights, over both picks: 67.5% right, against 65.0% for always up.'
+        );
+        expect(refinerLine({ ...point, call: { up: true, wentUp: null, pushedUp: null } }, 'Valero', true, REFINER_HISTORY)).toBe(
+            'Night of Fri, May 21: it called up, and there’s no result for Valero. Made by the version of Tue May 4. Last 20 nights, over both picks: 67.5% right, against 65.0% for always up.'
+        );
+    });
+
+    it('say when a night not in yet is scored: its sell day, 21 trading days after it', () => {
+        expect(refinerLine(pointOn('2027-05-24'), 'Valero', true, REFINER_HISTORY)).toBe(
+            'Night of Mon, May 24: not in yet. Its 20 days end on Thu, Jun 24, and it’s scored that night.'
+        );
+        expect(refinerLine(pointOn('2027-06-23'), 'Valero', true, REFINER_HISTORY)).toBe(
+            'Night of Wed, Jun 23: not in yet. Its 20 days end on Fri, Jul 23, and it’s scored that night.'
+        );
+    });
+
+    it('say when the first result comes in, until that day has gone by, and only that none is scored without a first night', () => {
+        const first = 'Its first result comes in on Fri, Jan 22, once the first night’s 20 trading days are over.';
+        const before = refinerModelOf(undefined, { results: false });
+
+        expect(firstRefinerLine(before, '2026-12-22')).toBe(first);
+        expect(firstRefinerLine(before, '2027-01-22')).toBe(first);
+        expect(firstRefinerLine(before, '2027-01-25')).toBe('No nights scored yet.');
+        expect(firstRefinerLine({ ...before, started: null }, '2026-12-22')).toBe(first);
+        expect(firstRefinerLine({ ...before, started: null, live: null }, '2026-12-22')).toBe('No nights scored yet.');
+    });
+});
+
+describe('NightWentLiveTick (#376)', () => {
+    const tick = (props) => render(<svg><NightWentLiveTick color='#237616' {...props} /></svg>).container;
+
+    it('draws a short upright line across the foot of the plot, as far under it as over it', () => {
+        const line = tick({ x1: 92, y1: 12, y2: 246 }).querySelector('line');
+
+        expect(line).toHaveClass('model-went-live');
+        expect(['x1', 'x2', 'y1', 'y2', 'stroke', 'stroke-width', 'stroke-linecap'].map((name) => line.getAttribute(name)))
+            .toEqual(['92', '92', '240', '252', '#237616', '2', 'round']);
+    });
+
+    it('draws nothing without a place to stand', () => {
+        expect(tick({ x1: undefined, y1: 12, y2: 246 }).querySelector('line')).toBeNull();
+        expect(tick({ x1: 92, y1: null, y2: 246 }).querySelector('line')).toBeNull();
+    });
+});
+
+describe('a Refiner moves model\'s track record by night (#376)', () => {
+    beforeEach(() => window.localStorage.clear());
+
+    afterEach(() => {
+        window.localStorage.clear();
+        wideScreen();
+    });
+
+    const ui = (props = {}) => (
+        <ThemeModeContext.Provider value={{ theme: 'light' }}>
+            <RefinerTrackChart
+                name='mlp-refinery-floods'
+                rows={REFINER_TRACK}
+                pick='VLO'
+                picks={BOTH_PICKS}
+                history={REFINER_HISTORY}
+                model={REFINER_MODEL}
+                today={REFINER_TODAY}
+                {...props}
+            />
+        </ThemeModeContext.Provider>
+    );
+    const draw = (props) => render(ui(props));
+    const colors = chartColors('light');
+    const readout = (container) => container.querySelector('.model-month-readout');
+    const slider = () => screen.getByRole('slider', { name: 'Pick a night' });
+    const before = () => screen.getByRole('button', { name: '‹ Night before' });
+    const after = () => screen.getByRole('button', { name: 'Night after ›' });
+    const slideTo = (night) => fireEvent.change(slider(), { target: { value: String(REFINER_NIGHTS.indexOf(night)) } });
+    const keyed = () => within(screen.getByRole('list', { name: 'Legend, track record' })).getAllByRole('listitem');
+    const picked = (container) => container.querySelector('.model-track-picked .recharts-reference-area-rect');
+    const dots = (container) => container.querySelectorAll('.model-track-dot');
+
+    //
+    // the plot, in px: from the 56px of the values' axis to 12px short of the
+    // chart's 600px, 126 nights across it, and from 12px down to the axis of
+    // nights, 50px over the foot of the 300px chart and its 4px margin
+    //
+    const LEFT = 56;
+    const RIGHT = 588;
+    const TOP = 12;
+    const FOOT = 246;
+    const NIGHT = (RIGHT - LEFT) / 126;
+    const middleOf = (night) => LEFT + NIGHT * (REFINER_NIGHTS.indexOf(night) + 0.5);
+
+    it('is titled Track record, with how its nights are scored under the title, over both picks', () => {
+        const { container } = draw();
+
+        expect(container.querySelector('section')).toHaveClass('model-card', 'model-track', 'model-refiner-track');
+        expect(screen.getByRole('heading', { level: 5, name: 'Track record' })).toBeInTheDocument();
+        expect(container.querySelector('.model-card-sub').textContent).toBe(
+            'Each night’s calls, scored once their 20 trading days are over. The lines are the last 20 nights’ averages over both picks, beside always calling up. Pick a night to see its numbers.'
+        );
+    });
+
+    it('keys its two lines, the ticks, the nights not in yet and which way is better', () => {
+        draw();
+
+        const items = keyed();
+
+        expect(items.map((item) => item.textContent)).toEqual([
+            'mlp-refinery-floods, 20-night average',
+            'Always up, 20-night average',
+            'New version went live',
+            'Not in yet',
+            'Higher is better.',
+        ]);
+        expect(items[0].querySelector('line')).toHaveAttribute('stroke', colors.better);
+        expect(items[0].querySelector('line')).not.toHaveAttribute('stroke-dasharray');
+        expect(items[1].querySelector('line')).toHaveAttribute('stroke', colors.baseline);
+        expect(items[1].querySelector('line')).toHaveAttribute('stroke-dasharray', '5 4');
+        expect(items[2].querySelector('line')).toHaveAttribute('stroke', colors.live);
+        expect(items[3].querySelector('rect')).toHaveAttribute('fill', colors.muted);
+        expect(items[4]).toHaveClass('model-legend-note');
+    });
+
+    it('describes its chart in words', () => {
+        const { container } = draw();
+
+        expect(container.querySelector('.model-chart')).toHaveAttribute(
+            'aria-label',
+            'Up/down accuracy of mlp-refinery-floods, 20-night average over both picks, beside always up. The numbers are in the table below.'
+        );
+        expect(container.querySelector('.model-chart')).toHaveAttribute('role', 'img');
+    });
+
+    it('draws its own average in solid blue over always up\'s, dashed in amber, each from the first night to the newest scored', () => {
+        const { container } = draw();
+        const [baseline, line] = container.querySelectorAll('.recharts-line-curve');
+        const ends = (curve) => {
+            const points = curve.getAttribute('d').split(/[ML]/).filter(Boolean).map((point) => point.split(',').map(Number));
+
+            return [points[0], points[points.length - 1]];
+        };
+
+        expect(baseline).toHaveAttribute('stroke', colors.baseline);
+        expect(baseline).toHaveAttribute('stroke-width', '2');
+        expect(baseline).toHaveAttribute('stroke-dasharray', '7 5');
+        expect(line).toHaveAttribute('stroke', colors.better);
+        expect(line).toHaveAttribute('stroke-width', '2.5');
+        expect(line).toHaveAttribute('stroke-linejoin', 'round');
+        expect(line).not.toHaveAttribute('stroke-dasharray');
+
+        //
+        // from Dec 21's 50.0% to May 21's 67.5%, and always up's to its 65.0%
+        //
+        const [first, last] = ends(line);
+
+        expect(first[0]).toBeCloseTo(middleOf('2026-12-21'));
+        expect(first[1]).toBeCloseTo(TOP + (FOOT - TOP) * 0.5);
+        expect(last[0]).toBeCloseTo(middleOf('2027-05-21'));
+        expect(last[1]).toBeCloseTo(TOP + (FOOT - TOP) * (1 - 0.675));
+        expect(ends(baseline)[1][1]).toBeCloseTo(TOP + (FOOT - TOP) * (1 - 0.65));
+    });
+
+    it('names its values from 0% to 100%, each month under its axis, and what the axis is', () => {
+        const { container } = draw();
+
+        expect([...container.querySelectorAll('.recharts-yAxis .recharts-cartesian-axis-tick-value')].map((tick) => tick.textContent))
+            .toEqual(['0%', '20%', '40%', '60%', '80%', '100%']);
+        expect([...container.querySelectorAll('.recharts-xAxis .recharts-cartesian-axis-tick-value')].map((tick) => tick.textContent))
+            .toEqual(['Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun']);
+        expect(container.querySelector('.recharts-xAxis .model-axis-caption')).toHaveTextContent('Night the call was made');
+    });
+
+    it('marks each night a monthly version went live with a tick across the axis, the first version\'s not', () => {
+        const { container } = draw();
+        const ticks = [...container.querySelectorAll('.model-went-live')];
+
+        expect(ticks).toHaveLength(6);
+        expect(ticks[0]).toHaveAttribute('stroke', colors.live);
+        expect(ticks.map((tick) => Number(tick.getAttribute('x1'))))
+            .toEqual(['2027-01-04', '2027-02-01', '2027-03-01', '2027-04-01', '2027-05-03', '2027-06-01'].map((night) => expect.closeTo(middleOf(night))));
+        expect(ticks.map((tick) => [Number(tick.getAttribute('y1')), Number(tick.getAttribute('y2'))])).toEqual(Array(6).fill([FOOT - 6, FOOT + 6]));
+    });
+
+    it.each([[undefined, 'on its way'], [null, 'could not be had']])('has no ticks, nor their key, nor the version in its line, while the history is %s (%s)', (history) => {
+        const { container } = draw({ history: history });
+
+        expect(container.querySelector('.model-went-live')).toBeNull();
+        expect(screen.queryByText('New version went live')).toBeNull();
+        expect(readout(container).textContent).toBe(
+            'Night of Fri, May 21: it called up, and Valero went down, so the call was wrong. The floods pushed the call toward down. Last 20 nights, over both picks: 67.5% right, against 65.0% for always up.'
+        );
+    });
+
+    it('takes no history where it is handed none', () => {
+        const { container } = render(
+            <RefinerTrackChart name='mlp-refinery-floods' rows={REFINER_TRACK} pick='VLO' picks={BOTH_PICKS} model={REFINER_MODEL} today={REFINER_TODAY} />
+        );
+
+        expect(container.querySelector('.model-went-live')).toBeNull();
+        expect(readout(container).textContent).not.toMatch(/Made by/);
+    });
+
+    it('lays a band, "Not in yet", over the 21 nights not in yet, from halfway past the newest scored to the plot\'s right edge', () => {
+        const { container } = draw();
+        const band = container.querySelector('.model-not-in rect');
+
+        expect(container.querySelectorAll('.model-not-in')).toHaveLength(1);
+        expect(container.querySelector('.model-not-in text').textContent).toBe('Not in yet');
+        expect(Number(band.getAttribute('x'))).toBeCloseTo(LEFT + NIGHT * 105);
+        expect(Number(band.getAttribute('x')) + Number(band.getAttribute('width'))).toBeCloseTo(RIGHT);
+    });
+
+    it.each([
+        ['a retired model', { model: { ...REFINER_MODEL, retired: '2027-06-01' } }],
+        ['a page opened before a night after the newest scored has gone by', { today: '2027-05-24' }],
+    ])('has no band, nor its key, for %s', (_, props) => {
+        const { container } = draw(props);
+
+        expect(container.querySelector('.model-not-in')).toBeNull();
+        expect(screen.queryByText('Not in yet')).toBeNull();
+        expect(slider()).toHaveAttribute('max', '104');
+    });
+
+    it('picks the newest scored night at first: its band, a dot on the line, the slider and the line under the chart', () => {
+        const { container } = draw();
+        const dot = dots(container);
+
+        expect(readout(container).textContent).toBe(MAY_21);
+        expect(readout(container)).toHaveAttribute('aria-live', 'polite');
+        expect(picked(container)).toHaveAttribute('fill', colors.better);
+        expect(picked(container)).toHaveAttribute('fill-opacity', '0.08');
+        expect(Number(picked(container).getAttribute('x'))).toBeCloseTo(LEFT + NIGHT * 104);
+        expect(Number(picked(container).getAttribute('width'))).toBeCloseTo(NIGHT);
+        expect(dot).toHaveLength(1);
+        expect(dot[0]).toHaveAttribute('fill', colors.better);
+        expect(dot[0]).toHaveAttribute('r', '3.5');
+        expect(Number(dot[0].getAttribute('cx'))).toBeCloseTo(middleOf('2027-05-21'));
+        expect(Number(dot[0].getAttribute('cy'))).toBeCloseTo(TOP + (FOOT - TOP) * (1 - 0.675));
+        expect(slider()).toHaveAttribute('min', '0');
+        expect(slider()).toHaveAttribute('max', '125');
+        expect(slider()).toHaveValue('104');
+        expect(slider()).toHaveAttribute('aria-valuetext', 'Fri, May 21');
+        expect(before()).toBeEnabled();
+        expect(after()).toBeEnabled();
+    });
+
+    it('says the five refiners\' call where the page picks them', () => {
+        const { container } = draw({ pick: 'refiners5' });
+
+        expect(readout(container).textContent).toBe(
+            'Night of Fri, May 21: it called up, and the five refiners went up, so the call was right. The floods pushed the call toward down. Made by the version of Tue May 4. Last 20 nights, over both picks: 67.5% right, against 65.0% for always up.'
+        );
+    });
+
+    it('names a pick its picks do not name by its id', () => {
+        const { container, rerender } = draw({ picks: [{ id: 'VLO' }, { id: 'refiners5', name: 'Five refiners' }] });
+
+        expect(readout(container).textContent).toMatch(/^Night of Fri, May 21: it called up, and VLO went down, so the call was wrong\./);
+
+        rerender(ui({ picks: [{ id: 'refiners5', name: 'Five refiners' }] }));
+
+        expect(readout(container).textContent).toMatch(/^Night of Fri, May 21: it called up, and VLO went down, so the call was wrong\./);
+    });
+
+    it('steps a night at a time with its buttons, into the nights not in yet, the band and the dot following', async () => {
+        const { container } = draw();
+
+        await userEvent.click(before());
+
+        expect(readout(container).textContent).toBe(
+            'Night of Thu, May 20: it called down, and Valero went down, so the call was right. The floods pushed the call toward down. Made by the version of Tue May 4. Last 20 nights, over both picks: 67.5% right, against 65.0% for always up.'
+        );
+        expect(Number(picked(container).getAttribute('x'))).toBeCloseTo(LEFT + NIGHT * 103);
+        expect(Number(dots(container)[0].getAttribute('cx'))).toBeCloseTo(middleOf('2027-05-20'));
+
+        await userEvent.click(after());
+        await userEvent.click(after());
+
+        expect(readout(container).textContent).toBe('Night of Mon, May 24: not in yet. Its 20 days end on Thu, Jun 24, and it’s scored that night.');
+        expect(slider()).toHaveAttribute('aria-valuetext', 'Mon, May 24');
+        expect(Number(picked(container).getAttribute('x'))).toBeCloseTo(LEFT + NIGHT * 105);
+
+        //
+        // a night not in yet has its band but no dot
+        //
+        expect(dots(container)).toHaveLength(0);
+    });
+
+    it('slides to any night, and grays out each button at its end of the nights', async () => {
+        const { container } = draw();
+
+        slideTo('2027-06-23');
+
+        expect(readout(container).textContent).toBe('Night of Wed, Jun 23: not in yet. Its 20 days end on Fri, Jul 23, and it’s scored that night.');
+        expect(after()).toBeDisabled();
+        expect(before()).toBeEnabled();
+
+        await userEvent.click(before());
+
+        expect(readout(container).textContent).toMatch(/^Night of Tue, Jun 22: not in yet\./);
+        expect(after()).toBeEnabled();
+
+        slideTo('2026-12-21');
+
+        expect(readout(container).textContent).toBe(
+            'Night of Mon, Dec 21: it called up, and Valero went down, so the call was wrong. The floods pushed the call toward up. Made by the version of Tue Dec 22. That night, over both picks: 50.0% right, against 50.0% for always up.'
+        );
+        expect(before()).toBeDisabled();
+        expect(slider()).toHaveValue('0');
+        expect(Number(dots(container)[0].getAttribute('cx'))).toBeCloseTo(middleOf('2026-12-21'));
+
+        await userEvent.click(after());
+
+        expect(readout(container).textContent).toMatch(/^Night of Tue, Dec 22: .* Last 2 nights, over both picks: 50\.0% right, against 50\.0% for always up\.$/);
+    });
+
+    it('names the version that made a night\'s calls by the morning it ran', () => {
+        const { container } = draw();
+
+        slideTo('2027-05-03');
+
+        expect(readout(container).textContent).toBe(
+            'Night of Mon, May 3: it called up, and Valero went up, so the call was right. The floods pushed the call toward up. Made by the version of Tue May 4. Last 20 nights, over both picks: 65.0% right, against 60.0% for always up.'
+        );
+
+        slideTo('2027-04-30');
+
+        expect(readout(container).textContent).toMatch(/ Made by the version of Fri Apr 2\. /);
+    });
+
+    it('picks the night pointed at on a wide screen, and keeps it when the pointer leaves the plot', () => {
+        const { container } = draw();
+        const wrapper = container.querySelector('.recharts-wrapper');
+
+        pointAt(wrapper, middleOf('2027-05-21'));
+
+        expect(readout(container).textContent).toBe(MAY_21);
+
+        pointAt(wrapper, middleOf('2026-12-21'));
+
+        expect(readout(container).textContent).toMatch(/^Night of Mon, Dec 21: /);
+
+        pointAt(wrapper, 10);
+
+        expect(readout(container).textContent).toMatch(/^Night of Mon, Dec 21: /);
+
+        tapAt(wrapper, middleOf('2027-06-23'));
+
+        expect(readout(container).textContent).toMatch(/^Night of Mon, Dec 21: /);
+    });
+
+    it('picks the night tapped on a phone, and not the one pointed at', () => {
+        phoneScreen();
+
+        const { container } = draw();
+        const wrapper = container.querySelector('.recharts-wrapper');
+
+        pointAt(wrapper, 300);
+
+        expect(readout(container).textContent).toBe(MAY_21);
+
+        tapAt(wrapper, 2);
+
+        expect(readout(container).textContent).toMatch(/^Night of Mon, Dec 21: /);
+    });
+
+    it('gives every scored night\'s numbers in a table, the newest first, under a button that hides them again', async () => {
+        draw();
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        const rows = within(screen.getByRole('table', { name: 'Up/down accuracy, track record' })).getAllByRole('row')
+            .map((row) => [...row.children].map((cell) => cell.textContent));
+
+        expect(rows).toHaveLength(106);
+        expect(rows.slice(0, 5)).toEqual([
+            ['Night', 'Call', 'Went up', 'Floods pushed it toward up', 'Right, 20-night average', 'Always up, 20-night average'],
+            ['Fri, May 21', 'Up', 'No', 'Toward down', '67.5%', '65.0%'],
+            ['Thu, May 20', 'Down', 'No', 'Toward down', '67.5%', '65.0%'],
+            ['Wed, May 19', 'Up', 'No', 'Toward up', '65.0%', '65.0%'],
+            ['Tue, May 18', 'Up', 'No', 'Toward up', '67.5%', '67.5%'],
+        ]);
+        expect(rows[105]).toEqual(['Mon, Dec 21', 'Up', 'No', 'Toward up', '50.0%', '50.0%']);
+
+        await userEvent.click(screen.getByRole('button', { name: 'Hide the numbers' }));
+
+        expect(screen.queryByRole('table')).toBeNull();
+    });
+
+    it('lists the five refiners\' calls beside the averages over both picks where the page picks them', async () => {
+        draw({ pick: 'refiners5' });
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        const rows = within(screen.getByRole('table', { name: 'Up/down accuracy, track record' })).getAllByRole('row');
+
+        expect(within(rows[1]).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['Fri, May 21', 'Up', 'Yes', 'Toward down', '67.5%', '65.0%']);
+    });
+
+    it('leaves a night\'s cells empty, and says so under the chart, where its row has no call or no result on the pick', async () => {
+        const rows = REFINER_TRACK.map((row) => {
+            if (row.day === '2027-05-21') {
+                return { ...row, by_pick: { VLO: { ...row.by_pick.VLO, went_up: null, leaned_up: null } } };
+            }
+
+            return row.day === '2027-05-20' ? { ...row, by_pick: {} } : row;
+        });
+        const { container } = draw({ rows: rows });
+
+        expect(readout(container).textContent).toBe(
+            'Night of Fri, May 21: it called up, and there’s no result for Valero. Made by the version of Tue May 4. Last 20 nights, over both picks: 67.5% right, against 65.0% for always up.'
+        );
+
+        await userEvent.click(before());
+
+        expect(readout(container).textContent).toMatch(/^Night of Thu, May 20: there’s no call for Valero\. Made by/);
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        const cells = within(screen.getByRole('table', { name: 'Up/down accuracy, track record' })).getAllByRole('row').slice(1, 3)
+            .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent));
+
+        expect(cells).toEqual([
+            ['Fri, May 21', 'Up', '', '', '67.5%', '65.0%'],
+            ['Thu, May 20', '', '', '', '67.5%', '65.0%'],
+        ]);
+    });
+
+    it('says nothing of both picks for a model with one pick, the GNN', async () => {
+        const { container } = draw({
+            name: 'gnn-refinery-floods',
+            rows: refinerTrackOf('gnn-refinery-floods'),
+            history: refinerHistoryOf('gnn-refinery-floods'),
+            model: refinerModelOf('gnn-refinery-floods'),
+            picks: VALERO_ONLY,
+        });
+
+        expect(container.querySelector('.model-card-sub').textContent).toBe(
+            'Each night’s calls, scored once their 20 trading days are over. The lines are the last 20 nights’ averages, beside always calling up. Pick a night to see its numbers.'
+        );
+        expect(keyed()[0]).toHaveTextContent('gnn-refinery-floods, 20-night average');
+        expect(container.querySelector('.model-chart')).toHaveAttribute(
+            'aria-label',
+            'Up/down accuracy of gnn-refinery-floods, 20-night average, beside always up. The numbers are in the table below.'
+        );
+        expect(readout(container).textContent).toBe(
+            'Night of Fri, May 21: it called down, and Valero went down, so the call was right. The floods pushed the call toward down. Made by the version of Tue May 4. Last 20 nights: 75.0% right, against 35.0% for always up.'
+        );
+
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        expect(container.textContent).not.toMatch(/both picks/);
+    });
+
+    it('averages over the listing\'s average_days, and 20 nights where it gives none', () => {
+        const { container, unmount } = draw({ model: { ...REFINER_MODEL, average_days: 10 } });
+
+        expect(keyed().map((item) => item.textContent).slice(0, 2)).toEqual(['mlp-refinery-floods, 10-night average', 'Always up, 10-night average']);
+        expect(container.querySelector('.model-card-sub')).toHaveTextContent('The lines are the last 10 nights’ averages over both picks');
+        expect(readout(container).textContent).toMatch(/ Last 10 nights, over both picks: /);
+
+        unmount();
+
+        const { average_days: _, ...unsaid } = REFINER_MODEL;
+        const none = draw({ model: unsaid });
+
+        expect(keyed()[0]).toHaveTextContent('mlp-refinery-floods, 20-night average');
+        expect(readout(none.container).textContent).toBe(MAY_21);
+    });
+
+    it('keeps the night picked as new nights come in, and goes back to the newest scored where its night is gone', () => {
+        const { container, rerender } = draw();
+
+        slideTo('2026-12-22');
+        rerender(ui({ today: '2027-06-25' }));
+
+        expect(readout(container).textContent).toMatch(/^Night of Tue, Dec 22: /);
+        expect(slider()).toHaveAttribute('max', '126');
+
+        rerender(ui({ rows: REFINER_TRACK.slice(2) }));
+
+        expect(readout(container).textContent).toBe(MAY_21);
+    });
+
+    //
+    // the newest night's right edge, which recharts works out from the plot's
+    // width, can land a hair past the plot's on some widths, which recharts
+    // takes for outside the plot, and by default drops an area for: here the
+    // Not in yet band, which always reaches that edge, and the newest night's
+    // tint -- see PeriodChart (#370)
+    //
+    it.each([518, 588, 640, 700, 960])('keeps the Not in yet band and the newest night\'s tint at %ipx wide', async (width) => {
+        const real = ResponsiveContainer.getMockImplementation();
+
+        ResponsiveContainer.mockImplementation((props) => React.cloneElement(props.children, { width: width, height: props.height || 300 }));
+        try {
+            const { container } = draw();
+
+            slideTo('2027-06-23');
+
+            expect(container.querySelector('.model-not-in')).not.toBeNull();
+            expect(picked(container)).not.toBeNull();
+        } finally {
+            ResponsiveContainer.mockImplementation(real);
+        }
+    });
+
+    it('says only when its first result comes in, in the card\'s place for its chart, before any night is scored', () => {
+        const { container } = draw({ rows: [], history: refinerHistoryOf(undefined, 1), model: refinerModelOf(undefined, { results: false }), today: '2026-12-22' });
+
+        expect(screen.getByRole('heading', { level: 5, name: 'Track record' })).toBeInTheDocument();
+        expect(container.querySelector('.model-track-none').textContent).toBe(
+            'Its first result comes in on Fri, Jan 22, once the first night’s 20 trading days are over.'
+        );
+        expect(container.querySelector('.model-card-sub')).toBeNull();
+        expect(container.querySelector('.model-legend')).toBeNull();
+        expect(container.querySelector('.model-chart')).toBeNull();
+        expect(container.querySelector('.model-track-picker')).toBeNull();
+        expect(readout(container)).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Show the numbers' })).toBeNull();
+    });
+
+    it('says only that no night is scored yet where its first result is late', () => {
+        const { container } = draw({ rows: [], model: refinerModelOf(undefined, { results: false }), today: '2027-01-26' });
+
+        expect(container.querySelector('.model-track-none').textContent).toBe('No nights scored yet.');
+    });
+
+    it('folds down to its title, as the page\'s other cards do', async () => {
+        const { container } = draw();
+
+        await userEvent.click(screen.getByRole('button', { name: 'Track record' }));
+
+        expect(screen.getByRole('button', { name: 'Track record' })).toHaveAttribute('aria-expanded', 'false');
+        expect(container.querySelector('.model-card-sub')).toBeNull();
+        expect(container.querySelector('.model-legend')).toBeNull();
+        expect(container.querySelector('.model-chart')).toBeNull();
+        expect(container.querySelector('.model-track-picker')).toBeNull();
+        expect(readout(container)).toBeNull();
+        expect(JSON.stringify(window.localStorage)).toMatch(/track/);
+    });
+});
+
+describe('a Refiner moves model\'s track record on the clock\'s day (#376)', () => {
+    //
+    // the morning of Thu Jun 24, 2027 in New York
+    //
+    holdClockOn(new Date(2027, 5, 24, 12));
+
+    it('takes today from New York\'s clock where it is handed none', () => {
+        const { container } = render(
+            <RefinerTrackChart name='mlp-refinery-floods' rows={REFINER_TRACK} pick='VLO' picks={BOTH_PICKS} history={REFINER_HISTORY} model={REFINER_MODEL} />
+        );
+
+        expect(container.querySelector('.model-not-in')).not.toBeNull();
+        expect(screen.getByRole('slider', { name: 'Pick a night' })).toHaveAttribute('max', '125');
     });
 });
