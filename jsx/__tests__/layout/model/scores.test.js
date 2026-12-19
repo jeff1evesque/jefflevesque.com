@@ -3347,6 +3347,10 @@ describe('trading days, as the NYSE keeps them (#365)', () => {
         expect(tradingDaysAfter('2027-01-15', 1)).toBe('2027-01-19');
     });
 
+    it('count into 2028 on its own holidays: 21 trading days after Mon, Dec 20, 2027 is Thu, Jan 20, Martin Luther King, Jr. Day passed over (#376)', () => {
+        expect(tradingDaysAfter('2027-12-20', 21)).toBe('2028-01-20');
+    });
+
     it('give a pairs file\'s sell days: 20 and 30 trading days after a Mon, Dec 14 buy day', () => {
         expect(tradingDaysAfter('2026-12-14', 20)).toBe('2027-01-13');
         expect(tradingDaysAfter('2026-12-14', 30)).toBe('2027-01-28');
