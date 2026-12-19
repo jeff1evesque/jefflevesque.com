@@ -348,8 +348,8 @@ describe('a refiner model\'s summary (#376)', () => {
             status: 'new',
             average_days: 20,
             picks: [{ id: 'VLO', name: 'Valero' }],
-            averages: { days: 12, model: { acc_up: 0.583 }, baseline: { acc_up: 0.5 }, usual: null, last_week: null, noaa: null, picks: { VLO: VALERO } },
-            trend: [{ day: '2027-01-21', acc_up: 0.583, baseline_acc_up: 0.5 }],
+            averages: { days: 12, model: { loss: null, auc_up: null, acc_up: 0.583 }, baseline: { loss: null, auc_up: null, acc_up: 0.5 }, usual: null, last_week: null, noaa: null, picks: { VLO: VALERO } },
+            trend: [{ day: '2027-01-21', loss: null, auc_up: null, acc_up: 0.583, baseline_loss: null, baseline_auc_up: null, baseline_acc_up: 0.5 }],
         });
         expect(asked()).toEqual([`${MODEL}?Model=gnn-refinery-floods&Report=summary`]);
     });
