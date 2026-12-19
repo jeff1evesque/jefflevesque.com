@@ -6,9 +6,10 @@ The models trained every night, and how each one scores. `/model` lists them, an
 `/model/<name>` draws one model's nightly attempts and its track record. It serves
 scores to anyone, and to signed-in readers alone, on a path of their own, an options
 model's nightly picks, a home-values model's predictions for each ZIP code, an
-option-pairs model's nightly pairs and a weather model's predictions for each state:
-see [Signed-in readers: the picks](#signed-in-readers-the-picks). Nothing here says how
-a model is built.
+option-pairs model's nightly pairs, a weather model's predictions for each state and a
+refiner model's nightly calls: see
+[Signed-in readers: the picks](#signed-in-readers-the-picks). Nothing here says how a
+model is built.
 
 Each model has a task, what it predicts. A stock model predicts the same three things
 about each of the roughly 500 stocks in the S&P 500 for the next trading day, the three
@@ -31,10 +32,15 @@ later: they make money when the stock moves far enough, up or down. From format 
 weather model predicts, each Monday night, how many flood alerts each of the 48
 contiguous states will have in the Monday-to-Sunday week that starts the following
 Monday, counting one for each event in each county or forecast zone. It counts weeks
-where the others count days. The api serves how those predictions score, and to a
-signed-in reader, each night's picks of an options model, the options it ranks best, a
-home-values model's newest predictions, an option-pairs model's newest pairs, and a
-weather model's newest predictions for each state.
+where the others count days. From format 16, a refiner model calls, each night, whether
+a pick goes up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20
+trading days later: Valero's stock, and five refiners' stocks averaged. It says only up
+or down, not how far, and it reads new flood alerts in the counties where oil
+refineries are. The api serves how those predictions score, and to a signed-in reader,
+each night's picks of an options model, the options it ranks best, a home-values
+model's newest predictions, an option-pairs model's newest pairs, a weather model's
+newest predictions for each state, and a refiner model's calls for its newest 60
+nights.
 
 Each night the trainer builds a new version of every model, then scores it and the
 live version on the same held-out days. The new version goes live only if its loss is
@@ -52,7 +58,10 @@ it beats a coin flip on both. tables-pairs-trained and tables-pairs-lstm build a
 version once a week. tables-pairs, a formula, never gets one, so it is checked again
 only after a take-down. A weather model's new version is made each Monday night instead,
 and goes live when its loss on its held-out weeks beats its baseline, the better of two
-simple guesses each week.
+simple guesses each week. A refiner model's new version is built from scratch on the
+first night of each month instead, and goes live at once, with no test. Its loss on its
+validation days is reported beside that of a copy of it trained without the floods, but
+it doesn't have to beat anything to go live.
 
 A model that keeps doing worse than the baseline has its live version taken down, and
 predicts nothing until a new version beats the baseline. A home-values model is never
@@ -71,18 +80,19 @@ One path, four calls:
 |---|---|---|
 | The listing | none | JSON: every task, and every model with its latest scores |
 | A model's summary | `Model=<name>&Report=summary` | JSON: one model's summary |
-| A model's history | `Model=<name>&Report=history` | CSV: one row per nightly attempt, tables-gnn-prices' weekly one, a home-values model's monthly retrain, an option-pairs model's go-live check, or a weather model's run each Monday night |
+| A model's history | `Model=<name>&Report=history` | CSV: one row per nightly attempt, tables-gnn-prices' weekly one, a home-values model's monthly retrain, an option-pairs model's go-live check, a weather model's run each Monday night, or a refiner model's monthly attempt |
 | A model's track record | `Model=<name>&Report=track-record` | CSV: one row per day it predicted, a home-values model's month, or a weather model's scored week |
 
 | Parameter | Values | The application sends |
 |---|---|---|
 | `Model` | a model's `name`, from the listing | the model whose page is open, each model on `/model` for its trend line, and each one compared |
-| `Report` | `summary`, `history`, `track-record` | `summary` for a weather model's row on `/model` and its page; `history` for a model's page; `track-record` for its page, every other model's trend line, a comparison, and an options model's picks page |
+| `Report` | `summary`, `history`, `track-record` | `summary` for a weather model's row on `/model` and its page, and from format 16 a refiner model's; `history` for a model's page; `track-record` for its page, every other model's trend line, a comparison, and an options model's picks page |
 
 `Model` and `Report` go together: either one alone is answered with a 400. This path
 answers `Report=picks` with a 403: an options model's picks, and a home-values model's
 predictions, are for signed-in readers, on the path below, and so are an option-pairs
-model's pairs and a weather model's predictions for each state.
+model's pairs, a weather model's predictions for each state and a refiner model's
+calls.
 
 ## The scores
 
@@ -220,6 +230,37 @@ after. So NOAA has seen one more day of weather than the model. Format 15 adds
 `noaa_loss` to a track record, `noaa` to a summary's `averages`, and `noaa` and
 `noaa_risk` to the predictions for each state, each below.
 
+A refiner model's, from format 16, is `acc_up` alone: up/down accuracy. Each night it
+calls each of its picks up or down. Its `acc_up` is each night's share of its picks
+called right, averaged over its latest 20 scored nights. Higher is better. Its baseline
+is always calling up: the same average of each night's share of its picks that went up.
+The picks:
+
+| Pick | `id` | What it is |
+|---|---|---|
+| Valero | `VLO` | Valero's stock |
+| Five refiners | `refiners5` | Exxon Mobil, Chevron, Valero, Marathon Petroleum and Phillips 66, their five moves averaged |
+
+There are two refiner models. mlp-refinery-floods calls both picks, so each night's
+share is of two. gnn-refinery-floods calls `VLO` alone. A refiner model predicts one
+hold:
+
+| Hold | From 9:40 AM on the next trading day to | Its result comes in |
+|---|---|---|
+| `20d` | 3:40 PM 20 trading days later | 21 trading days after the night |
+
+Each pick is bought at the 9:40 AM ask and sold at the 3:40 PM bid. The model says only
+which way it goes, up or down, not how far.
+
+Each refiner model also trains a copy of itself with every flood number set to 0: its
+no-floods copy. On a night the model gives a pick a higher chance of going up than its
+copy does, the floods pushed its call toward up. The copy isn't a model of its own.
+
+On the first night of each month, a refiner model is trained again from scratch, and
+the new version goes live at once. Its loss on its validation days, which it never
+trained on, is reported beside its no-floods copy's, but there's no test it has to pass
+first.
+
 A stock model's `loss` is not a single log loss. It is three scores added up, each
 lower-is-better:
 
@@ -310,13 +351,15 @@ has `updated`, when it was written, in UTC with its offset, e.g.
 
 From format 13 it also has `types`, the types of model there are, each an `id` and a
 `name`, in the order `/model`'s Model type filter lists them. Each model's `type` is one
-of the `id`s:
+of the `id`s. From format 16 it lists only the types in use, in this order, with the
+new `mlp`, "MLP", last:
 
 ```json
 "types": [{"id": "gnn", "name": "Graph neural network"},
           {"id": "rnn", "name": "Recurrent neural network"},
           {"id": "linear", "name": "Linear regression"},
-          {"id": "formula", "name": "Formula"}]
+          {"id": "formula", "name": "Formula"},
+          {"id": "mlp", "name": "MLP"}]
 ```
 
 From format 14 it also has `categories`, the categories of the models it lists, each an
@@ -336,7 +379,18 @@ from format 12 Home values, `home-values`, comes first. `/model` lists it after 
 tasks that count days. From format 13, Option pairs, `option-pairs`, comes between Stock
 moves, `next-day-move`, and Option picks, `option-picks`, and `/model` lists it there
 too. From format 14, Weather alerts, `weather-alerts`, comes last, and `/model` lists it
-last too, after Home values.
+last too, after Home values. From format 16, Refiner moves, `refiner-moves`, comes
+between Option picks, `option-picks`, and the weather task, `weather-alerts`, and
+`/model` lists it after Option picks, before Home values. Its one score is `acc_up`:
+
+```json
+{"id": "refiner-moves", "name": "Refiner moves",
+ "description": "Whether Valero’s stock, and five refiners’ stocks averaged, go up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading days later. Predicted every night from flood alerts where refineries are, and scored once the sell day’s prices are in.",
+ "scores": ["acc_up"]}
+```
+
+Also from format 16, the weather task's `name` is "Alert counts". `/model` shows each
+task's `name` as the listing gives it.
 
 A **model** has:
 
@@ -344,17 +398,17 @@ A **model** has:
 |---|---|
 | `name` | what `Model` takes, and the last part of its address on the site, `/model/<name>` |
 | `task` | the `id` of the task it predicts |
-| `type` | from format 13, what type of model it is: one of the `id`s in `types`, `gnn`, `rnn`, `linear` or `formula` |
+| `type` | from format 13, what type of model it is: one of the `id`s in `types`, `gnn`, `rnn`, `linear` or `formula`, or from format 16 `mlp` |
 | `category` | from format 14, which category it is in: one of the `id`s in `categories`, `finance` or `weather`. A weather model's is `weather`, and every other one's `finance` |
 | `description` | one line about it |
 | `started` | the first day it predicted, as `YYYY-MM-DD` |
 | `retired` | the day it stopped being trained, or `null` while it still is |
 | `scored_days` | the rows of its track record. Under `average_days`, the model is New |
-| `live` | the version making its predictions: `since`, the night it went live, and `kind`, `first` while its first version is still live, or `nightly` or `weekly` for the update or retrain that made it, or from format 12 `monthly`, a home-values model's monthly retrain. For a retired model, or one whose live version was taken down, the last version that predicted. From format 4, `days`, what it learned from, or `null` where the trainer has no record of it: `training`, how many days it trained on, `stopping`, how many decided when it stopped, and `first` and `last`, the oldest and newest of all those days. From format 6, a version that trained again with its held-out days counts every day it trained on, held-out days included, and its `stopping` is 0. Also from format 6, `fine_tune`, the trainer's check of that second run, on the 3 days its first run stopped on, which the second run never trained on: `passed`, whether it passed; `by`, the first run's loss on those days less the second run's, above 0 where the second run did better; and `slack`, how much worse it may do and still pass. A second run that fails leaves the first run live. `null` where there was no check, as for a version from before format 6. From format 10, `held_out`, how the version did on the held-out days its go-live was decided on, which it never trained on: `days`, those days; `loss`, its loss on them, as it was tested, before any second run; `replaced_loss`, the loss of the version it replaced on the same days, `null` for a first version; and `baseline_loss`, the know-nothing baseline's. `null` for a version with no row in its history. From format 11, `held_out` also has `reason`, why it went live, as its row of the history says: `ahead_of_baseline`, or for a version that went live before format 11, `ahead_of_live` or `first` |
+| `live` | the version making its predictions: `since`, the night it went live, and `kind`, `first` while its first version is still live, or `nightly` or `weekly` for the update or retrain that made it, or from format 12 `monthly`, a home-values model's monthly retrain, as from format 16 a refiner model's monthly version is. For a retired model, or one whose live version was taken down, the last version that predicted. From format 4, `days`, what it learned from, or `null` where the trainer has no record of it: `training`, how many days it trained on, `stopping`, how many decided when it stopped, and `first` and `last`, the oldest and newest of all those days. From format 6, a version that trained again with its held-out days counts every day it trained on, held-out days included, and its `stopping` is 0. Also from format 6, `fine_tune`, the trainer's check of that second run, on the 3 days its first run stopped on, which the second run never trained on: `passed`, whether it passed; `by`, the first run's loss on those days less the second run's, above 0 where the second run did better; and `slack`, how much worse it may do and still pass. A second run that fails leaves the first run live. `null` where there was no check, as for a version from before format 6. From format 10, `held_out`, how the version did on the held-out days its go-live was decided on, which it never trained on: `days`, those days; `loss`, its loss on them, as it was tested, before any second run; `replaced_loss`, the loss of the version it replaced on the same days, `null` for a first version; and `baseline_loss`, the know-nothing baseline's. `null` for a version with no row in its history. From format 11, `held_out` also has `reason`, why it went live, as its row of the history says: `ahead_of_baseline`, or for a version that went live before format 11, `ahead_of_live` or `first`. From format 16, a refiner model's is `monthly_refit`, below |
 | `attempts` | the rows of its history: `total`, and `went_live`, those that replaced the live version |
 | `score` | each score averaged over the last `average_days` rows of its track record, or all of them while it has fewer; `null` while it has none. `loss`, `auc_up`, `auc_beats` and `acc_up` are always there, `null` where its task has none of them, and from format 3 `profit_auc`, `top10_gain` and `top10_wins` where it has them, and from format 13 `top10_right`. An options model's are its 1-day hold's, and from format 5 a stock model's too. An option-pairs model's are its 20-day hold's |
 | `baseline` | the baseline's scores averaged over the same days |
-| `holds` | from format 5, the model's scores on each hold: `1d`, `5d` and `20d`, and for a stock model `combined`. Each has `days`, how many scored days it has, and `score` and `baseline`: its task's scores averaged over its own latest `average_days` scored days, or all of them while it has fewer, and `null` before its first. `combined` has no top 10 scores. The model's own `score` and `baseline` are its `1d`'s. tables-gnn-prices has a stock model's four, but predicts the 1-day hold alone, so only its `1d` ever has scores. The 5-minute model's are `5m`, `15m` and `30m` instead, and its own `score` and `baseline` its `5m`'s. From format 12, a home-values model's are `1m`, `3m` and `12m` instead, below, and from format 13 an option-pairs model's `20d` and `30d`, below too. From format 14, a weather model's is `2w` alone, below |
+| `holds` | from format 5, the model's scores on each hold: `1d`, `5d` and `20d`, and for a stock model `combined`. Each has `days`, how many scored days it has, and `score` and `baseline`: its task's scores averaged over its own latest `average_days` scored days, or all of them while it has fewer, and `null` before its first. `combined` has no top 10 scores. The model's own `score` and `baseline` are its `1d`'s. tables-gnn-prices has a stock model's four, but predicts the 1-day hold alone, so only its `1d` ever has scores. The 5-minute model's are `5m`, `15m` and `30m` instead, and its own `score` and `baseline` its `5m`'s. From format 12, a home-values model's are `1m`, `3m` and `12m` instead, below, and from format 13 an option-pairs model's `20d` and `30d`, below too. From format 14, a weather model's is `2w` alone, below, and from format 16 a refiner model's is `20d` alone, below too |
 | `down` | `null` while its live version is live. Otherwise `since`, the night it was taken down, and the check that did it: `days`, 1 for each scored day on its own or 5 or 20 for an average over its latest scored days, and `in_a_row`, how many scored days in a row it was worse. From format 3, `hold`: for an options model, the hold the check ran on, in trading days, and from format 5 for a stock model too, and from format 13 for an option-pairs model, 20 or 30. From format 4, `reason`: `worse`, a check as above; `not_ahead`, its live version went live without beating the baseline; or `track_record`, its track record showed nothing better than the baseline. For the last two, no check did it, and `days` and `in_a_row` are `null`. From format 5, a take-down for `worse` or `track_record` names its `hold`, and one for `not_ahead` none, since an attempt is judged on the 1-day hold |
 | `behind` | one entry per check, as of the newest scored day: `days`; `in_a_row`, how many scored days in a row it has been worse, or `null` until it has enough days; and `limit`, the count that takes the live version down. From format 3, `hold`, as in `down`: an options model has every check for each hold, and from format 5 a stock model too, and from format 13 an option-pairs model, on its 20 and 30-day holds |
 | `rates` | from format 12, a rates model's: the three rates its newest predictions read, below. Left out until the model's live version reads the rates |
@@ -465,6 +519,47 @@ linear-flood-alerts, a linear regression, its `type` `linear` and its `category`
 Its 4 scored weeks, Nov 16 to Dec 13, 2026, average 0.912, beside the baseline's 1.016.
 Its first version, made on Monday night, Nov 9, is still the live one.
 
+From format 16, a **refiner model**'s entry has only the fields every model's has. There
+are two, each in the category `finance`: mlp-refinery-floods, an MLP, its `type` `mlp`,
+and gnn-refinery-floods, a graph neural network, `gnn`. What's particular to them:
+
+- `scored_days` counts the nights that have a result in.
+- `score` and `baseline` are its `20d` hold's: `acc_up` alone, the other three `null`,
+  averaged over its latest 20 scored nights. The model's is each night's share of its
+  picks called right, and the baseline's the same for always calling up.
+- `live.kind` is `first` for its first version, then `monthly`. `live.version` names the
+  live version, as its history's `attempt` does. `live.days` is `training`, `stopping`,
+  `first` and `last`, as other models have it, and `live.fine_tune` is `null`.
+- `live.held_out` is the live version's validation days, its stopping days, which it
+  never trained on: `days`, those days; `loss`, its loss on them; `baseline_loss`, its
+  no-floods copy's loss on them; `replaced_loss`, `null`; and `reason`, `monthly_refit`.
+- `attempts.total` always equals `attempts.went_live`: each monthly version goes live.
+- `holds` has its one hold, `20d`, whose `score` and `baseline` have `acc_up` alone.
+- `down` is `null`, and `behind` is empty.
+
+mlp-refinery-floods' entry, with made-up values, as it might be on the morning of Thu
+Jun 24, 2027:
+
+```json
+{"name": "mlp-refinery-floods", "task": "refiner-moves", "type": "mlp", "category": "finance",
+ "description": "MLP that predicts whether Valero, and five refiners averaged, go up over 20 trading days, from floods where refineries are",
+ "started": "2026-12-21", "retired": null, "scored_days": 105, "down": null, "behind": [],
+ "live": {"since": "2027-06-01", "version": "20270601_mlp-refinery-floods", "kind": "monthly", "fine_tune": null,
+          "days": {"training": 4612, "stopping": 250, "first": "2008-01-02", "last": "2027-04-30"},
+          "held_out": {"days": ["2026-05-04", "...", "2027-04-30"], "loss": 0.6874, "replaced_loss": null,
+                       "baseline_loss": 0.6921, "reason": "monthly_refit"}},
+ "attempts": {"total": 7, "went_live": 7},
+ "score": {"loss": null, "auc_up": null, "auc_beats": null, "acc_up": 0.675},
+ "baseline": {"loss": null, "auc_up": null, "auc_beats": null, "acc_up": 0.650},
+ "holds": {"20d": {"days": 105, "score": {"acc_up": 0.675}, "baseline": {"acc_up": 0.650}}}}
+```
+
+The `held_out` days are cut short here: the listing gives all 250, May 4, 2026 to
+Apr 30, 2027. Its 105 scored nights run from Dec 21, 2026, its `started`, to May 21,
+2027. The newest 20 average 0.675, beside always calling up's 0.650. The version made
+on the night of Jun 1, 2027 is live: the seventh of its 7 attempts, each of which went
+live.
+
 **`format_version`** is a whole number: the layout every model report follows. A listing
 without it is format 0.
 
@@ -486,6 +581,7 @@ without it is format 0.
 | 13 | each model's `type`, and the listing's `types`; the option-pairs task, `option-pairs`: its models' holds `20d` and `30d`, the score `top10_right`, a history's `kind` `check`, `held_out_days_30d` and `_30d` scores, and a track record's `_20d` and `_30d` columns, `pairs` and `all_gain`; and an option-pairs model's pairs, for signed-in readers |
 | 14 | each model's `category`, and the listing's `categories`; the weather task, `weather-alerts`: its model's entry, with the hold `2w`, and its summary and reports by week, a history's `week`, `held_out_weeks` and `training_weeks`, a track record's `week` and `alerts`, and in both, `baseline_usual_loss` and `baseline_last_week_loss`; and a weather model's predictions for each state, for signed-in readers |
 | 15 | NOAA's week-2 hazards outlook beside a weather model: a track record's `noaa_loss`, and a summary's `averages.noaa`; and a weather model's predictions for each state over its newest 53 predicted weeks, with each state's `alerts`, `noaa` and `noaa_risk` |
+| 16 | the refiner task, `refiner-moves`: its models' entries, with the hold `20d` and `live`'s `held_out` with the `reason` `monthly_refit`, and their summary, with its `picks` and `averages.picks`; a history's `reason` `monthly_refit`, and `fitting_days` and `stopping_days` as counts; a track record's `picks` and each pick's columns, such as `VLO_chance`; and a refiner model's calls, for signed-in readers. Also the type `mlp`, with `types` listing only the types in use, and the weather task's `name`, "Alert counts" |
 
 It goes up with any change to the reports' keys or columns, or to what a value means,
 added columns included. A listing is published after every model's reports, so its
@@ -494,7 +590,8 @@ added columns included. A listing is published after every model's reports, so i
 ## Response: a summary
 
 `report` is an object: one model's summary. From format 14, `/model` and a weather
-model's page read a weather model's summary, below. No page reads any other model's, so
+model's page read a weather model's summary, and from format 16, `/model` and a refiner
+model's page read a refiner model's, both below. No page reads any other model's, so
 its fields are not listed here.
 
 A weather model's summary counts weeks:
@@ -544,14 +641,70 @@ and 0.857 for its 4 weeks, the same summary has:
 Both are over the weeks of Nov 16, Nov 30 and Dec 7. The model's own `loss`, 0.912, takes
 in the week of Nov 23 too.
 
+From format 16, a refiner model's summary counts nights. It has the fields of the
+model's entry in the listing, and:
+
+| Field | |
+|---|---|
+| `picks` | the picks it calls, each an `id` and a `name`, in the order its page offers them: `VLO`, Valero, then `refiners5`, Five refiners. gnn-refinery-floods has `VLO` alone |
+| `status` | `new` until it has 20 scored nights, then `live`, or `retired` for a retired model |
+| `average_days` | 20: how many of its latest scored nights `averages.model` and `averages.baseline` take in, and how many it needs before it is no longer New |
+| `averages` | `days` and `20d_days`, how many scored nights `model` and `baseline` take in; `model`, the model's `acc_up`, and `baseline`, always calling up's, each `{"acc_up": ...}`; and `picks`, each pick's figures over every scored night, keyed by its `id`, below |
+| `trend` | one entry per scored night, up to the last 60: `day`, the night; `score`, the model's `acc_up`; and `baseline`, always calling up's `acc_up`. Each is averaged over up to 20 scored nights, ending with that night |
+
+Its one hold is `20d`, so `20d_days` is the same as `days`. Each pick in
+`averages.picks` has, over every scored night:
+
+| Key | What it is |
+|---|---|
+| `name` | the pick's name |
+| `nights` | how many nights have a result |
+| `right` | the share of them called right |
+| `always_up` | the share of them the pick went up: always up's score |
+| `leaned_up_nights` | how many nights the floods pushed the call toward up |
+| `rose_leaned_up` | the share of those nights the pick went up |
+| `other_nights` | how many nights they didn't |
+| `rose_other` | the share of those nights the pick went up |
+| `windows` | `nights` divided by 20, rounded down: the separate 20-day windows so far |
+
+The floods pushed the call toward up on a night the model gave the pick a higher chance
+of going up than its no-floods copy did. Nights next to each other share most of their
+20 days, so `windows` counts the separate 20-day windows. About 12 fit in a year, a
+number the summary doesn't give.
+
+mlp-refinery-floods' summary, with made-up values, with the same 105 scored nights as
+its entry in the listing above. The fields from its entry are left out here, and its
+`trend` is cut short: it has 60 entries, Feb 26 to May 21, 2027.
+
+```json
+{"picks": [{"id": "VLO", "name": "Valero"}, {"id": "refiners5", "name": "Five refiners"}],
+ "status": "live", "average_days": 20,
+ "averages": {"days": 20, "20d_days": 20,
+              "model": {"acc_up": 0.675}, "baseline": {"acc_up": 0.650},
+              "picks": {"VLO": {"name": "Valero", "nights": 105, "right": 0.571, "always_up": 0.543,
+                                "leaned_up_nights": 39, "rose_leaned_up": 0.667, "other_nights": 66,
+                                "rose_other": 0.470, "windows": 5},
+                        "refiners5": {"name": "Five refiners", "nights": 105, "right": 0.552, "always_up": 0.562,
+                                      "leaned_up_nights": 36, "rose_leaned_up": 0.639, "other_nights": 69,
+                                      "rose_other": 0.522, "windows": 5}}},
+ "trend": [{"day": "2027-02-26", "score": {"acc_up": 0.45}, "baseline": {"acc_up": 0.375}},
+           "...",
+           {"day": "2027-05-21", "score": {"acc_up": 0.675}, "baseline": {"acc_up": 0.650}}]}
+```
+
+Valero was called right on 60 of its 105 nights, 0.571, and went up on 57 of them,
+0.543. The floods pushed its call toward up on 39 nights, and it went up on 26 of those,
+0.667, against 31 of the other 66, 0.470. Its 105 nights make 5 separate 20-day windows.
+
 ## Response: a history
 
 A CSV string with a header row, oldest night first. Each row is one nightly attempt:
 
 - `day`, the night it was trained;
 - `kind`, `nightly` for a nightly update or `weekly` for a weekly retrain, or from
-  format 12, `monthly`, a home-values model's monthly retrain, or from format 13,
-  `check`, a formula's go-live check;
+  format 12, `monthly`, a home-values model's monthly retrain, as from format 16 a
+  refiner model's monthly attempt is, or from format 13, `check`, a formula's go-live
+  check;
 - `went_live`, `true` when it replaced the live version;
 - `attempt`, the attempt's name: its night and the model's, e.g. `20261029_pt-gnn`;
 - `held_out_days`, the days it was tested on, the newest whose results were known,
@@ -628,6 +781,7 @@ back.
 | `behind_baseline` | was kept back: it wasn't ahead of the baseline |
 | `same_for_every_stock` | was kept back: it was ahead of the baseline, but gave every stock the same answer |
 | `same_for_every_zip` | from format 12, a home-values model's: was kept back, though it beat the better simple guess, for giving every ZIP code the same prediction for one of its holds |
+| `monthly_refit` | from format 16, a refiner model's: went live on schedule, as each monthly version does, with no test to pass |
 
 Rows from before format 11 have a `reason` too, worked out from their losses. Where the
 rule then decided otherwise, they have what it decided: `ahead_of_live`, it went live for
@@ -709,6 +863,37 @@ was kept back.
 day,week,kind,went_live,reason,attempt,held_out_weeks,training_weeks,started,training_seconds,total_seconds,attempt_loss,baseline_loss,baseline_usual_loss,baseline_last_week_loss
 2026-11-09,2026-11-02,weekly,true,ahead_of_baseline,20261109_linear-flood-alerts,2026-10-19 2026-10-26 2026-11-02,563,2026-11-10T03:12:44+00:00,52.6,71.3,0.947,1.038,1.038,1.192
 2026-11-16,2026-11-09,weekly,false,behind_baseline,20261116_linear-flood-alerts,2026-10-26 2026-11-02 2026-11-09,564,2026-11-17T03:11:58+00:00,53.4,72.1,1.046,1.029,1.029,1.177
+```
+
+From format 16, a refiner model's history has a row per monthly attempt, oldest first:
+its first, whatever night that was, then one on the first night of each month. Each
+attempt is a new version, built from scratch, and it goes live at once: there's no test
+it has to pass first. Its columns, in order:
+
+| Columns | |
+|---|---|
+| `day` | the night it was trained, as above |
+| `kind`, `went_live`, `reason`, `attempt` | as above. `kind` is `monthly`, `went_live` is `true`, and `reason` is `monthly_refit`: it went live on schedule |
+| `fitting_days` | how many days it trained on, as one count |
+| `stopping_days` | how many days it was validated on, as one count: the days that decided when it stopped, which it never trained on |
+| `started`, `training_seconds`, `total_seconds` | as above |
+| `attempt_loss` | its loss on its validation days |
+| `baseline_loss` | its no-floods copy's loss on the same days |
+
+Here `fitting_days` and `stopping_days` are counts, not lists: a refiner model's history
+lists no days. The listing's `live.held_out.days` lists the live version's validation
+days. The no-floods copy is the same model, trained with every flood number set to 0. It
+is the baseline in the history alone: in the listing and the track record, the baseline
+is always calling up. The history has no `live_loss`, and no `acc_up`: a night's calls
+are scored in the track record, once their 20 trading days are over.
+
+mlp-refinery-floods' attempt on the night of Tue, Jun 1, 2027, with made-up values. It
+trained on 4,612 days and was validated on 250, and its loss on them, 0.6874, was below
+its no-floods copy's, 0.6921:
+
+```
+day,kind,went_live,reason,attempt,fitting_days,stopping_days,started,training_seconds,total_seconds,attempt_loss,baseline_loss
+2027-06-01,monthly,true,monthly_refit,20270601_mlp-refinery-floods,4612,250,2027-06-02T05:41:12+00:00,231.4,249.0,0.6874,0.6921
 ```
 
 ## Response: a track record
@@ -813,6 +998,38 @@ week,version,alerts,loss,baseline_loss,baseline_usual_loss,baseline_last_week_lo
 
 Format 14's has no `noaa_loss` column.
 
+From format 16, a refiner model's track record has a row per predicted night, oldest
+first. Each pick is bought at the 9:40 AM ask on the next trading day and sold at the
+3:40 PM bid 20 trading days later. A night's row is written once that 20-day hold has
+sold: by the run on the sell day, about 21 trading days after the night. Its columns:
+
+| Columns | |
+|---|---|
+| `day` | the night the call was made |
+| `version` | the version that made it, as the history names it in `attempt` |
+| `picks` | how many picks have a result |
+| `acc_up`, `baseline_acc_up` | the share of the night's picks called right, and the share that went up: always up's score |
+| `<pick>_chance`, `<pick>_chance_none` | the model's chance the pick goes up, and its no-floods copy's |
+| `<pick>_return` | the pick's return, bought at the 9:40 AM ask and sold at the 3:40 PM bid: `0.032` is +3.2%. `refiners5`'s is its five stocks' returns averaged as log returns, then turned back into a return |
+| `<pick>_went_up`, `<pick>_right` | `1` or `0`: whether the pick went up, and whether the call was right |
+| `<pick>_leaned_up` | `1` where `<pick>_chance` is higher than `<pick>_chance_none`, else `0`: whether the floods pushed the call toward up |
+
+`<pick>` is `VLO`, Valero, then `refiners5`, five refiners averaged: Exxon Mobil,
+Chevron, Valero, Marathon Petroleum and Phillips 66. The call is up where
+`<pick>_chance` is over 0.5, and down otherwise. The no-floods copy is the same model,
+trained with every flood number set to 0. gnn-refinery-floods calls Valero alone, so its
+`refiners5` columns are empty. A night not in yet has no row, and no public file lists
+those nights. The record has no `down_days` or `down_in_a_row`.
+
+mlp-refinery-floods' row for the night of Fri, May 21, 2027, with made-up values,
+written by the run on Wed, Jun 23. It called both picks up. Valero went down and the
+five refiners went up, so `acc_up` and `baseline_acc_up` are both 0.5:
+
+```
+day,version,picks,acc_up,baseline_acc_up,VLO_chance,VLO_chance_none,VLO_return,VLO_went_up,VLO_right,VLO_leaned_up,refiners5_chance,refiners5_chance_none,refiners5_return,refiners5_went_up,refiners5_right,refiners5_leaned_up
+2027-05-21,20270503_mlp-refinery-floods,2,0.5,0.5,0.5612,0.5655,-0.0183,0,0,0,0.5288,0.5301,0.0214,1,1,0
+```
+
 The pages work out each day's average themselves, over the model's own last
 `average_days` rows, so a day it was not running neither counts nor shortens the window.
 Loss's three parts are averaged over the same rows, so on a model's page they add up to
@@ -821,7 +1038,9 @@ with its result in, as the listing's `holds` are, since a longer hold's newest d
 always empty. A home-values model's are averaged over its latest 12 rows, whatever
 `average_days` says, and each hold's over its own latest 12 months with its result in.
 A weather model's are not worked out from its track record: the pages take its averages
-from the listing and its summary, and its trend line from its summary's `trend`.
+from the listing and its summary, and its trend line from its summary's `trend`. A
+refiner model's are worked out from its track record, over its latest 20 rows, but its
+row's trend line on `/model` is its summary's `trend`.
 
 An empty cell is a score the day does not have, and is left out of an average rather
 than read as zero.
@@ -833,10 +1052,11 @@ than read as zero.
 An options model's picks, from format 12 a home-values model's predictions, from
 format 13 an option-pairs model's pairs, and from format 14 a weather model's
 predictions for each state, are served to signed-in readers alone, on a path of their
-own, as the [Account API](account.md) serves a reader's subscriptions.
-`/model/<name>/picks` shows the picks, `/model/<name>/zips` the predictions,
-`/model/<name>/pairs` the pairs, and a weather model's own page, `/model/<name>`, its
-predictions for each state. Each request carries the reader's
+own, as the [Account API](account.md) serves a reader's subscriptions. From format 16,
+so are a refiner model's calls. `/model/<name>/picks` shows the picks,
+`/model/<name>/zips` the predictions, `/model/<name>/pairs` the pairs, a weather
+model's own page, `/model/<name>`, its predictions for each state, and a refiner model's
+own page its calls. Each request carries the reader's
 ID token, as a bearer token. A signed-in reader can copy theirs from Account Settings,
 under API access:
 
@@ -982,16 +1202,53 @@ week,state,usual,predicted,last_week
 
 They are the model's guesses, not a forecast to act on.
 
+### A refiner model's calls
+
+From format 16, the same request answers a refiner model's calls, with no `Ticker`, as
+for a weather model: `Model=mlp-refinery-floods&Report=picks`. A CSV string with a
+header row, of its newest 60 predicted nights: the newest night first, and each night's
+`VLO` row before its `refiners5` row. Each row is the model's call on one pick, up or
+down, from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading days
+later:
+
+- `day`, the night the call was made, as in a track record;
+- `pick`, `VLO` for Valero, or `refiners5` for five refiners averaged, Exxon Mobil,
+  Chevron, Valero, Marathon Petroleum and Phillips 66; and `name`, the pick's name,
+  Valero or Five refiners;
+- `buy_on`, the day the pick is bought, at the 9:40 AM ask, and `sell_on`, the day it is
+  sold, at the 3:40 PM bid;
+- `chance`, the model's chance the pick goes up, and `chance_none`, its no-floods
+  copy's, each to 4 places. The copy is the same model, trained with every flood number
+  set to 0;
+- `call`, `up` where `chance` is over 0.5, else `down`;
+- `lean`, `up` where `chance` is higher than `chance_none`, so the floods pushed the
+  call toward up, else `down`;
+- `return`, the pick's return, to 6 places, as a track record gives it, and `went_up`
+  and `right`, `true` or `false`, where a track record has `1` or `0`. All three are
+  empty until the night is scored, on its sell day, so the newest nights' are always
+  empty.
+
+Days are `YYYY-MM-DD`. mlp-refinery-floods' newest night after the run on Wednesday
+night, Jun 23, 2027, with made-up values. Neither call is scored yet:
+
+```
+day,pick,name,buy_on,sell_on,chance,chance_none,call,lean,return,went_up,right
+2027-06-23,VLO,Valero,2027-06-24,2027-07-23,0.6123,0.5601,up,up,,,
+2027-06-23,refiners5,Five refiners,2027-06-24,2027-07-23,0.4712,0.4930,down,down,,,
+```
+
+They are the model's guesses, not trading advice.
+
 ### Answers
 
-The private path answers the picks, the predictions and the pairs alike:
+The private path answers the picks, the predictions, the pairs and the calls alike:
 
 | Status | When |
 |---|---|
-| 200 | the picks, the predictions or the pairs, as above, with `Cache-Control: private, no-store`: no cache keeps them |
+| 200 | the picks, the predictions, the pairs or the calls, as above, with `Cache-Control: private, no-store`: no cache keeps them |
 | 400 | `Report` other than `picks`, a `Ticker` that is not a stock's symbol, or any other parameter |
 | 401 | no valid ID token: none, a malformed one, or one past its hour. Most are refused before they reach the API, with `{"message": "Unauthorized", ...}` |
-| 404 | a model with no picks, as no stock model has, or a stock it has none for; a weather model before its first prediction; an option-pairs model before its first pairs; or a home-values model before its first prediction |
+| 404 | a model with no picks, as no stock model has, or a stock it has none for; a refiner model before its first calls; a weather model before its first prediction; an option-pairs model before its first pairs; or a home-values model before its first prediction |
 
 ## Errors
 
@@ -1013,20 +1270,21 @@ for a model the listing names. A 404 means only that no model has that name.
   which refuses `Model` without `summary`, `history` or `track-record`, the reports the
   pages read, rather than sending it. The picks are built by `modelPicksUrl`, beside it,
   which refuses a `Ticker` that is not a stock's symbol. A home-values model's
-  predictions, an option-pairs model's pairs and a weather model's predictions for each
-  state are the same request, with no `Ticker`.
+  predictions, an option-pairs model's pairs, a weather model's predictions for each
+  state and a refiner model's calls are the same request, with no `Ticker`.
 - Fetched by `loadListing`, `loadSummary`, `loadReport`, `loadOptionPicks`,
-  `loadZipPicks`, `loadPairPicks` and `loadStatePicks`, in
+  `loadZipPicks`, `loadPairPicks`, `loadStatePicks` and `loadCallPicks`, in
   [`jsx/import/layout/model/source.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/layout/model/source.js).
-  The picks, the predictions and the pairs are asked as the signed-in reader, by
-  `readAsReader` in
+  The picks, the predictions, the pairs and the calls are asked as the signed-in
+  reader, by `readAsReader` in
   [`jsx/import/general/account-api.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/general/account-api.js),
   which makes no request at all while signed out.
 - Read in a web worker,
   [`jsx/import/worker/model/report.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/worker/model/report.js),
   which also works out each day's averages, over the listing's `average_days`, or a
-  home-values model's over its latest 12 months, and reads a weather model's summary. It
-  reads the predictions' quoted cells whole, and keeps each ZIP code as text.
+  home-values model's over its latest 12 months, and reads a weather model's summary,
+  and from format 16 a refiner model's. It reads the predictions' quoted cells whole,
+  and keeps each ZIP code as text.
 - From format 14, each model's `category` is a badge after its type on its row and its
   page, named as `categories` names it: Finance or Weather. The Category filter, at the
   top of `/model`'s filters, shows or hides each category's models, with how many each
@@ -1034,8 +1292,9 @@ for a model the listing names. A 404 means only that no model has that name.
   always shown, and a listing before format 14 has no Category filter.
 - A weather model is New until it has 13 scored weeks, and its status counts them,
   "New · week 4 of 13", the 13 read from its summary's `average_days`. Its row says
-  "4 weeks so far", and "last 13 weeks" once it has them. Weather alerts is a list of
-  its own, after Home values, with no hold picker.
+  "4 weeks so far", and "last 13 weeks" once it has them. Weather alerts, which the
+  listing names Alert counts from format 16, is a list of its own, after Home values,
+  with no hold picker.
 - A weather model's row and page give its loss beside its baseline, from the listing's
   `2w` hold, as every other model's do. Its row's trend line is its summary's `trend`.
   Its page draws the track record week by week, the model's `loss` beside
@@ -1054,6 +1313,31 @@ for a model the listing names. A 404 means only that no model has that name.
   weeks" where `weeks` is 3; a line on the chart from the track record's `noaa_loss`;
   NOAA's risk in the table of the states, in NOAA's words, from the predictions'
   `noaa_risk`; and NOAA's count in each state's weeks, from their `noaa`.
+- From format 16, Refiner moves is a list of its own, after the other tasks that count
+  days, Option picks among them, and before Home values. It has one score, Up/down
+  accuracy, and no hold picker. A refiner model's row and page give its `acc_up` beside
+  always up's, from the listing. Its row reads its summary and its track record: its
+  trend line is the summary's `trend`, and a comparison of two refiner models draws
+  their track records. It is New until it has 20 scored nights, "New · day 5 of 20".
+  Before its first result, its row and page say when that comes in: 21 trading days
+  after its first night, its `started`.
+- Each refiner model's page reads its summary, its history and its track record. Its
+  pick picker offers the summary's `picks`, where it has more than one, and its score
+  card gives the picked pick's figures from `averages.picks`. Attempts by month gives
+  each attempt's losses, from the history, and for the live version the days it used,
+  from the listing's `live.days` and `live.held_out.days`, since the history counts
+  days but lists none. Its track record is drawn night by night, the 20-night averages
+  of `acc_up` beside `baseline_acc_up`, with the picked pick's call each night. It marks
+  the nights not in yet: the trading days after the track record's newest night, up to
+  the newest trading day before today, since no file lists them.
+- A refiner model's calls, on its page, are for signed-in readers, and show the newest
+  night's rows alone, a row for each pick. A signed-out reader sees a line asking them
+  to sign in, and no request is made. Beside them, a card names that night and the days
+  its picks are bought, sold and scored, from the calls' `buy_on` and `sell_on`, or from
+  the calendar of trading days where there are no calls to read.
+- Each refiner model has a bell, on its row and its page, as the other trained models do.
+  Its alarm can go off only on a go-live whose `live.held_out` gives a `replaced_loss`,
+  which format 16 leaves `null`.
 
 ## Try it
 
