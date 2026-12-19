@@ -12,11 +12,13 @@ import React from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import CompareChart, { tradesLine } from '../../../import/layout/model/compare-chart.jsx';
+import CompareChart, { picksNote, tradesLine } from '../../../import/layout/model/compare-chart.jsx';
 import { ThemeModeContext } from '../../../import/general/theme-mode.jsx';
 import { COMPARE_COLORS } from '../../../import/layout/model/scores.js';
 import {
+    REFINER_MODELS,
     TASKS,
+    format16ListingOf,
     heldModelOf,
     heldTrackOf,
     listingOf,
@@ -29,6 +31,8 @@ import {
     pointAt,
     pricesListingOf,
     pricesRecordsOf,
+    refinerSummaryOf,
+    refinerTrackOf,
     tapAt,
     trackOf,
     wideScreen,
@@ -776,5 +780,90 @@ describe('tables-minutes on each of its holds (#361)', () => {
             'tables-gnn’s baseline0.12%',
             'tables-minutes’s baseline−0.15%',
         ]);
+    });
+});
+
+//
+// format 16's two models of Refiner moves (#376), the MLP over Valero and five
+// refiners and the GNN over Valero alone, and their summaries, as the list has
+// them once they are in
+//
+const refinerListing = format16ListingOf();
+const [mlp, gnn] = REFINER_MODELS.map((name) => refinerListing.models.find((model) => model.name === name));
+const REFINER_SUMMARIES = { [mlp.name]: refinerSummaryOf(mlp.name), [gnn.name]: refinerSummaryOf(gnn.name) };
+
+describe('a comparison of Refiner moves models, each scored over its own picks (#376)', () => {
+    //
+    // the MLP and the GNN as their list hands them, on up/down accuracy and the
+    // 20-day hold, with `summaries` as the list has them
+    //
+    function refiners(summaries = REFINER_SUMMARIES) {
+        return draw({
+            picks: [{ model: mlp, slot: 0, hold: 20 }, { model: gnn, slot: 1, hold: 20 }],
+            records: { [mlp.name]: refinerTrackOf(mlp.name), [gnn.name]: refinerTrackOf(gnn.name) },
+            score: 'acc_up',
+            task: refinerListing.tasks.find((task) => task.id === 'refiner-moves'),
+            summaries: summaries,
+        });
+    }
+
+    const subOf = (container) => container.querySelector('.model-card-sub').textContent;
+    const WITHOUT = 'Refiner moves, scored on the same days. '
+        + 'Lines are averages of the last 20 days, and each model’s own know-nothing baseline is dashed in its color. Higher is better.';
+
+    it('says under its title whose score is over which picks, where the trades of other tasks are said', () => {
+        const { container } = refiners();
+
+        expect(subOf(container)).toBe(
+            'Refiner moves, scored on the same days. '
+            + 'Each score is over the model’s own picks: Valero and Five refiners for mlp-refinery-floods, and Valero alone for gnn-refinery-floods. '
+            + 'Lines are averages of the last 20 days, and each model’s own know-nothing baseline is dashed in its color. Higher is better.'
+        );
+    });
+
+    it('draws them as any two day models of one task, each beside its own baseline', () => {
+        const { container } = refiners();
+        const legend = [...screen.getByRole('list', { name: 'Legend' }).querySelectorAll('li')].map((item) => item.textContent);
+
+        expect(legend).toEqual(['mlp-refinery-floods', 'gnn-refinery-floods', 'mlp-refinery-floods’s baseline', 'gnn-refinery-floods’s baseline']);
+        expect([...container.querySelectorAll('.model-tip-row')].map((row) => row.textContent)).toEqual([
+            'gnn-refinery-floods75.0%',
+            'mlp-refinery-floods67.5%',
+            'gnn-refinery-floods’s baseline35.0%',
+            'mlp-refinery-floods’s baseline65.0%',
+        ]);
+    });
+
+    it.each([
+        ['while one is on its way', { [mlp.name]: REFINER_SUMMARIES[mlp.name] }],
+        ['where one could not be had', { ...REFINER_SUMMARIES, [gnn.name]: null }],
+        ['where one names no pick', { ...REFINER_SUMMARIES, [gnn.name]: { ...REFINER_SUMMARIES[gnn.name], picks: [] } }],
+        ['where one has no picks at all', { ...REFINER_SUMMARIES, [gnn.name]: { ...REFINER_SUMMARIES[gnn.name], picks: undefined } }],
+    ])('says nothing of picks %s', (_, summaries) => {
+        expect(subOf(refiners(summaries).container)).toBe(WITHOUT);
+    });
+
+    it('says nothing of picks for models of any other task, whatever their summaries hold', () => {
+        const picks = { picks: [{ id: 'VLO', name: 'Valero' }] };
+        const { container } = draw({ summaries: { 'pt-gnn': picks, tables: picks } });
+
+        expect(subOf(container)).toBe(
+            'Next-day direction, scored on the same days. '
+            + 'Lines are averages of the last 20 days, and each model’s own know-nothing baseline is dashed in its color. '
+            + 'Lower is better, so the smallest numbers are at the top.'
+        );
+    });
+});
+
+describe('picksNote, whose score is over which picks (#376)', () => {
+    it('names each model\'s picks, in their order, in the order the models are compared', () => {
+        expect(picksNote([gnn, mlp], REFINER_SUMMARIES)).toBe(
+            'Each score is over the model’s own picks: Valero alone for gnn-refinery-floods, and Valero and Five refiners for mlp-refinery-floods.'
+        );
+    });
+
+    it('names one model\'s alone, and nothing of no models', () => {
+        expect(picksNote([mlp], REFINER_SUMMARIES)).toBe('Each score is over the model’s own picks: Valero and Five refiners for mlp-refinery-floods.');
+        expect(picksNote([], REFINER_SUMMARIES)).toBe('');
     });
 });
