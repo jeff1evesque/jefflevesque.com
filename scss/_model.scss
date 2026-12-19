@@ -6082,14 +6082,12 @@ $dark-pairs-priced: #6f7b88;
 //
 // the Pick picker on a Refiner moves model's page (#376), beside the score
 // picker: drawn as it is, '.model-scores', as the hold picker is -- see
-// parts.jsx's PickPicker. On a phone its menu takes half the line beside the
-// Score menu, as a Hold menu does, where a picker on its own takes all of it
+// parts.jsx's PickPicker. On a phone each menu takes a line of its own, the
+// Pick menu under the Score menu, as a picker on its own takes all of it, and
+// not half the line each, as a Score menu and a Hold menu do: half a phone's
+// line cuts "Up/down accuracy" short. '.model-scores' already spans the line
+// there, so the Pick picker needs no rule of its own
 //
-@media (max-width: 767.98px) {
-  .model-controls:has(> .model-pick-picker) > .model-scores {
-    grid-column: auto;
-  }
-}
 
 // #376 list
 
@@ -6345,6 +6343,25 @@ $dark-pairs-priced: #6f7b88;
 
 .model-calls-table .model-calls-lean {
   width: 26%;
+}
+
+//
+// a phone, too narrow for the five columns: the box framed as a weather
+// model's state table is -- see '.model-alerts-scroll' -- and each head and
+// cell on one line, as the hold's picks keep theirs -- see '.model-picks-table'
+// -- so the table runs past the box's edge and scrolls sideways in it, rather
+// than squeezing a head onto four lines and a pick's name onto two
+//
+@media (max-width: 767.98px) {
+  .model-calls-scroll {
+    border: 1px solid $gray-2;
+    border-radius: 6px;
+  }
+
+  .model-calls-table th,
+  .model-calls-table td {
+    white-space: nowrap;
+  }
 }
 
 //
