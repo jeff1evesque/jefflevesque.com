@@ -7,7 +7,9 @@
  * format 15, in fewer or more misses, from the model's loss over NOAA's weeks.
  * From #376, a Refiner moves model's row, from format 16: its up/down accuracy
  * beside always calling up, a link to its calls, its bell, its summary's trend
- * line, and before its first result, when that comes in.
+ * line, and before its first result, when that comes in -- and on Loss and
+ * Up/down AUC, beside the same model without the floods, a dash until format 17
+ * gives them.
  *
  * Note: the trend line is as wide as the room its row gives it, measured in the
  *       browser; under jsdom nothing measures, so it is drawn at its 132px, and
@@ -32,13 +34,13 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
-import ModelRow, { PartCells, TrendLine, monthSpan, trendSpan, weeklySpan } from '../../../import/layout/model/model-row.jsx';
+import ModelRow, { PartCells, TrendLine, monthSpan, refinerOn, trendSpan, weeklySpan } from '../../../import/layout/model/model-row.jsx';
 import { ThemeModeContext } from '../../../import/general/theme-mode.jsx';
 import { COMPARE_COLORS, SCORES, chartColors, formatScore, noteOf, recentDays, shortDay } from '../../../import/layout/model/scores.js';
 import { HOME_LOSS_NOTE, TREND_MONTHS, compareBlocked } from '../../../import/layout/model/scores.js';
 import { PAIR_SCORES, hasScore, inMonths, inPairs, listedHolds, scoresFor, showsParts } from '../../../import/layout/model/scores.js';
 import { TREND_WEEKS, WEATHER_LOSS_NOTE, categoryOf, inWeeks } from '../../../import/layout/model/scores.js';
-import { REFINER_NOTE, firstCallResult, modelTypeName, refinerTrend } from '../../../import/layout/model/scores.js';
+import { REFINER_AUC_NOTE, REFINER_LOSS_NOTE, REFINER_NOTE, firstCallResult, modelTypeName, refinerTrend } from '../../../import/layout/model/scores.js';
 import { holdClockOn } from '../../../test-support/pinned-clock.js';
 import { PAIRS_TASK, format12Of, format13ListingOf, pairsModelOf, pairsTrackOf } from '../../../test-support/model-fixtures.js';
 import { STOCK_SCORES, heldModelOf, heldTrackOf, tapAt } from '../../../test-support/model-fixtures.js';
@@ -2998,6 +3000,19 @@ describe('a Refiner moves model\'s row before its first result, the morning afte
         expect(await screen.findByRole('tooltip')).toHaveTextContent(FIRST_NOTE);
     });
 
+    it.each([
+        ['Loss', 'loss', REFINER_LOSS_NOTE],
+        ['Up/down AUC', 'auc_up', REFINER_AUC_NOTE],
+    ])('says the same on %s, after that score\'s note, with a dash, no gap line and a dash for its trend line', (label, score, note) => {
+        const { container } = drawFirst({ score: score });
+
+        expect(container.querySelector('.model-score-value')).toHaveTextContent(/^–$/);
+        expect(linesOf(container).map((line) => line.textContent)).toEqual(['']);
+        expect(daysOf(container)).toHaveTextContent(/^First result on Fri, Jan 22$/);
+        expect(daysOf(container)).toHaveAccessibleDescription(FIRST_NOTE.replace(REFINER_NOTE, note));
+        expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'No night scored yet');
+    });
+
     it('prints a dash for its trend line, titled No night scored yet, under the days the other rows\' lines span', () => {
         const { container } = drawFirst();
 
@@ -3060,5 +3075,221 @@ describe('a Refiner moves model\'s row once the day its first result was due has
         expect(daysOf(container)).toHaveTextContent(/^no scored days yet$/);
         expect(daysOf(container)).toHaveAccessibleDescription(REFINER_NOTE);
         expect(container).not.toHaveTextContent('First result');
+    });
+});
+
+//
+// each refiner model's loss and Up/down AUC over its newest 20 scored nights,
+// beside the same model's without the floods, as a format 17 listing gives them
+// (#376): on the model alone, its one hold giving Up/down accuracy alone, as
+// format 16's does
+//
+const FLOOD_FIGURES = {
+    'mlp-refinery-floods': { score: { loss: 0.688, auc_up: 0.571 }, baseline: { loss: 0.692, auc_up: 0.538 } },
+    'gnn-refinery-floods': { score: { loss: 0.695, auc_up: 0.552 }, baseline: { loss: 0.691, auc_up: 0.561 } },
+};
+
+//
+// mlp-refinery-floods, or `name`, as a format 17 listing gives it (#376):
+// refinerModelOf's, with FLOOD_FIGURES' loss and Up/down AUC. `overrides` take
+// the place of any field
+//
+function floodModelOf(name = REFINER_MODELS[0], overrides = {}) {
+    const listed = refinerModelOf(name);
+    const { score, baseline } = FLOOD_FIGURES[name];
+
+    return refinerModelOf(name, { score: { ...listed.score, ...score }, baseline: { ...listed.baseline, ...baseline }, ...overrides });
+}
+
+//
+// `name`'s summary as format 17 gives it (#376): refinerSummaryOf's, each night
+// of its trend with its loss and Up/down AUC beside the same model's without
+// the floods -- FLOOD_FIGURES' on its newest, May 21, and its own a
+// ten-thousandth worse on each night before
+//
+function floodSummaryOf(name = REFINER_MODELS[0]) {
+    const summary = refinerSummaryOf(name);
+    const { score, baseline } = FLOOD_FIGURES[name];
+    const newest = summary.trend.length - 1;
+
+    return {
+        ...summary,
+        trend: summary.trend.map((point, at) => ({
+            ...point,
+            loss: score.loss + (newest - at) / 10000,
+            auc_up: score.auc_up - (newest - at) / 10000,
+            baseline_loss: baseline.loss,
+            baseline_auc_up: baseline.auc_up,
+        })),
+    };
+}
+
+//
+// `name`'s row on `score` from a format 17 listing and summary (#376) -- see
+// drawRefiner, which `props` go to
+//
+function drawFlood(score, name = REFINER_MODELS[0], props = {}) {
+    return drawRefiner({ model: floodModelOf(name), summary: floodSummaryOf(name), score: score, ...props });
+}
+
+//
+// what a row's score cell reads (#376): its figure, the days under it, and its
+// gap line
+//
+const figuresOf = (container) => [
+    container.querySelector('.model-score-value').textContent,
+    daysOf(container).textContent,
+    linesOf(container).map((line) => line.textContent).join(''),
+];
+
+//
+// the box over a row's trend line at its newest night (#376): its title, then
+// each line's name and number
+//
+function newestTip(container) {
+    pointAt(container.querySelector('.recharts-wrapper'), 128, 18);
+
+    const tip = container.querySelector('.model-trend-tip');
+
+    return [tip.querySelector('.model-tip-title').textContent].concat([...tip.querySelectorAll('.model-tip-row')].map((row) => [
+        row.querySelector('.model-tip-name').textContent,
+        row.querySelector('.model-tip-value').textContent,
+    ]));
+}
+
+describe('a Refiner moves model\'s row on each of its three scores, Loss and Up/down AUC from format 17 (#376)', () => {
+    const [MLP, GNN] = REFINER_MODELS;
+    const NOTES = { loss: REFINER_LOSS_NOTE, auc_up: REFINER_AUC_NOTE, acc_up: REFINER_NOTE };
+
+    it.each([
+        ['Loss', 'loss', '0.688', '▲ 0.004 better than without the floods, 0.692'],
+        ['Up/down AUC', 'auc_up', '0.571', '▲ 0.033 better than without the floods, 0.538'],
+        ['Up/down accuracy', 'acc_up', '67.5%', '▲ 2.5 pts better than always up, 65.0%'],
+    ])('prints its %s over the last 20 days, which carry that score\'s note, beside its baseline by name', async (label, score, figure, gap) => {
+        const { container } = drawFlood(score);
+
+        expect(nameOf(container).textContent).toBe(`${label}, 20-day hold: `);
+        expect(figuresOf(container)).toEqual([figure, 'last 20 days', gap]);
+        expect(linesOf(container)).toHaveLength(1);
+        expect(linesOf(container)[0]).toHaveClass('model-gap-better');
+        expect(linesOf(container)[0].querySelector('.model-gap-arrow')).toHaveTextContent(/^▲$/);
+        expect(daysOf(container)).toHaveAccessibleDescription(NOTES[score]);
+
+        await userEvent.hover(daysOf(container));
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(NOTES[score]);
+    });
+
+    it.each([
+        ['Loss', 'loss', '0.695', '▼ 0.004 worse than without the floods, 0.691', 'worse'],
+        ['Up/down AUC', 'auc_up', '0.552', '▼ 0.009 worse than without the floods, 0.561', 'worse'],
+        ['Up/down accuracy', 'acc_up', '75.0%', '▲ 40.0 pts better than always up, 35.0%', 'better'],
+    ])('prints the GNN\'s %s, over its one pick, with the note the MLP\'s over two carries', (label, score, figure, gap, stands) => {
+        const { container } = drawFlood(score, GNN);
+
+        expect(figuresOf(container)).toEqual([figure, 'last 20 days', gap]);
+        expect(linesOf(container)[0]).toHaveClass(`model-gap-${stands}`);
+        expect(daysOf(container)).toHaveAccessibleDescription(NOTES[score]);
+    });
+
+    it.each([
+        ['Loss', 'loss', ['Loss', '0.688'], ['Without the floods', '0.692']],
+        ['Up/down AUC', 'auc_up', ['Up/down AUC', '0.571'], ['Without the floods', '0.538']],
+        ['Up/down accuracy', 'acc_up', ['Up/down accuracy', '67.5%'], ['Always up', '65.0%']],
+    ])('draws its summary\'s trend on %s beside its baseline\'s, and names the night under the pointer with both', (label, score, line, baseline) => {
+        const { container } = drawFlood(score);
+
+        expect(screen.getByRole('img', { name: `mlp-refinery-floods's ${label}, 20-day average, Feb 26 – May 21` })).toBeInTheDocument();
+        expect(container.querySelectorAll('.recharts-line')).toHaveLength(2);
+        expect(newestTip(container)).toEqual(['May 21', line, baseline]);
+    });
+
+    it.each([
+        ['Loss', 'loss'],
+        ['Up/down AUC', 'auc_up'],
+    ])('prints a dash on %s where the api gives none, as format 16 doesn\'t, with no gap line, and a dash for its trend line titled No night scored yet', (label, score) => {
+        const { container } = drawRefiner({ score: score });
+
+        expect(figuresOf(container)).toEqual(['–', 'last 20 days', '']);
+        expect(daysOf(container)).toHaveAccessibleDescription(NOTES[score]);
+        expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'No night scored yet');
+        expect(container.querySelector('.model-trend-span')).toHaveTextContent(/^20-day average, Feb 26 – May 21$/);
+    });
+
+    it('prints no gap line where either its figure or its baseline\'s is missing', () => {
+        const format16 = refinerModelOf(MLP);
+        const noBaseline = drawFlood('loss', MLP, { model: floodModelOf(MLP, { baseline: format16.baseline }) }).container;
+        const noFigure = drawFlood('loss', MLP, { model: floodModelOf(MLP, { score: format16.score }) }).container;
+
+        expect(figuresOf(noBaseline)).toEqual(['0.688', 'last 20 days', '']);
+        expect(figuresOf(noFigure)).toEqual(['–', 'last 20 days', '']);
+    });
+
+    it('prints its hold\'s figure on a score the hold gives, in place of the model\'s own', () => {
+        const model = floodModelOf(MLP);
+        const held = model.holds['20d'];
+        const { container } = drawFlood('loss', MLP, { model: { ...model, holds: { '20d': { ...held, score: { ...held.score, loss: 0.681 } } } } });
+
+        expect(figuresOf(container)).toEqual(['0.681', 'last 20 days', '▲ 0.011 better than without the floods, 0.692']);
+    });
+
+    it('says a tie on Loss as the same as without the floods', () => {
+        const model = floodModelOf(MLP);
+        const held = model.holds['20d'];
+        const { container } = drawFlood('loss', MLP, { model: { ...model, holds: { '20d': { ...held, score: { ...held.score, loss: 0.692 } } } } });
+
+        expect(figuresOf(container)).toEqual(['0.692', 'last 20 days', 'the same as without the floods, 0.692']);
+    });
+
+    it('is laid out on Loss as on any other score, with no loss parts', () => {
+        const { container } = drawFlood('loss', MLP, { parts: true });
+
+        expect(cellsOf(container)).toEqual(['model-cell-compare', 'model-cell-model', 'model-cell-score', 'model-cell-trend', 'model-cell-since']);
+        expect(container.querySelector('.model-cell-parts')).toBeNull();
+    });
+
+    it('counts its scored nights on Loss while it is New, as its pill does', () => {
+        const held = refinerModelOf(MLP).holds['20d'];
+        const { container } = drawFlood('loss', MLP, { model: floodModelOf(MLP, { scored_days: 5, holds: { '20d': { ...held, days: 5 } } }) });
+
+        expect(figuresOf(container)).toEqual(['0.688', '5 days so far', '▲ 0.004 better than without the floods, 0.692']);
+        expect(container.querySelector('.model-pill')).toHaveTextContent(/^New · day 5 of 20$/);
+    });
+
+    it('says a retired model\'s Loss is over its last 20 days before retiring', () => {
+        const { container } = drawFlood('loss', GNN, { model: floodModelOf(GNN, { retired: '2027-08-02' }) });
+
+        expect(figuresOf(container)).toEqual(['0.695', 'last 20 days before retiring', '▼ 0.004 worse than without the floods, 0.691']);
+        expect(container.querySelector('.model-row')).toHaveClass('model-row-retired');
+        expect(daysOf(container)).toHaveAccessibleDescription(REFINER_LOSS_NOTE);
+        expect(screen.queryByRole('link', { name: /See its calls/ })).toBeNull();
+    });
+});
+
+describe('refinerOn (#376)', () => {
+    it('gives a refiner model\'s scores on its one hold, and the model\'s own for each the hold gives none of', () => {
+        const on = refinerOn(floodModelOf(), 20, undefined);
+
+        expect(on.hold).toBe(20);
+        expect(on.days).toBe(105);
+        expect(on.score).toEqual(expect.objectContaining({ loss: 0.688, auc_up: 0.571, acc_up: 0.675 }));
+        expect(on.baseline).toEqual(expect.objectContaining({ loss: 0.692, auc_up: 0.538, acc_up: 0.65 }));
+    });
+
+    it('takes the hold\'s own figure for each it gives', () => {
+        const model = floodModelOf();
+        const held = model.holds['20d'];
+        const on = refinerOn({ ...model, holds: { '20d': { ...held, score: { ...held.score, loss: 0.681, acc_up: 0.7 } } } }, 20, undefined);
+
+        expect(on.score).toEqual(expect.objectContaining({ loss: 0.681, auc_up: 0.571, acc_up: 0.7 }));
+    });
+
+    it('gives the model\'s own where the hold gives no scores at all', () => {
+        const model = floodModelOf();
+        const on = refinerOn({ ...model, holds: { '20d': { days: 105, score: null, baseline: null } } }, 20, undefined);
+
+        expect(on.score).toEqual(model.score);
+        expect(on.baseline).toEqual(model.baseline);
+        expect(on.days).toBe(105);
     });
 });
