@@ -1,28 +1,31 @@
 /**
  * source.js: where the model pages get what they draw (#243): the listing of
  * models, and a model's history and track record, from the model api, a
- * weather model's summary (#370), and an options model's picks (#279), from
- * its private path, for a signed-in reader (#290), as a home-values model's
- * predictions for every ZIP code are (#350), a pairs model's pairs for every
- * stock (#365), and a weather model's predictions for every state (#370).
+ * weather model's summary (#370), and a refiner model's (#376), and an options
+ * model's picks (#279), from its private path, for a signed-in reader (#290),
+ * as a home-values model's predictions for every ZIP code are (#350), a pairs
+ * model's pairs for every stock (#365), a weather model's predictions for every
+ * state (#370), and a refiner model's calls (#376).
  *
  *     GET <model>                                              -> { report: { tasks: [...], models: [...] } }
- *     GET <model>?Model=<name>&Report=summary                  -> { report: { status, average_days, averages, trend } }
+ *     GET <model>?Model=<name>&Report=summary                  -> { report: { status, average_days, [picks,] averages, trend } }
  *     GET <model>?Model=<name>&Report=history                  -> { report: '<csv>' }
  *     GET <model>?Model=<name>&Report=track-record             -> { report: '<csv>' }
  *     GET <private model>?Model=<name>&Report=picks[&Ticker=AAPL]
  *         with the reader's ID token                           -> { report: '<csv>' }
  *
- * A home-values model's picks, a pairs model's (#365) and a weather model's
- * (#370), are asked for with no Ticker: the api takes none for them (#350).
+ * A home-values model's picks, a pairs model's (#365), a weather model's
+ * (#370) and a refiner model's (#376), are asked for with no Ticker: the api
+ * takes none for them (#350).
  *
  * Each answer is read in a worker -- see worker/model/report.js -- which hands
  * back what the pages draw: the listing's tasks and models, how many scored
  * days a model's scores average (#293), its format_version (#248), from
  * format 13 the types of model it names (#365), and from format 14 the
  * categories of model it names (#370); a weather model's summary, which says
- * how many scored weeks its scores average (#370); or a report's rows, with a
- * track record's averages worked out over that many days.
+ * how many scored weeks its scores average (#370), or a refiner model's, which
+ * names the picks it calls (#376); or a report's rows, with a track record's
+ * averages worked out over that many days.
  *
  * Note: the public answers' envelope is read by get-graph-schema.js's `report`,
  *       as the tables' is. Every api answers in it, and one reading of it means
@@ -49,8 +52,8 @@ const MODEL = ENDPOINTS.model;
 // reader signed out, or whose session the api no longer takes; a model or a
 // stock with none; and picks that could not be read. loadZipPicks says the same
 // three of a home-values model's predictions (#350), loadPairPicks of a pairs
-// model's pairs (#365), and loadStatePicks of a weather model's predictions
-// (#370)
+// model's pairs (#365), loadStatePicks of a weather model's predictions
+// (#370), and loadCallPicks of a refiner model's calls (#376)
 //
 export const PICKS_SIGNED_OUT = 'signed-out';
 export const NO_PICKS = 'none';
@@ -130,6 +133,11 @@ export function loadListing(base = MODEL) {
  * week. Asked for as a report is, Report=summary, and null where it cannot be
  * had: the request failed, the worker could not run, or the api's answer is
  * not a summary.
+ *
+ * A refiner model's summary is asked for alike (#376), and read with its
+ * `picks`, each { id, name }: its accuracy over its newest scored nights
+ * beside always calling up's, each pick's averages over every scored night,
+ * by its id, and its accuracy as of each scored night.
  */
 export function loadSummary(name, base = MODEL) {
     //
@@ -221,8 +229,8 @@ export function loadOptionPicks(name, ticker = null, base = MODEL_PICKS) {
 //
 // a model's whole file of picks, the private path's answer to Report=picks with
 // no Ticker, asked as the signed-in reader and read as `kind`, a home-values
-// model's (#350) or a pairs model's (#365): its rows, or what loadZipPicks says
-// in their place
+// model's (#350), a pairs model's (#365), a weather model's (#370) or a refiner
+// model's (#376): its rows, or what loadZipPicks says in their place
 //
 function wholeFile(name, kind, base) {
     const what = `${base} Model=${name} Report=picks`;
@@ -286,6 +294,22 @@ export function loadPairPicks(name, base = MODEL_PICKS) {
  */
 export function loadStatePicks(name, base = MODEL_PICKS) {
     return wholeFile(name, 'state-picks', base);
+}
+
+/**
+ * a refiner model's calls (#376): a row for each pick on each of its newest 60
+ * nights, the newest night first, and each night's in the file's order, as the
+ * worker's 'call-picks' reads them -- the model's chance each pick goes up
+ * beside its copy's that reads no floods, its call, which way the floods
+ * pushed it, and once the night is scored, how the pick did. They are asked
+ * for as tables-housing's predictions are -- see loadZipPicks -- Report=picks
+ * with no Ticker, the whole file at once, and where there are none to hand
+ * back the answer is one of the same three: PICKS_SIGNED_OUT, and nothing
+ * asked, for no reader signed in; NO_PICKS for none yet; and PICKS_FAILED for
+ * anything else.
+ */
+export function loadCallPicks(name, base = MODEL_PICKS) {
+    return wholeFile(name, 'call-picks', base);
 }
 
 export { MODEL };
