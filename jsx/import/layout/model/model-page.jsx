@@ -142,11 +142,11 @@
  * The two Refiner moves models call Valero, and five refiners averaged, up or
  * down over 20 trading days, from new flood alerts where refineries are (#376)
  * -- see scores.js's inRefiners, and refinerPage. Their page is laid out as a
- * weather model's: a tag naming its task after its badges, and no bell, as each
- * new version goes live on a schedule, not by beating the one before it. Its
+ * weather model's: a tag naming its task after its badges, then its bell. Its
  * score picker offers Up/down accuracy alone, and its pick picker the picks its
- * summary lists, Valero and Five refiners -- a model with one pick has none --
- * with the picked pick's hold under them. Its score card is the listing's, over
+ * summary lists, Valero and Five refiners, or while that isn't in, those its
+ * track record has calls for -- a model with one pick has none -- with the
+ * picked pick's hold under them. Its score card is the listing's, over
  * the last 20 scored nights, beside always calling up, and under it the picked
  * pick's figures over every scored night, from the summary, which the page asks
  * for as a weather model's does. Then its monthly attempts, each built from
@@ -1735,11 +1735,19 @@ function noaaLine(summary) {
 const REFINER_SCORE = 'acc_up';
 
 //
-// a Refiner moves model's picks while its summary, which lists them, is on its
-// way, could not be had or lists none (#376): Valero, which both models have, so
-// the page opens on it, and the pick picker comes in with the summary
+// a Refiner moves model's picks while neither its summary, which lists them, nor
+// its track record, which has a call for each, is in, or neither names one
+// (#376): Valero, which both models have, so the page opens on it, and the pick
+// picker comes in with either -- see refinerPicks
 //
 export const VALERO_PICKS = [{ id: 'VLO', name: 'Valero' }];
+
+//
+// a Refiner moves model's picks by their ids, as its summary names them (#376),
+// in the order its track record's columns come in, Valero's first: how the page
+// names the picks the track record has calls for while the summary isn't in
+//
+const PICK_NAMES = { VLO: 'Valero', refiners5: 'Five refiners' };
 
 //
 // the id of a Refiner moves model's calls card, drawn by calls-table.jsx, which
@@ -1835,11 +1843,23 @@ export const REFINER_FOOT = 'The model’s guesses, not trading advice.';
 /**
  * a Refiner moves model's picks, [{ id, name }] (#376): its summary's, in its
  * order, once it is in -- Valero and Five refiners for mlp-refinery-floods, and
- * Valero alone for gnn-refinery-floods -- and VALERO_PICKS while it is on its
- * way, where it could not be had, and where it lists none.
+ * Valero alone for gnn-refinery-floods. While the summary is on its way, where
+ * it could not be had, and where it lists none: those its track record, `track`,
+ * has a call for on any night, in the order of their columns, by PICK_NAMES'
+ * names. A night leaves out a pick whose chance's cell is empty, as the GNN's
+ * five refiners' is on every night, so its record has Valero alone -- see
+ * worker/model/report.js's byPickOf. VALERO_PICKS while the record isn't in
+ * either, or has no call.
  */
-export function refinerPicks(summary) {
-    return summary && Array.isArray(summary.picks) && summary.picks.length ? summary.picks : VALERO_PICKS;
+export function refinerPicks(summary, track) {
+    if (summary && Array.isArray(summary.picks) && summary.picks.length) {
+        return summary.picks;
+    }
+
+    const rows = Array.isArray(track) ? track : [];
+    const called = Object.keys(PICK_NAMES).filter((id) => rows.some((row) => Boolean(row.by_pick) && Object.prototype.hasOwnProperty.call(row.by_pick, id)));
+
+    return called.length ? called.map((id) => ({ id: id, name: PICK_NAMES[id] })) : VALERO_PICKS;
 }
 
 /**
@@ -2130,8 +2150,8 @@ class ModelPage extends Component {
     //
     // the pick a Refiner moves model's page is on (#376), by its id: the one the
     // reader picked, while its `picks` list it, and otherwise the first of them --
-    // the summary's first, or Valero while the summary is on its way -- see
-    // refinerPicks
+    // the summary's first, or while it isn't in, the track record's, Valero --
+    // see refinerPicks
     //
     pickOf(picks) {
         const { pick } = this.state;
@@ -3243,8 +3263,9 @@ class ModelPage extends Component {
     // comes in and how long each takes. Then its live version, by the morning it
     // ran, and its monthly attempts, each one of which goes live. No hold, no
     // place among its task's models, and nothing of loss parts, take-down checks
-    // or a fine-tune, which it hasn't. `picks` are its summary's -- see
-    // refinerPicks -- and `today` New York's
+    // or a fine-tune, which it hasn't. `picks` are its summary's, or its track
+    // record's while the summary isn't in -- see refinerPicks -- and `today` New
+    // York's
     //
     refinerSummary(model, picks, pick, today) {
         const { history, summary } = this.state;
@@ -3401,12 +3422,13 @@ class ModelPage extends Component {
     //
     // a Refiner moves model's page (#376) -- see the top of this file -- laid out
     // as a weather model's, in nights: after its badges a tag naming its task,
-    // and no bell; its score picker, Up/down accuracy alone, and its pick picker,
-    // where its summary lists more than one; the picked pick's hold; its cards;
-    // its monthly attempts; its track record, which follows the pick; when its
-    // newest calls were made beside the calls themselves, for a signed-in reader
-    // -- see calls-table.jsx -- then how it works and its foot. Its description
-    // alone under its name, as its task's is over its list on /model
+    // then its bell; its score picker, Up/down accuracy alone, and its pick
+    // picker, where it has more than one pick -- see refinerPicks; the picked
+    // pick's hold; its cards; its monthly attempts; its track record, which
+    // follows the pick; when its newest calls were made beside the calls
+    // themselves, for a signed-in reader -- see calls-table.jsx -- then how it
+    // works and its foot. Its description alone under its name, as its task's is
+    // over its list on /model
     //
     // A link to '#calls' -- /model's "See its calls ›" -- lands on the calls'
     // card once it has drawn, as the card scrolls itself into sight for it. With
@@ -3418,7 +3440,7 @@ class ModelPage extends Component {
     refinerPage(model, listed) {
         const { onScore } = this.props;
         const { history, summary, track } = this.state;
-        const picks = refinerPicks(summary);
+        const picks = refinerPicks(summary, track);
         const pick = this.pickOf(picks);
         const today = newYorkToday();
         const landing = window.location.hash === `#${CALLS_ID}` && [summary, history, track].includes(undefined);
@@ -3432,6 +3454,7 @@ class ModelPage extends Component {
                         <TypePill name={modelTypeName(model, this.state.listing)} />
                         <CategoryPill category={categoryOf(model, this.state.listing)} />
                         {listed ? <span className='model-pill model-pill-task'>{listed.name}</span> : null}
+                        <AlarmBell model={model} held={this.state.held} />
                     </div>
                     <span className='model-lede'>{model.description}</span>
                 </div>
@@ -3445,7 +3468,7 @@ class ModelPage extends Component {
                 {this.report(track, 'track record', TRACK_CARD, () => (
                     <RefinerTrackChart name={model.name} rows={track} pick={pick} picks={picks} history={history} model={model} today={today} />
                 ))}
-                {landing ? null : <RefinerCalls name={model.name} picks={picks} today={today} />}
+                {landing ? null : <RefinerCalls name={model.name} picks={picks} today={today} retired={model.retired} />}
                 <HowItWorks paragraphs={refinerHow(model)} />
                 <div className='model-zips-foot'>
                     <p>{REFINER_FOOT}</p>
