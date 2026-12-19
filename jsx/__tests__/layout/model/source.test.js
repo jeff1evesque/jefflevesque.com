@@ -3,9 +3,11 @@
  * api's listing and a model's two reports, each read in a worker, an options
  * model's picks, asked as the signed-in reader on its private path (#290), a
  * home-values model's predictions for every ZIP code, asked the same way (#350),
- * a pairs model's pairs for every stock, asked as those are (#365), and a
- * weather model's summary, asked as a report is, and its predictions for every
- * state, asked as the pairs are (#370).
+ * a pairs model's pairs for every stock, asked as those are (#365), a weather
+ * model's summary, asked as a report is, and its predictions for every state,
+ * asked as the pairs are (#370), and a refiner model's summary, asked as a
+ * weather model's is, and its calls, asked as the weather model's predictions
+ * are (#376).
  *
  * fetch is replaced, so each case says what the api answers. The worker is the
  * real one, run in this process: WorkerBuilder is replaced by a stand-in that
@@ -65,6 +67,7 @@ import {
     NO_PICKS,
     PICKS_FAILED,
     PICKS_SIGNED_OUT,
+    loadCallPicks,
     loadListing,
     loadOptionPicks,
     loadPairPicks,
@@ -321,6 +324,34 @@ describe('a weather model\'s summary (#370)', () => {
         await loadSummary('linear-flood-alerts', 'https://example.test/model');
 
         expect(asked()).toEqual(['https://example.test/model?Model=linear-flood-alerts&Report=summary']);
+    });
+});
+
+describe('a refiner model\'s summary (#376)', () => {
+    //
+    // the GNN's summary, as the api answers it: it calls Valero alone, 'new',
+    // 12 nights scored of the 20 its averages take in
+    //
+    const VALERO = { name: 'Valero', nights: 12, right: 0.583, always_up: 0.5, leaned_up_nights: 5, rose_leaned_up: 0.6, other_nights: 7, rose_other: 0.429, windows: 0 };
+    const SUMMARY = {
+        status: 'new',
+        average_days: 20,
+        picks: [{ id: 'VLO', name: 'Valero' }],
+        averages: { days: 12, '20d_days': 12, model: { acc_up: 0.583 }, baseline: { acc_up: 0.5 }, picks: { VLO: VALERO } },
+        trend: [{ day: '2027-01-21', score: { acc_up: 0.583 }, baseline: { acc_up: 0.5 } }],
+    };
+
+    it('is asked for by its model, as a weather model\'s is, and resolves to it as the worker reads it, with its picks and each pick\'s averages', async () => {
+        answers({ report: SUMMARY });
+
+        expect(await loadSummary('gnn-refinery-floods')).toEqual({
+            status: 'new',
+            average_days: 20,
+            picks: [{ id: 'VLO', name: 'Valero' }],
+            averages: { days: 12, model: { acc_up: 0.583 }, baseline: { acc_up: 0.5 }, usual: null, last_week: null, noaa: null, picks: { VLO: VALERO } },
+            trend: [{ day: '2027-01-21', acc_up: 0.583, baseline_acc_up: 0.5 }],
+        });
+        expect(asked()).toEqual([`${MODEL}?Model=gnn-refinery-floods&Report=summary`]);
     });
 });
 
@@ -791,6 +822,112 @@ describe('a weather model\'s predictions for every state, for a signed-in reader
         await loadStatePicks('linear-flood-alerts', 'https://example.test/model');
 
         expect(asked()).toEqual(['https://example.test/model?Model=linear-flood-alerts&Report=picks']);
+    });
+});
+
+describe('a refiner model\'s calls, for a signed-in reader (#376)', () => {
+    //
+    // the issue's file, in an order of its own: the night of Jun 23, 2027, not
+    // scored yet, Valero before the five refiners, and May 21's, scored, the
+    // five refiners first
+    //
+    const CSV = [
+        'day,pick,name,buy_on,sell_on,chance,chance_none,call,lean,return,went_up,right',
+        '2027-05-21,refiners5,Five refiners,2027-05-24,2027-06-23,0.5288,0.5301,up,down,0.021400,true,true',
+        '2027-06-23,VLO,Valero,2027-06-24,2027-07-23,0.6123,0.5601,up,up,,,',
+        '2027-05-21,VLO,Valero,2027-05-24,2027-06-23,0.5612,0.5655,up,down,-0.018300,false,false',
+        '2027-06-23,refiners5,Five refiners,2027-06-24,2027-07-23,0.4712,0.4930,down,down,,,',
+    ].join('\n');
+
+    it('are asked of the model api\'s private path by the model\'s name, with no Ticker, as a weather model\'s predictions are', async () => {
+        answers({ report: CSV });
+
+        await loadCallPicks('mlp-refinery-floods');
+
+        expect(asked()).toEqual([`${MODEL_PICKS}?Model=mlp-refinery-floods&Report=picks`]);
+        expect(global.fetch.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    });
+
+    it('resolve to their rows, read as call-picks: the newest night first, each night\'s in the file\'s order, with how a scored night\'s picks did', async () => {
+        answers({ report: CSV });
+
+        const rows = await loadCallPicks('mlp-refinery-floods');
+
+        expect(rows.map((row) => [row.day, row.pick])).toEqual([
+            ['2027-06-23', 'VLO'], ['2027-06-23', 'refiners5'], ['2027-05-21', 'refiners5'], ['2027-05-21', 'VLO'],
+        ]);
+        expect(rows[0]).toEqual({
+            day: '2027-06-23',
+            pick: 'VLO',
+            name: 'Valero',
+            buy_on: '2027-06-24',
+            sell_on: '2027-07-23',
+            chance: 0.6123,
+            chance_none: 0.5601,
+            call: 'up',
+            lean: 'up',
+            return: null,
+            went_up: null,
+            right: null,
+        });
+        expect(rows[3]).toMatchObject({ call: 'up', lean: 'down', return: -0.0183, went_up: false, right: false });
+    });
+
+    it('are not asked for at all signed out, and are signed out where the api no longer takes the session', async () => {
+        amplifyCurrentUser.mockResolvedValue(null);
+        answers({ report: CSV });
+
+        expect(await loadCallPicks('mlp-refinery-floods')).toBe(PICKS_SIGNED_OUT);
+        expect(global.fetch).not.toHaveBeenCalled();
+
+        amplifyCurrentUser.mockResolvedValue(TOKEN);
+        answers({ message: 'Unauthorized' }, false, 401);
+
+        expect(await loadCallPicks('mlp-refinery-floods')).toBe(PICKS_SIGNED_OUT);
+    });
+
+    it('are none, and say why, while the api answers a 404, as it does until the model\'s first calls', async () => {
+        answers({ report: { error: 'No calls for mlp-refinery-floods yet.' } }, false, 404);
+
+        expect(await loadCallPicks('mlp-refinery-floods')).toBe(NO_PICKS);
+        expect(logged).toHaveBeenCalledWith(`Error: ${MODEL_PICKS} Model=mlp-refinery-floods Report=picks returned status 404`);
+    });
+
+    it('are none where the answer holds none, or no row with a night and a pick', async () => {
+        answers({ report: null });
+        expect(await loadCallPicks('mlp-refinery-floods')).toBe(NO_PICKS);
+
+        answers({ report: 'day,pick,name\n2027-06-23,,Valero\n,VLO,Valero' });
+        expect(await loadCallPicks('mlp-refinery-floods')).toBe(NO_PICKS);
+    });
+
+    it('failed where the request never lands, the api fails, or the worker cannot read what it answered', async () => {
+        global.fetch = jest.fn(() => Promise.reject(new TypeError('offline')));
+        expect(await loadCallPicks('mlp-refinery-floods')).toBe(PICKS_FAILED);
+
+        answers({ report: { error: 'The calls of mlp-refinery-floods could not be read.' } }, false, 502);
+        expect(await loadCallPicks('mlp-refinery-floods')).toBe(PICKS_FAILED);
+
+        answers({ report: CSV });
+        global.__model_worker_fails = true;
+        expect(await loadCallPicks('mlp-refinery-floods')).toBe(PICKS_FAILED);
+        expect(logged).toHaveBeenCalledWith(`Error: ${MODEL_PICKS} Model=mlp-refinery-floods Report=picks returned what the worker could not read`);
+    });
+
+    it('failed, and nothing is asked, for no model at all, which the url refuses', async () => {
+        answers({ report: CSV });
+
+        expect(await loadCallPicks('')).toBe(PICKS_FAILED);
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(logged.mock.calls[0][0]).toMatch(/Report=picks returned Error: modelPicksUrl/);
+    });
+
+    it('can be asked of another base', async () => {
+        answers({ report: CSV });
+
+        await loadCallPicks('mlp-refinery-floods', 'https://example.test/model');
+
+        expect(asked()).toEqual(['https://example.test/model?Model=mlp-refinery-floods&Report=picks']);
     });
 });
 
