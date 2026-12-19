@@ -3489,9 +3489,11 @@ describe('the Refiner moves models (#376)', () => {
             expect(parts).toMatch(/className='model-scores model-holds'/);
         });
 
-        it('stands its menu beside the Score menu on a phone, half the line each, as a Hold menu does, where a picker on its own takes all of it', () => {
+        it('takes a line of its own on a phone, under the Score menu, as a picker on its own does, and not half the line beside it, as a Hold menu does, which cuts "Up/down accuracy" short', () => {
+            const halves = RULES.filter((each) => each.selectors.some((one) => one.includes('.model-pick-picker')));
+
             expect(declared(narrowRule('.model-scores'), 'grid-column')).toBe('1 / -1');
-            expect(declared(narrowRule('.model-controls:has(> .model-pick-picker) > .model-scores'), 'grid-column')).toBe('auto');
+            expect(halves.filter((each) => declared(each, 'grid-column'))).toEqual([]);
             expect(declared(narrowRule('.model-controls:has(> .model-holds) > .model-scores'), 'grid-column')).toBe('auto');
         });
     });
@@ -3647,6 +3649,26 @@ describe('the Refiner moves models (#376)', () => {
         it('holds the table in a box that scrolls sideways rather than the page', () => {
             expect(declared(ruleOf('.model-calls-scroll', 'overflow-x'), 'overflow-x')).toBe('auto');
             expect(calls).toMatch(/<div className='model-calls-scroll'>\s*<table className='model-calls-table' aria-label=\{title\}>/);
+        });
+
+        it('frames the box on a phone, as a weather model\'s state table is, and keeps each head and cell there on one line, as the hold\'s picks do, so the table scrolls sideways in it rather than squeezing a head onto four lines', () => {
+            const box = narrowRule('.model-calls-scroll');
+            const states = ruleOf('.model-alerts-scroll', 'border');
+
+            expect(declared(box, 'border')).toBe('1px solid $gray-2');
+            expect(declared(box, 'border-radius')).toBe('6px');
+            expect([declared(states, 'border'), declared(states, 'border-radius')]).toEqual(['1px solid $gray-2', '6px']);
+            expect(declared(narrowRule('.model-calls-table th,.model-calls-table td'), 'white-space')).toBe('nowrap');
+            expect(whole('.model-picks-table').body).toMatch(/th,\s*td \{[^{}]*white-space: nowrap;/);
+        });
+
+        it('keeps a wide screen\'s box unframed, and lets its heads wrap, as the mock draws them', () => {
+            const box = ruleOf('.model-calls-scroll', 'overflow-x');
+            const cells = ruleOf('.model-calls-table th,.model-calls-table td', 'padding');
+
+            expect(declared(box, 'border')).toBeNull();
+            expect(declared(box, 'border-radius')).toBeNull();
+            expect(declared(cells, 'white-space')).toBeNull();
         });
 
         it('sets the table across the card at the page\'s 14px, in digits of one width', () => {
