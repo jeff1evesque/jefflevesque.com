@@ -79,15 +79,18 @@
  *
  * From format 16 a task of Refiner moves (#376) is listed after the other daily
  * tasks, before Home values -- see scores.js's orderTasks. Its models call
- * Valero, and five refiners averaged, up or down over 20 trading days, and are
- * scored on up/down accuracy alone, on their one hold, so its list has a score
- * picker of that one score and no hold picker, and the line under it says what
- * the hold is and which picks a model may have. Its new type, MLP, and the task
- * itself are rows of the filters as any listing's are. A refiner model's summary
- * is asked for beside its track record: its row's trend line is the summary's,
- * and so are the picks the comparison names under its title -- see
- * model/compare-chart.jsx's picksNote -- while the comparison draws its track
- * record.
+ * Valero, and five refiners averaged, up or down over 20 trading days, on their
+ * one hold, so its list has no hold picker, and the line under its score picker
+ * says what the hold is and which picks a model may have. Its score picker
+ * offers Loss, Up/down AUC and Up/down accuracy, and opens on the first of them
+ * the listing gives: Up/down accuracy until format 17 gives the other two, which
+ * print a dash till then -- see scores.js's scoresFor and chosenScore. Its rows
+ * are sorted on the figures they print -- see sortedOn. Its new type, MLP, and
+ * the task itself are rows of the filters as any listing's are. A refiner
+ * model's summary is asked for beside its track record: its row's trend line is
+ * the summary's, and so are the picks the comparison names under its title --
+ * see model/compare-chart.jsx's picksNote -- while the comparison draws its
+ * track record.
  *
  * Ticking two or three models of one task draws their track records on one chart
  * over the lists, on the score its list shows; see model/compare-chart.jsx. A
@@ -124,7 +127,7 @@ import Tooltip from '@mui/material/Tooltip';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import ErrorFallback from '../formatter/boundary-error.jsx';
-import ModelRow from './model/model-row.jsx';
+import ModelRow, { refinerOn } from './model/model-row.jsx';
 import CompareChart from './model/compare-chart.jsx';
 import { FoldTitle, HoldPicker, ScorePicker, modelsHeld, useFolds } from './model/parts.jsx';
 import { isPhone } from '../general/phone.js';
@@ -180,6 +183,23 @@ function tasksOf(models, tasks) {
         .map((model) => model.task)
         .filter((id, at, all) => all.indexOf(id) === at)
         .map((id) => tasks.find((task) => task.id === id) || { id: id, name: id });
+}
+
+//
+// a list's models, the best on its `score` first, on its `hold` -- see
+// scores.js's sortModels -- and a Refiner moves list's on the figures its rows
+// print (#376): each one's hold's, or its own for a score the hold gives none
+// of, as from format 17 its loss and Up/down AUC may be -- see
+// model/model-row.jsx's refinerOn. `records` are the track records by name
+//
+function sortedOn(models, task, score, hold, records) {
+    if (!inRefiners(task)) {
+        return sortModels(models, 'score', score, hold, records);
+    }
+
+    const figured = models.map((model) => ({ ...model, score: refinerOn(model, hold, records[model.name]).score }));
+
+    return sortModels(figured, 'score', score).map((each) => models.find((model) => model.name === each.name));
 }
 
 /**
@@ -646,9 +666,11 @@ class ModelLayout extends Component {
 
     //
     // the score a task's list shows (#279): the one the reader picked for its
-    // task, and loss until they do, or Top 10 right for Option pairs (#365) --
-    // see scores.js's chosenScore -- and on Combined, loss in place of a top
-    // 10's, which Combined has none of (#300)
+    // task, and loss until they do, or Top 10 right for Option pairs (#365), or
+    // for Refiner moves the first of its scores the listing gives, Up/down
+    // accuracy before format 17 and Loss from it (#376) -- see scores.js's
+    // chosenScore -- and on Combined, loss in place of a top 10's, which
+    // Combined has none of (#300)
     //
     scoreFor(task) {
         return scoreOnHold(chosenScore(this.props.scores, task), this.holdFor(task).hold);
@@ -1034,7 +1056,8 @@ class ModelLayout extends Component {
         // have stood among the days, every daily row's line drawn up to it. Each
         // kept under its period -- see scores.js's periodOf. A refiner model's
         // row draws its summary's trend, a point a scored night, among the days
-        // (#376), so the days are those of its trend rather than its record's
+        // (#376), so the days are those of its trend rather than its record's,
+        // the same nights whatever the score its list is on
         //
         const held = { day: {}, month: {}, week: {} };
 
@@ -1083,9 +1106,10 @@ class ModelLayout extends Component {
             // its row with NOAA's line, where its summary has one, over the
             // baseline's. Nor for a model of Option pairs, whose loss has none
             // either (#365): on Loss its list is laid out as on any other score
-            // -- see scores.js's showsParts
+            // -- see scores.js's showsParts -- nor of Refiner moves, whose loss
+            // has none either (#376)
             //
-            const parts = showsParts(score, task) && !months && !weeks;
+            const parts = showsParts(score, task) && !months && !weeks && !refiners;
             let list = 'model-list';
 
             if (parts) {
@@ -1126,7 +1150,7 @@ class ModelLayout extends Component {
                         ? (
                             <div className={list}>
                                 <div role='list' aria-label={`${task.name} models`}>
-                                    {sortModels(listed, 'score', score, hold, records).map((model) => {
+                                    {sortedOn(listed, task, score, hold, records).map((model) => {
                                         const tick = picked.find((each) => each.name === model.name);
 
                                         return (
