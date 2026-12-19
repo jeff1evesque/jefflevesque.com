@@ -3004,8 +3004,8 @@ RefinerTrackChart.propTypes = {
     rows: PropTypes.array.isRequired,
     //
     // the pick picked over the page, 'VLO' or 'refiners5', and the model's
-    // picks, from its summary: [{ id: 'VLO', name: 'Valero' }] while it is on
-    // its way
+    // picks, from its summary, or while it is on its way, from the picks its
+    // track record has calls for -- see model-page.jsx's refinerPicks
     //
     pick: PropTypes.string.isRequired,
     picks: PropTypes.arrayOf(PropTypes.shape({
