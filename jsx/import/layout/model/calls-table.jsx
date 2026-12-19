@@ -100,11 +100,16 @@ export function pickName(row, picks) {
 // the When card's night and the days its calls are bought and sold (#376): the
 // newest night of the calls, `rows`, and the days their file gives, else those
 // it falls on -- see scores.js's buyDay and sellDay -- or, with no calls, the
-// newest trading day before `today` and its days
+// newest trading day before `today` and its days. A model `retired`, the day
+// it retired, 'YYYY-MM-DD', made no call after it: its newest night is then
+// the last trading day before that day, where that is the earlier -- see
+// scores.js's newestNight
 //
-function whenOf(rows, today) {
+function whenOf(rows, today, retired) {
     if (!rows.length) {
-        const night = newestNight(today);
+        const newest = newestNight(today);
+        const last = retired ? newestNight(retired) : '';
+        const night = last && last < newest ? last : newest;
 
         return { night: night, buy: buyDay(night), sell: sellDay(night) };
     }
@@ -266,7 +271,8 @@ function PendingCalls() {
  * see RefinerWhen -- beside the calls' card, which a signed-in reader is shown
  * the newest night's calls in, a row for each pick, under its title, 'Its calls
  * for Wed, Jun 23', and a line saying when they are bought and sold -- of each
- * pick, or of its one where the night has one, 'Whether Valero goes up ...' --
+ * pick where the model has more than one, as its summary's `picks` or the
+ * night's rows say, and of its one otherwise, 'Whether Valero goes up ...' --
  * and over the key. Each pick is named as the summary's `picks` name it -- see
  * pickName.
  *
@@ -279,12 +285,13 @@ function PendingCalls() {
  * The When card says the newest night of a signed-in reader's calls once they
  * are in, as the table beside it does; until then, and where there are none,
  * the newest trading day before `today`, the night the newest calls are made
- * from by the morning after it -- see scores.js's newestNight.
+ * from by the morning after it -- see scores.js's newestNight -- or, for a
+ * model `retired` before then, the last trading day before the day it retired.
  *
  * Once the card is what it will stay, a link to '#calls' lands on it -- see the
  * file's notes.
  */
-export default function RefinerCalls({ name, picks, today }) {
+export default function RefinerCalls({ name, picks, today, retired = null }) {
     //
     // whether a reader is signed in: null until the session has been looked at,
     // and false too once the api has refused their session
@@ -369,7 +376,7 @@ export default function RefinerCalls({ name, picks, today }) {
     // the table and the When card are of
     //
     const rows = Array.isArray(calls) ? newestCalls(calls) : [];
-    const when = whenOf(rows, today);
+    const when = whenOf(rows, today, retired);
     let title = 'Its calls';
     let body;
 
@@ -398,7 +405,12 @@ export default function RefinerCalls({ name, picks, today }) {
             </Message>
         );
     } else {
-        const who = rows.length > 1 ? 'each pick' : pickName(rows[0], picks);
+        //
+        // the model's picks, not the night's rows, say whether the line is of
+        // each pick: a night of the MLP's with the five refiners' row alone is
+        // still one of its two picks
+        //
+        const who = rows.length > 1 || (picks || []).length > 1 ? 'each pick' : pickName(rows[0], picks);
 
         title = `Its calls for ${weekDay(when.night)}`;
         body = (
@@ -445,4 +457,9 @@ RefinerCalls.propTypes = {
     // reader's calls are in
     //
     today: PropTypes.string.isRequired,
+    //
+    // the day the model retired, as the listing gives it, 'YYYY-MM-DD', or null
+    // for a model still running: the When card's night is none after it
+    //
+    retired: PropTypes.string,
 };
