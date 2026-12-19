@@ -36,7 +36,7 @@ class LoginLink extends Component {
         if ('text' in this.props && checkValidString('text', this.props)) {
             var text = this.props.text;
         } else {
-            var text = 'Login in';
+            var text = 'Log in';
         }
 
         this.state = {
