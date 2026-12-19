@@ -69,8 +69,10 @@
  * trend line of its summary, as a weather model's row has, on the axis of days
  * every other row shares. Before its first result, the days under its figure say
  * when that comes, 'First result on Fri, Jan 22', the first night's sell day, and
- * its note says why. It has no bell: each version goes live on a schedule, so its
- * alarm would never ring -- see parts.jsx's AlarmBell.
+ * its note says why. It has a bell, as every trained model's row has: each
+ * version goes live on a schedule, and its alarm rings for one that also beats
+ * both the version it replaced and the same model without the floods -- see
+ * parts.jsx's AlarmBell.
  *
  * Note: the trend line is drawn on the axis the list hands every row: the last
  *       60 days any model was scored on. A model that started a fortnight ago
