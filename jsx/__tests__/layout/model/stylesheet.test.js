@@ -15,10 +15,13 @@
  * (#322), about when a night started, kept whole in its popup (#327), about the
  * rates models' three cards, tables-housing's row and page by month, and its ZIP
  * page, on a phone too (#350), about a strip of months and the loss parts of a
- * model that predicts only one of them (#361), and about a model's category, its
+ * model that predicts only one of them (#361), about a model's category, its
  * badge and its dot in the filters, and a weather model's row and page, its state
  * table, with NOAA's risk or without it, each state's weeks, and where a link to
- * it lands on a phone (#370), read out of the partial.
+ * it lands on a phone (#370), and about a Refiner moves model's page: its Pick
+ * picker, its attempts by month, its track record's night picker and numbers,
+ * and its When card beside its calls, and where a link to them lands on a phone
+ * (#376), read out of the partial.
  *
  * jsdom lays nothing out and resolves no stylesheet, so no suite can see where a
  * cell lands. What can be held is what each rule says: a wide row's cells side
@@ -3436,6 +3439,294 @@ describe('a weather model\'s row on /model and its own page (#370)', () => {
             expect(phone).toMatch(/> \.menu-container:has\(\.phone-header\) \{\s*position: sticky;/);
             expect(phone).toMatch(/#model-states,\s*\.stream-layout,\s*\.data-listing,\s*\.cube-rows \{\s*scroll-margin-top: calc\(57px \+ 1\.5rem\);\s*\}/);
             expect(states).toMatch(/const STATES_ID = 'model-states';/);
+        });
+    });
+});
+
+describe('the Refiner moves models (#376)', () => {
+    const calls = fs.readFileSync(path.resolve(__dirname, '../../../import/layout/model/calls-table.jsx'), 'utf8');
+    const parts = fs.readFileSync(path.resolve(__dirname, '../../../import/layout/model/parts.jsx'), 'utf8');
+
+    //
+    // the rule for `selector`, its selectors joined, in the first block of
+    // `@media (max-width: <width>)` that holds one -- a phone's, by default --
+    // or null where none does
+    //
+    function narrowRule(selector, width = '767.98px') {
+        const head = `@media (max-width: ${width}) {`;
+
+        for (let start = source.indexOf(head); start >= 0; start = source.indexOf(head, start + 1)) {
+            const open = start + head.length;
+            let close = open;
+
+            for (let depth = 1; depth && close < source.length; close += 1) {
+                depth += { '{': 1, '}': -1 }[source[close]] || 0;
+            }
+
+            const rule = (source.slice(open, close - 1).match(/[^{};]*\{[^{}]*\}/g) || [])
+                .find((each) => each.split('{')[0].split(',').map((one) => one.trim()).join() === selector);
+
+            if (rule) {
+                return { selectors: [selector], body: rule.slice(rule.indexOf('{') + 1, -1) };
+            }
+        }
+
+        return null;
+    }
+
+    //
+    // what a rule read whole declares at night: its '@include dark' block's own
+    //
+    const atNight = (rule) => {
+        const found = rule.body.match(/@include dark \{([^{}]*)\}/);
+
+        return { selectors: rule.selectors, body: found ? found[1] : '' };
+    };
+
+    describe('the Pick picker', () => {
+        it('is a picker as the Hold picker is, each with a class of its own beside the pickers\' own', () => {
+            expect(parts).toMatch(/className='model-scores model-pick-picker'/);
+            expect(parts).toMatch(/className='model-scores model-holds'/);
+        });
+
+        it('stands its menu beside the Score menu on a phone, half the line each, as a Hold menu does, where a picker on its own takes all of it', () => {
+            expect(declared(narrowRule('.model-scores'), 'grid-column')).toBe('1 / -1');
+            expect(declared(narrowRule('.model-controls:has(> .model-pick-picker) > .model-scores'), 'grid-column')).toBe('auto');
+            expect(declared(narrowRule('.model-controls:has(> .model-holds) > .model-scores'), 'grid-column')).toBe('auto');
+        });
+    });
+
+    describe('a link to its calls', () => {
+        it('lands the calls\' card below a phone\'s pinned bar, as a link to a weather model\'s two cards lands', () => {
+            const card = ruleOf('#bootstrap-override .small-viewport .anonymous .model-page #calls', 'scroll-margin-top');
+
+            expect(declared(card, 'scroll-margin-top')).toBe('calc(57px + 1.5rem)');
+            expect(calls).toMatch(/const CALLS_ID = 'calls';/);
+            expect(calls).toMatch(/<section id=\{CALLS_ID\} ref=\{card\} className='model-card model-calls-card'/);
+        });
+    });
+
+    describe('its attempts by month', () => {
+        const panel = fs.readFileSync(path.resolve(__dirname, '../../../import/layout/model/night-panel.jsx'), 'utf8');
+
+        it('sets its month buttons in a row, 6px apart, that wraps where the card is too narrow for them all', () => {
+            const months = ruleOf('.model-refit-months', 'gap');
+
+            expect(declared(months, 'display')).toBe('flex');
+            expect(declared(months, 'flex-wrap')).toBe('wrap');
+            expect(declared(months, 'gap')).toBe('6px');
+            expect(panel).toMatch(/<div className='model-refit-months' role='group' aria-label='Months'>/);
+        });
+
+        it('draws each month an outline 32px tall, rounded on its own, in 13px type, filled in the pickers\' dark gray once picked, its words then in the page\'s color', () => {
+            const month = whole('.model-refit-month');
+            const found = month.body.match(/&\[aria-pressed='true'\] \{([^{}]*)\}/);
+            const picked = { selectors: ['.model-refit-month[aria-pressed=\'true\']'], body: found ? found[1] : '' };
+
+            expect(declared(month, 'background-color')).toBe('$white-1');
+            expect(declared(month, 'border')).toBe('1px solid $gray-3');
+            expect(declared(month, 'border-radius')).toBe('6px');
+            expect(declared(month, 'color')).toBe('$gray-7');
+            expect(declared(month, 'font-size')).toBe('13px');
+            expect(declared(month, 'min-height')).toBe('32px');
+            expect(declared(month, 'padding')).toBe('4px 12px');
+            expect(declared(picked, 'background-color')).toBe('$gray-7');
+            expect(declared(picked, 'border-color')).toBe('$gray-7');
+            expect(declared(picked, 'color')).toBe('$white-1');
+            expect(month.body).toMatch(/&:focus-visible \{\s*outline: 2px solid \$focus;/);
+            expect(panel).toMatch(/className='model-refit-month'\s*aria-pressed=\{/);
+        });
+
+        it('counts the days an older version used, in place of the live version\'s strip, in the 13px muted gray', () => {
+            const counts = ruleOf('.model-refit-counts', 'color');
+
+            expect(declared(counts, 'color')).toBe('$gray-6');
+            expect(declared(counts, 'font-size')).toBe('13px');
+            expect(declared(counts, 'margin')).toBe('0');
+            expect(panel).toMatch(/<p className='model-refit-counts'>/);
+        });
+    });
+
+    describe('its track record\'s night picker and numbers', () => {
+        const chart = fs.readFileSync(path.resolve(__dirname, '../../../import/layout/model/track-chart.jsx'), 'utf8');
+
+        it('sets the two steps and the slider between them on one line where they fit, 12px apart, the slider taking what is left', () => {
+            const picker = ruleOf('.model-track-picker', 'gap');
+            const slider = ruleOf('.model-track-slider', 'flex');
+
+            expect(declared(picker, 'display')).toBe('flex');
+            expect(declared(picker, 'flex-wrap')).toBe('wrap');
+            expect(declared(picker, 'align-items')).toBe('center');
+            expect(declared(picker, 'gap')).toBe('8px 12px');
+            expect(declared(slider, 'flex')).toBe('1 1 320px');
+            expect(declared(slider, 'accent-color')).toBe('$gray-7');
+            expect(chart).toMatch(/<div className='model-track-picker'>/);
+            expect(chart).toMatch(/className='model-track-slider'/);
+        });
+
+        it('outlines each step as a month button is, grayed out at the end of the nights it steps through', () => {
+            const step = whole('.model-track-step');
+            const found = step.body.match(/&:disabled \{([^{}]*)\}/);
+            const off = { selectors: ['.model-track-step:disabled'], body: found ? found[1] : '' };
+
+            expect(declared(step, 'background-color')).toBe('$white-1');
+            expect(declared(step, 'border')).toBe('1px solid $gray-3');
+            expect(declared(step, 'border-radius')).toBe('6px');
+            expect(declared(step, 'color')).toBe('$gray-7');
+            expect(declared(step, 'min-height')).toBe('32px');
+            expect(declared(step, 'padding')).toBe('4px 12px');
+            expect(declared(off, 'color')).toBe('$gray-5');
+            expect(declared(off, 'cursor')).toBe('not-allowed');
+            expect(chart.match(/className='model-track-step' disabled=\{/g)).toHaveLength(2);
+        });
+
+        it('gives its numbers\' night, call and whether the pick went up less room than each of the three columns after them', () => {
+            const heads = whole('.model-refiner-track .model-numbers-table thead th');
+            const width = (child) => {
+                const found = heads.body.match(new RegExp(`&:nth-child\\(${child}\\) \\{\\s*width: ([^;]+);`));
+
+                return found ? found[1] : null;
+            };
+
+            expect(['1', '2', '3', 'n \\+ 4'].map(width)).toEqual(['18%', '10%', '12%', '20%']);
+            expect(chart).toMatch(/<section className='model-card model-track model-refiner-track'/);
+        });
+    });
+
+    describe('the When card beside the calls\' card', () => {
+        it('sets the two side by side, a third and two thirds, 16px apart, and the When card over the calls\' from 820px down, as the mock does', () => {
+            const [wide] = rulesOf('.model-calls');
+
+            expect(declared(wide, 'display')).toBe('grid');
+            expect(declared(wide, 'gap')).toBe('16px');
+            expect(declared(wide, 'grid-template-columns')).toBe('minmax(0, 1fr) minmax(0, 2fr)');
+            expect(declared(narrowRule('.model-calls', '820px'), 'grid-template-columns')).toBe('minmax(0, 1fr)');
+            expect(calls).toMatch(/<div className='model-calls'>\s*<RefinerWhen /);
+        });
+
+        it('keeps each card\'s parts at its top: the When card out of the rows a model page\'s three cards share, and the calls\' card with no margin in the box', () => {
+            const when = ruleOf('.model-calls > .model-stat', 'grid-row');
+            const card = ruleOf('.model-calls > .model-card', 'margin');
+
+            expect(declared(when, 'align-content')).toBe('start');
+            expect(declared(when, 'grid-row')).toBe('auto');
+            expect(declared(when, 'grid-template-rows')).toBe('none');
+            expect(declared(card, 'align-content')).toBe('start');
+            expect(declared(card, 'margin')).toBe('0');
+            expect(calls).toMatch(/<div className='model-stat model-picks-when'>/);
+        });
+
+        it('stacks each day under its name, in 12px gray capitals, and over a 13px gray line, 10px apart, not in the picks page\'s 2.75rem column beside its name, which "Made from" outruns', () => {
+            const rows = ruleOf('.model-calls .model-picks-when-rows', 'gap');
+            const row = ruleOf('.model-calls .model-picks-when-row', 'grid-template-columns');
+            const name = ruleOf('.model-calls .model-picks-when-name', 'font-size');
+            const time = ruleOf('.model-calls .model-picks-when-time', 'font-size');
+            const base = (part, property) => declared(ruleOf(`.model-picks-when-${part}`, property), property);
+
+            expect(base('row', 'grid-template-columns')).toBe('2.75rem minmax(0, 1fr)');
+            expect(declared(rows, 'gap')).toBe('10px');
+            expect(declared(rows, 'margin-top')).toBe('6px');
+            expect(declared(row, 'grid-template-columns')).toBe('minmax(0, 1fr)');
+            expect(declared(row, 'row-gap')).toBe('1px');
+            expect(declared(row, 'align-content')).toBe('start');
+            expect(declared(name, 'font-size')).toBe('12px');
+            expect(declared(name, 'font-weight')).toBe('normal');
+            expect(declared(name, 'letter-spacing')).toBe('0.04em');
+            expect(base('name', 'text-transform')).toBe('uppercase');
+            expect(base('name', 'color')).toBe('$gray-6');
+            expect(declared(ruleOf('.model-calls .model-picks-when-day', 'font-size'), 'font-size')).toBe('14px');
+            expect(base('day', 'font-weight')).toBe('600');
+            expect(base('day', 'color')).toBe('$gray-9');
+            expect(declared(time, 'color')).toBe('$gray-6');
+            expect(declared(time, 'font-size')).toBe('13px');
+            expect(declared(time, 'grid-column')).toBe('auto');
+        });
+    });
+
+    describe('the calls\' card and its table', () => {
+        it('holds the table in a box that scrolls sideways rather than the page', () => {
+            expect(declared(ruleOf('.model-calls-scroll', 'overflow-x'), 'overflow-x')).toBe('auto');
+            expect(calls).toMatch(/<div className='model-calls-scroll'>\s*<table className='model-calls-table' aria-label=\{title\}>/);
+        });
+
+        it('sets the table across the card at the page\'s 14px, in digits of one width', () => {
+            const table = ruleOf('.model-calls-table', 'width');
+
+            expect(declared(table, 'border-collapse')).toBe('collapse');
+            expect(declared(table, 'font-size')).toBe('14px');
+            expect(declared(table, 'font-variant-numeric')).toBe('tabular-nums');
+            expect(declared(table, 'width')).toBe('100%');
+        });
+
+        it('rules its rows off lightly and its heads, in their 13px gray, over a darker rule, with none under the last row: each cell on its row\'s middle, and each head on its foot', () => {
+            const cell = ruleOf('.model-calls-table th,.model-calls-table td', 'padding');
+            const head = ruleOf('.model-calls-table thead th', 'color');
+
+            expect(declared(cell, 'border-bottom')).toBe('1px solid $gray-1');
+            expect(declared(cell, 'padding')).toBe('8px 10px');
+            expect(declared(cell, 'text-align')).toBe('left');
+            expect(declared(cell, 'vertical-align')).toBe('middle');
+            expect(declared(head, 'border-bottom-color')).toBe('$gray-3');
+            expect(declared(head, 'color')).toBe('$gray-7');
+            expect(declared(head, 'font-size')).toBe('13px');
+            expect(declared(head, 'font-weight')).toBe('600');
+            expect(declared(head, 'vertical-align')).toBe('bottom');
+            expect(declared(ruleOf('.model-calls-table tbody tr:last-child > *', 'border-bottom'), 'border-bottom')).toBe('0');
+        });
+
+        it('names each pick at the head of its row, in the figures\' ink at the table\'s weight', () => {
+            const pick = ruleOf('.model-calls-table tbody th', 'color');
+
+            expect(declared(pick, 'color')).toBe('$gray-9');
+            expect(declared(pick, 'font-weight')).toBe('normal');
+            expect(calls).toMatch(/<th scope='row' className='model-calls-pick'>/);
+        });
+
+        it('gives each column the mock\'s share of the width, the two chances read from the right', () => {
+            const width = (column) => declared(ruleOf(`.model-calls-table .model-calls-${column}`, 'width'), 'width');
+
+            expect(['pick', 'call', 'num', 'lean'].map(width)).toEqual(['24%', '14%', '18%', '26%']);
+            expect(declared(ruleOf('.model-calls-table .model-calls-num', 'width'), 'text-align')).toBe('right');
+            expect(calls.match(/<th scope='col' className='model-calls-num'>/g)).toHaveLength(2);
+            expect(calls.match(/<td className='model-calls-num'>/g)).toHaveLength(2);
+        });
+
+        it('calls up in the theme\'s green and down in the dark red of a worse score\'s arrow, a miss\'s red on a dark page, each a step heavier', () => {
+            const up = ruleOf('.model-calls-up', 'color');
+            const down = whole('.model-calls-down');
+
+            expect(declared(up, 'color')).toBe('$green-6');
+            expect(declared(up, 'font-weight')).toBe('600');
+            expect(declared(down, 'color')).toBe('$red-2');
+            expect(declared(down, 'font-weight')).toBe('600');
+            expect(declared(atNight(down), 'color')).toBe('var(--stream-missed)');
+            expect(declared(whole('.model-gap-worse .model-gap-arrow'), 'color')).toBe('$red-2');
+            expect(declared(atNight(whole('.model-gap-worse .model-gap-arrow')), 'color')).toBe('var(--stream-missed)');
+            expect(inBothThemes('$green-6')).toBe(true);
+            expect(inBothThemes('$red-2')).toBe(true);
+            expect(calls).toMatch(/up: \{ words: 'Up', className: 'model-calls-up' \}/);
+            expect(calls).toMatch(/down: \{ words: 'Down', className: 'model-calls-down' \}/);
+        });
+
+        it('keys the table under it in a card\'s 13px muted gray, with no margin of its own', () => {
+            const key = ruleOf('.model-calls-key', 'color');
+
+            expect(declared(key, 'color')).toBe('$gray-6');
+            expect(declared(key, 'font-size')).toBe('13px');
+            expect(declared(key, 'margin')).toBe('0');
+            expect(calls).toMatch(/<p className='model-calls-key'>\{CALLS_KEY\}<\/p>/);
+        });
+
+        it('says why it has no calls to show at 16px in the figures\' ink, 6px over a line in the page\'s gray, and a line that could not be read with no margin of its own', () => {
+            const message = whole('.model-calls-message');
+
+            expect(declared(message, 'display')).toBe('grid');
+            expect(declared(message, 'gap')).toBe('6px');
+            expect(message.body).toMatch(/p \{\s*color: \$gray-7;\s*margin: 0;\s*\}/);
+            expect(message.body).toMatch(/\.model-calls-message-title \{\s*color: \$gray-9;\s*font-size: 16px;\s*font-weight: 600;\s*\}/);
+            expect(declared(ruleOf('.model-calls-card > .model-status', 'margin'), 'margin')).toBe('0');
+            expect(calls).toMatch(/<div className='model-calls-message'>\s*<p className='model-calls-message-title'>\{title\}<\/p>/);
+            expect(calls).toMatch(/<p className='model-status model-status-empty'>The calls could not be read\./);
         });
     });
 });
