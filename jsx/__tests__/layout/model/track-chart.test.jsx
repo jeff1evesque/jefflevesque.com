@@ -3421,6 +3421,36 @@ const REFINER_NIGHTS = refinerPoints(REFINER_TRACK, 'VLO', REFINER_TODAY).map((p
 //
 const MAY_21 = 'Night of Fri, May 21: it called up, and Valero went down, so the call was wrong. The floods pushed the call toward down. Made by the version of Tue May 4. Last 20 nights, over both picks: 67.5% right, against 65.0% for always up.';
 
+//
+// a refiner model's record as a format 17 report hands it (#376), its Up/down
+// accuracy as before, beside each night's loss and Up/down AUC and the same
+// model's without the floods, made up for these tests: its loss, averaged over
+// the last 20 nights, 0.684 on the newest scored night, Fri May 21, and 0.0001
+// more each night before it, beside 0.690 without the floods; its Up/down AUC,
+// pooled by the trainer over the night and the 19 scored nights before it,
+// 0.570 on May 21 and 0.001 less each night before it, beside 0.510 -- none on
+// the first two nights, before one pick had gone up and another down. Each
+// AUC's count is how many of the last 20 rows have one, which the chart does
+// not read
+//
+const MAY_21_AT = REFINER_NIGHTS.indexOf('2027-05-21');
+
+function scoredTrackOf(rows = REFINER_TRACK) {
+    return rows.map((row) => {
+        const back = MAY_21_AT - REFINER_NIGHTS.indexOf(row.day);
+        const pooled = back < MAY_21_AT - 1;
+
+        return {
+            ...row,
+            average: { ...row.average, loss: 0.684 + back / 10000, auc_up: pooled ? 0.57 - back / 1000 : null },
+            baseline_average: { ...row.baseline_average, loss: 0.69, auc_up: pooled ? 0.51 : null },
+            average_counts: { ...row.average_counts, loss: row.average_counts.acc_up, auc_up: pooled ? Math.min(MAY_21_AT - 1 - back, 20) : 0 },
+        };
+    });
+}
+
+const SCORED_TRACK = scoredTrackOf();
+
 describe('refinerPoints, refinerLine and firstRefinerLine (#376)', () => {
     const pointOn = (night, pick = 'VLO', rows = REFINER_TRACK) => refinerPoints(rows, pick, REFINER_TODAY).find((point) => point.night === night);
 
@@ -3522,6 +3552,82 @@ describe('refinerPoints, refinerLine and firstRefinerLine (#376)', () => {
         expect(firstRefinerLine(before, '2027-01-25')).toBe('No nights scored yet.');
         expect(firstRefinerLine({ ...before, started: null }, '2026-12-22')).toBe(first);
         expect(firstRefinerLine({ ...before, started: null, live: null }, '2026-12-22')).toBe('No nights scored yet.');
+    });
+});
+
+describe('refinerPoints and refinerLine on Loss and Up/down AUC, from format 17 (#376)', () => {
+    const scoredOn = (night, score, rows = SCORED_TRACK) => refinerPoints(rows, 'VLO', REFINER_TODAY, false, score).find((point) => point.night === night);
+    const START = 'Night of Fri, May 21: it called up, and Valero went down, so the call was wrong. The floods pushed the call toward down. Made by the version of Tue May 4.';
+
+    it('stay on Up/down accuracy where no score is named', () => {
+        expect(refinerPoints(SCORED_TRACK, 'VLO', REFINER_TODAY)).toEqual(refinerPoints(SCORED_TRACK, 'VLO', REFINER_TODAY, false, 'acc_up'));
+        expect(refinerPoints(SCORED_TRACK, 'VLO', REFINER_TODAY)[MAY_21_AT]).toMatchObject({ model: 0.675, baseline: 0.65, count: 20 });
+        expect(refinerLine(scoredOn('2027-05-21', 'acc_up'), 'Valero', true, REFINER_HISTORY)).toBe(MAY_21);
+        expect(refinerLine(scoredOn('2027-05-21', 'acc_up'), 'Valero', true, REFINER_HISTORY, 20, 'acc_up')).toBe(MAY_21);
+    });
+
+    it('lay out the 20-night average loss and the same model\'s without the floods, with the nights each takes in', () => {
+        const points = refinerPoints(SCORED_TRACK, 'VLO', REFINER_TODAY, false, 'loss');
+
+        expect(points).toHaveLength(126);
+        expect(points[0]).toMatchObject({ night: '2026-12-21', model: expect.closeTo(0.6944), baseline: 0.69, count: 1, waiting: false });
+        expect(points[MAY_21_AT]).toMatchObject({ night: '2027-05-21', model: expect.closeTo(0.684), baseline: 0.69, count: 20 });
+        expect(points[MAY_21_AT].call).toEqual({ up: true, wentUp: false, pushedUp: false });
+        expect(points[MAY_21_AT + 1]).toEqual({ night: '2027-05-24', model: null, baseline: null, count: null, version: null, call: null, waiting: true });
+    });
+
+    it('lay out each night\'s own Up/down AUC, never averaged, and count the scored nights it is pooled over, not its row\'s count', () => {
+        const points = refinerPoints(SCORED_TRACK, 'VLO', REFINER_TODAY, false, 'auc_up');
+
+        expect(points[0]).toMatchObject({ night: '2026-12-21', model: null, baseline: null, count: 1 });
+        expect(points[1]).toMatchObject({ night: '2026-12-22', model: null, baseline: null, count: 2 });
+        expect(points[2]).toMatchObject({ night: '2026-12-23', model: expect.closeTo(0.468), baseline: 0.51, count: 3 });
+        expect(points[MAY_21_AT]).toMatchObject({ night: '2027-05-21', model: expect.closeTo(0.57), baseline: 0.51, count: MAY_21_AT + 1 });
+        expect(points.filter((point) => point.waiting)).toHaveLength(21);
+    });
+
+    it('say the loss over the last 20 nights beside the same model\'s without the floods, over both picks where the model has two', () => {
+        expect(refinerLine(scoredOn('2027-05-21', 'loss'), 'Valero', true, REFINER_HISTORY, 20, 'loss')).toBe(
+            `${START} Loss over the last 20 nights, over both picks: 0.684, without the floods 0.690.`
+        );
+        expect(refinerLine(scoredOn('2027-05-21', 'loss'), 'Valero', false, REFINER_HISTORY, 20, 'loss')).toBe(
+            `${START} Loss over the last 20 nights: 0.684, without the floods 0.690.`
+        );
+        expect(refinerLine(scoredOn('2026-12-23', 'loss'), 'Valero', true, REFINER_HISTORY, 20, 'loss')).toMatch(/ Loss over the last 3 nights, over both picks: 0\.694, without the floods 0\.690\.$/);
+        expect(refinerLine(scoredOn('2026-12-21', 'loss'), 'Valero', true, REFINER_HISTORY, 20, 'loss')).toMatch(/ Made by the version of Tue Dec 22\. Loss that night, over both picks: 0\.694, without the floods 0\.690\.$/);
+        expect(refinerLine(scoredOn('2027-05-21', 'loss'), 'Valero', false, REFINER_HISTORY, 10, 'loss')).toMatch(/ Loss over the last 10 nights: 0\.684, without the floods 0\.690\.$/);
+    });
+
+    it('say the Up/down AUC over the last 20 scored nights, or as many as there are, beside the same model\'s without the floods', () => {
+        expect(refinerLine(scoredOn('2027-05-21', 'auc_up'), 'Valero', true, REFINER_HISTORY, 20, 'auc_up')).toBe(
+            `${START} Up/down AUC over the last 20 scored nights, over both picks: 0.570, without the floods 0.510.`
+        );
+        expect(refinerLine(scoredOn('2027-05-21', 'auc_up'), 'Valero', false, REFINER_HISTORY, 20, 'auc_up')).toBe(
+            `${START} Up/down AUC over the last 20 scored nights: 0.570, without the floods 0.510.`
+        );
+        expect(refinerLine(scoredOn('2026-12-23', 'auc_up'), 'Valero', true, REFINER_HISTORY, 20, 'auc_up')).toMatch(/ Up\/down AUC over the last 3 scored nights, over both picks: 0\.468, without the floods 0\.510\.$/);
+    });
+
+    it('say a dash for a night with none of the score, over the nights it would take in', () => {
+        expect(refinerLine(scoredOn('2026-12-21', 'auc_up'), 'Valero', true, REFINER_HISTORY, 20, 'auc_up')).toMatch(/ Up\/down AUC that night, over both picks: –, without the floods –\.$/);
+        expect(refinerLine(scoredOn('2026-12-22', 'auc_up'), 'Valero', false, REFINER_HISTORY, 20, 'auc_up')).toMatch(/ Up\/down AUC over the last 2 scored nights: –, without the floods –\.$/);
+
+        //
+        // a format 16 record, which has no loss: no count, and a count of none
+        //
+        expect(refinerLine(scoredOn('2027-05-21', 'loss', REFINER_TRACK), 'Valero', true, REFINER_HISTORY, 20, 'loss')).toBe(
+            `${START} Loss over the last 20 nights, over both picks: –, without the floods –.`
+        );
+        expect(refinerLine({ ...scoredOn('2027-05-21', 'loss'), model: null, baseline: null, count: 0 }, 'Valero', false, null, 20, 'loss')).toMatch(/ Loss over the last 20 nights: –, without the floods –\.$/);
+        expect(refinerLine({ ...scoredOn('2027-05-21', 'acc_up'), count: 0 }, 'Valero')).toMatch(/ Last 20 nights: 67\.5% right/);
+    });
+
+    it('say when a night not in yet is scored, whatever the score', () => {
+        ['loss', 'auc_up'].forEach((score) => {
+            expect(refinerLine(scoredOn('2027-05-24', score), 'Valero', true, REFINER_HISTORY, 20, score)).toBe(
+                'Night of Mon, May 24: not in yet. Its 20 days end on Thu, Jun 24, and it’s scored that night.'
+            );
+        });
     });
 });
 
@@ -4035,6 +4141,187 @@ describe('a Refiner moves model\'s track record by night (#376)', () => {
         expect(container.querySelector('.model-track-picker')).toBeNull();
         expect(readout(container)).toBeNull();
         expect(JSON.stringify(window.localStorage)).toMatch(/track/);
+    });
+
+    //
+    // on Loss and Up/down AUC, from format 17 (#376): May 21's line under the
+    // chart up to its score, and the chart's own words and values
+    //
+    const MAY_21_CALL = MAY_21.slice(0, MAY_21.indexOf(' Last 20 nights'));
+    const sub = (container) => container.querySelector('.model-card-sub').textContent;
+    const described = (container) => container.querySelector('.model-chart').getAttribute('aria-label');
+    const valueTicks = (container) => [...container.querySelectorAll('.recharts-yAxis .recharts-cartesian-axis-tick-value')].map((tick) => tick.textContent);
+    const ends = (curve) => {
+        const points = curve.getAttribute('d').split(/[ML]/).filter(Boolean).map((point) => point.split(',').map(Number));
+
+        return [points[0], points[points.length - 1]];
+    };
+    const numbers = async (name) => {
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        return within(screen.getByRole('table', { name: name })).getAllByRole('row').map((row) => [...row.children].map((cell) => cell.textContent));
+    };
+
+    it('on Loss, says its lines are 20-night averages beside the same model trained without the floods, and that lower is better', () => {
+        const { container } = draw({ rows: SCORED_TRACK, score: 'loss' });
+
+        expect(sub(container)).toBe(
+            'Each night’s calls, scored once their 20 trading days are over. The lines are the last 20 nights’ averages over both picks, beside the same model trained without the floods. Pick a night to see its numbers.'
+        );
+        expect(keyed().map((item) => item.textContent)).toEqual([
+            'mlp-refinery-floods, 20-night average',
+            'Without the floods, 20-night average',
+            'New version went live',
+            'Not in yet',
+            'Lower is better, so the smallest numbers are at the top.',
+        ]);
+        expect(described(container)).toBe(
+            'Loss of mlp-refinery-floods, 20-night average over both picks, beside the same model trained without the floods. The numbers are in the table below.'
+        );
+        expect(readout(container).textContent).toBe(`${MAY_21_CALL} Loss over the last 20 nights, over both picks: 0.684, without the floods 0.690.`);
+    });
+
+    it('on Loss, draws its values on recharts\' own axis flipped, as a stock model\'s loss, so its lower line is above the baseline\'s', () => {
+        const { container } = draw({ rows: SCORED_TRACK, score: 'loss' });
+        const ticks = yTicks(container).sort((a, b) => a.y - b.y).map((tick) => tick.value);
+        const [baseline, line] = container.querySelectorAll('.recharts-line-curve');
+
+        expect(ticks.length).toBeGreaterThan(2);
+        expect(ticks).toEqual(ticks.slice().sort((a, b) => a - b));
+        expect(ticks[0]).toBeLessThanOrEqual(0.684);
+        expect(ticks[ticks.length - 1]).toBeGreaterThanOrEqual(0.6944);
+        valueTicks(container).forEach((tick) => expect(tick).toMatch(/^0\.\d{1,3}$/));
+        expect(ends(line)[0][0]).toBeCloseTo(middleOf('2026-12-21'));
+        expect(ends(line)[1][0]).toBeCloseTo(middleOf('2027-05-21'));
+        expect(ends(line)[1][1]).toBeLessThan(ends(baseline)[1][1]);
+        expect(ends(line)[0][1]).toBeGreaterThan(ends(baseline)[0][1]);
+        expect(dots(container)).toHaveLength(1);
+        expect(Number(dots(container)[0].getAttribute('cy'))).toBeCloseTo(ends(line)[1][1]);
+    });
+
+    it('on Up/down AUC, says its lines take in the last 20 scored nights, and names its values from 0 to 1, a coin flip in the middle', () => {
+        const { container } = draw({ rows: SCORED_TRACK, score: 'auc_up' });
+        const [baseline, line] = container.querySelectorAll('.recharts-line-curve');
+
+        expect(sub(container)).toBe(
+            'Each night’s calls, scored once their 20 trading days are over. The lines take in the last 20 scored nights over both picks, beside the same model trained without the floods. Pick a night to see its numbers.'
+        );
+        expect(keyed().map((item) => item.textContent)).toEqual([
+            'mlp-refinery-floods, last 20 nights',
+            'Without the floods, last 20 nights',
+            'New version went live',
+            'Not in yet',
+            'Higher is better.',
+        ]);
+        expect(described(container)).toBe(
+            'Up/down AUC of mlp-refinery-floods, last 20 nights over both picks, beside the same model trained without the floods. The numbers are in the table below.'
+        );
+        expect(valueTicks(container)).toEqual(['0', '0.25', '0.5', '0.75', '1']);
+        expect(yTicks(container).map((tick) => tick.y)).toEqual([0, 0.25, 0.5, 0.75, 1].map((value) => expect.closeTo(TOP + (FOOT - TOP) * (1 - value))));
+
+        //
+        // from Dec 23, the first night with one, to May 21's 0.570, and the
+        // baseline's at 0.510
+        //
+        expect(ends(line)[0][0]).toBeCloseTo(middleOf('2026-12-23'));
+        expect(ends(line)[0][1]).toBeCloseTo(TOP + (FOOT - TOP) * (1 - 0.468));
+        expect(ends(line)[1][1]).toBeCloseTo(TOP + (FOOT - TOP) * (1 - 0.57));
+        expect(ends(baseline)[1][1]).toBeCloseTo(TOP + (FOOT - TOP) * (1 - 0.51));
+        expect(readout(container).textContent).toBe(`${MAY_21_CALL} Up/down AUC over the last 20 scored nights, over both picks: 0.570, without the floods 0.510.`);
+    });
+
+    it('on Up/down AUC, has no dot on a night with none, and says a dash for it', () => {
+        const { container } = draw({ rows: SCORED_TRACK, score: 'auc_up' });
+
+        slideTo('2026-12-21');
+
+        expect(dots(container)).toHaveLength(0);
+        expect(readout(container).textContent).toMatch(/^Night of Mon, Dec 21: .* Up\/down AUC that night, over both picks: –, without the floods –\.$/);
+
+        slideTo('2026-12-23');
+
+        expect(dots(container)).toHaveLength(1);
+        expect(readout(container).textContent).toMatch(/ Up\/down AUC over the last 3 scored nights, over both picks: 0\.468, without the floods 0\.510\.$/);
+    });
+
+    it('lists each night\'s loss beside the same model\'s without the floods in its numbers', async () => {
+        draw({ rows: SCORED_TRACK, score: 'loss' });
+
+        const rows = await numbers('Loss, track record');
+
+        expect(rows).toHaveLength(106);
+        expect(rows.slice(0, 2)).toEqual([
+            ['Night', 'Call', 'Went up', 'Floods pushed it toward up', 'Loss, 20-night average', 'Without the floods, 20-night average'],
+            ['Fri, May 21', 'Up', 'No', 'Toward down', '0.684', '0.690'],
+        ]);
+        expect(rows[105]).toEqual(['Mon, Dec 21', 'Up', 'No', 'Toward up', '0.694', '0.690']);
+    });
+
+    it('lists each night\'s Up/down AUC beside the same model\'s without the floods in its numbers, a dash where it has none', async () => {
+        draw({ rows: SCORED_TRACK, score: 'auc_up' });
+
+        const rows = await numbers('Up/down AUC, track record');
+
+        expect(rows.slice(0, 2)).toEqual([
+            ['Night', 'Call', 'Went up', 'Floods pushed it toward up', 'Up/down AUC, last 20 nights', 'Without the floods, last 20 nights'],
+            ['Fri, May 21', 'Up', 'No', 'Toward down', '0.570', '0.510'],
+        ]);
+        expect(rows[105]).toEqual(['Mon, Dec 21', 'Up', 'No', 'Toward up', '–', '–']);
+    });
+
+    it('says a dash on Loss for a record that has none, a format 16 one, and draws no line nor dot of it', async () => {
+        const { container } = draw({ score: 'loss' });
+
+        expect(readout(container).textContent).toBe(`${MAY_21_CALL} Loss over the last 20 nights, over both picks: –, without the floods –.`);
+        expect(dots(container)).toHaveLength(0);
+        expect([...container.querySelectorAll('.recharts-line-curve')].filter((curve) => /\d/.test(curve.getAttribute('d') || ''))).toHaveLength(0);
+        expect(slider()).toHaveValue('104');
+
+        const rows = await numbers('Loss, track record');
+
+        expect(rows[1]).toEqual(['Fri, May 21', 'Up', 'No', 'Toward down', '–', '–']);
+    });
+
+    it('says nothing of both picks on Loss and Up/down AUC for a model with one pick, the GNN', () => {
+        const props = {
+            name: 'gnn-refinery-floods',
+            rows: scoredTrackOf(refinerTrackOf('gnn-refinery-floods')),
+            history: refinerHistoryOf('gnn-refinery-floods'),
+            model: refinerModelOf('gnn-refinery-floods'),
+            picks: VALERO_ONLY,
+        };
+        const { container, rerender } = draw({ ...props, score: 'loss' });
+
+        expect(sub(container)).toBe(
+            'Each night’s calls, scored once their 20 trading days are over. The lines are the last 20 nights’ averages, beside the same model trained without the floods. Pick a night to see its numbers.'
+        );
+        expect(described(container)).toBe(
+            'Loss of gnn-refinery-floods, 20-night average, beside the same model trained without the floods. The numbers are in the table below.'
+        );
+        expect(readout(container).textContent).toBe(
+            'Night of Fri, May 21: it called down, and Valero went down, so the call was right. The floods pushed the call toward down. Made by the version of Tue May 4. Loss over the last 20 nights: 0.684, without the floods 0.690.'
+        );
+
+        rerender(ui({ ...props, score: 'auc_up' }));
+
+        expect(sub(container)).toBe(
+            'Each night’s calls, scored once their 20 trading days are over. The lines take in the last 20 scored nights, beside the same model trained without the floods. Pick a night to see its numbers.'
+        );
+        expect(readout(container).textContent).toMatch(/: it called down, .* Up\/down AUC over the last 20 scored nights: 0\.570, without the floods 0\.510\.$/);
+        expect(container.textContent).not.toMatch(/both picks/);
+    });
+
+    it('keeps the night picked as the page picks another score', () => {
+        const { container, rerender } = draw({ rows: SCORED_TRACK });
+
+        slideTo('2026-12-23');
+        rerender(ui({ rows: SCORED_TRACK, score: 'loss' }));
+
+        expect(readout(container).textContent).toMatch(/^Night of Wed, Dec 23: .* Loss over the last 3 nights, over both picks: 0\.694, without the floods 0\.690\.$/);
+
+        rerender(ui({ rows: SCORED_TRACK, score: 'acc_up' }));
+
+        expect(readout(container).textContent).toMatch(/^Night of Wed, Dec 23: .* Last 3 nights, over both picks: 50\.0% right, against 50\.0% for always up\.$/);
     });
 });
 
