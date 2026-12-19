@@ -3384,9 +3384,6 @@ function marketOpens(day) {
  * marketHoliday: 21 trading days after Mon, Dec 14, 2026 is Thu, Jan 14, 2027,
  * with Christmas and New Year's Day passed over. `day` itself for a count of
  * none, or one that is no number, and nothing for no day.
- *
- * Note: the calendar runs to the end of 2027, so a count past it takes every
- *       weekday as a trading day, as the stock tickers stream's schedule does.
  */
 export function tradingDaysAfter(day, count) {
     if (!day) {
