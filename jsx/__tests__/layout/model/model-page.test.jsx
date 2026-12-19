@@ -14,7 +14,10 @@
  * its two reports, with each state's predictions for a signed-in reader (#370).
  * From format 16, the two Refiner moves models' pages, from their summaries
  * beside their two reports: the pick picker, the picked pick's figures, and
- * their calls for a signed-in reader (#376).
+ * their calls for a signed-in reader (#376) -- and their three scores, Loss and
+ * Up/down AUC from format 17, which builds no fixture of its own: its scores are
+ * set on format 16's listing case by case. Neither a weather model's page nor a
+ * refiner model's has a tag naming its task.
  */
 
 jest.mock('recharts', () => require('../../../test-support/model-fixtures.js').sizedRecharts());
@@ -121,6 +124,7 @@ import ModelPageRoute, {
     refinerLiveFigure,
     refinerLiveRows,
     refinerPicks,
+    refinerScoreOf,
     sentence,
     trainingAdds,
     weekAttemptRows,
@@ -5981,14 +5985,14 @@ describe('the category badge in a model page\'s title (#370)', () => {
         expect(badges()).toEqual(['Finance']);
     });
 
-    it('says Weather on a weather model\'s page, between its type\'s badge and its task\'s tag', async () => {
+    it('says Weather on a weather model\'s page, between its type\'s badge and its bell, with no tag naming its task (#376)', async () => {
         reports(format14ListingOf(), () => weatherHistoryOf(), () => weatherTrackOf());
         await open('linear-flood-alerts');
 
-        expect(parts().slice(2, 5)).toEqual([
+        expect(parts().slice(2)).toEqual([
             'model-pill model-pill-type',
             'model-pill model-pill-category model-pill-weather',
-            'model-pill model-pill-task',
+            'control-tray model-bell',
         ]);
         expect(badges()).toEqual(['Weather']);
     });
@@ -6091,7 +6095,7 @@ describe('a weather model\'s page, in weeks (#370)', () => {
     const NOAA_HOW = 'It’s also set beside NOAA’s week-2 hazards outlook, turned into a count for each state and scored the same way.';
 
     describe('its header', () => {
-        it('has its status in weeks, its type\'s and its category\'s badges, a tag naming its task, then its bell', async () => {
+        it('has its status in weeks, its type\'s and its category\'s badges, then its bell, and no tag naming its task (#376)', async () => {
             weather();
             await open(NAME);
 
@@ -6100,13 +6104,14 @@ describe('a weather model\'s page, in weeks (#370)', () => {
                 'model-pill model-pill-new',
                 'model-pill model-pill-type',
                 'model-pill model-pill-category model-pill-weather',
-                'model-pill model-pill-task',
                 'control-tray model-bell',
             ]);
             expect(status().textContent).toBe('New · week 4 of 13');
             expect(heading().querySelector('.model-pill-type').textContent).toBe('Linear regression');
             expect(heading().querySelector('.model-pill-category').textContent).toBe('Weather');
-            expect(heading().querySelector('.model-pill-task').textContent).toBe('Weather alerts');
+            expect(heading().querySelector('.model-pill-task')).toBeNull();
+            expect(heading()).not.toHaveTextContent(WEATHER_TASK.name);
+            expect(heading().querySelector('.model-bell a[href$="/alarm"]')).toHaveAttribute('href', `/model/${NAME}/alarm`);
             expect(document.querySelector('.model-lede').textContent).toBe(`${WEATHER_TASK.description} ${weatherModelOf().description}`);
         });
 
@@ -6898,6 +6903,56 @@ describe('the Refiner moves models\' pages (#376)', () => {
     }
 
     //
+    // format 16's listing with `name`'s scores, `score` and `baseline`, as
+    // `scores` make them, on the model and on its one hold alike, as the
+    // listing gives them in both places
+    //
+    function heldWith(scores, name = MLP) {
+        const held = refinerModelOf(name).holds['20d'];
+
+        return listingWith({ ...scores, holds: { '20d': { ...held, ...scores } } }, name);
+    }
+
+    //
+    // format 17's scores, made up (#376): each model's Loss and Up/down AUC
+    // beside the same model trained without the floods, and Up/down accuracy
+    // beside always up, as format 16 gives it
+    //
+    const F17 = {
+        [MLP]: {
+            score: { loss: 0.671, auc_up: 0.583, auc_beats: null, acc_up: 0.675 },
+            baseline: { loss: 0.688, auc_up: 0.541, auc_beats: null, acc_up: 0.65 },
+        },
+        [GNN]: {
+            score: { loss: 0.662, auc_up: 0.611, auc_beats: null, acc_up: 0.75 },
+            baseline: { loss: 0.674, auc_up: 0.598, auc_beats: null, acc_up: 0.35 },
+        },
+    };
+
+    //
+    // format 17's listing (#376): format 16's, with the Refiner moves' task
+    // naming its three scores, Loss first, and each refiner model's scores as
+    // F17 gives them -- on the model alone, its hold giving Up/down accuracy
+    // alone as format 16's does, or with `held`, on its hold as well, as each
+    // `held` gives them by the model's name
+    //
+    function format17ListingOf({ held = {} } = {}) {
+        const listing = format16ListingOf();
+        const scored = (model) => {
+            const hold = { ...model.holds['20d'], ...held[model.name] };
+
+            return { ...model, ...F17[model.name], holds: { '20d': hold } };
+        };
+
+        return {
+            ...listing,
+            format_version: 17,
+            tasks: listing.tasks.map((task) => (task.id === REFINER_TASK.id ? { ...task, scores: ['loss', 'auc_up', 'acc_up'] } : task)),
+            models: listing.models.map((model) => (model.task === REFINER_TASK.id ? scored(model) : model)),
+        };
+    }
+
+    //
     // a refiner model's summary with `picks` in place of its averages' figures
     // for each pick, by its id
     //
@@ -6905,6 +6960,31 @@ describe('the Refiner moves models\' pages (#376)', () => {
         const summary = refinerSummaryOf(name);
 
         return { ...summary, averages: { ...summary.averages, picks: picks } };
+    }
+
+    //
+    // the page as /model's store keeps it (#376): the score picked for each
+    // task, which the page hands up -- see redux/container/model.jsx -- so
+    // picking a score on it switches the page to it
+    //
+    function KeptScores({ name, start }) {
+        const [scores, setScores] = React.useState(start);
+
+        return <ModelPage name={name} scores={scores} onScore={(task, key) => setScores((now) => ({ ...now, [task]: key }))} />;
+    }
+
+    async function openKept(name, start = {}) {
+        await act(async () => {
+            render(
+                <MemoryRouter>
+                    <KeptScores name={name} start={start} />
+                </MemoryRouter>
+            );
+        });
+    }
+
+    async function chooseScore(label) {
+        await userEvent.click(within(screen.getByRole('group', { name: 'Score' })).getByRole('button', { name: label }));
     }
 
     const heading = () => document.querySelector('.model-heading');
@@ -6925,9 +7005,14 @@ describe('the Refiner moves models\' pages (#376)', () => {
         await userEvent.click(within(screen.getByRole('group', { name: 'Pick' })).getByRole('button', { name: name }));
     }
 
+    const OFFERED = ['Loss', 'Up/down AUC', 'Up/down accuracy'];
     const SCORE = 'Up/down accuracy, last 20 nights';
+    const LOSS = 'Loss, last 20 nights';
+    const AUC = 'Up/down AUC, last 20 nights';
     const NONE_YET = 'Up/down accuracy, no scored nights yet';
     const GAP = '▲ 2.5 pts better than always up, 65.0%';
+    const LOSS_GAP = '▲ 0.017 better than without the floods, 0.688';
+    const AUC_GAP = '▲ 0.042 better than without the floods, 0.541';
     const FIRST = 'Its first result comes in on Fri, Jan 22.';
     const VALERO_LINE = '20-day hold: Valero’s shares are bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later.';
     const FIVE_LINE = '20-day hold: Exxon Mobil, Chevron, Valero, Marathon Petroleum and Phillips 66 are each bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later, and their five moves averaged.';
@@ -6980,7 +7065,7 @@ describe('the Refiner moves models\' pages (#376)', () => {
         it.each([
             [MLP, 'MLP'],
             [GNN, 'GNN'],
-        ])('%s has its status, its type\'s and its category\'s badges, a gray tag naming its task, then its bell', async (name, type) => {
+        ])('%s has its status, its type\'s and its category\'s badges, then its bell, and no gray tag naming its task', async (name, type) => {
             refiners();
             await open(name);
 
@@ -6989,13 +7074,13 @@ describe('the Refiner moves models\' pages (#376)', () => {
                 'model-pill model-pill-live',
                 'model-pill model-pill-type',
                 'model-pill model-pill-category model-pill-finance',
-                'model-pill model-pill-task',
                 'control-tray model-bell',
             ]);
             expect(status().textContent).toBe('Live');
             expect(heading().querySelector('.model-pill-type').textContent).toBe(type);
             expect(heading().querySelector('.model-pill-category').textContent).toBe('Finance');
-            expect(heading().querySelector('.model-pill-task').textContent).toBe('Refiner moves');
+            expect(heading().querySelector('.model-pill-task')).toBeNull();
+            expect(heading()).not.toHaveTextContent(REFINER_TASK.name);
             expect(bell()).toHaveAttribute('href', `/model/${name}/alarm`);
             expect(bell()).toHaveAccessibleName(`Alarm for ${name}`);
             expect(bell().querySelector('svg')).toHaveAttribute('data-testid', 'NotificationsIcon');
@@ -7052,7 +7137,7 @@ describe('the Refiner moves models\' pages (#376)', () => {
             expect(status().textContent).toBe('Live');
         });
 
-        it('has no tag where the listing doesn\'t name its task, and is still a refiner model\'s page, in its own words', async () => {
+        it('is still a refiner model\'s page where the listing doesn\'t name its task, in its own words, with its three scores, on Up/down accuracy', async () => {
             const listing = format16ListingOf();
 
             refiners({ listing: { ...listing, tasks: listing.tasks.filter((task) => task.id !== REFINER_TASK.id) } });
@@ -7068,7 +7153,8 @@ describe('the Refiner moves models\' pages (#376)', () => {
             ]);
             expect(bell()).toHaveAttribute('href', `/model/${MLP}/alarm`);
             expect(document.querySelector('.model-lede').textContent).toBe(refinerModelOf(MLP).description);
-            expect(choices('Score')).toEqual(['Up/down accuracy']);
+            expect(choices('Score')).toEqual(OFFERED);
+            expect(picked('Score')).toEqual(['Up/down accuracy']);
             expect(choices('Pick')).toEqual(['Valero', 'Five refiners']);
             expect(holdLine()).toBe(VALERO_LINE);
             expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(`${BOTH_NOTE} The rows under it are Valero’s, over all 105 scored nights. ${WINDOWS}`);
@@ -7107,12 +7193,13 @@ describe('the Refiner moves models\' pages (#376)', () => {
     });
 
     describe('its pickers', () => {
-        it('offers Up/down accuracy alone, then its two picks, on Valero, with the pick\'s note, and no hold', async () => {
+        it('offers Loss, Up/down AUC and Up/down accuracy, on Up/down accuracy for a format 16 listing, then its two picks, on Valero, with the pick\'s note, and no hold', async () => {
             refiners();
             await open(MLP);
 
-            expect(choices('Score')).toEqual(['Up/down accuracy']);
+            expect(choices('Score')).toEqual(OFFERED);
             expect(picked('Score')).toEqual(['Up/down accuracy']);
+            expect(grayed('Score')).toEqual([]);
             expect(choices('Pick')).toEqual(['Valero', 'Five refiners']);
             expect(picked('Pick')).toEqual(['Valero']);
             expect(pickNote()).toHaveTextContent(/^Pick$/);
@@ -7121,21 +7208,31 @@ describe('the Refiner moves models\' pages (#376)', () => {
             expect(screen.queryByRole('group', { name: 'Hold' })).toBeNull();
         });
 
-        it('hands up its one score, kept for its task, and keeps a pick to itself', async () => {
+        it('opens on the score kept for its task, hands up each one picked, kept for its task, and keeps a pick to itself', async () => {
             const onScore = jest.fn();
             const onHold = jest.fn();
 
             refiners();
             await open(MLP, { scores: { 'refiner-moves': 'loss' }, onScore: onScore, onHold: onHold });
 
-            expect(picked('Score')).toEqual(['Up/down accuracy']);
+            expect(picked('Score')).toEqual(['Loss']);
+            expect(labels()[0]).toBe(LOSS);
 
-            await userEvent.click(within(screen.getByRole('group', { name: 'Score' })).getByRole('button', { name: 'Up/down accuracy' }));
+            await chooseScore('Up/down AUC');
+            await chooseScore('Up/down accuracy');
             await pick('Five refiners');
 
-            expect(onScore.mock.calls).toEqual([['refiner-moves', 'acc_up']]);
+            expect(onScore.mock.calls).toEqual([['refiner-moves', 'auc_up'], ['refiner-moves', 'acc_up']]);
             expect(onHold).not.toHaveBeenCalled();
             expect(picked('Pick')).toEqual(['Five refiners']);
+        });
+
+        it('opens on Up/down accuracy where the score kept for its task is one it doesn\'t offer', async () => {
+            refiners();
+            await open(MLP, { scores: { 'refiner-moves': 'top10_gain' } });
+
+            expect(picked('Score')).toEqual(['Up/down accuracy']);
+            expect(labels()[0]).toBe(SCORE);
         });
 
         it('says the picked pick\'s hold under the pickers, and switches it, the score card\'s rows and its note with the pick', async () => {
@@ -7188,11 +7285,11 @@ describe('the Refiner moves models\' pages (#376)', () => {
             expect(cardOf(SCORE).querySelector('.model-noted')).toHaveAccessibleDescription(refinerCardNote(summary.picks, 'refiners5', summary.averages.picks.refiners5));
         });
 
-        it('has no pick picker on the GNN\'s page, whose one pick is Valero, and says Valero\'s hold and figures', async () => {
+        it('has no pick picker on the GNN\'s page, whose one pick is Valero, and says Valero\'s hold and figures, with the same three scores, on Up/down accuracy', async () => {
             refiners();
             await open(GNN);
 
-            expect(choices('Score')).toEqual(['Up/down accuracy']);
+            expect(choices('Score')).toEqual(OFFERED);
             expect(picked('Score')).toEqual(['Up/down accuracy']);
             expect(screen.queryByRole('group', { name: 'Pick' })).toBeNull();
             expect(screen.queryByRole('group', { name: 'Hold' })).toBeNull();
@@ -7344,7 +7441,7 @@ describe('the Refiner moves models\' pages (#376)', () => {
         });
 
         it('says level with always up, or worse, from the two figures as they print', async () => {
-            const at = (acc) => listingWith({ score: { ...refinerModelOf(MLP).score, acc_up: acc } });
+            const at = (acc) => heldWith({ score: { ...refinerModelOf(MLP).score, acc_up: acc } });
 
             refiners({ listing: at(0.6504) });
 
@@ -7362,12 +7459,30 @@ describe('the Refiner moves models\' pages (#376)', () => {
         });
 
         it('sets it beside nothing where the listing has no always up', async () => {
-            refiners({ listing: listingWith({ baseline: null }) });
+            refiners({ listing: heldWith({ baseline: null }) });
             await open(MLP);
 
             expect(cardOf(SCORE).querySelector('.model-stat-value').textContent).toBe('67.5%');
             expect(details(cardOf(SCORE))).toEqual([]);
             expect(rowsOf(cardOf(SCORE))).toEqual(VALERO_ROWS);
+        });
+
+        it('takes its score and always up\'s from its hold where the listing gives them there, and from the model where the hold gives none', async () => {
+            const model = refinerModelOf(MLP);
+
+            refiners({ listing: listingWith({ holds: { '20d': { ...model.holds['20d'], score: { acc_up: 0.7 }, baseline: null } } }) });
+
+            const view = await open(MLP);
+
+            expect(cardOf(SCORE).querySelector('.model-stat-value').textContent).toBe('70.0%');
+            expect(details(cardOf(SCORE))).toEqual([['▲ 5.0 pts better than always up, 65.0%', 'model-stat-detail model-gap-better']]);
+
+            view.unmount();
+            refiners({ listing: listingWith({ holds: null }) });
+            await open(MLP);
+
+            expect(cardOf(SCORE).querySelector('.model-stat-value').textContent).toBe('67.5%');
+            expect(details(cardOf(SCORE))).toEqual([[GAP, 'model-stat-detail model-gap-better']]);
         });
 
         it('gives the GNN\'s own score over Valero alone, against always up, with Valero\'s rows', async () => {
@@ -7419,6 +7534,188 @@ describe('the Refiner moves models\' pages (#376)', () => {
             await open(MLP);
 
             expect(labels()[0]).toBe(SCORE);
+        });
+    });
+
+    describe('its three scores, Loss and Up/down AUC from format 17', () => {
+        const box = () => document.querySelector('.model-summary-boxes .stream-focus-figure-value');
+        const noteOn = (label) => cardOf(label).querySelector('.model-noted');
+        const record = () => screen.getByRole('region', { name: 'Track record' });
+        const LOSS_NOTE_BOTH = 'How far off its chances of going up were, over both picks, averaged over the last 20 scored nights. Lower is better, and a 50% chance on every pick scores 0.693. The baseline is the same model trained without the floods.';
+        const AUC_NOTE_BOTH = 'How well its chances rank the calls that went up above the ones that went down, over both picks on the last 20 scored nights: 0.5 is a coin flip, and higher is better. The baseline is the same model trained without the floods.';
+        const ROWS_VALERO = ` The rows under it are Valero’s, over all 105 scored nights. ${WINDOWS}`;
+
+        it.each([MLP, GNN])('opens %s on Loss for a format 17 listing, offering the same three scores', async (name) => {
+            refiners({ listing: format17ListingOf() });
+            await open(name);
+
+            expect(choices('Score')).toEqual(OFFERED);
+            expect(picked('Score')).toEqual(['Loss']);
+            expect(labels()).toEqual([LOSS, 'Live version', 'Attempts that went live']);
+        });
+
+        it('gives the MLP\'s Loss and Up/down AUC beside the same model without the floods, and Up/down accuracy beside always up, switching with the score picked', async () => {
+            const summary = refinerSummaryOf(MLP);
+            const valero = summary.averages.picks.VLO;
+
+            refiners({ listing: format17ListingOf() });
+            await openKept(MLP);
+
+            expect(cardOf(LOSS).querySelector('.model-stat-value').textContent).toBe('0.671');
+            expect(details(cardOf(LOSS))).toEqual([[LOSS_GAP, 'model-stat-detail model-gap-better']]);
+            expect(cardOf(LOSS).querySelector('.model-gap-arrow').textContent).toBe('▲');
+            expect(cardOf(LOSS).querySelector('.model-stat-scored').textContent).toBe(SCORED_LINE);
+            expect(rowsOf(cardOf(LOSS))).toEqual(VALERO_ROWS);
+            expect(noteOn(LOSS)).toHaveAccessibleDescription(`${LOSS_NOTE_BOTH}${ROWS_VALERO}`);
+            expect(noteOn(LOSS)).toHaveAccessibleDescription(refinerCardNote(summary.picks, 'VLO', valero, 'loss'));
+            expect(phoneBoxes()[0]).toEqual(['Loss', '0.671']);
+            expect(box()).toHaveClass('stream-focus-figure-good');
+            expect(phoneLines()[0]).toBe(`${LOSS}: ${LOSS_GAP}`);
+
+            //
+            // the track record is on the score picked too, beside the same
+            // model without the floods -- see track-chart.test.jsx
+            //
+            expect(record()).toHaveTextContent('Without the floods, 20-night average');
+
+            await chooseScore('Up/down AUC');
+
+            expect(picked('Score')).toEqual(['Up/down AUC']);
+            expect(labels()[0]).toBe(AUC);
+            expect(cardOf(AUC).querySelector('.model-stat-value').textContent).toBe('0.583');
+            expect(details(cardOf(AUC))).toEqual([[AUC_GAP, 'model-stat-detail model-gap-better']]);
+            expect(rowsOf(cardOf(AUC))).toEqual(VALERO_ROWS);
+            expect(noteOn(AUC)).toHaveAccessibleDescription(`${AUC_NOTE_BOTH}${ROWS_VALERO}`);
+            expect(phoneBoxes()[0]).toEqual(['Up/down AUC', '0.583']);
+            expect(phoneLines()[0]).toBe(`${AUC}: ${AUC_GAP}`);
+
+            await chooseScore('Up/down accuracy');
+
+            expect(labels()[0]).toBe(SCORE);
+            expect(cardOf(SCORE).querySelector('.model-stat-value').textContent).toBe('67.5%');
+            expect(details(cardOf(SCORE))).toEqual([[GAP, 'model-stat-detail model-gap-better']]);
+            expect(noteOn(SCORE)).toHaveAccessibleDescription(`${BOTH_NOTE}${ROWS_VALERO}`);
+            expect(phoneBoxes()[0]).toEqual(['Up/down accuracy', '67.5%']);
+            expect(record()).toHaveTextContent('Always up, 20-night average');
+            expect(record()).not.toHaveTextContent('Without the floods');
+
+            //
+            // the pick stays as the score switches, and the rows and the note
+            // follow the pick on Loss as on Up/down accuracy
+            //
+            await chooseScore('Loss');
+            await pick('Five refiners');
+
+            expect(picked('Pick')).toEqual(['Five refiners']);
+            expect(cardOf(LOSS).querySelector('.model-stat-value').textContent).toBe('0.671');
+            expect(rowsOf(cardOf(LOSS))).toEqual(FIVE_ROWS);
+            expect(noteOn(LOSS)).toHaveAccessibleDescription(`${LOSS_NOTE_BOTH} The rows under it are the five refiners’, over all 105 scored nights. ${WINDOWS}`);
+
+            await chooseScore('Up/down AUC');
+
+            expect(picked('Pick')).toEqual(['Five refiners']);
+            expect(rowsOf(cardOf(AUC))).toEqual(FIVE_ROWS);
+            expect(page()).not.toHaveTextContent(/null|undefined|NaN/);
+        });
+
+        it('says a tie on Loss as the same as without the floods', async () => {
+            refiners({ listing: format17ListingOf({ held: { [MLP]: { score: { loss: 0.688, acc_up: 0.675 }, baseline: { loss: 0.688, acc_up: 0.65 } } } }) });
+
+            await open(MLP);
+
+            expect(details(cardOf(LOSS))).toEqual([['the same as without the floods, 0.688', 'model-stat-detail model-gap-level']]);
+        });
+
+        it('gives the GNN\'s own, of Valero by name', async () => {
+            refiners({ listing: format17ListingOf() });
+
+            const view = await open(GNN);
+
+            expect(cardOf(LOSS).querySelector('.model-stat-value').textContent).toBe('0.662');
+            expect(details(cardOf(LOSS))).toEqual([['▲ 0.012 better than without the floods, 0.674', 'model-stat-detail model-gap-better']]);
+            expect(rowsOf(cardOf(LOSS))).toEqual(GNN_ROWS);
+            expect(noteOn(LOSS)).toHaveAccessibleDescription(`${LOSS_NOTE_BOTH.replace('over both picks', 'for Valero')}${ROWS_VALERO}`);
+
+            view.unmount();
+            refiners({ listing: format17ListingOf() });
+            await open(GNN, { scores: { 'refiner-moves': 'auc_up' } });
+
+            expect(cardOf(AUC).querySelector('.model-stat-value').textContent).toBe('0.611');
+            expect(details(cardOf(AUC))).toEqual([['▲ 0.013 better than without the floods, 0.598', 'model-stat-detail model-gap-better']]);
+            expect(noteOn(AUC)).toHaveAccessibleDescription(`${AUC_NOTE_BOTH.replace('over both picks', 'for Valero')}${ROWS_VALERO}`);
+            expect(page()).not.toHaveTextContent(/both picks/);
+        });
+
+        it('takes each score from its hold where the listing gives it there, and from the model where the hold gives none, worse where its loss is higher, as lower is better', async () => {
+            const held = { [MLP]: { score: { loss: 0.695, acc_up: 0.675 }, baseline: { loss: 0.688, acc_up: 0.65 } } };
+
+            refiners({ listing: format17ListingOf({ held: held }) });
+            await openKept(MLP);
+
+            expect(cardOf(LOSS).querySelector('.model-stat-value').textContent).toBe('0.695');
+            expect(details(cardOf(LOSS))).toEqual([['▼ 0.007 worse than without the floods, 0.688', 'model-stat-detail model-gap-worse']]);
+            expect(cardOf(LOSS).querySelector('.model-gap-arrow').textContent).toBe('▼');
+            expect(box()).toHaveClass('stream-focus-figure-bad');
+            expect(phoneLines()[0]).toBe(`${LOSS}: ▼ 0.007 worse than without the floods, 0.688`);
+
+            await chooseScore('Up/down AUC');
+
+            expect(cardOf(AUC).querySelector('.model-stat-value').textContent).toBe('0.583');
+            expect(details(cardOf(AUC))).toEqual([[AUC_GAP, 'model-stat-detail model-gap-better']]);
+        });
+
+        it('says Loss and Up/down AUC with a dash, and nothing beside their baseline, where the listing gives neither, as format 16\'s doesn\'t', async () => {
+            refiners();
+            await openKept(MLP, { 'refiner-moves': 'loss' });
+
+            expect(picked('Score')).toEqual(['Loss']);
+            expect(labels()[0]).toBe(LOSS);
+            expect(cardOf(LOSS).querySelector('.model-stat-value').textContent).toBe('–');
+            expect(details(cardOf(LOSS))).toEqual([]);
+            expect(rowsOf(cardOf(LOSS))).toEqual(VALERO_ROWS);
+            expect(noteOn(LOSS)).toHaveAccessibleDescription(`${LOSS_NOTE_BOTH}${ROWS_VALERO}`);
+            expect(phoneBoxes()[0]).toEqual(['Loss', '–']);
+            expect(box().className).toBe('stream-focus-figure-value');
+            expect(phoneLines()[0]).toBe(`${LOSS}: –`);
+
+            await chooseScore('Up/down AUC');
+
+            expect(cardOf(AUC).querySelector('.model-stat-value').textContent).toBe('–');
+            expect(details(cardOf(AUC))).toEqual([]);
+            expect(phoneBoxes()[0]).toEqual(['Up/down AUC', '–']);
+            expect(phoneLines()[0]).toBe(`${AUC}: –`);
+            expect(screen.getByRole('region', { name: 'Summary' })).not.toHaveTextContent(/null|undefined|NaN|without the floods/);
+
+            await chooseScore('Up/down accuracy');
+
+            expect(cardOf(SCORE).querySelector('.model-stat-value').textContent).toBe('67.5%');
+            expect(details(cardOf(SCORE))).toEqual([[GAP, 'model-stat-detail model-gap-better']]);
+        });
+
+        it('says a dash on the GNN\'s page too, with its own note', async () => {
+            refiners();
+            await open(GNN, { scores: { 'refiner-moves': 'loss' } });
+
+            expect(cardOf(LOSS).querySelector('.model-stat-value').textContent).toBe('–');
+            expect(details(cardOf(LOSS))).toEqual([]);
+            expect(rowsOf(cardOf(LOSS))).toEqual(GNN_ROWS);
+            expect(noteOn(LOSS)).toHaveAccessibleDescription(`${LOSS_NOTE_BOTH.replace('over both picks', 'for Valero')}${ROWS_VALERO}`);
+        });
+
+        it('says before its first result when it comes in, and that no night is scored yet, on Loss as on Up/down accuracy', async () => {
+            const summary = refinerSummaryOf(MLP, { results: false });
+
+            refiners({ results: false });
+            await open(MLP, { scores: { 'refiner-moves': 'loss' } });
+
+            const card = cardOf('Loss, no scored nights yet');
+
+            expect(card.querySelector('.model-stat-value').textContent).toBe('–');
+            expect(details(card)).toEqual([[FIRST, 'model-stat-detail model-gap-level']]);
+            expect(rowsOf(card)).toEqual([['Scored nights', 'none yet'], ['Each result comes in', '21 trading days later']]);
+            expect(card.querySelector('.model-noted')).toHaveAccessibleDescription(refinerCardNote(summary.picks, 'VLO', summary.averages.picks.VLO, 'loss'));
+            expect(phoneBoxes()[0]).toEqual(['Loss', '–']);
+            expect(phoneLines()[0]).toBe(FIRST);
         });
     });
 
@@ -7621,7 +7918,7 @@ describe('the Refiner moves models\' pages (#376)', () => {
         });
 
         it('colors a score worse than always up as worse, and one level with it as neither', async () => {
-            const at = (acc) => listingWith({ score: { ...refinerModelOf(MLP).score, acc_up: acc } });
+            const at = (acc) => heldWith({ score: { ...refinerModelOf(MLP).score, acc_up: acc } });
 
             refiners({ listing: at(0.62) });
 
@@ -7639,7 +7936,7 @@ describe('the Refiner moves models\' pages (#376)', () => {
         });
 
         it('says its score alone where the listing has no always up', async () => {
-            refiners({ listing: listingWith({ baseline: null }) });
+            refiners({ listing: heldWith({ baseline: null }) });
             await open(MLP);
 
             expect(phoneLines()).toEqual([`${SCORE}: 67.5%`, SCORED_LINE, ...VALERO_ROWS, TRAINED]);
@@ -7869,15 +8166,16 @@ describe('every other model\'s page beside the Refiner moves models, from format
         expect(loadCallPicks).not.toHaveBeenCalled();
     });
 
-    it('draws the weather model\'s page as format 15\'s listing does, but for its task\'s tag, which says the listing\'s new name, Alert counts', async () => {
+    it('draws the weather model\'s page as format 15\'s listing does, naming its task by neither the old name nor the new one, Alert counts, as it has no tag for it', async () => {
         loadSummary.mockImplementation(() => Promise.resolve(weatherSummaryOf()));
 
         const before = await drawnOver(format15(), 'linear-flood-alerts', () => weatherHistoryOf(), () => weatherTrackOf());
         const after = await drawnOver(format16ListingOf(), 'linear-flood-alerts', () => weatherHistoryOf(), () => weatherTrackOf());
 
-        expect(before.tag).toBe('Weather alerts');
-        expect(after.tag).toBe('Alert counts');
-        expect(after.text).toBe(before.text.replace('Weather alerts', 'Alert counts'));
+        expect(before.tag).toBeNull();
+        expect(after.tag).toBeNull();
+        expect(after.text).toBe(before.text);
+        expect(after.text).not.toMatch(/Weather alerts|Alert counts/);
         expect(after.shape).toEqual(before.shape);
         expect(loadSummary.mock.calls).toEqual([['linear-flood-alerts'], ['linear-flood-alerts']]);
         expect(loadCallPicks).not.toHaveBeenCalled();
@@ -7946,6 +8244,40 @@ describe('a Refiner moves model\'s page, piece by piece (#376)', () => {
             expect(pickStats({ averages: { picks: null } }, 'VLO')).toBeNull();
             expect(pickStats(refinerSummaryOf(GNN), 'refiners5')).toBeNull();
             expect(pickStats({ averages: { picks: { VLO: null } } }, 'VLO')).toBeNull();
+        });
+    });
+
+    describe('refinerScoreOf', () => {
+        const model = refinerModelOf(MLP);
+        const held = model.holds['20d'];
+
+        it('gives a format 16 listing\'s Up/down accuracy and always up\'s, and none on Loss or Up/down AUC', () => {
+            expect(refinerScoreOf(model, 'acc_up')).toBe(0.675);
+            expect(refinerScoreOf(model, 'acc_up', 'baseline')).toBe(0.65);
+            ['loss', 'auc_up'].forEach((key) => {
+                expect(refinerScoreOf(model, key)).toBeNull();
+                expect(refinerScoreOf(model, key, 'baseline')).toBeNull();
+            });
+        });
+
+        it('takes a score from its hold where the listing gives it there, and from the model where the hold gives none', () => {
+            const both = {
+                ...model,
+                score: { ...model.score, loss: 0.671, auc_up: 0.583 },
+                baseline: { ...model.baseline, loss: 0.688 },
+                holds: { '20d': { ...held, score: { ...held.score, loss: 0.666 }, baseline: null } },
+            };
+
+            expect(refinerScoreOf(both, 'loss')).toBe(0.666);
+            expect(refinerScoreOf(both, 'auc_up')).toBe(0.583);
+            expect(refinerScoreOf(both, 'loss', 'baseline')).toBe(0.688);
+            expect(refinerScoreOf(both, 'auc_up', 'baseline')).toBeNull();
+            expect(refinerScoreOf(both, 'acc_up', 'baseline')).toBe(0.65);
+        });
+
+        it('takes the model\'s own where the listing gives it no hold, and none where neither gives one', () => {
+            expect(refinerScoreOf({ ...model, holds: null }, 'acc_up')).toBe(0.675);
+            expect(refinerScoreOf({ ...model, holds: null, score: null }, 'acc_up')).toBeNull();
         });
     });
 
