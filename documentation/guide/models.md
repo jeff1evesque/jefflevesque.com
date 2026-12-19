@@ -231,11 +231,17 @@ set to 0. On a night the model gives a higher chance of going up than its copy d
 floods pushed its call toward up; otherwise, toward down. The copy isn't a model of its
 own on the site.
 
-**Its score,** Up/down accuracy: the percent of its calls that were right, averaged over
-the last 20 scored nights. Higher is better. For mlp-refinery-floods, it pools the two
-picks: each night counts the share of them called right.
+**Its scores,** each over the last 20 scored nights, and over both picks for
+mlp-refinery-floods:
 
-**Its baseline,** the numbers the model is compared against: always calling up, which is
+- **Loss:** how far off its chances of going up were. Lower is better, and a 50% chance on
+  every pick scores 0.693.
+- **Up/down AUC:** how well its chances rank the calls that went up above the ones that
+  went down. 0.5 is a coin flip, and higher is better.
+- **Up/down accuracy:** the percent of its calls that were right. Higher is better.
+
+**Its baseline,** the numbers the model is compared against: for Loss and Up/down AUC, the
+same model trained without the floods; for Up/down accuracy, always calling up, which is
 right as often as the picks went up.
 
 **Each pick's figures,** over every scored night: how often it was called right, beside
