@@ -17,6 +17,10 @@
  * track chart draws a second model -- each day once the hold's result is in. The
  * model of 5-minute moves is drawn on its 5, 15 or 30-minute hold (#361).
  *
+ * Models of Refiner moves are compared as any two day models of one task
+ * (#376), and the line under the title says whose score is over which picks,
+ * as each one's pools the calls on its own -- see picksNote.
+ *
  * Each model is drawn in the color it was given when it was ticked, which it
  * keeps for as long as it stays ticked -- see ModelLayout.pick -- so unticking
  * one does not repaint the others. The legend names each in the page's own text
@@ -64,6 +68,7 @@ import {
     holdLabel,
     holdsFor,
     holdsOf,
+    inRefiners,
     isMinuteHold,
     longDay,
     namedHold,
@@ -149,6 +154,36 @@ function together(names) {
     return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('');
 }
 
+/**
+ * whose score is over what, over a comparison of Refiner moves models (#376),
+ * for the line under the chart's title: each one's score pools the calls on
+ * its own picks, so mlp-refinery-floods' is over Valero and the five refiners,
+ * and gnn-refinery-floods' over Valero alone -- 'Each score is over the
+ * model’s own picks: Valero and Five refiners for mlp-refinery-floods, and
+ * Valero alone for gnn-refinery-floods.' Each model's picks are its summary's,
+ * in `summaries` by its name, by the names the worker gives them, in their
+ * order, and the models in the order of `models`, those compared.
+ *
+ * Nothing while any of their summaries is on its way, where one could not be
+ * had or names no pick, and for models of any other task.
+ */
+export function picksNote(models, summaries) {
+    const named = models.map((model) => {
+        const summary = inRefiners(model) ? summaries[model.name] : null;
+
+        return summary && Array.isArray(summary.picks) ? summary.picks.map((pick) => pick.name) : [];
+    });
+
+    if (!models.length || named.some((names) => !names.length)) {
+        return '';
+    }
+
+    const each = named.map((names, at) => `${names.length > 1 ? together(names) : `${names[0]} alone`} for ${models[at].name}`);
+    const all = each.length > 1 ? `${each.slice(0, -1).join(', ')}, and ${each[each.length - 1]}` : each[0];
+
+    return `Each score is over the model’s own picks: ${all}.`;
+}
+
 //
 // what a model's baseline is called in the legend, the panel and the table
 //
@@ -156,7 +191,7 @@ function baselineOf(name) {
     return `${name}’s baseline`;
 }
 
-function CompareChart({ picks, records, score, task, tasks = [task], onScore = null, onClear }) {
+function CompareChart({ picks, records, score, task, tasks = [task], summaries = {}, onScore = null, onClear }) {
     const { theme } = useContext(ThemeModeContext);
     const colors = chartColors(theme);
     const names = picks.map((pick) => pick.model.name);
@@ -178,6 +213,12 @@ function CompareChart({ picks, records, score, task, tasks = [task], onScore = n
     const across = tasks.length > 1;
     const listOf = (each) => ({ ...picks.find((pick) => pick.model.task === each.id), task: each });
     const trades = across ? tradesLine(tasks.map(listOf)) : '';
+
+    //
+    // whose score is over which picks, for models of Refiner moves (#376), from
+    // each one's summary -- see picksNote. It is said where the trades are
+    //
+    const note = picksNote(picks.map((pick) => pick.model), summaries);
 
     const held = {};
 
@@ -360,6 +401,7 @@ function CompareChart({ picks, records, score, task, tasks = [task], onScore = n
                 <p className='model-card-sub'>
                     {`${together(tasks.map((each) => each.name))}, scored on the same days. `}
                     {trades ? `${trades} ` : ''}
+                    {note ? `${note} ` : ''}
                     {`Lines are averages of the last ${days} days, and each model’s own know-nothing baseline is dashed in its color. ${axisNote(score)}`}
                 </p>
                 <Legend
@@ -502,6 +544,12 @@ CompareChart.propTypes = {
         name: PropTypes.string.isRequired,
         scores: PropTypes.arrayOf(PropTypes.string),
     })),
+    //
+    // every model's summary, by name, as the lists have them (#376): undefined
+    // while one is on its way, null where it could not be had. A comparison of
+    // Refiner moves models names each one's picks from its own -- see picksNote
+    //
+    summaries: PropTypes.object,
     onScore: PropTypes.func,
     onClear: PropTypes.func.isRequired,
 };
