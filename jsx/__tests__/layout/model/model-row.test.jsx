@@ -3207,12 +3207,12 @@ describe('a Refiner moves model\'s row on each of its three scores, Loss and Up/
     it.each([
         ['Loss', 'loss'],
         ['Up/down AUC', 'auc_up'],
-    ])('prints a dash on %s where the api gives none, as format 16 doesn\'t, with no gap line, and a dash for its trend line titled No night scored yet', (label, score) => {
+    ])('prints a dash on %s where the api gives none, as format 16 doesn\'t, with no gap line, and a dash for its trend line titled No figures for this score yet, as its nights are scored', (label, score) => {
         const { container } = drawRefiner({ score: score });
 
         expect(figuresOf(container)).toEqual(['–', 'last 20 days', '']);
         expect(daysOf(container)).toHaveAccessibleDescription(NOTES[score]);
-        expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'No night scored yet');
+        expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'No figures for this score yet');
         expect(container.querySelector('.model-trend-span')).toHaveTextContent(/^20-day average, Feb 26 – May 21$/);
     });
 
