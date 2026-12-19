@@ -74,6 +74,13 @@
  * both the version it replaced and the same model without the floods -- see
  * parts.jsx's AlarmBell.
  *
+ * Its row follows the score its list is on, Loss, Up/down AUC or Up/down
+ * accuracy (#376): Loss and Up/down AUC are set beside the same model trained
+ * without the floods, '▲ 0.004 better than without the floods, 0.692', with a
+ * note of their own, and print a dash until the api gives them, from format 17.
+ * Its figures are its one hold's, or the model's own for a score the hold gives
+ * none of -- see refinerOn -- and its trend line is its summary's on the score.
+ *
  * Note: the trend line is drawn on the axis the list hands every row: the last
  *       60 days any model was scored on. A model that started a fortnight ago
  *       draws a fortnight at the right of it, and one retired before them draws
@@ -97,14 +104,12 @@ import { AlarmBell, CategoryPill, Mark, StatusPill, TypePill, gapWords, partGap 
 import { usePhone } from '../../general/phone.js';
 import { PendingBar } from '../graph/pending.jsx';
 import {
-    ALWAYS_UP,
     BASELINE_DASH,
     COMPARE_COLORS,
     DEFAULT_SCORE,
     HOUSING_CREDIT,
     MONTHS,
     NAMED_HOLDS,
-    REFINER_NOTE,
     TREND_DAYS,
     TREND_MONTHS,
     TREND_WEEKS,
@@ -126,6 +131,7 @@ import {
     inWeeks,
     isFormula,
     isOwnPart,
+    levelWith,
     liveKind,
     liveNight,
     lossParts,
@@ -137,6 +143,8 @@ import {
     noteOf,
     onlyWords,
     partsOf,
+    refinerBaseline,
+    refinerFigure,
     refinerTrend,
     scoreIn,
     scoreOf,
@@ -170,7 +178,8 @@ const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)
 //
 // From format 16 a Refiner moves model's too (#376): its `picks`, and the trend
 // of its 20-night up/down accuracy beside always calling up's, a point a scored
-// night, oldest first -- see scores.js's refinerTrend
+// night, oldest first -- and from format 17 its loss and Up/down AUC beside the
+// same model's without the floods -- see scores.js's refinerTrend
 //
 const SUMMARY = PropTypes.shape({
     average_days: PropTypes.number,
@@ -183,7 +192,10 @@ const SUMMARY = PropTypes.shape({
         day: PropTypes.string.isRequired,
         loss: PropTypes.number,
         baseline: PropTypes.number,
+        auc_up: PropTypes.number,
         acc_up: PropTypes.number,
+        baseline_loss: PropTypes.number,
+        baseline_auc_up: PropTypes.number,
         baseline_acc_up: PropTypes.number,
     })),
 });
@@ -386,8 +398,9 @@ function monthDomain(data) {
 // model's (#350), no month scored on the hold yet, `scored` none, or none on the
 // axis of months -- or a weather model's (#370), its summary could not be had,
 // no week scored yet, or none on the axis of weeks. A refiner model's (#376),
-// its summary could not be had, no night scored yet, or none on the axis of
-// days. `task` is the model's task, or the model itself
+// its summary could not be had, no night scored yet on the score -- as on Loss
+// before format 17 gives it -- or none on the axis of days. `task` is the
+// model's task, or the model itself
 //
 function noTrendWhy(rows, task, scored) {
     if (!rows) {
@@ -437,8 +450,9 @@ function noTrendWhy(rows, task, scored) {
  * week, Monday to Sunday.
  *
  * A refiner model's line (#376) is of nights, drawn as any row's of days: its
- * 20-night up/down accuracy beside always calling up's, dashed, which its box
- * names 'Always up'.
+ * 20-night average on its score beside its baseline's, dashed, which its box
+ * names as the row's gap line does -- see scores.js's refinerBaseline: 'Always
+ * up' on Up/down accuracy, and 'Without the floods' on Loss and Up/down AUC.
  *
  * `rows` is the model's track record: undefined while it is on its way, null
  * where it could not be had -- or a weather model's summary's trend, as
@@ -488,7 +502,13 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
     });
 
     if (!data.some((point) => point.value !== null)) {
-        const scored = Array.isArray(rows) && rows.some((row) => !on || scoreIn(row.score, column) !== null);
+        //
+        // whether any row was scored on the line's score and hold: a refiner
+        // model's on its score alone, whose rows carry their averages and nothing
+        // else, and before format 17 Up/down accuracy alone of them (#376)
+        //
+        const scoredOn = (row) => (inRefiners(task) ? scoreIn(row.average, column) !== null : !on || scoreIn(row.score, column) !== null);
+        const scored = Array.isArray(rows) && rows.some(scoredOn);
 
         return (
             <span className='model-trend-none' title={noTrendWhy(rows, task, scored)}>
@@ -510,8 +530,9 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
     //
     // what the box over the line names a point by, and the dashed line: a day
     // and the baseline, a month and the better simple guess (#350), a week,
-    // Monday to Sunday, and the baseline (#370), or a night and always calling
-    // up (#376)
+    // Monday to Sunday, and the baseline (#370), or a night and the refiner
+    // baseline of its score, always calling up or the same model without the
+    // floods (#376)
     //
     let pointName = shortDay;
     let besideName = 'Baseline';
@@ -522,7 +543,9 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
     } else if (weeks) {
         pointName = weekSpan;
     } else if (inRefiners(task)) {
-        besideName = `${ALWAYS_UP.charAt(0).toUpperCase()}${ALWAYS_UP.slice(1)}`;
+        const baseline = refinerBaseline(score);
+
+        besideName = `${baseline.charAt(0).toUpperCase()}${baseline.slice(1)}`;
     }
 
     //
@@ -676,18 +699,50 @@ function firstCall(model) {
 }
 
 //
-// what a refiner model's score is, in the note its days carry (#376): its
-// picks' calls pooled, beside always calling up -- see scores.js's REFINER_NOTE
-// -- and before its first result, while it has no scored night, `days`, when
-// that comes in and why then: 'Each night’s call is scored once its 20 trading
-// days are over: the first, made Mon, Dec 21, on Fri, Jan 22.'
+// what a refiner model's score is, `score`, in the note its days carry (#376):
+// its picks' calls pooled, beside always calling up on Up/down accuracy, and its
+// loss or Up/down AUC over its picks beside the same model's without the floods
+// -- see scores.js's noteOf -- and before its first result, while it has no
+// scored night, `days`, when that comes in and why then: 'Each night’s call is
+// scored once its 20 trading days are over: the first, made Mon, Dec 21, on
+// Fri, Jan 22.'
 //
-function refinerNote(model, days) {
+function refinerNote(model, days, score) {
+    const note = noteOf(score, model);
     const first = days ? null : firstCall(model);
 
     return first
-        ? `${REFINER_NOTE} Each night’s call is scored once its 20 trading days are over: the first, made ${weekDay(firstNight(model))}, on ${weekDay(first)}.`
-        : REFINER_NOTE;
+        ? `${note} Each night’s call is scored once its 20 trading days are over: the first, made ${weekDay(firstNight(model))}, on ${weekDay(first)}.`
+        : note;
+}
+
+/**
+ * a Refiner moves model's figures on its one hold, 20 days, as its row prints
+ * them and /model's list is sorted by them (#376): the listing's on the hold --
+ * see scores.js's scoresAt -- and for a score the hold gives none of, the
+ * model's own, as where the api gives the hold Up/down accuracy alone and the
+ * model its loss and Up/down AUC too, from format 17.
+ */
+export function refinerOn(model, hold, rows) {
+    const on = scoresAt(model, hold, rows);
+
+    //
+    // a set of the model's own scores, `own`, with each the hold gives in its
+    // place, `held`
+    //
+    const filled = (held, own) => {
+        const scores = { ...own };
+
+        Object.keys(held || {}).forEach((key) => {
+            if (scoreIn(held, key) !== null) {
+                scores[key] = held[key];
+            }
+        });
+
+        return scores;
+    };
+
+    return { ...on, score: filled(on.score, model.score), baseline: filled(on.baseline, model.baseline) };
 }
 
 //
@@ -981,13 +1036,14 @@ MonthScore.propTypes = {
 // has it: '▲ 0.104 better than baseline, 1.016', `gap` as betterBy gives it and
 // `baseline` the baseline's own score -- an empty line where either is
 // missing. A weather model's row has the same line (#370), and a refiner
-// model's names its baseline by what it is, `name`, always calling up (#376):
-// '▲ 2.5 pts better than always up, 65.0%'
+// model's names its baseline by what it is on its score, `name`, always calling
+// up or the same model without the floods (#376): '▲ 2.5 pts better than always
+// up, 65.0%', '▲ 0.004 better than without the floods, 0.692'
 //
 function gapLine(gap, baseline, score, name = 'baseline') {
     return (
         <span className={`model-gap model-gap-${standing(gap, score)}`}>
-            {gapWords(gap, score, ` than ${name}`, `level with ${name}`)}
+            {gapWords(gap, score, ` than ${name}`, levelWith(name))}
             {gap === null ? '' : `, ${formatScore(baseline, score)}`}
         </span>
     );
@@ -1134,28 +1190,33 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     const listed = weeks ? withSummary(model, summary) : model;
     const status = statusOf(listed);
     const since = sinceOf(model, status);
-    const on = scoresAt(model, hold, rows);
+    const refiner = inRefiners(model);
+
+    //
+    // its scores on the hold the list is on -- a refiner model's its hold's, or
+    // its own for a score the hold gives none of (#376), see refinerOn
+    //
+    const on = refiner ? refinerOn(model, hold, rows) : scoresAt(model, hold, rows);
     const value = scoreIn(on.score, score);
     const baseline = scoreIn(on.baseline, score);
     const gap = betterBy(value, baseline, score);
     const ticked = picked !== null;
     const address = `/model/${encodeURIComponent(model.name)}`;
     const months = inMonths(model);
-    const refiner = inRefiners(model);
 
     //
     // what its trend line draws: its track record -- or a weather model's
-    // summary's trend, as it has none (#370), or a refiner model's, whose
-    // record the comparison draws (#376) -- and what it spans, over it: the
-    // days or months of the axis its list's rows share, while it has any, or a
-    // weather model's weeks of its own trend
+    // summary's trend, as it has none (#370), or a refiner model's on its
+    // score, whose record the comparison draws (#376) -- and what it spans,
+    // over it: the days or months of the axis its list's rows share, while it
+    // has any, or a weather model's weeks of its own trend
     //
     let line = rows;
 
     if (weeks) {
         line = weekRows(summary);
     } else if (refiner) {
-        line = refinerTrend(summary);
+        line = refinerTrend(summary, score);
     }
 
     const span = weeks || axis.length ? spanOf(axis, model, averageDays(listed), line) : '';
@@ -1163,9 +1224,10 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     //
     // loss's parts, where the list shows them -- but never on an option-pairs
     // model's row, whose loss has none (#365): it is laid out as on any other
-    // score, its loss in the score's place
+    // score, its loss in the score's place. Nor on a refiner model's, whose
+    // loss has none either (#376)
     //
-    const split = parts && showsParts(score, task || model);
+    const split = parts && !refiner && showsParts(score, task || model);
 
     //
     // an options model's parts stand centered in their room (#322), and when its
@@ -1196,8 +1258,9 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     // list that shows them (#283), or a home-values model's loss beside the two
     // simple guesses (#350), or a weather model's beside the baseline's, as any
     // score's, and NOAA's outlook's where its summary has it (#370). A refiner
-    // model's is any score's, beside always calling up, which its line names and
-    // its note explains, with when its first result comes in before then (#376)
+    // model's is any score's, beside its baseline on the score -- always calling
+    // up, or the same model without the floods -- which its line names and its
+    // note explains, with when its first result comes in before then (#376)
     //
     let figures;
 
@@ -1208,14 +1271,16 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     } else if (split) {
         figures = <PartCells model={model} rows={rows} task={task} hold={hold} />;
     } else {
+        const figure = refiner ? refinerFigure(value, score) : formatScore(value, score);
+
         figures = (
             <div className='model-cell model-cell-score'>
                 <span className='visually-hidden'>{`${scoreOf(score).label}${namedHold(on.hold, true)}: `}</span>
-                <span className='model-score-value'>{on.pending ? <PendingBar width='3.5rem' /> : formatScore(value, score)}</span>
-                <InfoNote note={refiner ? refinerNote(model, on.days) : noteOf(score, task, on.hold)} className='model-score-days model-noted'>
+                <span className='model-score-value'>{on.pending ? <PendingBar width='3.5rem' /> : figure}</span>
+                <InfoNote note={refiner ? refinerNote(model, on.days, score) : noteOf(score, task, on.hold)} className='model-score-days model-noted'>
                     {on.pending ? <PendingBar width='5rem' /> : daysLabel(model, hold, rows)}
                 </InfoNote>
-                {refiner ? gapLine(gap, baseline, score, ALWAYS_UP) : gapLine(gap, baseline, score)}
+                {refiner ? gapLine(gap, baseline, score, refinerBaseline(score)) : gapLine(gap, baseline, score)}
             </div>
         );
     }
