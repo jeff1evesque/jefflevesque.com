@@ -4224,7 +4224,7 @@ describe('a format 16 listing: the Refiner moves list, and the weather list name
                     expect(rowOf(name).querySelector('.model-cell-parts')).toBeNull();
                     expect(daysOf(name)).toHaveTextContent(/^last 20 days$/);
                     expect(daysOf(name)).toHaveAccessibleDescription(note);
-                    expect(rowOf(name).querySelector('.model-trend-none')).toHaveAttribute('title', 'No night scored yet');
+                    expect(rowOf(name).querySelector('.model-trend-none')).toHaveAttribute('title', 'No figures for this score yet');
                     expect(pillOf(name)).toHaveTextContent(/^Live$/);
                 });
             });
