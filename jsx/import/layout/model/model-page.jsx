@@ -139,6 +139,23 @@
  * pickers, an attempts chart, loss's parts, the fine-tune and take-down checks,
  * and Scores by hold.
  *
+ * The two Refiner moves models call Valero, and five refiners averaged, up or
+ * down over 20 trading days, from new flood alerts where refineries are (#376)
+ * -- see scores.js's inRefiners, and refinerPage. Their page is laid out as a
+ * weather model's: a tag naming its task after its badges, and no bell, as each
+ * new version goes live on a schedule, not by beating the one before it. Its
+ * score picker offers Up/down accuracy alone, and its pick picker the picks its
+ * summary lists, Valero and Five refiners -- a model with one pick has none --
+ * with the picked pick's hold under them. Its score card is the listing's, over
+ * the last 20 scored nights, beside always calling up, and under it the picked
+ * pick's figures over every scored night, from the summary, which the page asks
+ * for as a weather model's does. Then its monthly attempts, each built from
+ * scratch, every one gone live -- see night-panel.jsx's RefinerAttempts -- its
+ * track record -- see track-chart.jsx's RefinerTrackChart -- and when its newest
+ * calls were made beside the calls themselves, for a signed-in reader -- see
+ * calls-table.jsx -- where a link to '#calls' lands. How it works and a foot
+ * close the page.
+ *
  * Note: the model api is built after this page (#243). Until it answers, the
  *       page says it has no models to show, as /model does.
  */
@@ -151,16 +168,18 @@ import ErrorFallback from '../../formatter/boundary-error.jsx';
 import FigureBoxes from '../../general/figure-boxes.jsx';
 import InfoNote from '../../general/info-note.jsx';
 import AttemptsChart, { HEIGHT as ATTEMPTS_HEIGHT, TITLE as ATTEMPTS_TITLE, TookValue, WEEKLY_TITLE } from './attempts-chart.jsx';
-import TrackChart, { AgainstCard, HEIGHT as TRACK_HEIGHT, MonthTrackChart, TITLE as TRACK_TITLE, TrackNone, WeekTrackChart, trackTitle } from './track-chart.jsx';
-import { AttemptsByMonth, MONTH_TITLE } from './night-panel.jsx';
-import { AlarmBell, CategoryPill, FoldTitle, HoldPicker, ScorePicker, StatusPill, TypePill, gapWords, modelsHeld, partGap, useFolds } from './parts.jsx';
+import TrackChart, { AgainstCard, HEIGHT as TRACK_HEIGHT, MonthTrackChart, RefinerTrackChart, TITLE as TRACK_TITLE, TrackNone, WeekTrackChart, trackTitle } from './track-chart.jsx';
+import { AttemptsByMonth, MONTH_TITLE, RefinerAttempts } from './night-panel.jsx';
+import { AlarmBell, CategoryPill, FoldTitle, HoldPicker, PickPicker, ScorePicker, StatusPill, TypePill, gapWords, modelsHeld, partGap, useFolds } from './parts.jsx';
 import StatePicks from './states-table.jsx';
+import RefinerCalls from './calls-table.jsx';
 import { loadListing, loadReport, loadSummary } from './source.js';
 import { gainWords } from './picks-page.jsx';
 import { PendingChart, PendingLines, PendingPicker, PendingSummary, STAGGER } from './pending.jsx';
 import { PendingBar } from '../graph/pending.jsx';
 import { listSubscriptions } from '../../general/account-api.js';
 import {
+    ALWAYS_UP,
     COMBINED,
     DEFAULT_HOLD,
     DEFAULT_SCORE,
@@ -172,6 +191,7 @@ import {
     PAIR_HOLDS,
     PAIR_SCORES,
     RATES_CREDIT,
+    RESULT_NIGHTS,
     WEEK_LINE,
     attemptSeconds,
     averageDays,
@@ -188,6 +208,7 @@ import {
     daysAveraged,
     emptyHolds,
     fineTuneWords,
+    firstCallResult,
     firstMonthLine,
     firstResultComes,
     firstResultDay,
@@ -207,6 +228,7 @@ import {
     inMinutes,
     inMonths,
     inPairs,
+    inRefiners,
     inWeeks,
     isFormula,
     isMonthHold,
@@ -226,10 +248,14 @@ import {
     noteOf,
     oneHold,
     onlyWords,
+    percentOf,
+    pickLine,
+    pickRows,
     predictedWeek,
     predictsLine,
     predictsOnly,
     readsRates,
+    refinerCardNote,
     resultLag,
     scoreIn,
     scoreKeeper,
@@ -250,6 +276,7 @@ import {
     trainedDays,
     trainedOn,
     twoPasses,
+    weekDay,
     weekScored,
     whenRows,
     withSummary,
@@ -1701,6 +1728,203 @@ function noaaLine(summary) {
     };
 }
 
+//
+// the one score a Refiner moves model's page offers (#376), as its list does:
+// Up/down accuracy, how often its calls, up or down, were right
+//
+const REFINER_SCORE = 'acc_up';
+
+//
+// a Refiner moves model's picks while its summary, which lists them, is on its
+// way, could not be had or lists none (#376): Valero, which both models have, so
+// the page opens on it, and the pick picker comes in with the summary
+//
+export const VALERO_PICKS = [{ id: 'VLO', name: 'Valero' }];
+
+//
+// the id of a Refiner moves model's calls card, drawn by calls-table.jsx, which
+// /model's "See its calls ›" links to, '#calls' (#376) -- see landOnCalls
+//
+const CALLS_ID = 'calls';
+
+//
+// the line under a Refiner moves model's Attempts card's figure (#376): one
+// attempt a month, built from scratch, and each one goes live, as no test stands
+// in its way -- and a phone's note on its box
+//
+export const REFINER_ATTEMPTS_LINE = 'one attempt on the first night of each month, and each one goes live';
+
+//
+// where the flood alerts both Refiner moves models read come from, and the
+// refineries and their capacity (#376): what each says last of what it reads
+//
+const REFINER_SOURCES = 'The flood alerts are the National Weather Service’s. The refineries and their capacity come from the EIA’s yearly refinery capacity report.';
+
+//
+// how a Refiner moves model is graded (#376): its calls' score, over both picks
+// for one with `two`, the MLP's, and the figures it keeps for each pick -- or for
+// Valero, the GNN's one pick, whose score is of Valero alone
+//
+function refinerGraded(two) {
+    return `Once a sell day’s prices are in: the percent of calls that were right${two ? ' over both picks' : ''}, averaged over the last 20 scored nights, beside always calling up. For ${two ? 'each pick' : 'Valero'}, over every night so far: how often it was called right, and how often it went up on the nights the floods pushed the call toward up, beside the other nights. Nights next to each other share most of their 20 days, so these also count the separate 20-day windows. About 12 fit in a year, so they take about a year to mean much.`;
+}
+
+//
+// how a Refiner moves model works, closing its page as a weather model's does
+// (#376): what it reads, what it predicts, the copy of itself without the
+// floods, how it's graded and when it goes live, each paragraph after its words
+// in bold. These are mlp-refinery-floods', of four states and two picks
+//
+export const REFINER_HOW = [
+    {
+        key: 'reads',
+        lead: 'What it reads.',
+        text: `Each day, for Texas, Louisiana, California and Illinois, the share of the state’s oil refining capacity in counties that got a new flood alert that day. It adds each state’s shares up over five stretches: that day, and 1 to 6, 7 to 13, 14 to 29 and 30 to 89 days back. It reads the time of year too. ${REFINER_SOURCES}`,
+    },
+    {
+        key: 'predicts',
+        lead: 'What it predicts.',
+        text: 'Each night, whether Valero goes up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading days later, and whether five oil refiners do, averaged: Exxon Mobil, Chevron, Valero, Marathon Petroleum and Phillips 66. It says only which way, up or down, not how far.',
+    },
+    {
+        key: 'without',
+        lead: 'Without the floods.',
+        text: 'Each month it also trains a copy of itself that reads no floods: every flood number is set to 0. On a night the model gives a higher chance of going up than its copy does, the floods pushed the call toward up. The copy isn’t a model of its own on the site.',
+    },
+    {
+        key: 'graded',
+        lead: 'How it’s graded.',
+        text: refinerGraded(true),
+    },
+    {
+        key: 'live',
+        lead: 'When it goes live.',
+        text: 'On the first night of each month, it’s trained again from scratch, on every day from 2008 on with a result in, and the new version goes live at once. It’s scored on its validation days beside its copy without the floods, but there’s no test it has to pass first.',
+    },
+];
+
+//
+// the three paragraphs of REFINER_HOW that gnn-refinery-floods, the graph neural
+// network, says otherwise (#376), by their keys: it reads all 48 contiguous
+// states, each joined to the states it borders, and predicts Valero alone
+//
+export const GNN_REFINER_HOW = {
+    reads: `Each day, for each of the 48 contiguous states, the share of the state’s oil refining capacity in counties that got a new flood alert that day. It adds each state’s shares up over five stretches: that day, and 1 to 6, 7 to 13, 14 to 29 and 30 to 89 days back. A state with no refineries reads 0. Each state is joined to the states it borders, and it reads the time of year too. ${REFINER_SOURCES}`,
+    predicts: 'Each night, whether Valero goes up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading days later. It says only which way, up or down, not how far.',
+    graded: refinerGraded(false),
+};
+
+/**
+ * how a Refiner moves model works (#376), as its page's last card says it:
+ * REFINER_HOW, with GNN_REFINER_HOW's three in place of theirs for a graph
+ * neural network, by the model's `type`, as an option-pairs model's How it
+ * picks goes by its type -- see pairsHow.
+ */
+export function refinerHow(model) {
+    const own = model && model.type === 'gnn' ? GNN_REFINER_HOW : {};
+
+    return REFINER_HOW.map((each) => (Object.prototype.hasOwnProperty.call(own, each.key) ? { ...each, text: own[each.key] } : each));
+}
+
+//
+// the foot a Refiner moves model's page closes on, under a rule, as a weather
+// model's does (#376): that its calls are no advice to trade on
+//
+export const REFINER_FOOT = 'The model’s guesses, not trading advice.';
+
+/**
+ * a Refiner moves model's picks, [{ id, name }] (#376): its summary's, in its
+ * order, once it is in -- Valero and Five refiners for mlp-refinery-floods, and
+ * Valero alone for gnn-refinery-floods -- and VALERO_PICKS while it is on its
+ * way, where it could not be had, and where it lists none.
+ */
+export function refinerPicks(summary) {
+    return summary && Array.isArray(summary.picks) && summary.picks.length ? summary.picks : VALERO_PICKS;
+}
+
+/**
+ * a Refiner moves pick's figures over every scored night (#376), its entry in
+ * the summary's `averages.picks`, by the pick's id: undefined while the summary
+ * is on its way, and null where it could not be had or has none for the pick.
+ */
+export function pickStats(summary, pick) {
+    if (summary === undefined) {
+        return undefined;
+    }
+
+    const picks = summary && summary.averages ? summary.averages.picks : null;
+
+    return (picks && picks[pick]) || null;
+}
+
+/**
+ * a Refiner moves model's live version (#376), as its Live version card says
+ * it: the morning the run that made it ran, 'Jun 2', as its Attempts card and
+ * its monthly attempts name each one -- see scores.js's liveNight -- and how it
+ * came to be live, in /model's row's words: 'its first version', then 'a monthly
+ * retrain', each built from scratch -- see weekLiveFigure. One retired, as
+ * liveFigure says it.
+ */
+export function refinerLiveFigure(model, history = null) {
+    const figure = weekLiveFigure(model, history);
+
+    if (['retired', 'down'].includes(statusOf(model))) {
+        return figure;
+    }
+
+    return { ...figure, value: shortDay(liveNight(model.live.since, history)) || '–' };
+}
+
+/**
+ * a Refiner moves model's Live version card's rows (#376), as weekLiveRows gives
+ * a weather model's:
+ *
+ *     Trained on          the days it learned from, by their months and
+ *                         years, as they run back to 2008: 'Jan 2008 – Apr
+ *                         2027' -- see scores.js's trainedOn
+ *     Predicts            when it does, 'every night', while a version does:
+ *                         not once it is retired
+ *
+ * A row with nothing to say is left out, as Trained on where the listing says
+ * nothing of it.
+ */
+export function refinerLiveRows(model) {
+    return [
+        { key: 'trained', name: 'Trained on', value: trainedOn(model.live, true) },
+        { key: 'predicts', name: 'Predicts', value: ['retired', 'down'].includes(statusOf(model)) ? '' : 'every night' },
+    ].filter((row) => row.value);
+}
+
+/**
+ * a Refiner moves model's Attempts card's rows (#376): what became of its newest
+ * monthly attempt, by the morning it ran, as its monthly attempts name it --
+ * 'Wed Jun 2, went live' -- see scores.js's liveNight. None where there is no
+ * history.
+ */
+export function refinerAttemptRows(history) {
+    if (!Array.isArray(history) || !history.length) {
+        return [];
+    }
+
+    const last = history[history.length - 1];
+
+    return [{ key: 'last', name: 'Newest attempt', value: `${nightName(liveNight(last.day, history))}, ${last.went_live ? 'went live' : 'kept back'}` }];
+}
+
+/**
+ * when a Refiner moves model's first result comes in (#376), its score card's
+ * line while no night is scored: the sell day of its first night's calls -- see
+ * scores.js's firstCallResult -- 'Its first result comes in on Fri, Jan 22.'
+ * Nothing once that day has gone by, by New York's `today`, as a first result
+ * that comes in late says no day rather than one gone by, nor for a model with no
+ * first night.
+ */
+export function firstCallLine(model, today) {
+    const day = firstCallResult(model);
+
+    return day && day >= today ? `Its first result comes in on ${weekDay(day)}.` : '';
+}
+
 class ModelPage extends Component {
     static propTypes = {
         //
@@ -1743,11 +1967,15 @@ class ModelPage extends Component {
             // they could not be had, and their rows once they are in
             history: undefined,
             track: undefined,
-            // a weather model's summary (#370), asked for beside its reports
-            // and no other model's: undefined while on the way, null where it
-            // could not be had, and as source.js's loadSummary gives it once
-            // it is in
+            // a weather model's summary (#370), or a Refiner moves model's
+            // (#376), asked for beside its reports and no other model's:
+            // undefined while on the way, null where it could not be had, and
+            // as source.js's loadSummary gives it once it is in
             summary: undefined,
+            // the pick a Refiner moves model's page is on, by its id, once the
+            // reader picks one (#376): until then, null, and the page is on
+            // its summary's first -- see pickOf
+            pick: null,
             // the other model the track record is drawn beside, and its
             // record, as the others are
             other: null,
@@ -1763,6 +1991,7 @@ class ModelPage extends Component {
         };
 
         this.pickOther = this.pickOther.bind(this);
+        this.choosePick = this.choosePick.bind(this);
     }
 
     componentDidMount() {
@@ -1794,7 +2023,11 @@ class ModelPage extends Component {
                     });
                 });
 
-                if (weekly) {
+                //
+                // and a Refiner moves model's summary (#376), which lists its
+                // picks and each one's figures over every scored night
+                //
+                if (weekly || inRefiners(model)) {
                     loadSummary(this.props.name).then((summary) => {
                         if (this.alive) {
                             this.setState({ summary: summary });
@@ -1884,6 +2117,26 @@ class ModelPage extends Component {
                 this.setState({ other_rows: rows });
             }
         });
+    }
+
+    //
+    // a Refiner moves model's pick, picked by its id from the pick picker (#376):
+    // the page's figures, its hold's line and its track record's readout follow it
+    //
+    choosePick(pick) {
+        this.setState({ pick: pick });
+    }
+
+    //
+    // the pick a Refiner moves model's page is on (#376), by its id: the one the
+    // reader picked, while its `picks` list it, and otherwise the first of them --
+    // the summary's first, or Valero while the summary is on its way -- see
+    // refinerPicks
+    //
+    pickOf(picks) {
+        const { pick } = this.state;
+
+        return picks.some((each) => each.id === pick) ? pick : picks[0].id;
     }
 
     //
@@ -2979,6 +3232,228 @@ class ModelPage extends Component {
         );
     }
 
+    //
+    // a Refiner moves model's three figures (#376), drawn as a weather model's
+    // are -- see weekSummary -- in nights, its score first: Up/down accuracy over
+    // the last 20 scored nights, the listing's, against always calling up, and
+    // under it the figures of the pick picked, `pick`, over every scored night,
+    // from the summary -- see scores.js's pickRows -- a bar each while it is on
+    // its way, and its note says whose they are and what a window is -- see
+    // refinerCardNote. Before its first night is scored, when its first result
+    // comes in and how long each takes. Then its live version, by the morning it
+    // ran, and its monthly attempts, each one of which goes live. No hold, no
+    // place among its task's models, and nothing of loss parts, take-down checks
+    // or a fine-tune, which it hasn't. `picks` are its summary's -- see
+    // refinerPicks -- and `today` New York's
+    //
+    refinerSummary(model, picks, pick, today) {
+        const { history, summary } = this.state;
+        const live = refinerLiveFigure(model, history);
+        const went = `${model.attempts.went_live} of ${model.attempts.total}`;
+        const trained = trainedOn(model.live, true);
+        const on = scoresOn(model);
+        const value = scoreIn(on.score, REFINER_SCORE);
+        const baseline = scoreIn(on.baseline, REFINER_SCORE);
+        const gap = betterBy(value, baseline, REFINER_SCORE);
+        const stands = standing(gap, REFINER_SCORE);
+        const stats = pickStats(summary, pick);
+        const note = refinerCardNote(picks, pick, stats);
+        const waiting = !on.days;
+        const nights = averageDays(model);
+        const label = scoreOf(REFINER_SCORE).label;
+        let scoreName = `${label}, no scored nights yet`;
+
+        //
+        // the nights its score takes in: so far, until it has the nights its
+        // scores average, then the latest of them, as a retired model's always
+        // are
+        //
+        if (!waiting) {
+            scoreName = statusOf(model) !== 'retired' && on.days < nights
+                ? `${label}, ${on.days} ${on.days === 1 ? 'night' : 'nights'} so far`
+                : `${label}, last ${nights} nights`;
+        }
+
+        //
+        // the line under the figure: before its first scored night, when its
+        // first result comes in, and otherwise how it did against always calling
+        // up, as every page's score card says it against its baseline: '▲ 2.5
+        // pts better than always up, 65.0%'. A phone says the score's name before
+        // it, or its figure where there is no line
+        //
+        let said = [];
+
+        if (waiting) {
+            const first = firstCallLine(model, today);
+
+            said = first ? [{ key: 'first', stands: 'level', words: first }] : [];
+        } else if (gap !== null) {
+            said = [{
+                key: 'always',
+                stands: stands,
+                words: <>{gapWords(gap, REFINER_SCORE, ` than ${ALWAYS_UP}`, `level with ${ALWAYS_UP}`)}{`, ${percentOf(baseline)}`}</>,
+            }];
+        }
+
+        const lines = said.length || waiting ? said : [{ key: 'value', stands: stands, words: percentOf(value) }];
+
+        //
+        // the card's rows: before its first scored night, how many it has and
+        // how long each result takes; and once it has one, the pick's, bars in
+        // place of their figures while the summary is on its way, and none where
+        // it could not be had or has none for the pick
+        //
+        let rows = pickRows(stats);
+
+        if (waiting) {
+            rows = [
+                { key: 'nights', name: 'Scored nights', value: 'none yet' },
+                { key: 'in', name: 'Each result comes in', value: `${RESULT_NIGHTS} trading days later` },
+            ];
+        } else if (stats === undefined) {
+            const named = picks.find((each) => each.id === pick);
+
+            rows = pickRows({ name: named.name }).map((row) => ({ ...row, value: <PendingBar width='6rem' /> }));
+        }
+
+        const keyed = rows.map((row) => ({ key: row.key || row.name, name: row.name, value: row.value }));
+
+        //
+        // its score's card first on a wide screen, then its live version's and
+        // its attempts', and on a phone its boxes in the same order, the lines
+        // and rows of the score's card under them, then what the live version
+        // trained on
+        //
+        return (
+            <section className='model-summary' aria-label='Summary'>
+                <div className='model-summary-cards'>
+                    <div className='model-stat'>
+                        <div className='model-stat-head'>
+                            <InfoNote note={note} className='model-stat-label model-noted'>{scoreName}</InfoNote>
+                            <span className='model-stat-value'>{percentOf(value)}</span>
+                            {said.map((each) => (
+                                <span key={each.key} className={`model-stat-detail model-gap-${each.stands}`}>{each.words}</span>
+                            ))}
+                            <span className='model-stat-scored'>{SCORED_LINE}</span>
+                        </div>
+                        <CardRows rows={keyed} />
+                    </div>
+                    <div className='model-stat'>
+                        <div className='model-stat-head'>
+                            <span className='model-stat-label'>Live version</span>
+                            <span className='model-stat-value'>{live.value}</span>
+                            {live.detail ? <span className='model-stat-detail'>{live.detail}</span> : null}
+                        </div>
+                        <CardRows rows={refinerLiveRows(model)} />
+                    </div>
+                    <div className='model-stat'>
+                        <div className='model-stat-head'>
+                            <span className='model-stat-label'>Attempts that went live</span>
+                            <span className='model-stat-value'>{went}</span>
+                            <span className='model-stat-detail'>{REFINER_ATTEMPTS_LINE}</span>
+                        </div>
+                        <CardRows rows={refinerAttemptRows(history)} />
+                    </div>
+                </div>
+                <div className='model-summary-boxes'>
+                    <FigureBoxes
+                        figures={[
+                            {
+                                key: 'score',
+                                label: scoreName,
+                                short: label,
+                                note: note,
+                                value: percentOf(value),
+                                tone: { better: 'good', worse: 'bad' }[stands],
+                            },
+                            {
+                                key: 'live',
+                                label: 'Live version',
+                                note: sentence(live.detail),
+                                value: live.value,
+                            },
+                            {
+                                key: 'went',
+                                label: 'Attempts that went live',
+                                short: 'Went live',
+                                note: sentence(REFINER_ATTEMPTS_LINE),
+                                value: went,
+                                tone: 'total',
+                            },
+                        ]}
+                    />
+                    <div className='model-summary-details'>
+                        {lines.map((each, at) => (
+                            <p key={each.key} className={`model-score-line model-gap-${each.stands}`}>
+                                {waiting || at ? null : `${scoreName}: `}
+                                {each.words}
+                            </p>
+                        ))}
+                        <p className='model-score-scored'>{SCORED_LINE}</p>
+                        {keyed.map((row) => <PhoneLine key={row.key} name={row.name} value={row.value} />)}
+                        {trained ? <PhoneLine name='Trained on' value={trained} /> : null}
+                    </div>
+                </div>
+            </section>
+        );
+    }
+
+    //
+    // a Refiner moves model's page (#376) -- see the top of this file -- laid out
+    // as a weather model's, in nights: after its badges a tag naming its task,
+    // and no bell; its score picker, Up/down accuracy alone, and its pick picker,
+    // where its summary lists more than one; the picked pick's hold; its cards;
+    // its monthly attempts; its track record, which follows the pick; when its
+    // newest calls were made beside the calls themselves, for a signed-in reader
+    // -- see calls-table.jsx -- then how it works and its foot. Its description
+    // alone under its name, as its task's is over its list on /model
+    //
+    // A link to '#calls' -- /model's "See its calls ›" -- lands on the calls'
+    // card once it has drawn, as the card scrolls itself into sight for it. With
+    // it in the address, the card is drawn once the summary, the attempts and
+    // the track record are in, each of which makes what's over it taller as it
+    // comes in -- the attempts' months by most of a screen -- so the card isn't
+    // scrolled to where it no longer is
+    //
+    refinerPage(model, listed) {
+        const { onScore } = this.props;
+        const { history, summary, track } = this.state;
+        const picks = refinerPicks(summary);
+        const pick = this.pickOf(picks);
+        const today = newYorkToday();
+        const landing = window.location.hash === `#${CALLS_ID}` && [summary, history, track].includes(undefined);
+
+        return (
+            <>
+                <div className='model-intro'>
+                    <div className='model-heading'>
+                        <h4>{model.name}</h4>
+                        <StatusPill model={model} />
+                        <TypePill name={modelTypeName(model, this.state.listing)} />
+                        <CategoryPill category={categoryOf(model, this.state.listing)} />
+                        {listed ? <span className='model-pill model-pill-task'>{listed.name}</span> : null}
+                    </div>
+                    <span className='model-lede'>{model.description}</span>
+                </div>
+                <div className='model-controls'>
+                    <ScorePicker score={REFINER_SCORE} onScore={(key) => onScore(scoreKeeper(model), key)} offered={[REFINER_SCORE]} />
+                    <PickPicker pick={pick} onPick={this.choosePick} picks={picks} />
+                </div>
+                <p className='model-hold-line'>{pickLine(pick)}</p>
+                {this.refinerSummary(model, picks, pick, today)}
+                {this.report(history, 'monthly attempts', MONTH_ATTEMPTS_CARD, () => <RefinerAttempts rows={history} model={model} />)}
+                {this.report(track, 'track record', TRACK_CARD, () => (
+                    <RefinerTrackChart name={model.name} rows={track} pick={pick} picks={picks} history={history} model={model} today={today} />
+                ))}
+                {landing ? null : <RefinerCalls name={model.name} picks={picks} today={today} />}
+                <HowItWorks paragraphs={refinerHow(model)} />
+                <div className='model-zips-foot'>
+                    <p>{REFINER_FOOT}</p>
+                </div>
+            </>
+        );
+    }
+
     body() {
         const { name, scores, onScore, onHold } = this.props;
         const { listing, history, track } = this.state;
@@ -3041,6 +3516,10 @@ class ModelPage extends Component {
 
         if (inPairs(model)) {
             return this.pairsPage(model, task);
+        }
+
+        if (inRefiners(model)) {
+            return this.refinerPage(model, task);
         }
 
         const holds = this.holds(model, task);
