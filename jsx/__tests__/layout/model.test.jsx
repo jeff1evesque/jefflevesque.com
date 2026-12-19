@@ -11,7 +11,8 @@
  * in test-support/model-fixtures.js. A row and the comparison have tests of
  * their own, under layout/model/; these cases are about the page round them.
  * From #376, a format 16 listing's Refiner moves list, and its weather list,
- * named as the listing names it.
+ * named as the listing names it, and the Refiner moves list's three scores, Loss
+ * and Up/down AUC a dash until format 17 gives them.
  */
 
 jest.mock('recharts', () => require('../../test-support/model-fixtures.js').sizedRecharts());
@@ -43,7 +44,7 @@ import { loadListing, loadReport, loadSummary } from '../../import/layout/model/
 import { listSubscriptions } from '../../import/general/account-api.js';
 import { COMPARE_COLORS, SCORES, formatScore, noteOf, recentDays } from '../../import/layout/model/scores.js';
 import { TREND_WEEKS, WEEK_LINE, weeksAfter } from '../../import/layout/model/scores.js';
-import { REFINER_LINE, REFINER_NOTE, refinerTrend } from '../../import/layout/model/scores.js';
+import { REFINER_AUC_NOTE, REFINER_LINE, REFINER_LOSS_NOTE, REFINER_NOTE, refinerTrend } from '../../import/layout/model/scores.js';
 import { readLayout, writeLayout } from '../../import/general/layout-preference.js';
 import { setModelListHold, setModelScore } from '../../import/redux/action/model.jsx';
 import modelReducer from '../../import/redux/reducer/model.jsx';
@@ -4174,10 +4175,10 @@ describe('a format 16 listing: the Refiner moves list, and the weather list name
             expect(count()).toBe('13 of 15');
         });
 
-        it('offers Up/down accuracy alone, and no hold or pick picker: the line under its score picker says what its hold is and which picks a model may have', async () => {
+        it('offers Loss, Up/down AUC and Up/down accuracy, on Up/down accuracy, the one score format 16 gives, and no hold or pick picker: the line under its score picker says what its hold is and which picks a model may have', async () => {
             await sixteen();
 
-            expect(offered(REFINERS, 'Score')).toEqual(['Up/down accuracy']);
+            expect(offered(REFINERS, 'Score')).toEqual(['Loss', 'Up/down AUC', 'Up/down accuracy']);
             expect(pressedIn(REFINERS, 'Score')).toEqual(['Up/down accuracy']);
             expect(within(group(REFINERS)).queryByRole('group', { name: 'Hold' })).toBeNull();
             expect(within(group(REFINERS)).queryByRole('group', { name: 'Pick' })).toBeNull();
@@ -4187,12 +4188,54 @@ describe('a format 16 listing: the Refiner moves list, and the weather list name
             BEFORE.forEach((name) => expect(buttons(name, 'Hold').length).toBeGreaterThan(1));
         });
 
-        it('stays on Up/down accuracy and its one hold whatever the store keeps for it', async () => {
-            await sixteen({ scores: { 'refiner-moves': 'loss' }, holds: { 'refiner-moves': 'combined' } });
+        it('stays on its one hold whatever the store keeps for it, and on Up/down accuracy where the store keeps a score it doesn\'t offer', async () => {
+            await sixteen({ scores: { 'refiner-moves': 'auc_beats' }, holds: { 'refiner-moves': 'combined' } });
 
             expect(pressedIn(REFINERS, 'Score')).toEqual(['Up/down accuracy']);
             expect(holdLine(REFINERS)).toBe(REFINER_LINE);
             expect(rowOf(MLP).querySelector('.model-score-value')).toHaveTextContent(/^67\.5%$/);
+        });
+
+        it('opens on the score the store keeps for it where it offers that score, Loss here, a dash in each row until the api gives it', async () => {
+            await sixteen({ scores: { 'refiner-moves': 'loss' }, holds: { 'refiner-moves': 'combined' } });
+
+            expect(pressedIn(REFINERS, 'Score')).toEqual(['Loss']);
+            expect(holdLine(REFINERS)).toBe(REFINER_LINE);
+            expect(rowOf(MLP).querySelector('.model-score-value')).toHaveTextContent(/^–$/);
+            expect(daysOf(MLP)).toHaveAccessibleDescription(REFINER_LOSS_NOTE);
+        });
+
+        it('switches to Loss and Up/down AUC, which format 16 doesn\'t give: a dash for each figure and trend line, no gap line, and the score\'s note, its rows and every other list as they were', async () => {
+            await sixteen();
+
+            const stocks = pressedIn('Stock moves', 'Score');
+
+            [['Loss', REFINER_LOSS_NOTE], ['Up/down AUC', REFINER_AUC_NOTE]].forEach(([label, note]) => {
+                fireEvent.click(picker(REFINERS, 'Score').getByRole('button', { name: label }));
+
+                expect(pressedIn(REFINERS, 'Score')).toEqual([label]);
+                expect(namesIn(REFINERS)).toEqual([GNN, MLP]);
+                expect(group(REFINERS).querySelector('.model-list').className).toBe('model-list');
+                expect(pressedIn('Stock moves', 'Score')).toEqual(stocks);
+
+                REFINER_MODELS.forEach((name) => {
+                    expect(rowOf(name).querySelector('.model-score-value')).toHaveTextContent(/^–$/);
+                    expect(rowOf(name).querySelector('.model-gap')).toHaveTextContent(/^$/);
+                    expect(rowOf(name).querySelector('.model-cell-parts')).toBeNull();
+                    expect(daysOf(name)).toHaveTextContent(/^last 20 days$/);
+                    expect(daysOf(name)).toHaveAccessibleDescription(note);
+                    expect(rowOf(name).querySelector('.model-trend-none')).toHaveAttribute('title', 'No night scored yet');
+                    expect(pillOf(name)).toHaveTextContent(/^Live$/);
+                });
+            });
+
+            fireEvent.click(picker(REFINERS, 'Score').getByRole('button', { name: 'Up/down accuracy' }));
+
+            expect(pressedIn(REFINERS, 'Score')).toEqual(['Up/down accuracy']);
+            expect(rowOf(MLP).querySelector('.model-score-value')).toHaveTextContent(/^67\.5%$/);
+            expect(rowOf(MLP).querySelector('.model-gap')).toHaveTextContent(/^▲ 2\.5 pts better than always up, 65\.0%$/);
+            expect(daysOf(MLP)).toHaveAccessibleDescription(REFINER_NOTE);
+            REFINER_MODELS.forEach((name) => expect(rowOf(name).querySelectorAll('.recharts-line')).toHaveLength(2));
         });
 
         it('asks for each refiner model\'s summary and its track record, once each, and the weather model\'s summary in place of its own', async () => {
@@ -4312,7 +4355,8 @@ describe('a format 16 listing: the Refiner moves list, and the weather list name
 
             expect(group(REFINERS).querySelector('.model-group-count')).toHaveTextContent(/^2 models$/);
             expect(namesIn(REFINERS)).toEqual([GNN, MLP]);
-            expect(offered(REFINERS, 'Score')).toEqual(['Up/down accuracy']);
+            expect(offered(REFINERS, 'Score')).toEqual(['Loss', 'Up/down AUC', 'Up/down accuracy']);
+            expect(pressedIn(REFINERS, 'Score')).toEqual(['Up/down accuracy']);
             expect(holdLine(REFINERS)).toBe(REFINER_LINE);
 
             REFINER_MODELS.forEach((name) => {
@@ -4338,6 +4382,152 @@ describe('a format 16 listing: the Refiner moves list, and the weather list name
 
             expect(screen.queryByRole('region', { name: REFINERS })).toBeNull();
             expect(count()).toBe(`${15 - fresh} of 15`);
+        });
+    });
+
+    describe('a format 17 listing, which gives their loss and Up/down AUC too', () => {
+        //
+        // each refiner model's loss and Up/down AUC over its newest 20 scored
+        // nights, beside the same model's without the floods, as format 17's
+        // listing gives them: on the model alone, its one hold giving Up/down
+        // accuracy alone, as format 16's does. The MLP has the lower loss, and
+        // the GNN the higher Up/down AUC
+        //
+        const FIGURES = {
+            [MLP]: { score: { loss: 0.688, auc_up: 0.541 }, baseline: { loss: 0.692, auc_up: 0.538 } },
+            [GNN]: { score: { loss: 0.695, auc_up: 0.571 }, baseline: { loss: 0.691, auc_up: 0.575 } },
+        };
+
+        //
+        // format 16's listing as format 17 gives it: Refiner moves names its
+        // three scores, Loss first, and its models carry FIGURES -- and where
+        // `held` names one, the loss its hold gives too
+        //
+        const format17Of = (held = {}) => {
+            const listing = format16ListingOf();
+
+            return {
+                ...listing,
+                format_version: 17,
+                tasks: listing.tasks.map((task) => (task.id === REFINER_TASK.id ? { ...task, scores: ['loss', 'auc_up', 'acc_up'] } : task)),
+                models: listing.models.map((model) => {
+                    if (!FIGURES[model.name]) {
+                        return model;
+                    }
+
+                    const hold = model.holds['20d'];
+                    const loss = model.name in held ? { loss: held[model.name] } : {};
+
+                    return {
+                        ...model,
+                        score: { ...model.score, ...FIGURES[model.name].score },
+                        baseline: { ...model.baseline, ...FIGURES[model.name].baseline },
+                        holds: { '20d': { ...hold, score: { ...hold.score, ...loss } } },
+                    };
+                }),
+            };
+        };
+
+        //
+        // the summaries the page asks for as format 17 gives them: each refiner
+        // model's trend with its loss and Up/down AUC on each night beside the
+        // same model's without the floods, FIGURES', and the weather model's as
+        // format 16's
+        //
+        const summaries17 = () => ({
+            ...summariesOf(),
+            ...Object.fromEntries(REFINER_MODELS.map((name) => {
+                const summary = refinerSummaryOf(name);
+                const { score, baseline } = FIGURES[name];
+                const trend = summary.trend.map((point) => ({
+                    ...point,
+                    loss: score.loss,
+                    auc_up: score.auc_up,
+                    baseline_loss: baseline.loss,
+                    baseline_auc_up: baseline.auc_up,
+                }));
+
+                return [name, { ...summary, trend: trend }];
+            })),
+        });
+
+        //
+        // the page over format 17's listing, `held` as format17Of takes it
+        //
+        const seventeen = (props = {}, held = {}) => {
+            const summaries = summaries17();
+
+            loadSummary.mockImplementation((name) => Promise.resolve(summaries[name]));
+
+            return stored(format17Of(held), recordsAt(), props);
+        };
+
+        //
+        // a row's figure and its gap line, as they read
+        //
+        const figuresOf = (name) => [
+            rowOf(name).querySelector('.model-score-value').textContent,
+            rowOf(name).querySelector('.model-gap').textContent,
+        ];
+        const pick = (label) => fireEvent.click(picker(REFINERS, 'Score').getByRole('button', { name: label }));
+
+        it('opens on Loss, the first score the listing names, the lower loss first, each beside the same model without the floods, with its trend line', async () => {
+            await seventeen();
+
+            const span = dailySpan(Object.fromEntries(REFINER_MODELS.map((name) => [name, refinerTrend(refinerSummaryOf(name))])));
+
+            expect(offered(REFINERS, 'Score')).toEqual(['Loss', 'Up/down AUC', 'Up/down accuracy']);
+            expect(pressedIn(REFINERS, 'Score')).toEqual(['Loss']);
+            expect(namesIn(REFINERS)).toEqual([MLP, GNN]);
+            expect(group(REFINERS).querySelector('.model-list').className).toBe('model-list');
+            expect(figuresOf(MLP)).toEqual(['0.688', '▲ 0.004 better than without the floods, 0.692']);
+            expect(figuresOf(GNN)).toEqual(['0.695', '▼ 0.004 worse than without the floods, 0.691']);
+
+            REFINER_MODELS.forEach((name) => {
+                expect(daysOf(name)).toHaveTextContent(/^last 20 days$/);
+                expect(daysOf(name)).toHaveAccessibleDescription(REFINER_LOSS_NOTE);
+                expect(rowOf(name).querySelector('.model-cell-parts')).toBeNull();
+                expect(rowOf(name).querySelectorAll('.recharts-line')).toHaveLength(2);
+                expect(within(rowOf(name)).getByRole('img', { name: `${name}'s Loss, ${span}` })).toBeInTheDocument();
+            });
+        });
+
+        it('switches to Up/down AUC, the higher first, and to Up/down accuracy, as format 16 gives it, every other list staying on its own score', async () => {
+            await seventeen();
+
+            const stocks = pressedIn('Stock moves', 'Score');
+
+            pick('Up/down AUC');
+
+            expect(pressedIn(REFINERS, 'Score')).toEqual(['Up/down AUC']);
+            expect(namesIn(REFINERS)).toEqual([GNN, MLP]);
+            expect(figuresOf(GNN)).toEqual(['0.571', '▼ 0.004 worse than without the floods, 0.575']);
+            expect(figuresOf(MLP)).toEqual(['0.541', '▲ 0.003 better than without the floods, 0.538']);
+            REFINER_MODELS.forEach((name) => {
+                expect(daysOf(name)).toHaveAccessibleDescription(REFINER_AUC_NOTE);
+                expect(rowOf(name).querySelectorAll('.recharts-line')).toHaveLength(2);
+            });
+            expect(pressedIn('Stock moves', 'Score')).toEqual(stocks);
+
+            pick('Up/down accuracy');
+
+            expect(namesIn(REFINERS)).toEqual([GNN, MLP]);
+            expect(figuresOf(GNN)).toEqual(['75.0%', '▲ 40.0 pts better than always up, 35.0%']);
+            expect(figuresOf(MLP)).toEqual(['67.5%', '▲ 2.5 pts better than always up, 65.0%']);
+            REFINER_MODELS.forEach((name) => expect(daysOf(name)).toHaveAccessibleDescription(REFINER_NOTE));
+
+            pick('Loss');
+
+            expect(pressedIn(REFINERS, 'Score')).toEqual(['Loss']);
+            expect(namesIn(REFINERS)).toEqual([MLP, GNN]);
+        });
+
+        it('prints, and sorts on, the loss a model\'s hold gives where it gives one, in place of the model\'s own', async () => {
+            await seventeen({}, { [MLP]: 0.7 });
+
+            expect(namesIn(REFINERS)).toEqual([GNN, MLP]);
+            expect(figuresOf(MLP)).toEqual(['0.700', '▼ 0.008 worse than without the floods, 0.692']);
+            expect(figuresOf(GNN)).toEqual(['0.695', '▼ 0.004 worse than without the floods, 0.691']);
         });
     });
 
