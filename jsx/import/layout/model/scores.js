@@ -44,11 +44,12 @@
  * From format 16 the Refiner moves are a task of their own (#376): each night,
  * whether Valero's stock, and five refiners' averaged, go up from the next
  * trading day's 9:40 AM ask to the 3:40 PM bid 20 trading days later, called from
- * new flood alerts where the refineries are -- see REFINERS. Their one score is
- * Up/down accuracy, set beside always calling up, ALWAYS_UP. A model's figures
- * are each of one of its picks -- see pickRows -- and each night's call is scored
- * once its sell day's prices are in, counted in the NYSE's trading days -- see
- * sellDay.
+ * new flood alerts where the refineries are -- see REFINERS. Their scores are
+ * Loss, Up/down AUC and Up/down accuracy -- see REFINER_SCORES -- the first two
+ * set beside the same model trained without the floods, WITHOUT_FLOODS, and the
+ * third beside always calling up, ALWAYS_UP. A model's figures are each of one
+ * of its picks -- see pickRows -- and each night's call is scored once its sell
+ * day's prices are in, counted in the NYSE's trading days -- see sellDay.
  *
  * The api scores the stock models four ways, which a listing before format 3
  * gives every task:
@@ -455,23 +456,41 @@ export const WEATHER_ALERTS = 'weather-alerts';
 //
 // the task of the Refiner moves models (#376): each night, whether Valero's
 // stock, and five refiners' averaged, go up from the 9:40 AM ask on the next
-// trading day to the 3:40 PM bid 20 trading days later. It names Up/down
-// accuracy alone, as a stock task could, so it is known by its id too -- see
-// inRefiners. Its nights are trading days, so it counts days -- see periodOf
+// trading day to the 3:40 PM bid 20 trading days later. It names stock scores,
+// as a stock task could, so it is known by its id too -- see inRefiners. Its
+// nights are trading days, so it counts days -- see periodOf
 //
 export const REFINERS = 'refiner-moves';
 
 //
-// the Refiner moves' one score (#376), whose note is its own -- see noteOf
+// the Refiner moves' scores in the order their pickers offer them (#376), Loss
+// first as on the stock tasks, whatever the listing names: format 16 names
+// Up/down accuracy alone, and a score the api doesn't give yet is a dash -- see
+// scoresFor. Each has a note of its own -- see noteOf
+//
+export const REFINER_SCORES = ['loss', 'auc_up', 'acc_up'];
+
+//
+// the Refiner moves' score of how many calls were right (#376), Up/down accuracy:
+// the one a format 16 listing names, and so the one its pages open on -- see
+// chosenScore -- and the one whose baseline is always calling up
 //
 const REFINER_SCORE = 'acc_up';
 
 //
-// the Refiner moves' baseline (#376), as the gap after a score names it: always
-// calling up, whose score is how often the picks went up -- '▲ 2.5 pts better than
-// always up, 65.0%'
+// the Refiner moves' baseline on Up/down accuracy (#376), as the gap after the
+// score names it: always calling up, whose score is how often the picks went up
+// -- '▲ 2.5 pts better than always up, 65.0%' -- see refinerBaseline
 //
 export const ALWAYS_UP = 'always up';
+
+//
+// the Refiner moves' baseline on Loss and Up/down AUC (#376), as the gap after
+// the score names it: the same model trained without the floods, every flood
+// number set to 0 -- '▲ 0.004 better than without the floods, 0.692' -- see
+// refinerBaseline
+//
+export const WITHOUT_FLOODS = 'without the floods';
 
 //
 // how many trading days a Refiner moves pick is held (#376): bought at the 9:40
@@ -1582,11 +1601,39 @@ export function pickLine(pickId) {
 export const PICK_NOTE = 'Which stock, or group of stocks, each figure is of.';
 
 //
-// what a Refiner moves model's score is (#376), as the note on its row on /model
-// says it -- see noteOf: over every pick it has, one or two, which its page's
-// score card names -- see refinerCardNote
+// what a Refiner moves model's Up/down accuracy is (#376), as the note on its row
+// on /model says it -- see noteOf: over every pick it has, one or two, which its
+// page's score card names -- see refinerCardNote
 //
 export const REFINER_NOTE = 'The percent of calls, up or down, that were right, over its picks, averaged over the last 20 scored nights. Higher is better. The baseline is always calling up: how often its picks went up.';
+
+//
+// what a Refiner moves model's Loss and Up/down AUC are (#376), by the calls they
+// are over, `over`: 'over its picks' in the notes on its row on /model -- see
+// REFINER_LOSS_NOTE and REFINER_AUC_NOTE -- and on its page's score card 'over
+// both picks', or its one pick by name, 'for Valero' -- see refinerCardNote. The
+// baseline of both is the same model trained without the floods
+//
+const FLOOD_NOTES = {
+    loss: (over) => `How far off its chances of going up were, ${over}, averaged over the last 20 scored nights. Lower is better, and a 50% chance on every pick scores 0.693. The baseline is the same model trained without the floods.`,
+    auc_up: (over) => `How well its chances rank the calls that went up above the ones that went down, ${over} on the last 20 scored nights: 0.5 is a coin flip, and higher is better. The baseline is the same model trained without the floods.`,
+};
+
+//
+// what a Refiner moves model's Loss and Up/down AUC are (#376), as the notes on
+// its row on /model say them -- see noteOf
+//
+export const REFINER_LOSS_NOTE = FLOOD_NOTES.loss('over its picks');
+export const REFINER_AUC_NOTE = FLOOD_NOTES.auc_up('over its picks');
+
+//
+// the note on each of the Refiner moves' scores (#376), by its key -- see noteOf
+//
+const REFINER_NOTES = {
+    loss: REFINER_LOSS_NOTE,
+    auc_up: REFINER_AUC_NOTE,
+    acc_up: REFINER_NOTE,
+};
 
 //
 // whether a value is a count: a whole number, none or more (#376)
@@ -1636,7 +1683,11 @@ function windowsOf(stats) {
  * both its picks where it has two, `picks`, the summary's [{ id, name }] -- 'The
  * percent of calls, up or down, that were right, over both picks, averaged over
  * the last 20 scored nights. ...' -- or of its one, by name -- '... how often
- * Valero went up.'
+ * Valero went up.' That is Up/down accuracy's; on Loss and Up/down AUC, `score`,
+ * it says what their notes on /model say, over both picks or for its one by
+ * name -- 'How far off its chances of going up were, for Valero, averaged ...'
+ * -- and that the baseline is the same model trained without the floods -- see
+ * FLOOD_NOTES.
  *
  * Where the picked pick's figures, `stats`, its entry in the summary's
  * `averages.picks`, have nights scored, it says whose the rows under the score
@@ -1645,11 +1696,12 @@ function windowsOf(stats) {
  * of their 20 days, so 105 nights make 5 separate 20-day windows. About 12 fit in
  * a year.'
  */
-export function refinerCardNote(picks, pick, stats) {
+export function refinerCardNote(picks, pick, stats, score = REFINER_SCORE) {
     const two = Array.isArray(picks) && picks.length > 1;
     const words = pickWords(pick, picks);
-    const over = two ? ', over both picks' : '';
-    const note = `The percent of calls, up or down, that were right${over}, averaged over the last 20 scored nights. Higher is better. The baseline is always calling up: how often ${two ? 'the picks' : words.called} went up.`;
+    const note = hasEntry(FLOOD_NOTES, score)
+        ? FLOOD_NOTES[score](two ? 'over both picks' : `for ${words.called}`)
+        : `The percent of calls, up or down, that were right${two ? ', over both picks' : ''}, averaged over the last 20 scored nights. Higher is better. The baseline is always calling up: how often ${two ? 'the picks' : words.called} went up.`;
     const nights = stats ? stats.nights : null;
 
     if (!whole(nights) || nights < 1) {
@@ -1663,11 +1715,41 @@ export function refinerCardNote(picks, pick, stats) {
 }
 
 /**
+ * what a Refiner moves model's baseline on a score is called (#376), as the gap
+ * after the score names it: on Loss and Up/down AUC the same model trained
+ * without the floods, WITHOUT_FLOODS -- '▲ 0.004 better than without the floods,
+ * 0.692' -- and on Up/down accuracy always calling up, ALWAYS_UP, as on any
+ * other score.
+ */
+export function refinerBaseline(score) {
+    return score === 'loss' || score === 'auc_up' ? WITHOUT_FLOODS : ALWAYS_UP;
+}
+
+/**
+ * what a gap of none says beside a baseline called `name` (#376): 'level with
+ * always up', or for the same model without the floods, 'the same as without
+ * the floods', which reads where 'level with without the floods' would not.
+ */
+export function levelWith(name) {
+    return name === WITHOUT_FLOODS ? `the same as ${name}` : `level with ${name}`;
+}
+
+/**
+ * a Refiner moves model's figure on a score (#376), as every model's prints --
+ * see formatScore: Loss and Up/down AUC to three places, '0.687', Up/down
+ * accuracy as a percent to one, '57.1%' -- and a dash for none, as for Loss and
+ * Up/down AUC until the api gives them.
+ */
+export function refinerFigure(value, score) {
+    return formatScore(value, score);
+}
+
+/**
  * a share as a Refiner moves model's figures print it (#376): '57.1%' for 0.571,
- * as Up/down accuracy prints -- see formatScore -- and a dash for none.
+ * as Up/down accuracy prints -- see refinerFigure -- and a dash for none.
  */
 export function percentOf(value) {
-    return formatScore(value, REFINER_SCORE);
+    return refinerFigure(value, REFINER_SCORE);
 }
 
 /**
@@ -2130,8 +2212,15 @@ export function isScore(key) {
  *
  * The option pairs' come in an order of their own, PAIR_SCORES's (#365), Top 10
  * right first, and after them any other they name.
+ *
+ * The Refiner moves' are their three, REFINER_SCORES (#376), whatever the
+ * listing names: Loss and Up/down AUC are a dash until the api gives them.
  */
 export function scoresFor(task) {
+    if (inRefiners(task)) {
+        return REFINER_SCORES;
+    }
+
     if (!task || !Array.isArray(task.scores)) {
         return SCORES.map((score) => score.key);
     }
@@ -2202,8 +2291,9 @@ export function orderTasks(tasks) {
  * so do the loss and the top 10's of 5-minute moves (#361), and the option pairs'
  * scores, of pairs, on every hold (#365). On its own page, a `model` whose loss is
  * partly the baseline's says so. A weather task's loss, or its model's, has a
- * note of its own too (#370) -- see WEATHER_LOSS_NOTE -- and so has the Refiner
- * moves' Up/down accuracy, of calls over their picks (#376) -- see REFINER_NOTE.
+ * note of its own too (#370) -- see WEATHER_LOSS_NOTE -- and so has each of the
+ * Refiner moves' three scores, of calls over their picks (#376): REFINER_NOTE,
+ * REFINER_LOSS_NOTE and REFINER_AUC_NOTE.
  */
 export function noteOf(key, task, hold = null, model = null) {
     const score = scoreOf(key);
@@ -2225,8 +2315,8 @@ export function noteOf(key, task, hold = null, model = null) {
         return WEATHER_LOSS_NOTE;
     }
 
-    if (inRefiners(task) && score.key === REFINER_SCORE) {
-        return REFINER_NOTE;
+    if (inRefiners(task) && hasEntry(REFINER_NOTES, score.key)) {
+        return REFINER_NOTES[score.key];
     }
 
     if (inPairs(task)) {
@@ -2256,6 +2346,11 @@ export function noteOf(key, task, hold = null, model = null) {
  *
  * The option pairs' list and their models' pages open on Top 10 right (#365),
  * where the task has it -- see PAIR_SCORES.
+ *
+ * The Refiner moves' list and their models' pages open on the first score the
+ * listing names of their three, REFINER_SCORES (#376), and on Up/down accuracy
+ * where it names none of them: a format 16 listing names it alone, and a format
+ * 17 one opens on Loss.
  */
 export function chosenScore(scores, task, model = null) {
     const only = predictsOnly(model);
@@ -2266,6 +2361,10 @@ export function chosenScore(scores, task, model = null) {
 
     if (picked) {
         return picked;
+    }
+
+    if (inRefiners(task)) {
+        return (Array.isArray(task.scores) ? task.scores : []).find((key) => REFINER_SCORES.includes(key)) || REFINER_SCORE;
     }
 
     if (inPairs(task) && offered.includes(PAIR_SCORES[0])) {
@@ -2700,16 +2799,21 @@ export function withSummary(model, summary) {
  * over the same nights, `baseline_average`, by its `day`, oldest first. None for a
  * summary with no trend, and undefined while the summary is on its way and null
  * where it could not be had, as a track record is.
+ *
+ * On Loss or Up/down AUC, `score`, each night's figure on it and the same model's
+ * without the floods: the trend's `loss` and `baseline_loss`, or `auc_up` and
+ * `baseline_auc_up`, which the api gives from format 17. Before it they are none
+ * on every night, so the line draws nothing.
  */
-export function refinerTrend(summary) {
+export function refinerTrend(summary, score = REFINER_SCORE) {
     if (!summary) {
         return summary === undefined ? undefined : null;
     }
 
     return (Array.isArray(summary.trend) ? summary.trend : []).map((point) => ({
         day: point.day,
-        average: { [REFINER_SCORE]: point.acc_up },
-        baseline_average: { [REFINER_SCORE]: point.baseline_acc_up },
+        average: { [score]: point[score] },
+        baseline_average: { [score]: point[`baseline_${score}`] },
     }));
 }
 
