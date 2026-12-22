@@ -19,7 +19,7 @@
  */
 
 import React from 'react';
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
@@ -478,6 +478,51 @@ describe('the reset form', () => {
         await userEvent.click(document.querySelector('.link'));
 
         await waitFor(() => expect(Auth.forgotPassword).toHaveBeenCalledWith(EMAIL));
+    });
+});
+
+describe('the labels (#380)', () => {
+    //
+    // both halves of what naming a box does: a screen reader says the label on reaching
+    // the box, and pressing the label puts the cursor in it. Each form's first box has the
+    // cursor as it opens, so it is taken away before each press.
+    //
+    async function expectNames(label, name) {
+        expect(screen.getByLabelText(label)).toBe(field(name));
+
+        document.activeElement.blur();
+        await userEvent.click(screen.getByText(label));
+        expect(field(name)).toHaveFocus();
+    }
+
+    it('"Email" names its box', async () => {
+        setup();
+
+        await expectNames('Email', 'user[email]');
+    });
+
+    it('"Account Verification Code" names its box, once the account has to be activated', async () => {
+        Auth.forgotPassword.mockRejectedValue(
+            cognitoError('InvalidParameterException', 'user is not VERIFIED')
+        );
+        Auth.resendSignUp.mockResolvedValue({});
+        setup();
+
+        await userEvent.type(field('user[email]'), EMAIL);
+        await userEvent.click(submit());
+        await waitFor(() => expect(field('user[verification]')).toBeTruthy());
+
+        await expectNames('Account Verification Code (check email)', 'user[verification]');
+    });
+
+    it.each([
+        ['Password Verification Code (check email)', 'password[verification]'],
+        ['New Password', 'password[value]'],
+        ['Confirm Password', 'password[valueConfirm]'],
+    ])('"%s" names its box, on the reset form', async (label, name) => {
+        await reachResetForm(setup());
+
+        await expectNames(label, name);
     });
 });
 
