@@ -82,7 +82,7 @@ describe('the sign-in and sign-up pages (#179)', () => {
     it.each(PAGES)('draws the wide header on %s, with every section', (path) => {
         renderHeader({ path: path });
 
-        ['Stream', 'Data', 'Model'].forEach((name) => {
+        ['Stream', 'Data', 'Model', 'Services'].forEach((name) => {
             expect(screen.getByRole('link', { name: name })).toBeInTheDocument();
         });
         expect(screen.getByRole('button', { name: 'Graph' })).toBeInTheDocument();
@@ -148,7 +148,67 @@ describe('the desktop header', () => {
         expect(screen.getByRole('link', { name: 'Data' })).toHaveAttribute('href', '/data');
         expect(screen.getByRole('link', { name: 'Stream' })).toHaveAttribute('href', '/stream');
         expect(screen.getByRole('link', { name: 'Model' })).toHaveAttribute('href', '/model');
+        expect(screen.getByRole('link', { name: 'Services' })).toHaveAttribute('href', '/services');
         expect(screen.getByRole('button', { name: 'Graph' })).toBeInTheDocument();
+    });
+
+    it('orders the pills the way the data moves, with Services last (#378)', () => {
+        renderHeader();
+
+        const row = document.querySelector('.menu-home-desktop .navbar-nav > div');
+
+        expect([...row.children].map((item) => item.textContent))
+            .toEqual(['Stream', '|', 'Data', '|', 'Graph', '|', 'Model', '|', 'Services']);
+    });
+
+    it.each([
+        ['/stream', 'Stream'],
+        ['/stream/sec/alarm', 'Stream'],
+        ['/data', 'Data'],
+        ['/graph', 'Graph'],
+        ['/graph/retrieval', 'Graph'],
+        ['/model', 'Model'],
+        ['/model/pt-gnn', 'Model'],
+        ['/services', 'Services'],
+        ['/services#contact', 'Services'],
+    ])('on %s, marks %s as where the reader is, and no other pill', (path, label) => {
+        renderHeader({ path: path });
+
+        const marked = [...document.querySelectorAll('.menu-home-desktop .navbar-nav .active')];
+
+        expect(marked.map((pill) => pill.textContent)).toEqual([label]);
+    });
+
+    it.each([
+        ['the home page', '/'],
+        ['an address that only starts like a pill\'s', '/services-old'],
+    ])('marks no pill on %s', (name, path) => {
+        renderHeader({ path: path });
+
+        expect(document.querySelector('.menu-home-desktop .navbar-nav .active')).toBeNull();
+    });
+
+    it('moves the mark from Model to Services when Services is picked, through the router (#378)', async () => {
+        renderHeader({ path: '/model' });
+
+        expect(screen.getByRole('link', { name: 'Model' })).toHaveAttribute('aria-current', 'page');
+
+        await userEvent.click(screen.getByRole('link', { name: 'Services' }));
+
+        expect(screen.getByTestId('where')).toHaveTextContent('/services');
+        expect(screen.getByRole('link', { name: 'Services' })).toHaveAttribute('aria-current', 'page');
+        expect(screen.getByRole('link', { name: 'Model' })).not.toHaveAttribute('aria-current');
+    });
+
+    it('holds the buttons to 5/12 of the row, and to their own width from 992px up (#378)', () => {
+        //
+        // the links have what is left: one line of them from 992px up, and two
+        // on a narrower window. jsdom lays nothing out, so what is held here is
+        // the two classes that decide it
+        //
+        renderHeader();
+
+        expect(screen.getByRole('link', { name: 'Log in' }).parentNode).toHaveClass('col-sm-5', 'col-lg-auto');
     });
 
     it('offers both login and sign-up to an anonymous visitor', () => {
@@ -293,6 +353,7 @@ describe('the mobile header', () => {
             'Training Graph',
             'Retrieval Graph',
             'Model',
+            'Services',
         ]);
         expect(rows.map((row) => row.getAttribute('href'))).toEqual([
             '/stream',
@@ -300,6 +361,7 @@ describe('the mobile header', () => {
             '/graph',
             '/graph/retrieval',
             '/model',
+            '/services',
         ]);
         expect(screen.queryByText('Session')).not.toBeInTheDocument();
         expect(document.querySelector('.dropdown-header, .menu-sub-item')).toBeNull();
@@ -331,7 +393,10 @@ describe('the mobile header', () => {
         expect(login.closest('.phone-menu-actions')).toBe(register.closest('.phone-menu-actions'));
     });
 
-    it('goes through the router, and closes the menu on the way', async () => {
+    it.each([
+        ['Data', '/data'],
+        ['Services', '/services'],
+    ])('goes to %s through the router, and closes the menu on the way', async (label, path) => {
         //
         // the wide header's links always did; the phone's were plain hrefs, and
         // loaded the whole site again
@@ -339,9 +404,9 @@ describe('the mobile header', () => {
         renderHeader({ width: MOBILE, path: '/stream' });
 
         await openMenu();
-        await userEvent.click(within(menu()).getByRole('link', { name: 'Data' }));
+        await userEvent.click(within(menu()).getByRole('link', { name: label }));
 
-        expect(screen.getByTestId('where')).toHaveTextContent('/data');
+        expect(screen.getByTestId('where')).toHaveTextContent(path);
         expect(menuButton()).toHaveAttribute('aria-label', 'Open the menu');
         expect(scrim()).toBeNull();
     });
@@ -388,6 +453,8 @@ describe('the mobile header', () => {
         ['/graph/retrieval', 'Retrieval Graph'],
         ['/graph/retrieval/2026-09-23', 'Retrieval Graph'],
         ['/model', 'Model'],
+        ['/services', 'Services'],
+        ['/services#contact', 'Services'],
     ])('marks %s as on %s, and nothing else', async (path, label) => {
         renderHeader({ width: MOBILE, path: path });
 
@@ -399,8 +466,11 @@ describe('the mobile header', () => {
         expect(marked[0]).toHaveClass('active');
     });
 
-    it('marks nothing on the home page', async () => {
-        renderHeader({ width: MOBILE, path: '/' });
+    it.each([
+        ['the home page', '/'],
+        ['an address that only starts like a page\'s', '/services-old'],
+    ])('marks nothing on %s', async (name, path) => {
+        renderHeader({ width: MOBILE, path: path });
 
         await openMenu();
 
