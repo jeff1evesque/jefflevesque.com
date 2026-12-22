@@ -121,8 +121,8 @@ describe('the sign-in and sign-up pages (#179)', () => {
     });
 
     it.each([
-        ['/login', 'Register'],
-        ['/register', 'Login'],
+        ['/login', 'Sign up'],
+        ['/register', 'Log in'],
     ])('leaves the phone menu\'s own button out on %s, and keeps the other', async (path, left) => {
         renderHeader({ width: MOBILE, path: path });
 
@@ -314,7 +314,7 @@ describe('the desktop header', () => {
 describe('the mobile header', () => {
     //
     // the phone's bar and the menu it drops over the page (#173): one list of
-    // the pages, Login and Register as buttons under it, and three ways out --
+    // the pages, 'Log in' and 'Sign up' as buttons under it, and three ways out --
     // the bar's own button, the arrow on the menu's foot, and a tap on the
     // dimmed page.
     //
@@ -377,13 +377,13 @@ describe('the mobile header', () => {
         });
     });
 
-    it('offers Login and Register as the wide header\'s two buttons, at the menu\'s foot', async () => {
+    it('offers the wide header\'s two buttons, in its own words (#380), at the menu\'s foot', async () => {
         renderHeader({ width: MOBILE });
 
         await openMenu();
 
-        const login = within(menu()).getByRole('link', { name: 'Login' });
-        const register = within(menu()).getByRole('link', { name: 'Register' });
+        const login = within(menu()).getByRole('link', { name: 'Log in' });
+        const register = within(menu()).getByRole('link', { name: 'Sign up' });
 
         expect(login).toHaveAttribute('href', '/login');
         expect(login).toHaveClass('btn');
@@ -391,6 +391,7 @@ describe('the mobile header', () => {
         expect(register).toHaveAttribute('href', '/register');
         expect(register).toHaveClass('btn', 'btn-primary');
         expect(login.closest('.phone-menu-actions')).toBe(register.closest('.phone-menu-actions'));
+        expect(within(menu()).queryByText(/^(Login|Register)$/)).toBeNull();
     });
 
     it.each([
