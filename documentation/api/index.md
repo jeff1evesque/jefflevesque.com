@@ -10,7 +10,7 @@ own between any of them.
 | [Performance](performance.md) | `https://api.jefflevesque.com/v1/public/performance` | `/stream` |
 | [Datalake](datalake.md) | `https://api.jefflevesque.com/v1/public/datalake` | `/data` |
 | [Knowledge graph](knowledge-graph.md) | `https://api.jefflevesque.com/v1/public/knowledge-graph` | `/graph`, `/` |
-| [Knowledge graph tables](knowledge-graph.md#response-the-tables) | `https://api.jefflevesque.com/v1/public/knowledge-graph/tables/<question>` | `/graph/retrieval` — see below |
+| [Knowledge graph tables](knowledge-graph.md#response-the-tables) | `https://api.jefflevesque.com/v1/public/knowledge-graph/tables/<question>`, and `/v1/private/knowledge-graph/tables/<question>` for stock prices, which no page reads | `/graph/retrieval` — see below |
 | [Model](model.md) | `https://api.jefflevesque.com/v1/public/model`, and `/v1/private/model` for the picks | `/model`, `/model/:model`, `/model/:model/picks`, `/model/:model/zips`, `/model/:model/pairs` |
 | [Account](account.md) | `https://api.jefflevesque.com/v1/private/notifications` | `/stream/:stream/alarm`, `/stream`, `/model/:model/alarm`, `/model`, `/model/:model`, `/:user/settings` |
 
@@ -20,7 +20,9 @@ The four public APIs share all of the below. The account API shares only the env
 and the errors inside it: it takes a CORS preflight, its requests carry a sign-in token,
 and it answers this site's origin alone. See [Account](account.md). The model API's
 private path, which serves the picks, answers the same way. See
-[Model](model.md#signed-in-readers-the-picks).
+[Model](model.md#signed-in-readers-the-picks). The knowledge graph API's private path,
+which serves stock prices, takes the same token, and answers only an admin. See
+[Knowledge graph](knowledge-graph.md#for-an-admin-stock-prices).
 
 
 - **GET, with a query string.** Each is a single endpoint read with a GET request, and
