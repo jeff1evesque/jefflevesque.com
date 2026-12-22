@@ -321,6 +321,29 @@ describe('validation', () => {
             expect(Auth.signUp.mock.calls[0][0].attributes).toEqual({});
         });
 
+        it('takes a space after the name or the email, as a phone\'s keyboard adds, for no part of it', async () => {
+            Auth.signUp.mockResolvedValue({ user: { username: NAME } });
+            setup();
+
+            await fill({ name: `${NAME} `, email: `${EMAIL} ` });
+            await userEvent.click(fields().submit);
+
+            await waitFor(() => expect(Auth.signUp).toHaveBeenCalled());
+            expect(Auth.signUp.mock.calls[0][0].username).toBe(NAME);
+            expect(Auth.signUp.mock.calls[0][0].attributes).toEqual({ email: EMAIL });
+        });
+
+        it('takes an email of nothing but a space for none', async () => {
+            Auth.signUp.mockResolvedValue({ user: { username: NAME } });
+            setup();
+
+            await fill({ email: ' ' });
+            await userEvent.click(fields().submit);
+
+            await waitFor(() => expect(Auth.signUp).toHaveBeenCalled());
+            expect(Auth.signUp.mock.calls[0][0].attributes).toEqual({});
+        });
+
         it('lets the form be corrected and submitted after a refusal', async () => {
             //
             // the gate must not latch: a rejected attempt leaves the form usable,
