@@ -20,8 +20,10 @@ import Auth from '@aws-amplify/auth';
 import {
     MFA_PROBLEMS,
     codeOf,
+    endMfaSetup,
     mfaOn,
     mfaProblem,
+    settingUpMfa,
     startMfa,
     turnOffMfa,
     turnOnMfa,
@@ -33,6 +35,7 @@ const KEY = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSW';
 const refusal = (code) => Object.assign(new Error('refused'), { code: code });
 
 beforeEach(() => {
+    sessionStorage.clear();
     jest.resetAllMocks();
 
     Auth.currentAuthenticatedUser.mockResolvedValue(READER);
@@ -167,6 +170,7 @@ describe('turnOnMfa', () => {
         Auth.setPreferredMFA.mockRejectedValueOnce(refusal('NetworkError'));
         await expect(turnOnMfa('123456')).rejects.toMatchObject({ code: 'NetworkError' });
 
+        endMfaSetup();
         await startMfa();
         await turnOnMfa('654321');
 
@@ -188,6 +192,45 @@ describe('turnOnMfa', () => {
         await turnOnMfa('654321');
 
         expect(Auth.verifyTotpToken.mock.calls.map(([, code]) => code)).toEqual(['123456', '654321']);
+    });
+});
+
+//
+// a phone goes to the app and back, and may load the page afresh on the way
+//
+describe('a page loaded afresh while MFA is being set up', () => {
+    it('gets the same key, as the app has that one by now', async () => {
+        const first = await startMfa();
+        Auth.setupTOTP.mockResolvedValue('ABCDEFGH');
+
+        expect(await startMfa()).toEqual(first);
+        expect(Auth.setupTOTP).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ['once that is over', () => endMfaSetup()],
+        ['for another reader', () => Auth.currentAuthenticatedUser.mockResolvedValue({ username: 'another' })],
+    ])('gets a new one %s', async (_, change) => {
+        await startMfa();
+        change();
+        Auth.setupTOTP.mockResolvedValue('ABCDEFGH');
+
+        expect((await startMfa()).key).toBe('ABCDEFGH');
+    });
+
+    it('knows who was setting it up, while they are signed in', async () => {
+        sessionStorage.setItem('username', 'reader');
+        expect(settingUpMfa()).toBeNull();
+
+        await startMfa();
+        expect(settingUpMfa()).toBe('reader');
+
+        sessionStorage.removeItem('username');
+        expect(settingUpMfa()).toBeNull();
+
+        sessionStorage.setItem('username', 'reader');
+        endMfaSetup();
+        expect(settingUpMfa()).toBeNull();
     });
 });
 
