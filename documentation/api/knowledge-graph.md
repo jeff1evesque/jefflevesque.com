@@ -20,8 +20,8 @@ The `tables` paths answer a different kind of question. The first two say what a
 **is**; these say what the published tables **contain**, a day at a time — which days
 there are, which links and node types a day holds, which entities match some text, and
 what is held about one of them. The **Retrieval Graph**, `/graph/retrieval`, draws one
-day from them. Four more, about the day's stock quotes, answer only an admin, on a path
-of their own: see [For an admin: stock prices](#for-an-admin-stock-prices).
+day from them. Four more, about the day's stock quotes, answer only an admin, at the
+private address: see [For an admin: stock prices](#for-an-admin-stock-prices).
 
 ## The calls
 
@@ -329,6 +329,7 @@ The shared cache keys on the whole url, query string included.
 | Status | Path | `report` |
 |---|---|---|
 | 400 | all | an object whose `error` names the problem: a query string on a build path, an id not shaped like one, a value missing that the path requires (`Day is required for NodeTypes`), a value it does not take, or one not shaped as it takes it |
+| 403 | the four price questions | an object whose `error` says prices are for an admin, at the private address: see [below](#for-an-admin-stock-prices) |
 | 404 | `/<id>`, `tables/*` but `days` | an object whose `error` says the id is not in the listing, or that the named `Day` is not a published day |
 | 500 | all | an object whose `error` says what failed |
 | 504 | `tables/facts`, `tables/neighborhood` | an object whose `error` says the question was too large to answer inside the request window |
@@ -350,9 +351,9 @@ GET https://api.jefflevesque.com/v1/private/knowledge-graph/tables/minute-quotes
 GET https://api.jefflevesque.com/v1/private/knowledge-graph/tables/minute-quotes-at
 ```
 
-Four more questions of the tables, about the day's stock quotes, every 20 minutes and
-every minute. They answer only an admin, on a private path of their own. No page of the
-site asks them, and [Try it](#try-it) leaves them out, since it asks the public address.
+Four more questions give the day's stock quotes, taken every 20 minutes or every minute.
+They answer only an admin, at the private address. No page of the site asks them, and
+[Try it](#try-it) leaves them out, since it asks the public address.
 
 Each request carries the admin's ID token, as a bearer token, just as
 [the picks](model.md#signed-in-readers-the-picks) take a reader's. An admin can copy
