@@ -13,10 +13,16 @@
 
 .services {
   //
-  // the line under the title, a step up from the cards' text
+  // the line under the title, a step up from the cards' text, with room over it
+  // and more under it, so it reads as a line of its own (#380)
   //
+  .model-heading {
+    margin-bottom: 0.75rem;
+  }
+
   .services-lead {
     font-size: 1.15rem;
+    margin-bottom: 2rem;
   }
 
   //
