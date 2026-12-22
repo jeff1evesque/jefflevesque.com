@@ -694,7 +694,7 @@ describe('the dispatch props are bare dispatch under another name', () => {
         ['home-page', HomePageState, 'home-page', ['dispatchLayout']],
         ['login', LoginState, 'login', ['dispatchLogin', 'dispatchLayout', 'dispatchSpinner']],
         ['login-link', LoginLinkState, 'login-link', ['dispatchLogout']],
-        ['register', RegisterState, 'register', ['dispatchLayout', 'dispatchSpinner']],
+        ['register', RegisterState, 'register', ['dispatchLogin', 'dispatchLayout', 'dispatchSpinner']],
         ['user-menu', UserMenuState, 'user-menu', ['dispatchLogout']],
         ['candlestick left column', CandlestickLeftColumnState, 'candlestick', ['dispatchHide']],
     ];
