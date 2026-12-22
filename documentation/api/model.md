@@ -1080,11 +1080,14 @@ together, best first. Each row is one option:
 - `expiry`, the day it expires;
 - `buy_on`, the day it is bought, at 9:40 AM, and `sell_on`, the day it is sold, at
   3:40 PM;
-- `last_bid` and `last_ask`, its last quotes, in dollars;
+- `last_bid` and `last_ask`, its last quotes, in dollars, both sent only to an admin;
 - `chance`, the model's chance it makes money, bought at the ask and sold at the bid,
   and `usual_chance`, the usual chance for options like it;
 - `gain_low`, `gain_middle` and `gain_high`, the gain the model guesses, low, middle and
   high, as a share of the price paid: `0.12` is 12%.
+
+For everyone but an admin, `last_bid` and `last_ask` are left out, headings and all, not
+sent empty, so a script should read columns by name, not by position.
 
 Days are `YYYY-MM-DD`. Each hold's rows are ranked by how far `chance` is above
 `usual_chance`. They are the model's guesses, not trading advice.
@@ -1135,21 +1138,25 @@ one stock's pair, a call and a put with the same strike and expiry, bought toget
 - `strike`, in dollars, and `expiry`, the day both expire;
 - `buy_on`, the day both are bought, at 9:40 AM, and `sell_on_20d` and `sell_on_30d`,
   the day both are sold, at 3:40 PM, on the 20 and the 30-day hold;
-- `stock_price`, the stock's price, in dollars;
+- `stock_price`, the stock's price, in dollars, sent only to an admin;
 - `last_bid` and `last_ask`, the call's and the put's added together, in dollars a
-  share;
+  share, both sent only to an admin. An option is for 100 shares, so one of each costs
+  100 times `last_ask`;
 - `priced_move` and `usual_move`, the size of an average day's move, up or down, that
   its options are priced for and that the stock usually makes: `0.0343` is 3.43%;
 - `chance`, the model's chance that the pair does better than the middle one of the
   night's 100. Empty for a stock outside the 100.
 
+For everyone but an admin, `stock_price`, `last_bid` and `last_ask` are left out,
+headings and all, not sent empty, so a script should read columns by name, not by
+position. The header and a row without them:
+
 ```
-day,rank,ticker,call,put,strike,expiry,buy_on,sell_on_20d,sell_on_30d,stock_price,last_bid,last_ask,priced_move,usual_move,chance
-2026-12-11,1,MU,MU    270219C00760000,MU    270219P00760000,760.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,756.29,182.7,189.5,0.0343,0.0424,0.6502
+day,rank,ticker,call,put,strike,expiry,buy_on,sell_on_20d,sell_on_30d,priced_move,usual_move,chance
+2026-12-11,1,MU,MU    270219C00760000,MU    270219P00760000,760.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,0.0343,0.0424,0.6502
 ```
 
-An option is for 100 shares, so one of each costs 100 times `last_ask`. The pairs are
-the same for both holds. They are the model's guesses, not trading advice.
+The pairs are the same for both holds. They are the model's guesses, not trading advice.
 
 ### A weather model's predictions for each state
 
