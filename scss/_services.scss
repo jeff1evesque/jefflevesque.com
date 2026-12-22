@@ -20,8 +20,8 @@
   }
 
   //
-  // the six cards: three across on a wide screen, two across from 768px to
-  // 991px, and one across under that -- see the foot of this partial
+  // the six cards, three across, and one across on a phone -- see the foot of
+  // this partial
   //
   .services-grid {
     display: grid;
@@ -82,16 +82,6 @@
 //
 .small-viewport .anonymous .services-contact {
   scroll-margin-top: calc(57px + 1.5rem);
-}
-
-//
-// two cards across, three rows of two: a third of this page holds about 30
-// letters to a line, and half of it about 50
-//
-@media (max-width: 991.98px) {
-  .services .services-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 //
