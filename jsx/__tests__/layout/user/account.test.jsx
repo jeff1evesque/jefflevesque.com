@@ -46,6 +46,8 @@ jest.mock('@aws-amplify/auth', () => ({
     },
 }));
 
+import fs from 'fs';
+import path from 'path';
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -941,6 +943,16 @@ describe('API access', () => {
 
     afterEach(() => {
         delete navigator.clipboard;
+    });
+
+    it('gives all of itself to one press, in Safari too (#380)', () => {
+        //
+        // Safari knows the property by its own name alone, and has the last of the two it knows
+        //
+        const styles = fs.readFileSync(path.resolve(__dirname, '../../../../scss/_account.scss'), 'utf8');
+        const [rule] = /\.account-token \{[^}]*\}/.exec(styles);
+
+        expect(rule).toMatch(/-webkit-user-select: all;\s+user-select: all;/);
     });
 
     it('is not offered to a reader who is signed out', async () => {
