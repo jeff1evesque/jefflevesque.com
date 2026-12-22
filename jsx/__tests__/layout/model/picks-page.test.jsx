@@ -1,8 +1,8 @@
 /**
  * picks-page.test.jsx: /model/:model/picks, an options model's picks, for
  * signed-in readers (#290): the hold picker, the When card, how the hold's top 10
- * has done, the picks and a stock looked up, how to read them, and what the page
- * says where there are none to show.
+ * has done, the picks and a stock looked up, with their quotes and without (#378),
+ * how to read them, and what the page says where there are none to show.
  *
  * The model api is replaced at source.js, so each case says what the listing, the
  * track record and the picks answer, and the session at account-api.js. Today in
@@ -27,6 +27,8 @@ jest.mock('../../../import/layout/model/scores.js', () => ({
     newYorkToday: jest.fn(),
 }));
 
+import fs from 'fs';
+import path from 'path';
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -815,6 +817,130 @@ describe('the table', () => {
 
         expect(row.querySelector('.model-pick-chance')).toHaveAttribute('data-label', 'Chance it makes money');
         expect(row.querySelector('.model-pick-gain')).toHaveAttribute('data-label', 'Gain guess');
+    });
+});
+
+describe('the quotes, which the api sends only to an admin (#378)', () => {
+    //
+    // picks as the worker reads them from a file with no bid or ask columns
+    //
+    const unquoted = (rows) => rows.map((row) => ({ ...row, last_bid: null, last_ask: null }));
+
+    const table = () => document.querySelector('.model-picks-table');
+    const headings = () => [...table().querySelectorAll('th')].map((cell) => cell.textContent);
+    const quotes = () => [...table().querySelectorAll('td.model-pick-quote')].map((cell) => cell.textContent);
+
+    //
+    // the table's cells but the quotes', as markup, a list for each row, its head's
+    // first
+    //
+    const others = () => [...table().querySelectorAll('tr')]
+        .map((row) => [...row.children].filter((cell) => !cell.matches('.model-pick-quote')).map((cell) => cell.outerHTML));
+
+    it('stand between the option and the chance where the picks have them, drawn as they were', async () => {
+        answer({ stocks: { 'BRK.B': picksOf([1], 2, 'BRK.B') } });
+        await open();
+
+        const [head, first] = table().querySelectorAll('tr');
+
+        expect(table().className).toBe('model-picks-table');
+        expect(head.children[3].outerHTML).toBe('<th scope="col" class="model-pick-quote">Bid / ask <span class="model-pick-sub">last quote</span></th>');
+        expect(first.children[3].outerHTML).toBe('<td class="model-pick-quote">$4.10 / $4.35</td>');
+        expect(quotes()).toHaveLength(10);
+
+        await lookUp('BRK.B');
+
+        expect(table().className).toBe('model-picks-table');
+        expect(headings()).toContain('Bid / ask last quote');
+        expect(quotes()).toEqual(['$4.10 / $4.35', '$4.15 / $4.40']);
+    });
+
+    it('have no heading and no cells where no pick has one, and leave every other column as it was', () => {
+        const rows = picksOf([1]);
+        const { rerender } = render(<PicksTable label='Picks' rows={rows} />);
+        const quoted = others();
+
+        expect(quotes()).toHaveLength(10);
+
+        rerender(<PicksTable label='Picks' rows={unquoted(rows)} />);
+
+        expect(headings()).toEqual([
+            '#',
+            'Stock',
+            'Option strike, expiry',
+            'Chance it makes money the model’s, the usual, the gap',
+            'Gain guess low · middle · high',
+        ]);
+        expect(rowsShown().map((row) => row.length)).toEqual(Array(10).fill(5));
+        expect(document.querySelector('.model-pick-quote')).toBeNull();
+        expect(others()).toEqual(quoted);
+    });
+
+    it('read as a dash on the one pick with none, beside picks that have one', () => {
+        const [first, second, third] = picksOf([1], 3);
+
+        render(<PicksTable label='Picks' rows={[first, ...unquoted([second]), third]} />);
+
+        expect(table().className).toBe('model-picks-table');
+        expect(headings()).toContain('Bid / ask last quote');
+        expect(quotes()).toEqual(['$4.10 / $4.35', '– / –', '$4.20 / $4.45']);
+    });
+
+    it.each([
+        ['a bid', { last_ask: null }, '$4.10 / –'],
+        ['an ask', { last_bid: null }, '– / $4.35'],
+    ])('are there for %s alone', (name, missing, words) => {
+        const [pick] = picksOf([1], 1);
+
+        render(<PicksTable label='Picks' rows={[{ ...pick, ...missing }]} />);
+
+        expect(quotes()).toEqual([words]);
+    });
+
+    it('are left out of a stock looked up as well', async () => {
+        answer({ picks: unquoted(picksOf()), stocks: { 'BRK.B': unquoted(picksOf([1, 5], 4, 'BRK.B')) } });
+        await open();
+
+        await lookUp('BRK.B');
+
+        expect(screen.getByRole('table', { name: 'BRK.B’s options, held 1 day' })).toBe(table());
+        expect(headings()).toHaveLength(5);
+        expect(rowsShown()).toHaveLength(4);
+        expect(rowsShown()[0]).toEqual(['1', 'BRK.B', 'Call $200 · Nov 20', '62.0% usual 48.0% +14.0', '−35.0% · +12.0% · +80.0%']);
+        expect(document.body.innerHTML).not.toMatch(/–|Bid \/ ask|last quote/);
+    });
+
+    it('are nowhere on the page without them, in its words, its labels or its tooltips, nor is a dash', async () => {
+        answer({ picks: unquoted(picksOf()) });
+        await open();
+
+        expect(rowsShown()).toHaveLength(10);
+        expect(document.body.innerHTML).not.toMatch(/–|Bid \/ ask|last quote/);
+
+        //
+        // the ask and the bid a pick is graded at are no price, so they stay
+        //
+        expect(card('When')).toHaveTextContent('at 9:40 AM, at the ask');
+        expect(READ[0].text).toMatch(/bought at the ask .* sold at the bid/);
+    });
+
+    it('leave no gap: by the table\'s class, the bars take their room, and a phone\'s card has no row for them', () => {
+        const scss = fs.readFileSync(path.resolve(__dirname, '../../../../scss/_model.scss'), 'utf8').replace(/\/\/.*$/gm, '');
+        const wide = scss.search(/\.model-picks-no-quotes \{\s*\.model-pick-chance \{\s*width: 34%;\s*\}\s*\.model-pick-gain \{\s*width: 37%;\s*\}\s*\}/);
+        const phone = scss.search(/\.model-picks-no-quotes tr \{\s*grid-template-areas:\s*'rank stock option'\s*'chance chance chance'\s*'gain gain gain';\s*\}/);
+
+        render(<PicksTable label='Picks' rows={unquoted(picksOf([1], 1))} />);
+
+        expect(table().className).toBe('model-picks-table model-picks-no-quotes');
+
+        //
+        // each rule is as strong as the table's own, so the later one holds: these
+        // come after the table's, and the widths before a phone's, where a cell is
+        // as wide as its card
+        //
+        expect(wide).toBeGreaterThan(scss.indexOf('.model-picks-table {'));
+        expect(phone).toBeGreaterThan(scss.indexOf('.model-picks-table tr {'));
+        expect(scss.indexOf('.model-picks-table .model-pick-chance,')).toBeGreaterThan(wide);
     });
 });
 

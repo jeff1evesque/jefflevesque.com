@@ -228,6 +228,11 @@ class LoginForm extends Component {
         return 'span';
     }
 
+    //
+    // the first step, a username and a password. mfa() below is the second, for an
+    // account that asks for a code. The title and the button are 'Log in' on both, so
+    // the page keeps one name throughout (#378).
+    //
     signIn() {
         // local variables
         var verificationNote = null;
@@ -299,7 +304,7 @@ class LoginForm extends Component {
                 <form onSubmit={this.handleSignInSubmit}>
                     {redirect}
                     <div className='form-header'>
-                        <h1>Sign in Web-Interface</h1>
+                        <h1>Log in</h1>
                     </div>
                     {loginNote}{verificationNote}
                     <div className='form-body form-highlight'>
@@ -327,14 +332,14 @@ class LoginForm extends Component {
                         <input
                             className='input-submit btn btn-primary'
                             type='submit'
-                            value='Login'
+                            value='Log in'
                         />
                         <AjaxSpinner />
                     </div>
                 </form>
 
                 <div className='form-body center-text vertical-margin'>
-                    Heard of jefflevesque? <Link to='/register'>Create an account</Link>.
+                    New here? <Link to='/register'>Create a free account</Link>.
                 </div>
             </>
         );
@@ -410,7 +415,7 @@ class LoginForm extends Component {
             <form onSubmit={this.handleMfaSubmit}>
                 {redirect}
                 <div className='form-header'>
-                    <h1>Sign in Web-Interface</h1>
+                    <h1>Log in</h1>
                 </div>
                 {verificationNote}{verificationInput}{redirect}{loginNote}
                 <div className='form-body form-highlight'>
@@ -426,7 +431,7 @@ class LoginForm extends Component {
                     <input
                         className='input-submit btn btn-primary'
                         type='submit'
-                        value='Login'
+                        value='Log in'
                     />
                     <AjaxSpinner />
                 </div>

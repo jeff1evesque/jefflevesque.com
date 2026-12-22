@@ -1,7 +1,8 @@
 /**
  * stylesheet.test.js: what the header's stylesheet promises about the light and
  * dark switch, read out of '_navigation.scss', and about the phone's bar and its
- * menu, out of '_navigation_anonymous.scss' (#173).
+ * menu, out of '_navigation_anonymous.scss' (#173), as the room around the wide
+ * header's pages is (#378).
  *
  * jsdom lays nothing out, so no suite can measure the room around the switch or
  * see the wash behind it under the pointer. What can be held is the rule that
@@ -169,6 +170,46 @@ describe('the phone\'s pinned header (#177)', () => {
 
     it('holds nothing else under it: the sunburst\'s column names went with it (#188)', () => {
         expect(anonymous).not.toMatch(/sunburst/);
+    });
+});
+
+describe('the wide header\'s five pages (#378)', () => {
+    const anonymous = read('_navigation_anonymous.scss');
+    const [menu] = blocks(anonymous, '.menu-home-desktop .main-navigation-dropdown');
+    const [toggle] = menu ? blocks(menu, '> .dropdown-toggle') : [];
+    const [narrow] = blocks(anonymous, '@media (max-width: 767.98px)');
+
+    //
+    // the room at each side of a pill, in rem, out of a `padding: <y> <x>`
+    //
+    const sides = (text) => parseFloat(/padding\s*:\s*0\.5rem\s+([\d.]+)rem/.exec(text)[1]);
+
+    it('gives a pill, and the Graph section\'s toggle beside it, half the room at its sides under 768px, where the five would take a third line', () => {
+        const [pill] = blocks(source, 'a.main-navigation-large');
+
+        expect(sides(pill)).toBe(1.5);
+        expect(sides(toggle)).toBe(1.5);
+        expect(narrow).toMatch(/\.menu-home-desktop a\.main-navigation-large,\s*\.menu-home-desktop \.main-navigation-dropdown > \.dropdown-toggle\s*\{/);
+        expect(sides(narrow)).toBe(0.75);
+    });
+
+    it('moves the Graph section\'s menu as far left as its toggle\'s text, so its pages stay in line with it', () => {
+        const [moved] = blocks(narrow, '.menu-home-desktop .main-navigation-dropdown .dropdown-menu');
+
+        expect(moved).toMatch(/margin-left\s*:\s*-0\.75rem\s*;/);
+        expect(sides(toggle) - sides(narrow)).toBe(0.75);
+    });
+
+    it('puts the pill whose menu is open over the ones after it, which are drawn over its menu otherwise', () => {
+        const [pill] = blocks(read('style.scss'), '.border-oval-radius');
+        const [open] = blocks(anonymous, '.menu-home-desktop .border-oval-radius:has(> .main-navigation-dropdown.show)');
+        const layer = (text) => Number(/z-index\s*:\s*(-?\d+)\s*;/.exec(text)[1]);
+
+        expect(layer(open)).toBeGreaterThan(layer(pill));
+    });
+
+    it('says so after the toggle\'s own rule, which is as specific and would win', () => {
+        expect(anonymous.indexOf(narrow)).toBeGreaterThan(anonymous.indexOf(toggle));
     });
 });
 

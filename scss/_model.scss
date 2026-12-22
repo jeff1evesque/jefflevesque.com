@@ -2728,6 +2728,20 @@ $day-fold-key: #8a8a8a;
   }
 }
 
+//
+// picks with no quotes (#378): the chance and the gain guess take the room of the
+// column that isn't there, or it would open as a gap beside the option
+//
+.model-picks-no-quotes {
+  .model-pick-chance {
+    width: 34%;
+  }
+
+  .model-pick-gain {
+    width: 37%;
+  }
+}
+
 .model-pick-sub {
   color: $gray-6;
   display: block;
@@ -3521,7 +3535,7 @@ $day-fold-key: #8a8a8a;
   // a pick a card each, as /model's rows are (#290): its rank, the stock and the
   // option on the first line, then the chance and the gain guess, each named by
   // its column's heading, which the table's own head no longer shows, and last
-  // the bid and ask
+  // the bid and ask, where the picks have them (#378)
   //
   .model-picks-table,
   .model-picks-table tbody {
@@ -3544,6 +3558,17 @@ $day-fold-key: #8a8a8a;
     grid-template-columns: auto auto minmax(0, 1fr);
     padding: 0.75rem 0;
     row-gap: 0.45rem;
+  }
+
+  //
+  // with no quotes, a card has no row for one: an empty row would keep the gap
+  // over it (#378)
+  //
+  .model-picks-no-quotes tr {
+    grid-template-areas:
+      'rank stock option'
+      'chance chance chance'
+      'gain gain gain';
   }
 
   .model-picks-table tbody tr:last-child {
@@ -5597,6 +5622,15 @@ $dark-pairs-priced: #6f7b88;
   width: 100%;
 }
 
+//
+// a file with no prices has no Cost column (#378), and the other five fill the
+// width. At 660px each still has about the room it has at 820px beside the cost,
+// so on a tablet the table fits its card, with nothing to scroll to
+//
+.model-pairs-no-prices {
+  min-width: 660px;
+}
+
 .model-pairs-table th,
 .model-pairs-table td {
   border-top: 1px solid $gray-1;
@@ -5640,8 +5674,8 @@ $dark-pairs-priced: #6f7b88;
 //
 // the box a stock is found by, named at its left, as tall as a button and in
 // capitals as a ticker is, and what it finds under it: a box a step off the
-// card, its ticker in the figures' ink beside its price and place, over its
-// pair and its moves in a line each
+// card, its ticker in the figures' ink beside its place, after its price where
+// the file has prices (#378), over its pair and its moves in a line each
 //
 .model-pairs-lookup {
   align-items: center;
@@ -5715,9 +5749,10 @@ $dark-pairs-priced: #6f7b88;
 // a phone: the parts 18px apart, the title at 24px, the box a stock is found by
 // at a finger's height and in type a phone won't zoom into, and a pair a card
 // each, as the picks' rows are (#290), so nothing runs past the screen's edge:
-// its rank and its stock on the first line, then what to buy, what it costs,
-// its two moves and its chance, the last two named by their column's heading,
-// which the table's own head no longer shows, a light rule between two pairs
+// its rank and its stock on the first line, then what to buy, what it costs
+// where the file has prices (#378), its two moves and its chance, the last two
+// named by their column's heading, which the table's own head no longer shows, a
+// light rule between two pairs
 //
 @media (max-width: 767.98px) {
   .model-pairs-page,
@@ -5767,6 +5802,18 @@ $dark-pairs-priced: #6f7b88;
     grid-template-columns: auto minmax(0, 1fr);
     padding: 12px 0;
     row-gap: 8px;
+  }
+
+  //
+  // a card with no prices has no row for the cost, which would leave its gap
+  // (#378)
+  //
+  .model-pairs-no-prices tr {
+    grid-template-areas:
+      'rank stock'
+      'buy buy'
+      'moves moves'
+      'chance chance';
   }
 
   .model-pairs-table tbody tr:first-child {

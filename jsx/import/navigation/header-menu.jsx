@@ -46,7 +46,7 @@ function graphPage(pathname) {
 }
 
 /**
- * the Graph section on a wide screen: a pill like the three beside it, opening
+ * the Graph section on a wide screen: a pill like the ones beside it, opening
  * onto the two pages.
  *
  * Its entries go through the router, as the pills beside it do. The toggle is
@@ -116,6 +116,7 @@ const PHONE_PAGES = [
     { to: '/data', label: 'Data' },
     ...GRAPH_PAGES,
     { to: '/model', label: 'Model' },
+    { to: '/services', label: 'Services' },
 ];
 
 //
@@ -230,6 +231,8 @@ class HeaderMenu extends Component {
                                             ordered the way the data moves:
                                             ingested, then stored, then built
                                             into a graph, then modeled.
+                                            Services comes last, since it isn't
+                                            part of that (#378).
 
                                         */}
                                         <span className='border-oval-radius'>
@@ -247,10 +250,23 @@ class HeaderMenu extends Component {
                                         <span className='border-oval-radius'>
                                             <NavLink className='main-navigation-large' to='/model'>Model</NavLink>
                                         </span>
+                                        <span className='horizontal-spacer'>|</span>
+                                        <span className='border-oval-radius'>
+                                            <NavLink className='main-navigation-large' to='/services'>Services</NavLink>
+                                        </span>
                                     </div>
                                 </Nav>
                             </div>
-                            <div className='col-sm-5'>
+                            {/*
+
+                                from 992px up, only as wide as its buttons, so
+                                the links beside it stay on one line (#378). On
+                                a narrower window it keeps to 5/12 of the row:
+                                under 768px its buttons wrap to fit that, and
+                                the links need the room.
+
+                            */}
+                            <div className='col-sm-5 col-lg-auto'>
                                 <ThemeToggle />
                                 <AccountLinks />
                             </div>

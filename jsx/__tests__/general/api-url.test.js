@@ -368,10 +368,6 @@ describe('knowledgeGraphTablesUrl', () => {
             .toBe('/v1/public/knowledge-graph/tables/facts');
         expect(knowledgeGraphTablesUrl('Neighborhood', { Uri: 'urn:x', Day: '2026-09-18' }).pathname)
             .toBe('/v1/public/knowledge-graph/tables/neighborhood');
-        expect(knowledgeGraphTablesUrl('Quotes', { Symbol: 'NVDA', Day: '2026-09-23' }).pathname)
-            .toBe('/v1/public/knowledge-graph/tables/quotes');
-        expect(knowledgeGraphTablesUrl('LastQuotes', { Day: '2026-09-23' }).pathname)
-            .toBe('/v1/public/knowledge-graph/tables/last-quotes');
 
         expect(sent(knowledgeGraphTablesUrl('EdgeTypes'))).toEqual([]);
         expect(sent(knowledgeGraphTablesUrl('Days'))).toEqual([]);
@@ -385,10 +381,6 @@ describe('knowledgeGraphTablesUrl', () => {
         expect(sent(knowledgeGraphTablesUrl('Neighborhood', { Uri: 'urn:x', Day: '2026-09-18' })))
             .toEqual(['Day', 'Uri']);
         expect(sent(knowledgeGraphTablesUrl('NodeTypes', { Day: '2026-09-23' })))
-            .toEqual(['Day']);
-        expect(sent(knowledgeGraphTablesUrl('Quotes', { Symbol: 'NVDA', Day: '2026-09-23' })))
-            .toEqual(['Day', 'Symbol']);
-        expect(sent(knowledgeGraphTablesUrl('LastQuotes', { Day: '2026-09-23' })))
             .toEqual(['Day']);
     });
 
@@ -412,6 +404,19 @@ describe('knowledgeGraphTablesUrl', () => {
         expect(() => knowledgeGraphTablesUrl()).toThrow(/no such operation/);
     });
 
+    it.each([
+        ['Quotes', { Symbol: 'NVDA', Day: '2026-09-23' }],
+        ['LastQuotes', { Day: '2026-09-23' }],
+        ['MinuteQuotes', { Symbol: 'AAPL', Day: '2026-10-26', From: '10:00', To: '10:30' }],
+        ['MinuteQuotesAt', { Day: '2026-10-26', Time: '10:31' }],
+    ])('refuses %s, about stock prices, as any name it does not know (#378)', (operation, values) => {
+        //
+        // the api answers these four only to an admin, on its private path, and
+        // on the public one with a 403. No page asks them.
+        //
+        expect(() => knowledgeGraphTablesUrl(operation, values)).toThrow(`no such operation '${operation}'`);
+    });
+
     it('refuses a value the named operation does not take', () => {
         //
         // the same 400, for the same reason: the api refuses a parameter
@@ -421,8 +426,8 @@ describe('knowledgeGraphTablesUrl', () => {
             .toThrow(/EdgeTypes does not take Uri/);
         expect(() => knowledgeGraphTablesUrl('Find', { Uri: 'urn:x' }))
             .toThrow(/Find does not take Uri/);
-        expect(() => knowledgeGraphTablesUrl('LastQuotes', { Day: '2026-09-23', Symbol: 'NVDA' }))
-            .toThrow(/LastQuotes does not take Symbol/);
+        expect(() => knowledgeGraphTablesUrl('NodeTypes', { Day: '2026-09-23', Uri: 'urn:x' }))
+            .toThrow(/NodeTypes does not take Uri/);
     });
 
     it('takes a Limit on every operation but the days, being a ceiling rather than a question', () => {
@@ -788,10 +793,6 @@ describe('what is sent is what is documented', () => {
         ['Find', 'find', { Text: 'apple', Day: '2026-09-23', Limit: 10 }],
         ['Facts', 'facts', { Uri: 'urn:x', Day: '2026-09-18', Limit: 10 }],
         ['Neighborhood', 'neighborhood', { Uri: 'urn:x', Day: '2026-09-18', Limit: 10 }],
-        ['Quotes', 'quotes', { Symbol: 'NVDA', Day: '2026-09-23', Limit: 10 }],
-        ['LastQuotes', 'last-quotes', { Day: '2026-09-23', Limit: 10 }],
-        ['MinuteQuotes', 'minute-quotes', { Symbol: 'AAPL', Day: '2026-10-26', From: '10:00', To: '10:30', Limit: 31 }],
-        ['MinuteQuotesAt', 'minute-quotes-at', { Day: '2026-10-26', Time: '10:31', Limit: 1000 }],
     ])('knowledge graph tables: %s sends exactly what its own route declares', (operation, segment, values) => {
         //
         // per route, which is the point of the split. One route with a flat list
@@ -803,7 +804,7 @@ describe('what is sent is what is documented', () => {
             .toEqual(declaredFor(documentOf('knowledge-graph'), `/knowledge-graph/tables/${segment}`));
     });
 
-    it('knowledge graph: asks for each of the routes its document templates', () => {
+    it('knowledge graph: asks for each of the routes its document templates, none of them about stock prices (#378)', () => {
         //
         // the path replaces the query string as the thing that has to agree, so
         // it is checked the same way: what the application builds, against what
@@ -818,12 +819,8 @@ describe('what is sent is what is documented', () => {
             '/knowledge-graph/tables/edge-types',
             '/knowledge-graph/tables/facts',
             '/knowledge-graph/tables/find',
-            '/knowledge-graph/tables/last-quotes',
-            '/knowledge-graph/tables/minute-quotes',
-            '/knowledge-graph/tables/minute-quotes-at',
             '/knowledge-graph/tables/neighborhood',
             '/knowledge-graph/tables/node-types',
-            '/knowledge-graph/tables/quotes',
             '/knowledge-graph/{graph}',
         ]);
         expect(routeSent(document, knowledgeGraphUrl())).toBe('/knowledge-graph');

@@ -20,7 +20,7 @@ class RegisterLayout extends Component {
                 bp => (
                     <div className='container'>
                         <div className={bp.isGt('small') ? 'register-form' : 'register-form register-form-mobile'}>
-                            <h1>{'Create your account'}</h1>
+                            <h1>{'Create a free account'}</h1>
                             <ErrorBoundary FallbackComponent={ErrorFallback}>
                                 <RegisterState />
                             </ErrorBoundary>

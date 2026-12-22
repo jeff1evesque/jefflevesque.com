@@ -23,7 +23,8 @@
  * record with each pick's call on each night; and a file of their calls
  * (#376). From format 17 they give their loss and up/down AUC beside their
  * accuracy, each night's AUC already pooled over the nights an average takes
- * in, so it is never averaged again (#376).
+ * in, so it is never averaged again (#376). A file of picks or of pairs that
+ * leaves the prices out reads as having none (#378).
  *
  * Most of the cases below drive the imported function in this process, the way
  * the stream workers' tests do: it assigns self.onmessage, and the handler is
@@ -1448,6 +1449,21 @@ describe('an options model, and every model\'s top 10, from format 3 on (#279)',
 
             expect(rows).toHaveLength(1);
             expect(rows[0]).toMatchObject({ rank: 1, last_bid: null, expiry: null, last_ask: 4.35 });
+        });
+
+        //
+        // the file of anyone but an admin: the api leaves the bid and the ask out
+        // of it, headings included (#378)
+        //
+        it('reads a file with no bid or ask as having none on every row, and every other field as before (#378)', () => {
+            const picks = [pick(5, 2), pick(1, 2, 'MSFT'), pick(5, 1), pick(1, 1)];
+            const kept = (cells) => cells.filter((cell, at) => !['last_bid', 'last_ask'].includes(PICKS[at]));
+            const read = (report) => run({ kind: 'option-picks', name: 'pt-options', report: report }).rows;
+            const rows = read(csv(kept(PICKS), picks.map(kept)));
+
+            expect(kept(PICKS)).toHaveLength(PICKS.length - 2);
+            expect(rows).toEqual(read(csv(PICKS, picks)).map((row) => ({ ...row, last_bid: null, last_ask: null })));
+            expect(rows[0]).toMatchObject({ ticker: 'AAPL', strike: 230, sell_on: '2026-10-23', chance: 0.62, gain_high: 0.8 });
         });
 
         it.each([
@@ -3290,6 +3306,21 @@ describe('the option-pairs models, and the types of model, from format 13 on (#3
             expect(rows.map((row) => [row.rank, row.ticker])).toEqual([[1, 'MU'], [null, 'CMG'], [null, 'INTC'], [null, 'NVDA']]);
             expect(rows[0]).toEqual({ ...MU, last_bid: null });
             expect(rows[3]).toMatchObject({ call: 'NVDA  270219C00170000', put: '', strike: 170, expiry: null, buy_on: null, stock_price: null, chance: null });
+        });
+
+        //
+        // the file of anyone but an admin: the api leaves the stock's price, the
+        // bid and the ask out of it, headings included (#378)
+        //
+        it('reads a file with no prices as having none on every row, and every other field as before (#378)', () => {
+            const columns = PAIR_HEADER.split(',');
+            const kept = (line) => line.split(',').filter((cell, at) => !['stock_price', 'last_bid', 'last_ask'].includes(columns[at])).join(',');
+            const read = (report) => run({ kind: 'pair-picks', name: 'tables-pairs', report: report }).rows;
+            const rows = read(PAIRS_FILE.split('\n').map(kept).join('\n'));
+
+            expect(kept(PAIR_HEADER)).toBe('day,rank,ticker,call,put,strike,expiry,buy_on,sell_on_20d,sell_on_30d,priced_move,usual_move,chance');
+            expect(rows).toEqual(read(PAIRS_FILE).map((row) => ({ ...row, stock_price: null, last_bid: null, last_ask: null })));
+            expect(rows[0]).toEqual({ ...MU, stock_price: null, last_bid: null, last_ask: null });
         });
 
         it.each([

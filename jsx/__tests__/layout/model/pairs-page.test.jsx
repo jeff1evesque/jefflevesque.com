@@ -3,7 +3,7 @@
  * the night, for signed-in readers (#365): the When boxes, the 10 best pairs,
  * a stock found by its ticker, its record and the page's foot, and what the page
  * says where there are none to show. From #370, the model's category's badge in
- * the heading.
+ * the heading. From #378, the page where the file has no prices.
  *
  * The model api is replaced at source.js, so each case says what the listing and
  * the pairs answer, and the session at account-api.js. The pairs are the real
@@ -29,6 +29,8 @@ jest.mock('../../../import/layout/model/scores.js', () => ({
     newYorkToday: jest.fn(),
 }));
 
+import fs from 'fs';
+import path from 'path';
 import React from 'react';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -37,13 +39,16 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import PairsPageRoute, {
     DEAR,
     MISSING,
+    PairFound,
     PairsPage,
+    PairsTable,
     TITLE,
     UNRANKED,
     bestOf,
     chanceWords,
     dollarsOf,
     eachOf,
+    hasPrices,
     moveWords,
     placeWords,
     rightWords,
@@ -89,6 +94,15 @@ function listingWith(models = null, results = 'both') {
     };
 }
 
+//
+// `rows` as the worker reads them from the file the model api sends anyone but
+// an admin, which has none of the three price columns (#378) -- see
+// pairs-fixtures.test.js, where the worker reads one
+//
+function withoutPrices(rows = pairPicksOf()) {
+    return rows.map((row) => ({ ...row, stock_price: null, last_bid: null, last_ask: null }));
+}
+
 function deferred() {
     let resolve;
     const promise = new Promise((done) => { resolve = done; });
@@ -127,6 +141,13 @@ function tableRows() {
     const table = screen.getByRole('table', { name: 'The 10 best pairs' });
 
     return [...table.querySelectorAll('tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent));
+}
+
+//
+// the table's headings
+//
+function headings() {
+    return screen.getAllByRole('columnheader').map((cell) => cell.textContent);
 }
 
 //
@@ -513,6 +534,179 @@ describe('find a stock', () => {
 
         expect(screen.queryByText(MISSING)).toBeNull();
         expect(foundLines()).toBeNull();
+    });
+});
+
+describe('a file with no prices, as anyone but an admin gets it (#378)', () => {
+    it('has a table of its other columns, no price under a ticker, and the rest of each pair as an admin\'s has it', async () => {
+        answer();
+
+        const admin = await open();
+        const priced = tableRows();
+
+        admin.unmount();
+        answer({ picks: withoutPrices() });
+        await open();
+
+        expect(headings()).toEqual(['#', 'Stock', 'Buy', 'Its move, priced and usual', 'Chance it does better than the middle pair']);
+        expect(tableRows()[0]).toEqual([
+            '1',
+            'MU',
+            'the $760 call and the $760 put' + 'expiring Feb 19, 2027',
+            '3.43% a day' + '4.24% a day',
+            '65%',
+        ]);
+        expect(tableRows()).toEqual(priced.map(([rank, stock, buy, cost, moves, chance]) => [rank, stock.split('at ')[0], buy, moves, chance]));
+    });
+
+    it('leaves no gap for them: by its class, the table needs less width, and a phone\'s card has no row for the cost', async () => {
+        const scss = fs.readFileSync(path.resolve(__dirname, '../../../../scss/_model.scss'), 'utf8').replace(/\/\/.*$/gm, '');
+
+        //
+        // each rule is as strong as the table's own, so the later one holds: these
+        // come after the table's, and the width before a phone's, which has none
+        //
+        const widths = [
+            scss.search(/\.model-pairs-table \{[^}]*min-width: 820px;/),
+            scss.search(/\.model-pairs-no-prices \{\s*min-width: 660px;\s*\}/),
+            scss.search(/\.model-pairs-table \{\s*min-width: 0;\s*\}/),
+        ];
+        const cards = [
+            scss.search(/\.model-pairs-table tr \{[^}]*'cost cost'/),
+            scss.search(/\.model-pairs-no-prices tr \{\s*grid-template-areas:\s*'rank stock'\s*'buy buy'\s*'moves moves'\s*'chance chance';\s*\}/),
+        ];
+
+        expect(widths.concat(cards)).not.toContain(-1);
+        expect(widths).toEqual(widths.slice().sort((a, b) => a - b));
+        expect(cards).toEqual(cards.slice().sort((a, b) => a - b));
+
+        answer();
+
+        const admin = await open();
+
+        expect(screen.getByRole('table').className).toBe('model-pairs-table');
+
+        admin.unmount();
+        answer({ picks: withoutPrices() });
+        await open();
+
+        expect(screen.getByRole('table').className).toBe('model-pairs-table model-pairs-no-prices');
+    });
+
+    it.each([
+        ['one of the 10 best', 'AMD', [
+            'AMD number 3 of the 10 best',
+            'Buy the $190 call and the $190 put, expiring Feb 19, 2027. Chance it does better than the middle pair: 64%.',
+            'Its options are priced for 2.63% a day. It usually moves 3.33% a day.',
+        ]],
+        ['one past the 10, in the 100', 'AAPL', [
+            'AAPL number 37 of the 100',
+            'Buy the $235 call and the $235 put, expiring Feb 19, 2027. Chance it does better than the middle pair: 52%.',
+            'Its options are priced for 1.72% a day. It usually moves 1.68% a day.',
+        ]],
+        ['one outside the 100', 'XOM', [
+            'XOM outside the 100',
+            DEAR,
+            'Its options are priced for 1.61% a day. It usually moves 1.49% a day.',
+        ]],
+    ])('finds a stock, %s, with its place, its pair and its two moves, and no price', async (name, ticker, lines) => {
+        answer({ picks: withoutPrices() });
+        await open();
+        await lookUp(ticker);
+
+        expect(foundLines()).toEqual(lines);
+    });
+
+    it.each(['AMD', 'AAPL', 'XOM'])('has no price on the page, in its words or its labels, nor a dash for one, with %s looked up', async (ticker) => {
+        answer({ picks: withoutPrices() });
+        await open();
+        await lookUp(ticker);
+
+        const page = document.querySelector('.model-pairs-page').innerHTML;
+
+        expect(page).not.toMatch(/Cost|–|at \$|a share|for one of each/);
+
+        //
+        // the strikes say what to buy, and are the only dollars left. The ask and
+        // the bid a pair is graded at are no price, so they stay
+        //
+        expect(page.replace(/the \$[\d.,]+ (call|put)/g, '')).not.toContain('$');
+        expect(page).toContain('at 9:40 AM, at the ask');
+        expect(page).toContain('at 3:40 PM, at the bid');
+    });
+
+    it('gives a dash for a price missing from a file that has them, in the table and for a stock found', async () => {
+        const missing = { MU: { stock_price: null }, DELL: { last_bid: null, last_ask: null } };
+
+        answer({ picks: pairPicksOf().map((row) => ({ ...row, ...missing[row.ticker] })) });
+        await open();
+
+        expect(headings()).toContain('Cost');
+        expect(tableRows().slice(0, 2).map((row) => [row[1], row[3]])).toEqual([
+            ['MUat –', '$189.50 a share' + '$18,950 for one of each'],
+            ['DELLat $141.10', '– a share' + '– for one of each'],
+        ]);
+
+        await lookUp('MU');
+
+        expect(foundLines()[0]).toBe('MU at –, number 1 of the 10 best');
+
+        await lookUp('DELL');
+
+        expect(foundLines().slice(0, 2)).toEqual([
+            'DELL at $141.10, number 2 of the 10 best',
+            'Buy the $140 call and the $140 put, expiring Feb 19, 2027: – a share, – for one of each. Chance it does better than the middle pair: 64%.',
+        ]);
+    });
+
+    it('asks the whole file, so the 10 best and a stock found with no price each keep their dashes where another stock has one', async () => {
+        answer({ picks: pairPicksOf().flatMap((row) => (row.ticker === 'XOM' ? [row] : withoutPrices([row]))) });
+        await open();
+
+        expect(headings()).toContain('Cost');
+        expect(tableRows()).toHaveLength(10);
+        tableRows().forEach((row) => {
+            expect(row[1]).toMatch(/at –$/);
+            expect(row[3]).toBe('– a share' + '– for one of each');
+        });
+
+        await lookUp('AAPL');
+
+        expect(foundLines().slice(0, 2)).toEqual([
+            'AAPL at –, number 37 of the 100',
+            'Buy the $235 call and the $235 put, expiring Feb 19, 2027: – a share, – for one of each. Chance it does better than the middle pair: 52%.',
+        ]);
+    });
+
+    it('has the table and a stock found show prices only where they are told the file has them', () => {
+        const [mu] = pairPicksOf();
+        const [bare] = withoutPrices([mu]);
+        const table = render(<PairsTable rows={[mu]} prices />);
+
+        expect(headings()).toContain('Cost');
+        table.rerender(<PairsTable rows={[bare]} prices={false} />);
+        expect(headings()).not.toContain('Cost');
+        table.rerender(<PairsTable rows={[bare]} prices />);
+        expect(tableRows()[0][3]).toBe('– a share' + '– for one of each');
+        table.unmount();
+
+        const found = render(<PairFound row={mu} prices />);
+
+        expect(foundLines()[0]).toBe('MU at $756.29, number 1 of the 10 best');
+        found.rerender(<PairFound row={bare} prices={false} />);
+        expect(foundLines()[0]).toBe('MU number 1 of the 10 best');
+        found.rerender(<PairFound row={bare} prices />);
+        expect(foundLines()[0]).toBe('MU at –, number 1 of the 10 best');
+    });
+
+    it('is one where no row has a stock\'s price or a pair\'s last ask', () => {
+        const none = { stock_price: null, last_bid: null, last_ask: null };
+
+        expect(hasPrices([none, { ...none, stock_price: 756.29 }])).toBe(true);
+        expect(hasPrices([none, { ...none, last_ask: 189.5 }])).toBe(true);
+        expect(hasPrices([none, { ...none, last_bid: 182.7 }])).toBe(false);
+        expect(hasPrices([none, {}])).toBe(false);
+        expect(hasPrices([])).toBe(false);
     });
 });
 

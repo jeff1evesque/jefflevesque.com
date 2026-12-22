@@ -22,9 +22,9 @@
  */
 
 import React from 'react';
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 jest.mock('@aws-amplify/auth', () => ({
     __esModule: true,
@@ -92,6 +92,20 @@ describe('rendering', () => {
         expect(fields().email).toBeInTheDocument();
     });
 
+    it('says the email is optional, and what leaving it out means', () => {
+        //
+        // the alarms go to it, and it can't be added later, so the form says so while
+        // the box is there to type it in (#378)
+        //
+        setup();
+
+        const group = fields().email.closest('.form-group');
+
+        expect(group.querySelector('.form-label').textContent).toBe('Email address (optional)');
+        expect(group.querySelector('.note').textContent)
+            .toBe('Want email alarms? Add it now. You can’t add it later.');
+    });
+
     it('renders the password field, masked', () => {
         setup();
 
@@ -103,6 +117,7 @@ describe('rendering', () => {
         setup();
 
         expect(fields().submit).toBeInTheDocument();
+        expect(fields().submit).toHaveValue('Create an account');
     });
 });
 
@@ -158,6 +173,30 @@ describe('validation', () => {
         await userEvent.type(fields().email, 'not-an-email');
 
         expect(document.querySelectorAll('.form-label.invalid').length).toBeGreaterThan(0);
+    });
+
+    it('unmarks the email once it is cleared, and marks a malformed one again', async () => {
+        //
+        // an empty email is fine to submit, so its label has nothing to say. It used to
+        // be marked all the same, once an address had been typed and taken out (#378)
+        //
+        setup();
+
+        const label = fields().email.closest('.form-group').querySelector('.form-label');
+
+        await userEvent.type(fields().email, EMAIL);
+        await userEvent.clear(fields().email);
+
+        expect(fields().email).toHaveValue('');
+        expect(label).not.toHaveClass('invalid');
+
+        await userEvent.type(fields().email, 'not-an-email');
+
+        expect(label).toHaveClass('invalid');
+
+        await userEvent.clear(fields().email);
+
+        expect(label).not.toHaveClass('invalid');
     });
 
     it('marks a password below the policy invalid as it is typed', async () => {
@@ -270,6 +309,41 @@ describe('validation', () => {
             expect(Auth.signUp.mock.calls[0][0].attributes).toEqual({});
         });
 
+        it('accepts one whose email was typed and then cleared, and sends none', async () => {
+            Auth.signUp.mockResolvedValue({ user: { username: NAME } });
+            setup();
+
+            await fill();
+            await userEvent.clear(fields().email);
+            await userEvent.click(fields().submit);
+
+            await waitFor(() => expect(Auth.signUp).toHaveBeenCalled());
+            expect(Auth.signUp.mock.calls[0][0].attributes).toEqual({});
+        });
+
+        it('takes a space after the name or the email, as a phone\'s keyboard adds, for no part of it', async () => {
+            Auth.signUp.mockResolvedValue({ user: { username: NAME } });
+            setup();
+
+            await fill({ name: `${NAME} `, email: `${EMAIL} ` });
+            await userEvent.click(fields().submit);
+
+            await waitFor(() => expect(Auth.signUp).toHaveBeenCalled());
+            expect(Auth.signUp.mock.calls[0][0].username).toBe(NAME);
+            expect(Auth.signUp.mock.calls[0][0].attributes).toEqual({ email: EMAIL });
+        });
+
+        it('takes an email of nothing but a space for none', async () => {
+            Auth.signUp.mockResolvedValue({ user: { username: NAME } });
+            setup();
+
+            await fill({ email: ' ' });
+            await userEvent.click(fields().submit);
+
+            await waitFor(() => expect(Auth.signUp).toHaveBeenCalled());
+            expect(Auth.signUp.mock.calls[0][0].attributes).toEqual({});
+        });
+
         it('lets the form be corrected and submitted after a refusal', async () => {
             //
             // the gate must not latch: a rejected attempt leaves the form usable,
@@ -289,6 +363,88 @@ describe('validation', () => {
             await waitFor(() => expect(Auth.signUp).toHaveBeenCalled());
             expect(Auth.signUp.mock.calls[0][0].password).toBe(PASSWORD);
         });
+    });
+});
+
+describe('a finished sign-up (#378)', () => {
+    //
+    // the form at its own address, as main-route.jsx mounts it. A router with no
+    // routes would take an address missing its slash for a whole one, and hide
+    // that the reader is sent to a page under /register, where there is none
+    //
+    function Where() {
+        return <output data-testid='where'>{useLocation().pathname}</output>;
+    }
+
+    function mount() {
+        const dispatchLogin = jest.fn();
+        const dispatchSpinner = jest.fn();
+
+        render(
+            <MemoryRouter initialEntries={['/register']}>
+                <Routes>
+                    <Route
+                        path='/register'
+                        element={(
+                            <RegisterForm
+                                dispatchLayout={jest.fn()}
+                                dispatchLogin={dispatchLogin}
+                                dispatchSpinner={dispatchSpinner}
+                            />
+                        )}
+                    />
+                    <Route path='*' element={null} />
+                </Routes>
+                <Where />
+            </MemoryRouter>
+        );
+
+        return { dispatchLogin, dispatchSpinner };
+    }
+
+    const where = () => screen.getByTestId('where').textContent;
+
+    beforeEach(() => {
+        sessionStorage.clear();
+        Auth.signUp.mockResolvedValue({ user: { username: NAME } });
+        Auth.signIn.mockResolvedValue({ username: NAME });
+    });
+
+    afterEach(() => {
+        sessionStorage.clear();
+        Auth.signIn.mockReset();
+    });
+
+    it.each([
+        ['an email', EMAIL],
+        ['no email', ''],
+    ])('with %s, takes the reader to their own page, signed in as log in leaves them', async (_, email) => {
+        const { dispatchLogin } = mount();
+
+        await fill({ email });
+        await userEvent.click(fields().submit);
+
+        await waitFor(() => expect(where()).toBe(`/${NAME}`));
+        expect(dispatchLogin).toHaveBeenCalledWith({ type: 'LOGGED-IN', user: { name: NAME } });
+        expect(sessionStorage.getItem('username')).toBe(NAME);
+    });
+
+    it.each([
+        ['the name is taken', () => Auth.signUp.mockRejectedValue(Object.assign(new Error('taken'), { code: 'UsernameExistsException' }))],
+        ['the new account can\'t be signed in', () => Auth.signIn.mockRejectedValue(new Error('no answer'))],
+    ])('leaves the reader on the form, signed out, where %s', async (_, refuse) => {
+        refuse();
+
+        const { dispatchLogin, dispatchSpinner } = mount();
+
+        await fill();
+        await userEvent.click(fields().submit);
+
+        await waitFor(() => expect(dispatchSpinner).toHaveBeenLastCalledWith({ type: 'SET-SPINNER', spinner: false }));
+        expect(where()).toBe('/register');
+        expect(fields().submit).toBeInTheDocument();
+        expect(dispatchLogin).not.toHaveBeenCalled();
+        expect(sessionStorage.getItem('username')).toBeNull();
     });
 });
 

@@ -1,11 +1,11 @@
 /**
- * account-type.test.jsx: the three plan tiers shown on the registration page.
+ * account-type.test.jsx: what a free account gets a reader, under the sign-up form.
  *
- * One method with two layouts. 'getContent(large)' returns the same three tiers either
- * as a bulleted feature list (desktop) or as a single sentence each (mobile), and every
- * class name on the page is chosen by the same flag. So the two calls render different
- * markup for identical content, and a tier renamed in one branch and not the other
- * would show two names depending on the window width.
+ * One list with two layouts (#378). Three boxes stand side by side on a wide screen, and
+ * one over the other below it: 'getContent(large)' picks every class name by the one
+ * flag, and the words by none, so a box says the same at either width. The three plans
+ * that were here before were worded twice, once for each layout, and none of them
+ * existed.
  *
  * Note: 'rearm/lib/Breakpoint' is mocked the way page-layout.test.jsx mocks it -- the
  *       real one measures a viewport jsdom does not have, so the branch would otherwise
@@ -37,60 +37,77 @@ function setup(size) {
     return render(<AccountType />);
 }
 
-const TIERS = ['Humble Bee', 'Data Lizard', 'Sourcer Supreme'];
+//
+// each box as the page words it, in order: a title, and one sentence
+//
+const BOXES = [
+    ['See the predictions', 'Home values for each ZIP code, and flood alerts for each state.'],
+    ['Get email alarms', 'An email when data stops arriving, or a model gets a better version.'],
+    ['Use the API', 'Read the predictions from your own scripts.'],
+];
 
-describe('the tiers themselves', () => {
-    it.each([['large'], ['small']])('names all three at the %s breakpoint', (size) => {
-        //
-        // the content is duplicated across the two branches rather than shared, so
-        // both are asserted: a tier added to one is not added to the other.
-        //
+//
+// each box on the page, as everything it says
+//
+const boxes = () => [...document.querySelectorAll('.agreement')]
+    .map((box) => [...box.children].map((part) => part.textContent));
+
+describe.each([['large'], ['small']])('what an account gets, at the %s breakpoint', (size) => {
+    it('stands under a heading of its own', () => {
         setup(size);
 
-        TIERS.forEach(tier => expect(screen.getByText(tier)).toBeInTheDocument());
+        expect(screen.getByRole('heading', { level: 2, name: 'What a free account gets you' })).toBeInTheDocument();
     });
 
-    it.each([['large'], ['small']])('renders each tier exactly once at the %s breakpoint', (size) => {
+    it('is three boxes, each a title and one sentence', () => {
+        //
+        // the whole of each box is compared, so words of its own for one width, or a
+        // list beside the sentence, would fail here
+        //
         setup(size);
 
-        TIERS.forEach(tier => expect(screen.getAllByText(tier)).toHaveLength(1));
+        expect(boxes()).toEqual(BOXES);
+    });
+
+    it('titles each box a level under that heading, drawn at an h4\'s size', () => {
+        setup(size);
+
+        const titles = screen.getAllByRole('heading', { level: 3 });
+
+        expect(titles.map((title) => title.textContent)).toEqual(BOXES.map(([title]) => title));
+        titles.forEach((title) => expect(title).toHaveClass('h4'));
+    });
+
+    it('names none of the three plans', () => {
+        setup(size);
+
+        expect(document.body.textContent).not.toMatch(/Humble Bee|Data Lizard|Sourcer Supreme/i);
     });
 });
 
-describe('the desktop layout', () => {
-    it('lists the features as bullets', () => {
-        //
-        // four per tier, twelve in all. The mobile branch has no list at all, which is
-        // what separates the two.
-        //
-        setup('large');
-
-        expect(document.querySelectorAll('li')).toHaveLength(12);
-    });
-
-    it('lays the tiers out in thirds', () => {
+describe('the wide layout', () => {
+    it('lays the boxes out in thirds', () => {
         setup('large');
 
         expect(document.querySelectorAll('.col-4')).toHaveLength(3);
         expect(document.querySelectorAll('.col-12')).toHaveLength(0);
     });
 
-    it('wraps itself in a container', () => {
+    it('wraps them in a container', () => {
         setup('large');
 
         expect(document.querySelector('.container.account-type')).toBeInTheDocument();
     });
+
+    it('draws a line under each title', () => {
+        setup('large');
+
+        expect(document.querySelectorAll('.h4-finesse')).toHaveLength(3);
+    });
 });
 
-describe('the mobile layout', () => {
-    it('replaces the bullets with a sentence per tier', () => {
-        setup('small');
-
-        expect(document.querySelectorAll('li')).toHaveLength(0);
-        expect(screen.getByText('Use workflows, monitor data stream')).toBeInTheDocument();
-    });
-
-    it('stacks the tiers full width', () => {
+describe('the narrow layout', () => {
+    it('stacks the boxes full width', () => {
         setup('small');
 
         expect(document.querySelectorAll('.col-12')).toHaveLength(3);
@@ -100,7 +117,7 @@ describe('the mobile layout', () => {
     it('drops the container and adds the mobile agreement class', () => {
         //
         // the container is what constrains the width on desktop; keeping it on a phone
-        // would leave the three tiers indented inside a viewport already too narrow
+        // would leave the three boxes indented inside a viewport already too narrow
         // for them.
         //
         setup('small');
@@ -108,17 +125,23 @@ describe('the mobile layout', () => {
         expect(document.querySelector('.container')).toBeNull();
         expect(document.querySelectorAll('.agreement-mobile')).toHaveLength(3);
     });
+
+    it('draws no line under a title', () => {
+        setup('small');
+
+        expect(document.querySelectorAll('.h4-finesse')).toHaveLength(0);
+    });
 });
 
 describe('the breakpoint boundary', () => {
-    it('takes the desktop branch only above medium', () => {
+    it('sets the boxes side by side only above medium', () => {
         //
-        // 'isGt("medium")' -- so medium itself is mobile. The tier count is identical
-        // either way, so the bullet list is what tells the two apart.
+        // 'isGt("medium")' -- so medium itself is stacked. The boxes say the same
+        // either way, so the columns are what tell the two apart.
         //
         setup('medium');
 
-        expect(document.querySelectorAll('li')).toHaveLength(0);
         expect(document.querySelectorAll('.col-12')).toHaveLength(3);
+        expect(document.querySelectorAll('.col-4')).toHaveLength(0);
     });
 });

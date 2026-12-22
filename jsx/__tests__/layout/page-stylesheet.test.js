@@ -1,7 +1,8 @@
 /**
  * page-stylesheet.test.js: what '_layout.scss' promises about the footer every
  * page closes with (#202): no line over it, drawn over whatever a page lays
- * under it, and its text 10px higher than the line's footer held it (#204).
+ * under it, its text 10px higher than the line's footer held it (#204), and one
+ * line on the narrowest phone (#378).
  *
  * jsdom lays nothing out and paints nothing, so no suite can see the front
  * page's graph drawn over the footer, or measure the room around its text. What
@@ -94,7 +95,7 @@ describe('the footer (#204)', () => {
 
     it('moves 10px from over its text to under it, so the text stands 10px higher and the footer is no taller', () => {
         const padding = own(footer).match(
-            /(^|[\s;])padding\s*:\s*calc\(([\d.]+)rem - (\d+)px\)\s+1rem\s+calc\(([\d.]+)rem \+ (\d+)px\)\s*;/
+            /(^|[\s;])padding\s*:\s*calc\(([\d.]+)rem - (\d+)px\)\s+0\s+calc\(([\d.]+)rem \+ (\d+)px\)\s*;/
         );
 
         expect(padding).not.toBeNull();
@@ -106,6 +107,29 @@ describe('the footer (#204)', () => {
         //
         expect([Number(over), Number(under)]).toEqual([1.25, 1.5]);
         expect([Number(less), Number(more)]).toEqual([10, 10]);
+    });
+});
+
+//
+// the copyright's two years, Contact, Docs and Terms are wider at full size than
+// a 360px phone, so the line is a fit row -- see '_fit-row.scss'
+//
+describe('the footer, on one line on the narrowest phone (#378)', () => {
+    const [footer] = blocks(source, '#bootstrap-override .site-footer');
+
+    it('is a fit row, with the 25.5rem its four pieces need', () => {
+        expect(own(footer)).toMatch(/@include fit-row\(25\.5\)\s*;/);
+    });
+
+    it('sizes its text, and the room either side of each dot, in --fit-rem', () => {
+        expect(blocks(footer, '> *')[0]).toMatch(/font-size\s*:\s*calc\(0\.9 \* var\(--fit-rem\)\)\s*;/);
+        expect(blocks(footer, 'a')[0]).toMatch(/margin-left\s*:\s*calc\(0\.6 \* var\(--fit-rem\)\)\s*;/);
+        expect(blocks(footer, 'a::before')[0]).toMatch(/margin-right\s*:\s*calc\(0\.6 \* var\(--fit-rem\)\)\s*;/);
+    });
+
+    it('sets no gap between them on the row, which cannot size itself in --fit-rem', () => {
+        expect(own(footer)).not.toMatch(/(^|[\s;])(column-)?gap\s*:/);
+        expect(own(footer)).not.toMatch(/var\(--fit-rem\)/);
     });
 });
 

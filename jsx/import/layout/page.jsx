@@ -9,6 +9,7 @@
  */
 
 import React, { Component } from 'react';
+import { Link } from 'react-router-dom';
 import Spinner from '../general/spinner.jsx';
 import RateLimitNotice from '../general/rate-limit-notice.jsx';
 import MainRoute from '../route/main-route.jsx';
@@ -23,8 +24,8 @@ import ErrorFallback from '../formatter/boundary-error.jsx';
 import { DOCUMENTATION, TERMS } from '../general/api-url.js';
 
 //
-// whose site this is, as the footer's copyright line names it (#202). One
-// string, so a company formed later is a change here alone
+// whose site this is, as the footer's copyright line names it (#202). The
+// Services page names the company in words of its own (#378)
 //
 const OWNER = 'Jeff Levesque';
 
@@ -102,13 +103,15 @@ class PageLayout extends Component {
                     {/*
 
                         every page's last line: the copyright, its years read from
-                        the clock so they never need a hand, and the documentation
-                        and the terms, each in a tab of its own as the api icons'
-                        links are (#202)
+                        the clock so they never need a hand, then Contact, which
+                        opens the Services page at its Contact card in this tab
+                        (#378), and the documentation and the terms, each in a tab
+                        of its own as the api icons' links are (#202)
 
                     */}
                     <footer className='site-footer'>
                         <span>{`\u00A9 ${copyrightYears()} ${OWNER}`}</span>
+                        <Link to='/services#contact'>Contact</Link>
                         <a href={`${DOCUMENTATION}/`} target='_blank' rel='noopener noreferrer'>Docs</a>
                         <a href={TERMS} target='_blank' rel='noopener noreferrer'>Terms</a>
                     </footer>

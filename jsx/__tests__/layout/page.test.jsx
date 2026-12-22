@@ -108,7 +108,7 @@ describe('registration route', () => {
     it('/register renders the registration layout', () => {
         renderAt('/register');
 
-        expect(screen.getByText('Create your account')).toBeInTheDocument();
+        expect(screen.getByText('Create a free account')).toBeInTheDocument();
     });
 
     it('/register renders the registration form itself', () => {
@@ -116,6 +116,47 @@ describe('registration route', () => {
 
         expect(document.querySelector('[name="user[name]"]')).toBeInTheDocument();
         expect(document.querySelector('[name="user[email]"]')).toBeInTheDocument();
+    });
+
+    describe.each([['wide', 1280], ['narrow', 390]])('/register on a %s screen', (size, width) => {
+        //
+        // what an account gets is laid out by the window's width, which jsdom has as
+        // 1024 (#378)
+        //
+        const usual = window.innerWidth;
+
+        beforeEach(() => {
+            window.innerWidth = width;
+        });
+
+        afterEach(() => {
+            window.innerWidth = usual;
+        });
+
+        it('heads the page, then what an account gets, then each thing it gets', () => {
+            //
+            // a level at a time, since a screen reader lists a page by its headings
+            //
+            renderAt('/register');
+
+            const headings = screen.getAllByRole('heading')
+                .map((heading) => `${heading.tagName} ${heading.textContent}`);
+
+            expect(headings).toEqual([
+                'H1 Create a free account',
+                'H2 What a free account gets you',
+                'H3 See the predictions',
+                'H3 Get email alarms',
+                'H3 Use the API',
+            ]);
+        });
+
+        it('names none of the three plans it used to offer', () => {
+            renderAt('/register');
+
+            expect(screen.getByText('What a free account gets you')).toBeInTheDocument();
+            expect(document.body.textContent).not.toMatch(/Humble Bee|Data Lizard|Sourcer Supreme/i);
+        });
     });
 });
 

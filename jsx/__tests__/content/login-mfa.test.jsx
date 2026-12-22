@@ -17,7 +17,7 @@
  */
 
 import React from 'react';
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
@@ -249,6 +249,21 @@ describe('the mfa form', () => {
 
         expect(field('user[mfa]')).toBeTruthy();
         expect(field('user[password]')).toBeNull();
+    });
+
+    it('is titled "Log in", and so is the button, as on the first step (#378)', async () => {
+        await reachMfaForm();
+
+        expect(screen.getByRole('heading', { level: 1, name: 'Log in' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Log in' })).toBe(submit());
+    });
+
+    it('says nothing of what it used to (#378)', async () => {
+        await reachMfaForm();
+
+        expect(document.body).not.toHaveTextContent('Sign in Web-Interface');
+        expect(document.body).not.toHaveTextContent('Heard of jefflevesque');
+        expect(screen.queryByRole('button', { name: 'Login' })).toBeNull();
     });
 
     it('stays on the sign-in form for an account with no MFA', async () => {

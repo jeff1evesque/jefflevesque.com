@@ -21,6 +21,7 @@ import StreamAlarm from '../layout/stream/alarm.jsx';
 import ModelLayoutState, { ModelPageState, ModelPicksState, ModelZipsState } from '../redux/container/model.jsx';
 import ModelAlarm from '../layout/model/model-alarm.jsx';
 import ModelPairs from '../layout/model/pairs-page.jsx';
+import ServicesLayout from '../layout/services.jsx';
 import GraphLayout, { RetrievalGraph } from '../layout/graph/graph.jsx';
 import HomePageState from '../redux/container/home-page.jsx';
 import ForgotPasswordState from '../redux/container/forgot-password.jsx';
@@ -46,7 +47,8 @@ import StreamItem from './stream-item.jsx';
 //
 // Note: '/model/:model' is one model's page (#243). '/:user' matches a single
 //       segment, so it never takes '/model/<name>', and '/model' itself is a
-//       static segment, which react-router ranks above '/:user'.
+//       static segment, which react-router ranks above '/:user'. So is
+//       '/services' (#378).
 //
 // Note: '/model/:model/alarm' is a model's alarm page (#255), which its bells
 //       and its emails link to. Three segments, so '/:user/settings' never
@@ -88,6 +90,7 @@ class MainRoute extends Component {
                 <Route path='/model/:model/picks' element={<ModelPicksState />}/>
                 <Route path='/model/:model/zips' element={<ModelZipsState />}/>
                 <Route path='/model/:model/pairs' element={<ModelPairs />}/>
+                <Route path='/services' element={<ServicesLayout />}/>
                 <Route path='/graph' element={<GraphLayout />}/>
                 <Route path='/graph/retrieval' element={<RetrievalGraph />}/>
                 <Route path='/graph/retrieval/:day' element={<RetrievalGraph />}/>

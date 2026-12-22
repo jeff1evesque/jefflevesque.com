@@ -653,7 +653,6 @@ describe('applyResize', () => {
     afterEach(() => {
         window.innerWidth = width;
         window.innerHeight = height;
-        document.querySelectorAll('.under-construction').forEach(n => n.remove());
     });
 
     it('resizes the svg to the new viewport', () => {
@@ -670,28 +669,30 @@ describe('applyResize', () => {
 
     //
     // the svg is absolutely positioned, so without an offset it starts at y=0 and
-    // the cluster drifts up behind whatever the page keeps at the top.
+    // the cluster drifts up behind the header.
     //
     // Note: jsdom measures every element as a zero rect, so a bar has to be given
     //       a height for any of this to be observable. The old version of this
-    //       case appended a banner, measured nothing, and asserted the offset was
+    //       case appended a bar, measured nothing, and asserted the offset was
     //       zero -- which passed whether the offset worked or not.
     //
-    describe.each([
-        ['the construction banner', 'under-construction', 48],
-        ['the main navigation', 'main-navigation', 64],
-    ])('leaves room for %s', (_name, className, height) => {
-        let bar;
+    describe('leaves room for the main navigation', () => {
+        const added = [];
 
-        beforeEach(() => {
-            bar = document.createElement('div');
+        const addBar = (className, height) => {
+            const bar = document.createElement('div');
             bar.className = className;
             bar.getBoundingClientRect = () => ({ height: height, bottom: height });
             document.body.appendChild(bar);
+            added.push(bar);
+        };
+
+        beforeEach(() => {
+            addBar('main-navigation', 64);
         });
 
         afterEach(() => {
-            bar.remove();
+            added.splice(0).forEach((bar) => bar.remove());
         });
 
         it('offsets the canvas below it', () => {
@@ -699,8 +700,8 @@ describe('applyResize', () => {
 
             page.applyResize();
 
-            expect(page.topMargin).toBe(height + GRAPH_TOP_PAD);
-            expect(page.svgRef.current.style.top).toBe(`${height + GRAPH_TOP_PAD}px`);
+            expect(page.topMargin).toBe(64 + GRAPH_TOP_PAD);
+            expect(page.svgRef.current.style.top).toBe(`${64 + GRAPH_TOP_PAD}px`);
         });
 
         it('takes the offset off the canvas height, so it still ends at the fold', () => {
@@ -710,8 +711,42 @@ describe('applyResize', () => {
             page.applyResize();
 
             expect(page.svgRef.current.getAttribute('height'))
-                .toBe(String(900 - height - GRAPH_TOP_PAD));
+                .toBe(String(900 - 64 - GRAPH_TOP_PAD));
         });
+
+        it('leaves none for the yellow bar\'s old class, which nothing wears now (#378)', () => {
+            //
+            // taller than the navigation, so it would be the one that counts if
+            // it were still measured
+            //
+            addBar('under-construction', 96);
+            const { page } = setup();
+
+            page.applyResize();
+
+            expect(page.topMargin).toBe(64 + GRAPH_TOP_PAD);
+            expect(page.svgRef.current.style.top).toBe(`${64 + GRAPH_TOP_PAD}px`);
+        });
+    });
+
+    it('offsets below the bar a reader signed in has, whose class is another (#378)', () => {
+        const shell = document.createElement('div');
+        const bar = document.createElement('nav');
+        shell.className = 'authenticated';
+        bar.className = 'navbar';
+        bar.getBoundingClientRect = () => ({ height: 56, bottom: 56 });
+        shell.appendChild(bar);
+        document.body.appendChild(shell);
+
+        try {
+            const { page } = setup();
+
+            page.applyResize();
+
+            expect(page.topMargin).toBe(56 + GRAPH_TOP_PAD);
+        } finally {
+            shell.remove();
+        }
     });
 
     it('offsets below whichever bar reaches lowest, not the first one found', () => {
@@ -803,10 +838,9 @@ describe('applyResize', () => {
 //
 // a phone's canvas runs from the menu bar's own line to the foot of the screen,
 // edge to edge (#226). It is counted from the page's shell there, which holds
-// the footer at its foot and so is positioned: it starts under the banner and
-// 0.75rem in. Counted as though from the document, the canvas stood the banner's
-// height too low, ran that far past the foot -- and the page past its footer --
-// and stood 0.75rem right of the screen's edge.
+// the footer at its foot and so is positioned: it starts at the top of the
+// document, with no bar over it since #378, and 0.75rem in. Counted as though
+// from the document, the canvas stood 0.75rem right of the screen's edge.
 //
 describe('the canvas on a phone (#226)', () => {
     const width = window.innerWidth;
@@ -817,7 +851,7 @@ describe('the canvas on a phone (#226)', () => {
     beforeEach(() => {
         bar = document.createElement('div');
         bar.className = 'main-navigation';
-        bar.getBoundingClientRect = () => ({ height: 57, bottom: 84 });
+        bar.getBoundingClientRect = () => ({ height: 57, bottom: 57 });
         document.body.appendChild(bar);
     });
 
@@ -833,15 +867,15 @@ describe('the canvas on a phone (#226)', () => {
     });
 
     //
-    // the page drawn inside a shell placed as a phone's is: under the 27px
-    // banner, and 11px in from the screen's edge
+    // the page drawn inside a shell placed as a phone's is: at the top of the
+    // document, or `top` px down it, and 11px in from the screen's edge
     //
-    function inShell() {
+    function inShell(top = 0) {
         const held = React.createRef();
 
         shell = document.createElement('div');
         shell.style.position = 'relative';
-        shell.getBoundingClientRect = () => ({ top: 27, left: 11 });
+        shell.getBoundingClientRect = () => ({ top: top, left: 11 });
         document.body.appendChild(shell);
         render(<GraphCluster ref={held} data={schema} />, { container: shell.appendChild(document.createElement('div')) });
 
@@ -854,9 +888,23 @@ describe('the canvas on a phone (#226)', () => {
         const page = inShell();
         const svg = page.svgRef.current;
 
-        expect(page.topMargin).toBe(84);
+        expect(page.topMargin).toBe(57);
         expect(svg.style.top).toBe('57px');
         expect(svg.style.left).toBe('-11px');
+    });
+
+    it('stays at the bar\'s line where the shell starts lower than the document', () => {
+        //
+        // no page puts anything over the shell since #378, but its top is measured
+        // as its left is, so one that did would not push the canvas down twice
+        //
+        window.innerWidth = 390;
+        window.innerHeight = 844;
+        bar.getBoundingClientRect = () => ({ height: 57, bottom: 77 });
+        const page = inShell(20);
+
+        expect(page.topMargin).toBe(77);
+        expect(page.svgRef.current.style.top).toBe('57px');
     });
 
     it('ends at the foot of the screen, as wide as it', () => {
@@ -864,7 +912,7 @@ describe('the canvas on a phone (#226)', () => {
         window.innerHeight = 844;
         const svg = inShell().svgRef.current;
 
-        expect(svg.getAttribute('height')).toBe('760');
+        expect(svg.getAttribute('height')).toBe('787');
         expect(svg.getAttribute('width')).toBe('390');
     });
 
@@ -879,7 +927,7 @@ describe('the canvas on a phone (#226)', () => {
 
         expect(page.svgRef.current.style.top).toBe('57px');
         expect(page.svgRef.current.style.left).toBe('-11px');
-        expect(page.svgRef.current.getAttribute('height')).toBe('848');
+        expect(page.svgRef.current.getAttribute('height')).toBe('875');
     });
 
     it('keeps a wide screen\'s daylight under the bar, from the document\'s corner', () => {
@@ -887,8 +935,8 @@ describe('the canvas on a phone (#226)', () => {
         window.innerHeight = 800;
         const { page } = setup();
 
-        expect(page.topMargin).toBe(84 + GRAPH_TOP_PAD);
-        expect(page.svgRef.current.style.top).toBe(`${84 + GRAPH_TOP_PAD}px`);
+        expect(page.topMargin).toBe(57 + GRAPH_TOP_PAD);
+        expect(page.svgRef.current.style.top).toBe(`${57 + GRAPH_TOP_PAD}px`);
         expect(page.svgRef.current.style.left).toBe('0px');
     });
 });

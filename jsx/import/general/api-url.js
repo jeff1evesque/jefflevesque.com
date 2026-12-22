@@ -8,7 +8,7 @@
  *     datalake          read by /data                          Data, Scale
  *     knowledge-graph   read by /graph and /                   (the id, in the path)
  *                       its tables, read by /graph/retrieval   Day, Limit
- *                         and one path per question            Text, Uri, Symbol
+ *                         and one path per question            Text, Uri
  *     model             read by /model and /model/:model       Model, Report
  *                       its picks, read by /model/:model/picks Model, Report, Ticker
  *                         and /model/:model/zips (#350)        Model, Report
@@ -288,6 +288,9 @@ export function knowledgeGraphUrl(graph = null, base = ENDPOINTS.knowledgeGraph)
 // permitted requests the api rejects, and the rendered form on the documentation
 // site built one every time.
 //
+// the api takes four more, about stock prices, which are not here (#378): they
+// answer only an admin, on a private path, and no page asks them.
+//
 const TABLES_VALUES = {
     Days: { path: 'days', values: [], limit: false },
     EdgeTypes: { path: 'edge-types', values: ['Day'] },
@@ -295,29 +298,20 @@ const TABLES_VALUES = {
     Find: { path: 'find', values: ['Text', 'Day'] },
     Facts: { path: 'facts', values: ['Uri', 'Day'] },
     Neighborhood: { path: 'neighborhood', values: ['Uri', 'Day'] },
-    Quotes: { path: 'quotes', values: ['Symbol', 'Day'] },
-    LastQuotes: { path: 'last-quotes', values: ['Day'] },
-    //
-    // one stock's minutes through a day, or from 'From' to 'To' of it, and every
-    // stock at the minute 'Time' names: 'HH:MM' eastern (#314)
-    //
-    MinuteQuotes: { path: 'minute-quotes', values: ['Symbol', 'Day', 'From', 'To'] },
-    MinuteQuotesAt: { path: 'minute-quotes-at', values: ['Day', 'Time'] },
 };
 
 /**
  * one question of the published tables: which days are published, which links
  * exist and how many nodes of each type a day holds, which entities match some
- * text, what is held about one entity, what one entity is linked to within a day,
- * one stock's quotes through a day or every stock's last, and one stock's minutes
- * or every stock at one minute.
+ * text, what is held about one entity, and what one entity is linked to within a
+ * day.
  *
- * Note: 'Day' is required by Neighborhood, NodeTypes, Quotes, LastQuotes,
- *       MinuteQuotes and MinuteQuotesAt, and optional for the rest. That asymmetry is the api's, and it is real -- the
- *       numeric ids the tables join on are renumbered daily, so an edge only means
- *       anything joined within its own day, and a node counted across days is
- *       counted once for every day that holds it. Uris are stable across days,
- *       which is what a caller follows instead.
+ * Note: 'Day' is required by Neighborhood and NodeTypes, and optional for the
+ *       rest. That asymmetry is the api's, and it is real -- the numeric ids the
+ *       tables join on are renumbered daily, so an edge only means anything joined
+ *       within its own day, and a node counted across days is counted once for
+ *       every day that holds it. Uris are stable across days, which is what a
+ *       caller follows instead.
  *
  * Note: a value the named operation does not take throws here rather than being
  *       sent. The api answers one with a 400, so the alternative is a request that

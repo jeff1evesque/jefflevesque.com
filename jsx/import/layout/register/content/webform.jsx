@@ -10,6 +10,7 @@
 import React, { Component } from 'react';
 import { Navigate } from 'react-router-dom';
 import Auth from '@aws-amplify/auth';
+import { setLoginState } from '../../../redux/action/login.jsx';
 import { setLayout, setSpinner } from '../../../redux/action/page.jsx';
 import checkValidString from '../../../validator/valid-string.js';
 import checkValidPassword from '../../../validator/valid-password.js';
@@ -23,6 +24,7 @@ import PropTypes from 'prop-types';
 class RegisterForm extends Component {
     // prob validation: static method, similar to class A {}; A.b = {};
     static propTypes = {
+        dispatchLogin: PropTypes.func,
         dispatchLayout: PropTypes.func,
         dispatchSpinner: PropTypes.func,
         user: PropTypes.shape({ name: PropTypes.string.isRequired, }),
@@ -133,10 +135,19 @@ class RegisterForm extends Component {
 
             this.SetMfaType('TOTP');
 
-            this.setState({
-                ajax_done_result: user,
-                redirect_path: this.state.value_username
-            });
+            //
+            // on to the reader's own page, signed in, as log in leaves them. Its
+            // address starts with a slash: without one it is a page under
+            // /register, where there is none, and a new reader saw a 404 (#378)
+            //
+            if (user) {
+                this.setState({
+                    ajax_done_result: user,
+                    redirect_path: `/${this.state.value_username}`
+                });
+                this.props.dispatchLogin(setLoginState(this.state.value_username));
+                sessionStorage.setItem('username', this.state.value_username);
+            }
         } catch (error) {
             const code = error.code;
             const message = error.message;
@@ -164,17 +175,26 @@ class RegisterForm extends Component {
         this.props.dispatchSpinner(setSpinner({ spinner: false }));
     }
 
+    //
+    // a username and an email address never hold a space, and a phone's keyboard
+    // adds one after a word it fills in: kept, it had the form refused with no
+    // word of why (#378)
+    //
     handleUsername(event) {
-        const username = event.target.value;
+        const username = event.target.value.trim();
         const check = !!checkValidString(username);
 
         this.setState({ validated_username: check });
         this.setState({ value_username: username });
     }
 
+    //
+    // an emptied box is valid, as validate() has it: the email is optional, and its
+    // label says so (#378)
+    //
     handleEmail(event) {
-        const email = event.target.value;
-        const check = !!checkValidEmail(email);
+        const email = event.target.value.trim();
+        const check = !email || !!checkValidEmail(email);
 
         this.setState({ validated_email: check });
         this.setState({ value_email: email });
@@ -264,7 +284,7 @@ class RegisterForm extends Component {
 
                 <div className='form-group'>
                     <label className={`form-label ${emailClass}`}>
-                        Email Address
+                        Email address (optional)
                     </label>
                     <input
                         className='input-block'
@@ -274,8 +294,7 @@ class RegisterForm extends Component {
                         value={this.state.value_email}
                     />
                     <p className='note'>
-                        You will get updates regarding account changes,
-                        or trigger notifications you've chosen.
+                        Want email alarms? Add it now. You can’t add it later.
                     </p>
                 </div>
 

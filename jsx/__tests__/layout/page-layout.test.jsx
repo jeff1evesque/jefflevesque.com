@@ -16,10 +16,15 @@
  * Note: 'rearm/lib/Breakpoint' is mocked so the viewport branch can be chosen
  *       directly. It measures a real window, which under jsdom is always the same
  *       size, so the medium and small branches are otherwise unreachable.
+ *
+ * Note: drawn inside a router, as content.jsx mounts it: the footer's Contact is
+ *       a router's link (#378).
  */
 
 import React from 'react';
-import { act, render } from '@testing-library/react';
+import { act, render, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 jest.mock('../../import/route/main-route.jsx', () => ({
     __esModule: true,
@@ -71,11 +76,26 @@ function breakpoint(size) {
     };
 }
 
-function setup(props = {}, { size = 'large', mobile = false } = {}) {
+//
+// where the router is, so a test can tell a link the router followed from one it
+// never saw
+//
+function Where() {
+    const { pathname, hash } = useLocation();
+
+    return <output data-testid='where'>{`${pathname}${hash}`}</output>;
+}
+
+function setup(props = {}, { size = 'large', mobile = false, path = '/' } = {}) {
     global.__bp = breakpoint(size);
     global.__isMobile = mobile;
 
-    return render(<PageLayout {...props} />);
+    return render(
+        <MemoryRouter initialEntries={[path]}>
+            <PageLayout {...props} />
+            <Where />
+        </MemoryRouter>
+    );
 }
 
 const shell = () => document.querySelector('[class*="-viewport"]');
@@ -326,6 +346,39 @@ describe('the footer', () => {
         expect(footer().querySelector('span').textContent).toBe('\u00A9 2026 Jeff Levesque');
     });
 
+    //
+    // Contact, for whoever is reading: the Services page at its Contact card, in
+    // the tab they are in, where Docs and Terms each open one of their own (#378)
+    //
+    it.each([
+        ['a visitor', { name: 'anonymous' }],
+        ['a signed-in reader', { name: 'jeff' }],
+    ])('links Contact, before Docs and Terms, for %s', (_, user) => {
+        setup({ user });
+
+        const links = within(footer()).getAllByRole('link');
+
+        expect(links.map((link) => link.textContent)).toEqual(['Contact', 'Docs', 'Terms']);
+        expect(links[0]).toHaveAttribute('href', '/services#contact');
+        expect(links[0]).not.toHaveAttribute('target');
+    });
+
+    it.each([
+        ['a visitor', { name: 'anonymous' }, '/stream'],
+        ['a signed-in reader', { name: 'jeff' }, '/model/tables'],
+        ['a reader already on the Services page', { name: 'anonymous' }, '/services'],
+    ])('takes %s to the Contact card without a page load', async (_, user, path) => {
+        //
+        // followed by the router: its address moves, which a plain href would
+        // leave where it was. A page load is an error here, since jsdom has none
+        //
+        const { getByTestId } = setup({ user }, { path });
+
+        await userEvent.click(within(footer()).getByRole('link', { name: 'Contact' }));
+
+        expect(getByTestId('where').textContent).toBe('/services#contact');
+    });
+
     it.each([
         ['Docs', `${DOCUMENTATION}/`],
         ['Terms', TERMS],
@@ -361,7 +414,7 @@ describe('the error boundary', () => {
         };
         global.__isMobile = false;
 
-        const { container } = render(<PageLayout />);
+        const { container } = render(<MemoryRouter><PageLayout /></MemoryRouter>);
 
         expect(container.textContent).not.toBe('');
         expect(document.querySelector('[data-testid="main-route"]')).toBeNull();

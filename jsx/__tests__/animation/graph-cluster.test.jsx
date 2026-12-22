@@ -485,8 +485,8 @@ describe('how far apart the simulation holds a linked pair', () => {
 
 
 //
-// where the canvas is allowed to start: below the banner and the navigation,
-// which are the two things this page keeps at the top of the viewport.
+// where the canvas is allowed to start: below the navigation, which is what this
+// page keeps at the top of the viewport.
 //
 describe('topInset', () => {
     //
@@ -509,8 +509,8 @@ describe('topInset', () => {
 
     it('clears whichever bar reaches lowest', () => {
         //
-        // a banner above a navigation bar: the one that matters is the bottom
-        // edge of the lower, not the taller.
+        // one bar above another: the one that matters is the bottom edge of the
+        // lower, not the taller.
         //
         const inset = topInset(docOf(
             { height: 48, bottom: 48 },
@@ -566,8 +566,8 @@ describe('topInset', () => {
 
 //
 // the corner the canvas's `top` and `left` are counted from: its containing
-// block's, which on a phone is the page's shell, under the banner and 0.75rem in
-// from the screen's edge (#226).
+// block's, which on a phone is the page's shell, 0.75rem in from the screen's
+// edge (#226).
 //
 describe('blockOrigin', () => {
     let shell = null;
