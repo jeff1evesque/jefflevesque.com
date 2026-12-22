@@ -18,7 +18,6 @@ import checkValidEmail from '../../../validator/valid-email.js';
 import FormGroup from '@mui/material/FormGroup';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Checkbox from '@mui/material/Checkbox';
-import QRCode from 'react-qr-code';
 import PropTypes from 'prop-types';
 
 class RegisterForm extends Component {
@@ -27,6 +26,8 @@ class RegisterForm extends Component {
         dispatchLogin: PropTypes.func,
         dispatchLayout: PropTypes.func,
         dispatchSpinner: PropTypes.func,
+        // handed the new reader's username, once they have MFA to set up (#380)
+        onMfa: PropTypes.func,
         user: PropTypes.shape({ name: PropTypes.string.isRequired, }),
     }
 
@@ -46,8 +47,7 @@ class RegisterForm extends Component {
             value_username: '',
             value_email: '',
             value_password: '',
-            check_mfa: false,
-            cognito_path: null
+            check_mfa: false
         };
         this.handleSubmit = this.handleSubmit.bind(this);
         this.validate = this.validate.bind(this);
@@ -55,23 +55,12 @@ class RegisterForm extends Component {
         this.handlePassword = this.handlePassword.bind(this);
         this.handleEmail = this.handleEmail.bind(this);
         this.checkMfa = this.checkMfa.bind(this);
-        this.SetMfaType = this.SetMfaType.bind(this);
     }
 
     componentDidMount() {
         // update redux store
         const action = setLayout({ layout: 'register' });
         this.props.dispatchLayout(action);
-    }
-
-    async SetMfaType(mfa_type) {
-      try {
-          const user = await Auth.currentAuthenticatedUser();
-          const data = await Auth.setPreferredMFA(user, mfa_type);
-          console.log(data);
-      } catch (error) {
-          console.log(`Error: setting MFA type, ${error}`);
-      }
     }
 
     //
@@ -133,18 +122,23 @@ class RegisterForm extends Component {
                 this.state.value_password
             );
 
-            this.SetMfaType('TOTP');
-
             //
             // on to the reader's own page, signed in, as log in leaves them. Its
             // address starts with a slash: without one it is a page under
-            // /register, where there is none, and a new reader saw a 404 (#378)
+            // /register, where there is none, and a new reader saw a 404 (#378).
+            //
+            // With the MFA box ticked they are signed in all the same, and the page
+            // sets MFA up before it sends them there -- see register.jsx (#380)
             //
             if (user) {
-                this.setState({
-                    ajax_done_result: user,
-                    redirect_path: `/${this.state.value_username}`
-                });
+                if (this.state.check_mfa) {
+                    this.props.onMfa(this.state.value_username);
+                } else {
+                    this.setState({
+                        ajax_done_result: user,
+                        redirect_path: `/${this.state.value_username}`
+                    });
+                }
                 this.props.dispatchLogin(setLoginState(this.state.value_username));
                 sessionStorage.setItem('username', this.state.value_username);
             }
@@ -262,18 +256,15 @@ class RegisterForm extends Component {
             ? <Navigate to={this.state.redirect_path} />
             : null;
 
-        const mfa_content = this.state.check_mfa && this.state.cognito_path
-            ? <QRCode value={this.state.cognito_path}/>
-            : null;
-
         return (
             <form onSubmit={this.handleSubmit}>
                 {redirect}{usernameNote}{emailNote}{passwordNote}
                 <div className='form-group'>
-                    <label className={`form-label ${usernameClass}`}>
+                    <label className={`form-label ${usernameClass}`} htmlFor='register-username'>
                         Username
                     </label>
                     <input
+                        id='register-username'
                         className='input-block'
                         name='user[name]'
                         onInput={this.handleUsername}
@@ -283,10 +274,11 @@ class RegisterForm extends Component {
                 </div>
 
                 <div className='form-group'>
-                    <label className={`form-label ${emailClass}`}>
+                    <label className={`form-label ${emailClass}`} htmlFor='register-email'>
                         Email address (optional)
                     </label>
                     <input
+                        id='register-email'
                         className='input-block'
                         name='user[email]'
                         onInput={this.handleEmail}
@@ -299,10 +291,11 @@ class RegisterForm extends Component {
                 </div>
 
                 <div className='form-body form-highlight'>
-                    <label className={`form-label ${passwordClass}`}>
+                    <label className={`form-label ${passwordClass}`} htmlFor='register-password'>
                         Password
                     </label>
                     <input
+                        id='register-password'
                         className='input-block'
                         name='user[password]'
                         onInput={this.handlePassword}
@@ -321,8 +314,9 @@ class RegisterForm extends Component {
                             label='Enable MFA'
                         />
                     </FormGroup>
-
-                    {mfa_content}
+                    <p className='note'>
+                        Log in will also ask for a code from an app on your phone.
+                    </p>
                 </div>
 
                 <input
