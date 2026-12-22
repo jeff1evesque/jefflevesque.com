@@ -146,9 +146,10 @@ works. The two trained models' pages also show their weekly
 attempts, and set them beside tables-pairs, to show what the training adds.
 
 Each night's 10 best pairs are on a page of their own, for signed-in readers: what to
-buy, what it costs, the move its options are priced for beside the move the stock
-usually makes, and the chance it does better than the middle pair. You can look up any
-other stock's pair there too. They're the model's guesses, not trading advice.
+buy, the move its options are priced for beside the move the stock usually makes, and
+the chance it does better than the middle pair. Only an admin sees a pair's cost and its
+stock's price. You can look up any other stock's pair there too. They're the model's
+guesses, not trading advice.
 
 ## The rates models
 
