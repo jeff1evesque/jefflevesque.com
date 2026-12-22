@@ -51,8 +51,7 @@ The stylesheet follows the attribute through custom properties that
 sets for each theme. Every partial after it reads the neutral ramp -- `$gray-6`,
 `$white-1` -- as those properties, and the ramp keeps its order in both themes: a higher
 numeral is further from the page. So a rule written against the light theme's colors
-draws the dark one too. The ink on the signed-in header's black bar is held fixed, and so
-is the construction banner's, dark on its yellow in either theme.
+draws the dark one too. The ink on the signed-in header's black bar is held fixed.
 
 Whatever computes a color in script -- the two graphs, the charts, a tooltip -- reads
 the theme from `ThemeModeContext` and its colors from `themeColors` in
@@ -77,10 +76,11 @@ full size with the longest label it can show, plus a few px, since text set smal
 spaced a little wider.
 
 The rows that use it are /stream's line of controls, with its sort button or a stream's
-api icons; /data's month, beside the listing's title and in a dataset's row; and the
-graphs' table pager. The graphs' title and picker share a line without it. The graphs'
-table tabs and their filter are not a row of this kind: on a phone they keep two lines,
-each as wide as the page, the tabs side by side on the first and the filter under them
+api icons; /data's month, beside the listing's title and in a dataset's row; the graphs'
+table pager; and the footer on every page. The graphs' title and picker share a line
+without it. The graphs' table tabs and their filter are not a row of this kind: on a
+phone they keep two lines, each as wide as the page, the tabs side by side on the first
+and the filter under them
 ([#228](https://github.com/jeff1evesque/jefflevesque.com/issues/228)).
 
 ## Web workers
