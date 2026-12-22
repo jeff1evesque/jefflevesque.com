@@ -10,8 +10,8 @@
  * gray was never the trouble -- it clears 4.5:1 on every surface the switch sits
  * on -- their weight was. The solid glyphs carry about twice the ink in the same
  * grays. A disc behind the outline was the other way to add weight, and fails on
- * one surface or another: black vanishes on the black bars, white on the white
- * page, and yellow would read as part of the construction banner.
+ * one surface or another: black vanishes on the black bars, and white on the
+ * white page.
  *
  * Its name says what it IS, 'Dark theme', and 'aria-pressed' says whether that
  * is on, so a screen reader hears one control with a state rather than a label
