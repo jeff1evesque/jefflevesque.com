@@ -25,6 +25,17 @@ import PropTypes from 'prop-types';
 //
 const CODE_CHALLENGES = ['SOFTWARE_TOKEN_MFA', 'SMS_MFA'];
 
+//
+// what else can go wrong with a log in, and what the reader is told. A temporary password is
+// one an account was made with by hand, and one to reset was reset by hand (#380)
+//
+const LOGIN_PROBLEMS = {
+    ...MFA_PROBLEMS,
+    name: 'Enter your username or email address.',
+    temporary: 'That password is temporary. Ask whoever gave it to you for a permanent one.',
+    reset: 'Your password has to be reset. Use “Forgot password?” to choose a new one.',
+};
+
 class LoginForm extends Component {
     // prob validation: static method, similar to class A {}; A.b = {};
     static propTypes = {
@@ -43,7 +54,10 @@ class LoginForm extends Component {
             validated_password_server: true,
             validated_user_server: true,
             validated_user_verification_server: true,
+            // what to say of the code that activates an account, instead of asking for it
             validated_user_verification_server_error: '',
+            // what else went wrong with the last log in, as a key of LOGIN_PROBLEMS, or null
+            login_problem: null,
             // whether a code is being checked
             mfa_busy: false,
             //
@@ -81,8 +95,12 @@ class LoginForm extends Component {
         }
     }
 
+    //
+    // Note: without the space a phone's keyboard adds after a name it fills in, as at sign
+    //       up: with it, the account doesn't exist
+    //
     handleUsername(event) {
-        this.setState({ value_username: event.target.value });
+        this.setState({ value_username: event.target.value.trim() });
     }
 
     handlePassword(event) {
@@ -115,33 +133,56 @@ class LoginForm extends Component {
         // display spinner
         this.props.dispatchSpinner(setSpinner({ spinner: true }));
 
-        // a new try, so what was said of the last one's code goes
-        this.setState({ mfa_problem: null });
+        //
+        // a new try, so what was said of the last one goes. Kept, a right log in after an
+        // unknown username stayed on this page (#380)
+        //
+        this.setState({
+            login_problem: null,
+            mfa_problem: null,
+            validated_login_server: true,
+            validated_password_server: true,
+            validated_user_server: true
+        });
 
         //
         // confirm account: use requested verification code from earlier
         //     callback, or registration (found in received email)
         //
-        if (this.state.value_username && this.state.value_verification) {
-            try {
-                // Return value intentionally discarded -- awaited for the side
-                // effect, and for the throw that the catch below handles.
-                await Auth.confirmSignUp(
-                    this.state.value_username,
-                    this.state.value_verification
-                )
-            } catch (error) {
-                const code = error.code;
-                const message = error.message;
+        // Note: only once the sign-in has said the account isn't active, which is when the
+        //       box for the code is on the page. Done at every log in, it had something to
+        //       say of a code before one was asked for, and a new one was never offered
+        //
+        if (!this.state.validated_user_verification_server) {
+            if (this.state.value_verification) {
+                try {
+                    // Return value intentionally discarded -- awaited for the side
+                    // effect, and for the throw that the catch below handles.
+                    await Auth.confirmSignUp(
+                        this.state.value_username,
+                        this.state.value_verification
+                    )
+                    // active now, so there is no more to say of a code
+                    this.setState({
+                        validated_user_verification_server: true,
+                        value_verification: ''
+                    });
+                } catch (error) {
+                    const code = error.code;
 
-                if (code == 'CodeMismatchException') {
-                    this.setState({ validated_user_verification_server_error: message });
+                    if (code == 'CodeMismatchException') {
+                        this.setState({ validated_user_verification_server_error: 'That code isn’t right.' });
+                    }
+
+                    if (code == 'ExpiredCodeException') {
+                        this.setState({ validated_user_verification_server_error: 'That code is too old.' });
+                    }
                 }
+            } else {
+                this.setState({
+                    validated_user_verification_server_error: 'Enter the code from your email.'
+                });
             }
-        } else {
-            this.setState({
-                validated_user_verification_server_error: 'User or verification code not valid.'
-            });
         }
 
         try {
@@ -152,27 +193,37 @@ class LoginForm extends Component {
 
             if (!!user && CODE_CHALLENGES.includes(user.challengeName)) {
                 this.setState({ value_auth_user: user });
+            } else if (!!user && user.challengeName) {
+                //
+                // something else is owed first, which this page can't give, and there is no
+                // session until it is: a new password, for a temporary one
+                //
+                this.setState({
+                    login_problem: user.challengeName === 'NEW_PASSWORD_REQUIRED' ? 'temporary' : 'failed'
+                });
             } else if (!!user) {
                 this.markSignedIn();
             }
 
         } catch (error) {
             const code = error.code;
+            const problem = mfaProblem(error);
 
-            if (code == 'NotAuthorizedException') {
+            if (problem === 'limit') {
+                // said of a right password too, for a while after five wrong ones
+                this.setState({ login_problem: 'limit' });
+            } else if (code == 'NotAuthorizedException') {
                 this.setState({ validated_login_server: false });
-            }
-
-            if (code == 'InvalidParameterException') {
+            } else if (code == 'InvalidParameterException') {
                 this.setState({ validated_password_server: false});
-            }
-
-            if (code == 'UserNotFoundException') {
+            } else if (code == 'UserNotFoundException') {
                 this.setState({ validated_user_server: false});
-            }
-
-            if (code == 'UserNotConfirmedException') {
+            } else if (code == 'UserNotConfirmedException') {
                 this.setState({ validated_user_verification_server: false });
+            } else if (code == 'PasswordResetRequiredException') {
+                this.setState({ login_problem: 'reset' });
+            } else {
+                this.setState({ login_problem: this.state.value_username ? problem : 'name' });
             }
         }
         this.props.dispatchSpinner(setSpinner({ spinner: false }));
@@ -222,7 +273,7 @@ class LoginForm extends Component {
             //
             // the sign-in waits about 3 minutes for a code, and this is its answer to any
             // code after that. Only the password starts it again, so back to the first
-            // step, where what was said of an earlier password no longer holds.
+            // step.
             //
             // Note: it is the answer after too many wrong codes too, which another try
             //       here can still follow -- see mfa.js
@@ -230,9 +281,6 @@ class LoginForm extends Component {
             if (error.code == 'NotAuthorizedException' && problem !== 'limit') {
                 this.setState({
                     mfa_problem: 'late',
-                    validated_login_server: true,
-                    validated_password_server: true,
-                    validated_user_server: true,
                     value_auth_user: '',
                     value_password: '',
                     value_mfa_code: ''
@@ -247,17 +295,15 @@ class LoginForm extends Component {
     }
 
     //
-    // verification code: send account verification code via email
+    // verification code: send account verification code via email, and say whether it went
     //
-    async handleResend(event) {
-        // prevent page reload
-        event.preventDefault();
-
+    async handleResend() {
         this.props.dispatchSpinner(setSpinner({ spinner: true }));
         try {
             await Auth.resendSignUp(this.state.value_username);
+            this.setState({ validated_user_verification_server_error: 'We sent a new code to your email.' });
         } catch (error) {
-            console.log('error resending code: ', error);
+            this.setState({ validated_user_verification_server_error: MFA_PROBLEMS[mfaProblem(error)] });
         }
         this.props.dispatchSpinner(setSpinner({ spinner: false }));
     }
@@ -289,25 +335,17 @@ class LoginForm extends Component {
         var verificationInput = null;
 
         const AjaxSpinner = this.getSpinner();
-        const codeLink = (
-            <span className='link' onClick={this.handleResend}>new verification</span>
-        );
 
         // backend validation
         if (!this.state.validated_user_verification_server) {
-            if (this.state.validated_user_verification_server_error) {
-                var verificationNote = (
-                    <div className='invalid-pop'>
-                        {this.state.validated_user_verification_server_error}
-                    </div>
-                );
-            } else {
-                var verificationNote = (
-                    <div className='invalid-pop'>
-                        Account requires activation (check email), or request {codeLink} code.
-                    </div>
-                );
-            }
+            var verificationNote = (
+                <div className='invalid-pop' role='alert'>
+                    {this.state.validated_user_verification_server_error
+                        || 'This account isn’t active yet. Enter the code from your email.'}
+                    {' '}
+                    <button type='button' className='link' onClick={this.handleResend}>Send a new code</button>
+                </div>
+            );
 
             var verificationInput = (
                 <>
@@ -341,6 +379,10 @@ class LoginForm extends Component {
         } else if (!this.state.validated_user_server) {
             var loginNote = (
                 <div className='invalid-pop'>User account does not exist.</div>
+            );
+        } else if (this.state.login_problem) {
+            var loginNote = (
+                <div className='invalid-pop' role='alert'>{LOGIN_PROBLEMS[this.state.login_problem]}</div>
             );
         }
 
