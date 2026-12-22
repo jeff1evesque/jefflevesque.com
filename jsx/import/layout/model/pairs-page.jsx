@@ -313,13 +313,12 @@ CostWords.propTypes = {
  *     Chance it does better ...    the model's chance, a whole percent
  *
  * The price under a ticker and the Cost column are there only with `prices`,
- * whether the night's file has them (#378), worked out from `rows` alone where
- * it isn't given -- see hasPrices.
+ * whether the night's file has them (#378) -- see hasPrices.
  *
  * A phone's card names the moves and the chance by their headings -- see
  * '_model.scss'.
  */
-export function PairsTable({ rows, prices = hasPrices(rows) }) {
+export function PairsTable({ rows, prices }) {
     const widest = widestOf(rows);
 
     return (
@@ -359,7 +358,7 @@ export function PairsTable({ rows, prices = hasPrices(rows) }) {
 
 PairsTable.propTypes = {
     rows: PropTypes.arrayOf(PropTypes.object).isRequired,
-    prices: PropTypes.bool,
+    prices: PropTypes.bool.isRequired,
 };
 
 /**
@@ -370,7 +369,7 @@ PairsTable.propTypes = {
  * pair, and still shows its two moves. Its price and what its pair costs are
  * there only with `prices`, as in the table (#378).
  */
-export function PairFound({ row, prices = hasPrices([row]) }) {
+export function PairFound({ row, prices }) {
     const strike = strikeOf(row.strike);
     const place = placeWords(row.rank);
     const cost = prices ? `: ${dollarsOf(row.last_ask)} a share, ${eachOf(row.last_ask)} for one of each` : '';
@@ -396,7 +395,7 @@ PairFound.propTypes = {
         ticker: PropTypes.string.isRequired,
         rank: PropTypes.number,
     }).isRequired,
-    prices: PropTypes.bool,
+    prices: PropTypes.bool.isRequired,
 };
 
 /**
