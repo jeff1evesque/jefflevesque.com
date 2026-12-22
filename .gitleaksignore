@@ -1,0 +1,3 @@
+# a made-up MFA key in a test, which looks random enough to be a real one. The test has
+# another by now, but the scan reads every commit (#380)
+3e40c849b8a075e183fc13fcfd0f069c15949036:jsx/__tests__/layout/register/webform.test.jsx:generic-api-key:499
