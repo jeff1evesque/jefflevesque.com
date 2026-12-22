@@ -172,9 +172,13 @@ class RegisterForm extends Component {
         this.setState({ value_username: username });
     }
 
+    //
+    // an emptied box is valid, as validate() has it: the email is optional, and its
+    // label says so (#378)
+    //
     handleEmail(event) {
         const email = event.target.value;
-        const check = !!checkValidEmail(email);
+        const check = !email || !!checkValidEmail(email);
 
         this.setState({ validated_email: check });
         this.setState({ value_email: email });
@@ -264,7 +268,7 @@ class RegisterForm extends Component {
 
                 <div className='form-group'>
                     <label className={`form-label ${emailClass}`}>
-                        Email Address
+                        Email address (optional)
                     </label>
                     <input
                         className='input-block'
@@ -274,8 +278,7 @@ class RegisterForm extends Component {
                         value={this.state.value_email}
                     />
                     <p className='note'>
-                        You will get updates regarding account changes,
-                        or trigger notifications you've chosen.
+                        Want email alarms? Add it now. You can’t add it later.
                     </p>
                 </div>
 
