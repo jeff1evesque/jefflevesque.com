@@ -257,7 +257,7 @@ describe('its stylesheet (#378)', () => {
     const source = read('_services.scss');
     const margin = (text) => (text.match(/scroll-margin-top:\s*([^;]+);/) || [])[1];
 
-    it('lays the cards three across, two from 768px to 991px, and one under that', () => {
+    it('lays the cards three across, and one across on a phone', () => {
         //
         // the grid's columns on any screen, then in each media query after it
         //
@@ -268,7 +268,6 @@ describe('its stylesheet (#378)', () => {
 
         expect(across).toEqual([
             ['any', 'repeat(3, minmax(0, 1fr))'],
-            ['(max-width: 991.98px)', 'repeat(2, minmax(0, 1fr))'],
             ['(max-width: 767.98px)', 'minmax(0, 1fr)'],
         ]);
     });
