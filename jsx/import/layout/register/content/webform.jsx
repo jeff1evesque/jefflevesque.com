@@ -8,13 +8,14 @@
  */
 
 import React, { Component } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import Auth from '@aws-amplify/auth';
 import { setLoginState } from '../../../redux/action/login.jsx';
 import { setLayout, setSpinner } from '../../../redux/action/page.jsx';
 import checkValidString from '../../../validator/valid-string.js';
 import checkValidPassword from '../../../validator/valid-password.js';
 import checkValidEmail from '../../../validator/valid-email.js';
+import { MFA_PROBLEMS, mfaProblem } from '../../../general/mfa.js';
 import FormGroup from '@mui/material/FormGroup';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Checkbox from '@mui/material/Checkbox';
@@ -44,6 +45,10 @@ class RegisterForm extends Component {
             validated_password_server: true,
             validated_email_server: true,
             validated_username_server: true,
+            // whether the account was made, though the reader could not be logged in to it
+            account_made: false,
+            // what went wrong that is no one box's, as a key of MFA_PROBLEMS, or null
+            problem: null,
             value_username: '',
             value_email: '',
             value_password: '',
@@ -108,6 +113,16 @@ class RegisterForm extends Component {
         // display spinner
         this.props.dispatchSpinner(setSpinner({ spinner: true }));
 
+        // a new try, so what was said of the last one goes (#380)
+        this.setState({
+            problem: null,
+            validated_username_server: true,
+            validated_password_server: true,
+            validated_email_server: true
+        });
+
+        let made = false;
+
         try {
             await Auth.signUp({
                 username: this.state.value_username,
@@ -116,6 +131,8 @@ class RegisterForm extends Component {
                     ...(this.state.value_email) && {email: this.state.value_email}
                 }
             });
+
+            made = true;
 
             const user = await Auth.signIn(
                 this.state.value_username,
@@ -144,25 +161,21 @@ class RegisterForm extends Component {
             }
         } catch (error) {
             const code = error.code;
-            const message = error.message;
+            const refused = code === 'InvalidParameterException' ? error.message.toLowerCase() : '';
 
-            if (code === 'UsernameExistsException') {
+            if (made) {
+                // another try would only say the username is taken
+                this.setState({ account_made: true });
+            } else if (code === 'UsernameExistsException') {
                 this.setState({ validated_username_server: false });
                 this.setState({ validated_username_server_error: 'exists' });
-            }
-
-            if (code === 'InvalidParameterException') {
-                if (message.toLowerCase().includes('email')) {
-                    this.setState({ validated_email_server: false });
-                    this.setState({ validated_email_server_error: 'format' });
-                }
-                if (message.toLowerCase().includes('password')) {
-                    this.setState({ validated_password_server: false });
-                }
-            }
-
-            if (code === 'InvalidPasswordException') {
+            } else if (refused.includes('email')) {
+                this.setState({ validated_email_server: false });
+                this.setState({ validated_email_server_error: 'format' });
+            } else if (code === 'InvalidPasswordException' || refused.includes('password')) {
                 this.setState({ validated_password_server: false });
+            } else {
+                this.setState({ problem: mfaProblem(error) });
             }
         }
 
@@ -252,13 +265,25 @@ class RegisterForm extends Component {
             }
         }
 
+        const problemNote = this.state.problem
+            ? <div className='invalid-pop' role='alert'>{MFA_PROBLEMS[this.state.problem]}</div>
+            : null;
+
         const redirect = this.state.ajax_done_result
             ? <Navigate to={this.state.redirect_path} />
             : null;
 
+        if (this.state.account_made) {
+            return (
+                <p role='alert'>
+                    Your account is ready, but we couldn’t log you in. <Link to='/login'>Log in</Link> to use it.
+                </p>
+            );
+        }
+
         return (
             <form onSubmit={this.handleSubmit}>
-                {redirect}{usernameNote}{emailNote}{passwordNote}
+                {redirect}{problemNote}{usernameNote}{emailNote}{passwordNote}
                 <div className='form-group'>
                     <label className={`form-label ${usernameClass}`} htmlFor='register-username'>
                         Username
