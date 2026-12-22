@@ -89,6 +89,36 @@ beforeEach(() => {
     Auth.setPreferredMFA.mockResolvedValue('SUCCESS');
 });
 
+//
+// a phone goes to the app and back, and may load the page afresh on the way -- see mfa.js
+//
+describe('what is kept for a page loaded afresh', () => {
+    const kept = () => JSON.parse(sessionStorage.getItem('mfa-setup'));
+
+    it('is the key, while the step is on the page', async () => {
+        const { unmount } = await drawStep();
+
+        expect(kept()).toEqual({ username: READER.username, key: KEY });
+
+        unmount();
+
+        expect(kept()).toBeNull();
+    });
+
+    it('is nothing where the step was left before its key came', async () => {
+        const key = held();
+
+        Auth.setupTOTP.mockReturnValue(key.promise);
+        const { unmount } = render(step());
+
+        await waitFor(() => expect(Auth.setupTOTP).toHaveBeenCalledTimes(1));
+        unmount();
+        await act(async () => key.resolve(KEY));
+
+        expect(kept()).toBeNull();
+    });
+});
+
 describe('the key', () => {
     it('is on its way at first, with a way out', async () => {
         const key = held();
