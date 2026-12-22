@@ -10,6 +10,7 @@
 import React, { Component } from 'react';
 import { Navigate } from 'react-router-dom';
 import Auth from '@aws-amplify/auth';
+import { setLoginState } from '../../../redux/action/login.jsx';
 import { setLayout, setSpinner } from '../../../redux/action/page.jsx';
 import checkValidString from '../../../validator/valid-string.js';
 import checkValidPassword from '../../../validator/valid-password.js';
@@ -23,6 +24,7 @@ import PropTypes from 'prop-types';
 class RegisterForm extends Component {
     // prob validation: static method, similar to class A {}; A.b = {};
     static propTypes = {
+        dispatchLogin: PropTypes.func,
         dispatchLayout: PropTypes.func,
         dispatchSpinner: PropTypes.func,
         user: PropTypes.shape({ name: PropTypes.string.isRequired, }),
@@ -133,10 +135,19 @@ class RegisterForm extends Component {
 
             this.SetMfaType('TOTP');
 
-            this.setState({
-                ajax_done_result: user,
-                redirect_path: this.state.value_username
-            });
+            //
+            // on to the reader's own page, signed in, as log in leaves them. Its
+            // address starts with a slash: without one it is a page under
+            // /register, where there is none, and a new reader saw a 404 (#378)
+            //
+            if (user) {
+                this.setState({
+                    ajax_done_result: user,
+                    redirect_path: `/${this.state.value_username}`
+                });
+                this.props.dispatchLogin(setLoginState(this.state.value_username));
+                sessionStorage.setItem('username', this.state.value_username);
+            }
         } catch (error) {
             const code = error.code;
             const message = error.message;
