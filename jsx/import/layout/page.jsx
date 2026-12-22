@@ -13,6 +13,7 @@ import { Link } from 'react-router-dom';
 import Spinner from '../general/spinner.jsx';
 import RateLimitNotice from '../general/rate-limit-notice.jsx';
 import MainRoute from '../route/main-route.jsx';
+import ScrollTop from '../route/scroll-top.jsx';
 import UserMenuState from '../redux/container/user-menu.jsx';
 import HeaderMenuState from '../redux/container/header-menu.jsx';
 import { BreakpointRender } from 'rearm/lib/Breakpoint';
@@ -24,8 +25,8 @@ import ErrorFallback from '../formatter/boundary-error.jsx';
 import { DOCUMENTATION, TERMS } from '../general/api-url.js';
 
 //
-// whose site this is, as the footer's copyright line names it (#202). The
-// Services page names the company in words of its own (#378)
+// whose site this is, as the footer's copyright line names it (#202). One
+// string, so another name is a change here alone
 //
 const OWNER = 'Jeff Levesque';
 
@@ -98,6 +99,7 @@ class PageLayout extends Component {
                     */}
                     <RateLimitNotice />
                     <div className='content'>
+                        <ScrollTop />
                         <MainRoute/>
                     </div>
                     {/*
