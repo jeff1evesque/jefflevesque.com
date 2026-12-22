@@ -27,7 +27,7 @@
  */
 
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -475,11 +475,8 @@ describe('a finished sign-up (#378)', () => {
         expect(sessionStorage.getItem('username')).toBe(NAME);
     });
 
-    it.each([
-        ['the name is taken', () => Auth.signUp.mockRejectedValue(Object.assign(new Error('taken'), { code: 'UsernameExistsException' }))],
-        ['the new account can\'t be signed in', () => Auth.signIn.mockRejectedValue(new Error('no answer'))],
-    ])('leaves the reader on the form, signed out, where %s', async (_, refuse) => {
-        refuse();
+    it('leaves the reader on the form, signed out, where the name is taken', async () => {
+        Auth.signUp.mockRejectedValue(Object.assign(new Error('taken'), { code: 'UsernameExistsException' }));
 
         const { dispatchLogin, dispatchSpinner } = mount();
 
@@ -492,11 +489,32 @@ describe('a finished sign-up (#378)', () => {
         expect(dispatchLogin).not.toHaveBeenCalled();
         expect(sessionStorage.getItem('username')).toBeNull();
     });
+
+    it('says the account is ready, and where to log in, where it was made but can\'t be signed in (#380)', async () => {
+        //
+        // the form said nothing, and pressed again, that the name is taken: by the account
+        // the reader had just made
+        //
+        Auth.signIn.mockRejectedValue(new Error('no answer'));
+
+        const { dispatchLogin, dispatchSpinner } = mount();
+
+        await fill();
+        await userEvent.click(fields().submit);
+
+        expect(await screen.findByRole('alert'))
+            .toHaveTextContent('Your account is ready, but we couldn’t log you in. Log in to use it.');
+        expect(screen.getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login');
+        expect(fields().submit).not.toBeInTheDocument();
+        await waitFor(() => expect(dispatchSpinner).toHaveBeenLastCalledWith({ type: 'SET-SPINNER', spinner: false }));
+        expect(dispatchLogin).not.toHaveBeenCalled();
+        expect(sessionStorage.getItem('username')).toBeNull();
+    });
 });
 
 describe('a sign-up with the MFA box ticked (#380)', () => {
     const READER = { username: NAME };
-    const KEY = 'ABCD2345EFGH';
+    const KEY = 'ABCDEFGH';
 
     //
     // the page at its own address, over the store the header reads who is signed in from
@@ -629,11 +647,48 @@ describe('a sign-up with the MFA box ticked (#380)', () => {
         expectNothingAsked();
     });
 
-    it.each([
-        ['the name is taken', () => Auth.signUp.mockRejectedValue(Object.assign(new Error('taken'), { code: 'UsernameExistsException' }))],
-        ['the new account can\'t be signed in', () => Auth.signIn.mockRejectedValue(new Error('no answer'))],
-    ])('never gets to the step where %s, with the form as it was', async (_, refuse) => {
-        refuse();
+    it('takes up the step again, with the same key, on a page loaded afresh', async () => {
+        //
+        // as a phone may on the way back from the app, which has that key by then. A page
+        // that is loaded afresh takes nothing down first, so what it kept is put back here
+        //
+        mount();
+        await signUp();
+        await screen.findByLabelText('The 6-digit code the app shows');
+        const held = sessionStorage.getItem('mfa-setup');
+        cleanup();
+        sessionStorage.setItem('mfa-setup', held);
+        Auth.setupTOTP.mockResolvedValue('HGFEDCBA');
+
+        mount();
+
+        expect(headings()).toEqual(['Set up MFA']);
+        await userEvent.type(await screen.findByLabelText('The 6-digit code the app shows'), '123456');
+        expect(document.querySelector('.mfa-setup-key').textContent).toBe(KEY);
+        expect(Auth.setupTOTP).toHaveBeenCalledTimes(1);
+
+        await press('Turn on MFA');
+
+        await waitFor(() => expect(where()).toBe(`/${NAME}`));
+        expect(Auth.setPreferredMFA).toHaveBeenCalledWith(READER, 'TOTP');
+    });
+
+    it('never gets to the step where the new account can\'t be signed in', async () => {
+        Auth.signIn.mockRejectedValue(new Error('no answer'));
+
+        const store = mount();
+
+        await signUp();
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('Your account is ready');
+        expect(headings()).not.toContain('Set up MFA');
+        expect(store.getState().user).toEqual({ name: 'anonymous' });
+        expect(sessionStorage.getItem('username')).toBeNull();
+        expectNothingAsked();
+    });
+
+    it('never gets to the step where the name is taken, with the form as it was', async () => {
+        Auth.signUp.mockRejectedValue(Object.assign(new Error('taken'), { code: 'UsernameExistsException' }));
 
         const store = mount();
 
@@ -666,5 +721,41 @@ describe('failure handling', () => {
         await waitFor(() => expect(Auth.signUp).toHaveBeenCalled());
         expect(fields().name).toBeInTheDocument();
         expect(fields().submit).toBeInTheDocument();
+    });
+
+    const refusal = (code, message = 'refused') => Object.assign(new Error(message), { code: code });
+    const notes = () => [...document.querySelectorAll('.invalid-pop')].map((note) => note.textContent);
+
+    const REFUSALS = [
+        ['the name is taken', refusal('UsernameExistsException'), 'Username already registered.'],
+        ['the email is no address', refusal('InvalidParameterException', 'Invalid email address format.'), 'Invalid email format.'],
+        ['the password breaks a rule', refusal('InvalidPasswordException'), 'Password requirement not met.'],
+        ['the password is too short to be one', refusal('InvalidParameterException', 'Value at \'password\' failed'), 'Password requirement not met.'],
+        // these three used to say nothing
+        ['the network is down', refusal('NetworkError'), 'That didn’t work right now. Try again.'],
+        ['it was asked too often', refusal('TooManyRequestsException'), 'Too many tries. Wait a while, then try again.'],
+        ['it gives no reason', refusal('InvalidParameterException'), 'That didn’t work right now. Try again.'],
+    ];
+
+    it.each(REFUSALS)('says so when %s (#380)', async (_, error, said) => {
+        Auth.signUp.mockRejectedValue(error);
+        setup();
+
+        await fill();
+        await userEvent.click(fields().submit);
+
+        await waitFor(() => expect(notes()).toEqual([said]));
+        expect(fields().name).toHaveValue(NAME);
+    });
+
+    it('says only what is wrong with the last try (#380)', async () => {
+        setup();
+        await fill();
+
+        for (const [, error, said] of [...REFUSALS, REFUSALS[0]]) {
+            Auth.signUp.mockRejectedValueOnce(error);
+            await userEvent.click(fields().submit);
+            await waitFor(() => expect(notes()).toEqual([said]));
+        }
     });
 });
