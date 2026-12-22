@@ -448,9 +448,20 @@
         }
 
         //
+        // the pill whose menu is open, over the others. Each is a layer of its
+        // own, so those after it are drawn over its menu: where the pages take
+        // two lines, Services lay on the menu's corner and took its clicks
+        // (#378)
+        //
+        .menu-home-desktop .border-oval-radius:has(> .main-navigation-dropdown.show) {
+          z-index: 2;
+        }
+
+        //
         // under 768px, half the room at each side of a pill, so the five take
         // two lines, as the four did (#378). The Graph section's toggle with
-        // them, to match the pills beside it.
+        // them, to match the pills beside it, and its menu as far left as the
+        // toggle's text moves, to keep its pages in line with the text.
         //
         // Note: after the toggle's own rule above, which is as specific
         //
@@ -458,6 +469,10 @@
           .menu-home-desktop a.main-navigation-large,
           .menu-home-desktop .main-navigation-dropdown > .dropdown-toggle {
             padding: 0.5rem 0.75rem;
+          }
+
+          .menu-home-desktop .main-navigation-dropdown .dropdown-menu {
+            margin-left: -0.75rem;
           }
         }
       }
