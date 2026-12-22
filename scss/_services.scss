@@ -1,0 +1,115 @@
+// _services.scss: /services, what this site does and how to get in touch (#378).
+//
+// Note: this partial, is ignored by the scss compiler, and can be imported
+//       into another scss file.
+//
+// Note: '//' comment(s), will not appear in the corresponding compiled css,
+//       whereas, '/* */' comment(s), will be preserved in the compiled output.
+//
+// Note: the page's column, its title's row and the look of its cards are
+//       /model's -- '.model-layout', '.model-heading', '.model-intro' and
+//       '.model-card' in '_model.scss'. Only what differs from them is here,
+//       under '.services', so it wins over theirs whichever partial comes last.
+
+.services {
+  //
+  // the line under the title, a step up from the cards' text
+  //
+  .services-lead {
+    font-size: 1.15rem;
+  }
+
+  //
+  // the six cards: three across on a wide screen, two across from 768px to
+  // 991px, and one across under that -- see the foot of this partial
+  //
+  .services-grid {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  //
+  // a card, as tall as the tallest beside it, with its link at its foot: a row's
+  // links line up, however much each card has to say over its own. The room
+  // between the cards is the grid's, not a margin of theirs
+  //
+  .services-card {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+
+    p {
+      margin: 0 0 0.75rem;
+    }
+
+    .services-see {
+      margin: auto 0 0;
+    }
+  }
+
+  //
+  // Contact, across the page under the six and as far from them as they are from
+  // each other, its button at its right end
+  //
+  .services-contact {
+    align-items: center;
+    display: flex;
+    gap: 1rem;
+    justify-content: space-between;
+    margin: 1rem 0 0;
+
+    p {
+      margin: 0;
+    }
+  }
+
+  //
+  // the page's last line, small and gray
+  //
+  .services-note {
+    color: $gray-6;
+    font-size: 0.95rem;
+    margin: 1rem 0 0;
+  }
+}
+
+//
+// the footer's Contact scrolls the Contact card into sight. It stops below a
+// phone's pinned header, not under it, as the other views that scroll do: the
+// bar's 57px, and the 1.5rem the page keeps under it. Only a reader signed out
+// has the bar -- see '_navigation_anonymous.scss'
+//
+.small-viewport .anonymous .services-contact {
+  scroll-margin-top: calc(57px + 1.5rem);
+}
+
+//
+// two cards across, three rows of two: a third of this page holds about 30
+// letters to a line, and half of it about 50
+//
+@media (max-width: 991.98px) {
+  .services .services-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+//
+// a phone, from the width /model's pages are laid out for one: the cards one
+// across, and Contact's button under its address
+//
+@media (max-width: 767.98px) {
+  .services {
+    .services-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .services-contact {
+      display: block;
+
+      .btn-primary {
+        margin-top: 0.85rem;
+      }
+    }
+  }
+}
