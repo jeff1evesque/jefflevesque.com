@@ -26,7 +26,7 @@
  */
 
 import React from 'react';
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -108,6 +108,36 @@ describe('rendering', () => {
 
         expect(document.querySelector('a[href="/login/reset"]')).toBeInTheDocument();
         expect(document.querySelector('a[href="/register"]')).toBeInTheDocument();
+    });
+
+    it('is titled "Log in", and so is the button (#378)', () => {
+        setup();
+
+        expect(screen.getByRole('heading', { level: 1, name: 'Log in' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Log in' })).toBe(fields().submit);
+    });
+
+    it('offers a newcomer a free account under the form, the second sentence the link (#378)', () => {
+        //
+        // the name is matched whole, so the period that ends the line is held outside
+        // the link.
+        //
+        setup();
+
+        const link = screen.getByRole('link', { name: 'Create a free account' });
+
+        expect(link).toHaveAttribute('href', '/register');
+        expect(link.parentElement.textContent).toBe('New here? Create a free account.');
+        expect(link.closest('form')).toBeNull();
+    });
+
+    it('says nothing of what it used to (#378)', () => {
+        setup();
+
+        expect(document.body).not.toHaveTextContent('Sign in Web-Interface');
+        expect(document.body).not.toHaveTextContent('Heard of jefflevesque');
+        expect(document.body).not.toHaveTextContent('Create an account');
+        expect(screen.queryByRole('button', { name: 'Login' })).toBeNull();
     });
 });
 
