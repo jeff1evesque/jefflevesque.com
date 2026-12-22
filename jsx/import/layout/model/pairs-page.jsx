@@ -31,6 +31,9 @@
  * they are on their way, gray bars stand where they will be. Pairs whose buy day
  * has passed in New York carry a line saying so, as the picks page's do.
  *
+ * A stock's price and what its pair costs are shown only where the night's file
+ * has them (#378), as the model api sends them only to an admin -- see hasPrices.
+ *
  * Note: who the model is comes from the model api's listing, as on its own page.
  *       A name the listing does not hold says so, as does a model that picks no
  *       pairs.
@@ -187,6 +190,17 @@ export function bestOf(rows) {
 }
 
 /**
+ * whether the night's file has prices (#378): any of `rows` has its stock's
+ * price or its pair's last ask. The model api leaves their columns out of the
+ * file of anyone but an admin, which the worker reads as none on every row.
+ * Asked of the whole file, so one price missing from a file that has them is
+ * still a dash.
+ */
+export function hasPrices(rows) {
+    return rows.some((row) => Number.isFinite(row.stock_price) || Number.isFinite(row.last_ask));
+}
+
+/**
  * the move every bar of `rows` is drawn on the scale of, the largest shown,
  * priced or usual, which fills a bar's track -- or 1 where none has a move.
  */
@@ -298,21 +312,25 @@ CostWords.propTypes = {
  *     Its move, priced and usual   the two bars, on the rows' one scale
  *     Chance it does better ...    the model's chance, a whole percent
  *
+ * The price under a ticker and the Cost column are there only with `prices`,
+ * whether the night's file has them (#378), worked out from `rows` alone where
+ * it isn't given -- see hasPrices.
+ *
  * A phone's card names the moves and the chance by their headings -- see
  * '_model.scss'.
  */
-export function PairsTable({ rows }) {
+export function PairsTable({ rows, prices = hasPrices(rows) }) {
     const widest = widestOf(rows);
 
     return (
         <div className='model-picks-scroll'>
-            <table className='model-pairs-table' aria-label='The 10 best pairs'>
+            <table className={prices ? 'model-pairs-table' : 'model-pairs-table model-pairs-no-prices'} aria-label='The 10 best pairs'>
                 <thead>
                     <tr>
                         <th scope='col' className='model-pair-rank'>#</th>
                         <th scope='col' className='model-pair-stock'>Stock</th>
                         <th scope='col' className='model-pair-buy'>Buy</th>
-                        <th scope='col' className='model-pair-cost'>Cost</th>
+                        {prices ? <th scope='col' className='model-pair-cost'>Cost</th> : null}
                         <th scope='col' className='model-pair-moves'>{MOVES}</th>
                         <th scope='col' className='model-pair-chance'>{CHANCE}</th>
                     </tr>
@@ -323,10 +341,10 @@ export function PairsTable({ rows }) {
                             <td className='model-pair-rank'>{row.rank}</td>
                             <th scope='row' className='model-pair-stock'>
                                 <span className='model-pairs-ticker'>{row.ticker}</span>
-                                <span className='model-pairs-sub'>{`at ${dollarsOf(row.stock_price)}`}</span>
+                                {prices ? <span className='model-pairs-sub'>{`at ${dollarsOf(row.stock_price)}`}</span> : null}
                             </th>
                             <td className='model-pair-buy'><BuyWords row={row} /></td>
-                            <td className='model-pair-cost'><CostWords row={row} /></td>
+                            {prices ? <td className='model-pair-cost'><CostWords row={row} /></td> : null}
                             <td className='model-pair-moves' data-label={MOVES}><MoveBars row={row} widest={widest} /></td>
                             <td className='model-pair-chance' data-label={CHANCE}>
                                 <span className='model-pairs-chance'>{chanceWords(row.chance)}</span>
@@ -341,6 +359,7 @@ export function PairsTable({ rows }) {
 
 PairsTable.propTypes = {
     rows: PropTypes.arrayOf(PropTypes.object).isRequired,
+    prices: PropTypes.bool,
 };
 
 /**
@@ -348,18 +367,21 @@ PairsTable.propTypes = {
  * among the night's pairs, then in a line what the table says of its pair --
  * what to buy, what it costs and the model's chance -- and in another its two
  * moves. A stock outside the 100 says it costs too much to trade in place of its
- * pair, and still shows its two moves.
+ * pair, and still shows its two moves. Its price and what its pair costs are
+ * there only with `prices`, as in the table (#378).
  */
-export function PairFound({ row }) {
+export function PairFound({ row, prices = hasPrices([row]) }) {
     const strike = strikeOf(row.strike);
-    const pair = `Buy the ${strike} call and the ${strike} put, expiring ${yearDay(row.expiry) || '–'}: ${dollarsOf(row.last_ask)} a share, ${eachOf(row.last_ask)} for one of each. ${CHANCE}: ${chanceWords(row.chance)}.`;
+    const place = placeWords(row.rank);
+    const cost = prices ? `: ${dollarsOf(row.last_ask)} a share, ${eachOf(row.last_ask)} for one of each` : '';
+    const pair = `Buy the ${strike} call and the ${strike} put, expiring ${yearDay(row.expiry) || '–'}${cost}. ${CHANCE}: ${chanceWords(row.chance)}.`;
 
     return (
         <div className='model-pairs-found'>
             <p className='model-pairs-found-head'>
                 <span className='model-pairs-ticker'>{row.ticker}</span>
                 {' '}
-                <span className='model-pairs-place'>{`at ${dollarsOf(row.stock_price)}, ${placeWords(row.rank)}`}</span>
+                <span className='model-pairs-place'>{prices ? `at ${dollarsOf(row.stock_price)}, ${place}` : place}</span>
             </p>
             <p className='model-pairs-line'>{Number.isInteger(row.rank) ? pair : DEAR}</p>
             <p className='model-pairs-line'>
@@ -374,6 +396,7 @@ PairFound.propTypes = {
         ticker: PropTypes.string.isRequired,
         rank: PropTypes.number,
     }).isRequired,
+    prices: PropTypes.bool,
 };
 
 /**
@@ -501,6 +524,12 @@ function PairsView({ model, rows, best }) {
     const [first] = best.length ? best : rows;
 
     //
+    // whether the night's file has prices, asked once of every row, for the 10
+    // best and a stock found alike (#378)
+    //
+    const prices = useMemo(() => hasPrices(rows), [rows]);
+
+    //
     // the stock typed, and its row, or none where the file has no pair for it
     //
     const ticker = tickerOf(text);
@@ -524,7 +553,7 @@ function PairsView({ model, rows, best }) {
                     ? (
                         <>
                             <MovesKey />
-                            <PairsTable rows={best} />
+                            <PairsTable rows={best} prices={prices} />
                         </>
                     ) : <p className='model-status model-status-empty'>{UNRANKED}</p>}
             </section>
@@ -546,7 +575,7 @@ function PairsView({ model, rows, best }) {
                     />
                 </div>
                 {missing ? <p className='model-pairs-missing' role='status'>{MISSING}</p> : null}
-                {found ? <PairFound row={found} /> : null}
+                {found ? <PairFound row={found} prices={prices} /> : null}
             </section>
             <PairsRecord model={model} />
             <p className='model-pairs-foot'>{FOOT}</p>
