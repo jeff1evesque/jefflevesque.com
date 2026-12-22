@@ -9,6 +9,9 @@
  *     turnOffMfa()         turn it off
  *     codeOf(typed)        a code as typed, without the space most apps show in it
  *     mfaProblem(error)    which of MFA_PROBLEMS a refusal is
+ *     settingUpMfa()       who was in the middle of setting MFA up as the page was loaded
+ *                          afresh, or null
+ *     endMfaSetup()        that is over, finished or not
  *
  * Each of the first four is about the reader who is signed in. A key that no code was
  * ever checked against does nothing: MFA stays as it was.
@@ -93,6 +96,23 @@ async function setMfa(user, on) {
 }
 
 //
+// the key a reader is putting in their app, kept in the tab until the step is over. A phone
+// goes to the app and back, and may load this page afresh on the way. With a new key, the one
+// just put in the app would no longer be the one its codes are checked against.
+//
+const KEPT = 'mfa-setup';
+
+const kept = () => JSON.parse(sessionStorage.getItem(KEPT));
+
+export function settingUpMfa() {
+    return kept() ? sessionStorage.getItem('username') : null;
+}
+
+export function endMfaSetup() {
+    sessionStorage.removeItem(KEPT);
+}
+
+//
 // the last key made, and whether a code has been right for it -- see turnOnMfa
 //
 let made = { checked: false };
@@ -103,10 +123,12 @@ let made = { checked: false };
 //
 export async function startMfa() {
     const user = await Auth.currentAuthenticatedUser();
-    const key = await Auth.setupTOTP(user);
+    const last = kept();
+    const key = last && last.username === user.username ? last.key : await Auth.setupTOTP(user);
     const account = `${ISSUER}:${user.username}`;
 
     made = { checked: false };
+    sessionStorage.setItem(KEPT, JSON.stringify({ username: user.username, key: key }));
 
     return {
         key: key,
