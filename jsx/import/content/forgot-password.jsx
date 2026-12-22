@@ -168,11 +168,12 @@ class ForgotPasswordForm extends Component {
             if (this.state.validated_forgot_password_server_error === 'verification') {
                 var verificationInput = (
                     <>
-                        <label className='form-label invalid'>
+                        <label className='form-label invalid' htmlFor='reset-verification'>
                             Account Verification Code (check email)
                         </label>
                         <input
                             className='input-block'
+                            id='reset-verification'
                             name='user[verification]'
                             onInput={this.handleVerification}
                             type='text'
@@ -208,10 +209,11 @@ class ForgotPasswordForm extends Component {
                 </div>
                 {requestNote}{verificationNote}
                 <div className='form-body'>
-                    <label>Email</label>
+                    <label htmlFor='reset-email'>Email</label>
                     <input
                         autoFocus
                         className='input-block'
+                        id='reset-email'
                         name='user[email]'
                         onInput={this.handleEmail}
                         type='text'
@@ -379,26 +381,29 @@ class ForgotPasswordForm extends Component {
                 </div>
                 {clientNote}{serverNote}{passwordNote}
                 <div className='form-body'>
-                    <label>Password Verification Code (check email)</label>
+                    <label htmlFor='reset-code'>Password Verification Code (check email)</label>
                     <input
                         autoFocus
                         className='input-block'
+                        id='reset-code'
                         name='password[verification]'
                         onInput={this.handleVerification}
                         type='text'
                         value={this.state.value_verification}
                     />
-                    <label>New Password</label>
+                    <label htmlFor='reset-password'>New Password</label>
                     <input
                         className='input-block'
+                        id='reset-password'
                         name='password[value]'
                         onInput={this.handlePassword}
                         type='password'
                         value={this.state.value_password}
                     />
-                    <label>Confirm Password</label>
+                    <label htmlFor='reset-confirm'>Confirm Password</label>
                     <input
                         className='input-block'
+                        id='reset-confirm'
                         name='password[valueConfirm]'
                         onInput={this.handlePasswordConfirm}
                         type='password'
