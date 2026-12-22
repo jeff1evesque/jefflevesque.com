@@ -120,14 +120,8 @@ the application:
 
 Some tests are labeled `DOCUMENTS A DEFECT`. Those assert what the code does
 **today**, not what it should do, so that a fix breaks the test loudly instead of the
-behavior changing unnoticed. Two are worth reading:
+behavior changing unnoticed. One is worth reading:
 
-- **Registration validates nothing before submitting.**
-  [`jsx/import/layout/register/content/webform.jsx`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/layout/register/content/webform.jsx)
-  calls its validators only from `onChange` handlers, which set the state used for the
-  `invalid` class. `handleSubmit` never consults that state, so an empty form reaches
-  `Auth.signUp` with an empty username. The field turns red and submits anyway; Cognito
-  is the only thing enforcing the password policy.
 - **A single unknown URL segment is not a 404.** The route table carries `/:user`, so
   `/no-such-page` renders the account layout rather than the error page. Only deeper
   unmatched paths reach the 404.
