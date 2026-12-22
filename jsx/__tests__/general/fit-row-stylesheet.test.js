@@ -63,7 +63,7 @@ describe('a row that keeps to one line on a phone (#224)', () => {
         const at = (name) => style.indexOf(`@import '${name}';`);
 
         expect(at('fit-row')).toBeGreaterThan(at('theme'));
-        ['article', 'graph', 'stream'].forEach((name) => {
+        ['layout', 'article', 'graph', 'stream'].forEach((name) => {
             expect(at('fit-row')).toBeLessThan(at(name));
             expect(read(`_${name}.scss`)).toMatch(/@include fit-row\(/);
         });
