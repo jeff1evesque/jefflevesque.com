@@ -331,10 +331,11 @@ const topPad = (width) => (width < medium_minWidth ? 0 : GRAPH_TOP_PAD);
  *
  * Note: every match is measured, not just the first. A hidden navbar reports a
  *       zero rect, so whichever of the two is actually on screen is the one
- *       that wins, without this needing to know which that is.
+ *       that wins, without this needing to know which that is. A reader signed
+ *       in has a bar of another class, and the canvas ran behind it (#378).
  */
 export function topInset(doc = document, scrolled = window.scrollY, pad = GRAPH_TOP_PAD) {
-    const bars = [...doc.querySelectorAll('.main-navigation')];
+    const bars = [...doc.querySelectorAll('.main-navigation, .authenticated .navbar')];
     const lowest = bars.reduce((most, bar) => {
         const rect = bar.getBoundingClientRect();
 
