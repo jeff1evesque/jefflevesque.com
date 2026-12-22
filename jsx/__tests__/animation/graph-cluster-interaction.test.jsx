@@ -729,6 +729,26 @@ describe('applyResize', () => {
         });
     });
 
+    it('offsets below the bar a reader signed in has, whose class is another (#378)', () => {
+        const shell = document.createElement('div');
+        const bar = document.createElement('nav');
+        shell.className = 'authenticated';
+        bar.className = 'navbar';
+        bar.getBoundingClientRect = () => ({ height: 56, bottom: 56 });
+        shell.appendChild(bar);
+        document.body.appendChild(shell);
+
+        try {
+            const { page } = setup();
+
+            page.applyResize();
+
+            expect(page.topMargin).toBe(56 + GRAPH_TOP_PAD);
+        } finally {
+            shell.remove();
+        }
+    });
+
     it('offsets below whichever bar reaches lowest, not the first one found', () => {
         //
         // there are two navigation bars in the markup -- a desktop one and a
