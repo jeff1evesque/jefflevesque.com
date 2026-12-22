@@ -22,9 +22,9 @@
  */
 
 import React from 'react';
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 jest.mock('@aws-amplify/auth', () => ({
     __esModule: true,
@@ -340,6 +340,88 @@ describe('validation', () => {
             await waitFor(() => expect(Auth.signUp).toHaveBeenCalled());
             expect(Auth.signUp.mock.calls[0][0].password).toBe(PASSWORD);
         });
+    });
+});
+
+describe('a finished sign-up (#378)', () => {
+    //
+    // the form at its own address, as main-route.jsx mounts it. A router with no
+    // routes would take an address missing its slash for a whole one, and hide
+    // that the reader is sent to a page under /register, where there is none
+    //
+    function Where() {
+        return <output data-testid='where'>{useLocation().pathname}</output>;
+    }
+
+    function mount() {
+        const dispatchLogin = jest.fn();
+        const dispatchSpinner = jest.fn();
+
+        render(
+            <MemoryRouter initialEntries={['/register']}>
+                <Routes>
+                    <Route
+                        path='/register'
+                        element={(
+                            <RegisterForm
+                                dispatchLayout={jest.fn()}
+                                dispatchLogin={dispatchLogin}
+                                dispatchSpinner={dispatchSpinner}
+                            />
+                        )}
+                    />
+                    <Route path='*' element={null} />
+                </Routes>
+                <Where />
+            </MemoryRouter>
+        );
+
+        return { dispatchLogin, dispatchSpinner };
+    }
+
+    const where = () => screen.getByTestId('where').textContent;
+
+    beforeEach(() => {
+        sessionStorage.clear();
+        Auth.signUp.mockResolvedValue({ user: { username: NAME } });
+        Auth.signIn.mockResolvedValue({ username: NAME });
+    });
+
+    afterEach(() => {
+        sessionStorage.clear();
+        Auth.signIn.mockReset();
+    });
+
+    it.each([
+        ['an email', EMAIL],
+        ['no email', ''],
+    ])('with %s, takes the reader to their own page, signed in as log in leaves them', async (_, email) => {
+        const { dispatchLogin } = mount();
+
+        await fill({ email });
+        await userEvent.click(fields().submit);
+
+        await waitFor(() => expect(where()).toBe(`/${NAME}`));
+        expect(dispatchLogin).toHaveBeenCalledWith({ type: 'LOGGED-IN', user: { name: NAME } });
+        expect(sessionStorage.getItem('username')).toBe(NAME);
+    });
+
+    it.each([
+        ['the name is taken', () => Auth.signUp.mockRejectedValue(Object.assign(new Error('taken'), { code: 'UsernameExistsException' }))],
+        ['the new account can\'t be signed in', () => Auth.signIn.mockRejectedValue(new Error('no answer'))],
+    ])('leaves the reader on the form, signed out, where %s', async (_, refuse) => {
+        refuse();
+
+        const { dispatchLogin, dispatchSpinner } = mount();
+
+        await fill();
+        await userEvent.click(fields().submit);
+
+        await waitFor(() => expect(dispatchSpinner).toHaveBeenLastCalledWith({ type: 'SET-SPINNER', spinner: false }));
+        expect(where()).toBe('/register');
+        expect(fields().submit).toBeInTheDocument();
+        expect(dispatchLogin).not.toHaveBeenCalled();
+        expect(sessionStorage.getItem('username')).toBeNull();
     });
 });
 
