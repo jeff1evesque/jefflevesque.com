@@ -692,10 +692,11 @@ $graph-held-edge: $green-4;
 // resize the canvas under the reader. 'vh' is the fallback for a browser that
 // predates it.
 //
-// Note: the offsets are measured, not derived: 13rem is the banner, menu, page
-//       header and bottom padding above and below a wide layout (about 180px),
-//       and the narrow one adds the two closed panel toggles. A header that
-//       grows costs a little scrolling, not a broken page.
+// Note: the offsets are measured, not derived: 11.1rem is the menu, page header
+//       and bottom padding above and below a wide layout (about 155px), and the
+//       narrow one adds the two closed panel toggles. Both were 1.9rem more
+//       while a yellow bar stood over the menu (#378). A header that grows costs
+//       a little scrolling, not a broken page.
 //
 // Note: the WIDTH is not here at all, and that is the point of the grid's 'auto'
 //       side tracks -- see the wide layout below. Folding a reference column
@@ -714,8 +715,8 @@ $graph-held-edge: $green-4;
   display: flex;
   flex-direction: column;
   grid-area: canvas;
-  height: var(--graph-canvas-height, calc(100vh - 13rem - #{$graph-tables-peek}));
-  height: var(--graph-canvas-height, calc(100svh - 13rem - #{$graph-tables-peek}));
+  height: var(--graph-canvas-height, calc(100vh - 11.1rem - #{$graph-tables-peek}));
+  height: var(--graph-canvas-height, calc(100svh - 11.1rem - #{$graph-tables-peek}));
   min-height: 26rem;
   min-width: 0;
 }
@@ -1573,8 +1574,8 @@ $graph-held-edge: $green-4;
 
   .graph-canvas {
     border-top: 1px solid $gray-2;
-    height: calc(100vh - 21.5rem - #{$graph-tables-peek});
-    height: calc(100svh - 21.5rem - #{$graph-tables-peek});
+    height: calc(100vh - 19.6rem - #{$graph-tables-peek});
+    height: calc(100svh - 19.6rem - #{$graph-tables-peek});
     min-height: 22rem;
     padding-top: 0.6rem;
   }
