@@ -18,8 +18,76 @@
     }
   }
 
+  //
+  // the folded menu's list of pages, over the reader's own menu (#380): the
+  // signed-out phone's rows -- see SiteList in site-pages.jsx -- in the colors
+  // the dark theme gives them there, since this menu is black in either. Their
+  // names line up with the reader's, under them, and each is tall enough for a
+  // finger.
+  //
+  .small-viewport,
+  .medium-viewport {
+    .authenticated {
+      .site-list {
+        border-bottom: 1px solid $gray-7-fixed;
+        padding-bottom: 0.5rem;
+      }
+
+      .phone-menu-link {
+        align-items: center;
+        display: flex;
+        height: auto;
+        justify-content: space-between;
+        min-height: 3.25rem;
+        padding: 0 0.75rem 0 $anon-dropdown-item-side;
+
+        &:hover {
+          background-color: $gray-7-fixed;
+        }
+
+        &:focus-visible {
+          outline: 2px solid $focus;
+          outline-offset: -2px;
+        }
+
+        &.active {
+          background-color: $dark-green-bar;
+          color: $dark-green-6;
+        }
+      }
+
+      .phone-menu-arrow {
+        color: $gray-5-fixed;
+        font-size: 1.5rem;
+      }
+
+      .phone-menu-link.active .phone-menu-arrow {
+        color: $dark-green-6;
+      }
+
+      //
+      // the room after an entry of the reader's own menu, whose names never take
+      // a second line: less than before one, which at 320px pushed the menu past
+      // the bar's right side (#380)
+      //
+      .dropdown-menu .dropdown-item {
+        padding-right: 1.25rem;
+      }
+    }
+  }
+
   .large-viewport {
     .authenticated {
+      //
+      // over every layer a page draws, as the signed-out phone's bar is, since
+      // the menus that open from the wide one lie over the page (#380). The
+      // buttons beside /data's chart, and the edges of /graph's columns, were
+      // drawn over the reader's
+      //
+      > .menu-container {
+        z-index: 1020;
+      }
+
       .menu-container {
         .navbar {
           > .navbar-collapse {
@@ -33,7 +101,7 @@
             width: 100%;
           }
 
-          .dropdown {
+          .svg-dropdown-user {
             ::after {
               position: absolute;
               right: .5rem;
@@ -62,11 +130,14 @@
           }
         }
 
+        .svg-dropdown-user .dropdown-menu {
+          margin-left: $user-menu-width - $user-dropdown-menu-width - 0.45rem !important;
+          width: $user-dropdown-menu-width;
+        }
+
         .dropdown-menu {
           border-radius: 0;
           margin-top: 0;
-          margin-left: $user-menu-width - $user-dropdown-menu-width - 0.45rem !important;
-          width: $user-dropdown-menu-width;
 
           .disabled {
             list-style: none;
@@ -92,6 +163,99 @@
             color: $white-1-fixed;
             padding-left: $user-dropdown-item-side - $menu-border-left !important;
           }
+        }
+      }
+
+      //
+      // the site's pages on the wide bar (#380): the signed-out header's row --
+      // see SiteLinks in site-pages.jsx -- in ink held for black, whichever theme
+      // is showing. The page on screen is in the dark theme's green, 9.5:1 on the
+      // bar. The light theme's is 3.7:1.
+      //
+      // Each link is as tall as the bar, so the Graph section's menu opens from
+      // the bar's foot, as the reader's does.
+      //
+      div.navbar-nav.site-links {
+        cursor: auto;
+        font-weight: 500;
+        width: auto;
+
+        > div {
+          align-items: center;
+          display: flex;
+          white-space: nowrap;
+        }
+
+        .horizontal-spacer {
+          color: $gray-6-fixed;
+        }
+
+        a.main-navigation-large,
+        .dropdown-toggle {
+          color: $header-font-color;
+          display: block;
+          font-size: 1.125rem;
+          letter-spacing: 0.02em;
+          line-height: 4rem;
+          padding: 0 1.5rem;
+
+          &:hover {
+            color: $header-font-color-hover;
+          }
+
+          &:focus-visible {
+            outline: 2px solid $focus;
+            outline-offset: -0.5rem;
+          }
+
+          &.active {
+            color: $dark-green-6;
+          }
+        }
+
+        a.main-navigation-large.active,
+        a.main-navigation-large:hover,
+        .dropdown-toggle.active,
+        .dropdown-toggle:hover,
+        .show > .dropdown-toggle {
+          text-decoration: underline;
+          text-decoration-color: $gray-6-fixed;
+          text-underline-offset: 0.5rem;
+        }
+
+        //
+        // the wash behind the one under the pointer, white as the theme's switch
+        // has it on this bar, and as tall
+        //
+        .border-oval-radius:hover:before {
+          background-color: $white-1-fixed;
+          bottom: 0.75rem;
+          opacity: 0.12;
+          top: 0.75rem;
+        }
+
+        .main-navigation-dropdown:hover {
+          background-color: transparent;
+        }
+
+        //
+        // the Graph section's menu, in the reader's own menu's look, its pages in
+        // line with the word it opens from
+        //
+        .dropdown-menu {
+          margin-left: 1.5rem - $user-dropdown-item-side;
+        }
+
+        .dropdown-item.active {
+          background-color: transparent;
+        }
+
+        //
+        // Note: as far down as the rule above for a link already visited, whose
+        //       white would win. The page on screen always is one
+        //
+        .dropdown-menu a.dropdown-item.active {
+          color: $dark-green-6;
         }
       }
     }

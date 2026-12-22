@@ -1,7 +1,7 @@
 /**
  * user-menu.test.jsx: the header shown once somebody is signed in.
  *
- * Two areas are worth the coverage here.
+ * Three areas are worth the coverage here.
  *
  * The first is sign-out, which is the only place in the navigation tree with
  * side effects: it dispatches LOGGED-OUT, clears sessionStorage, calls Cognito
@@ -14,6 +14,11 @@
  * when there is no user, and that string is then interpolated straight into the
  * profile urls -- so a menu rendered without a user offers links to '/anonymous'.
  *
+ * The third is the site's pages (#380), which this header had no link to: a row on
+ * a wide screen, and a list in the menu a phone or a tablet folds them into. What
+ * they are, and which is on screen, is site-pages.jsx's, which the signed-out
+ * header draws from too -- see header-menu.test.jsx.
+ *
  * Note: '@aws-amplify/auth' is mocked. Unmocked Amplify throws without
  *       configuration, and these tests need to control whether sign-out resolves.
  *
@@ -25,7 +30,7 @@
 import React from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 jest.mock('@aws-amplify/auth', () => ({
     __esModule: true,
@@ -50,7 +55,16 @@ import { listingOf, optionsListingOf, optionsModelOf } from '../../test-support/
 import { PAIRS_TASK, format12Of, format13ListingOf, pairsModelOf } from '../../test-support/model-fixtures.js';
 
 const DESKTOP = 1024;
+const TABLET = 768;
 const MOBILE = 375;
+
+//
+// where the router is, so a test can tell a link the router followed from one it
+// never saw
+//
+function Where() {
+    return <output data-testid='where'>{useLocation().pathname}</output>;
+}
 
 function renderMenu({ user, width = DESKTOP, dispatchLogout = jest.fn(), path = '/' } = {}) {
     window.innerWidth = width;
@@ -58,6 +72,7 @@ function renderMenu({ user, width = DESKTOP, dispatchLogout = jest.fn(), path = 
     render(
         <MemoryRouter initialEntries={[path]}>
             <UserMenu user={user} dispatchLogout={dispatchLogout} />
+            <Where />
         </MemoryRouter>
     );
 
@@ -66,13 +81,24 @@ function renderMenu({ user, width = DESKTOP, dispatchLogout = jest.fn(), path = 
 
 //
 // react-bootstrap does not mount a dropdown's menu until it is opened, so every
-// assertion about the items has to open it first. The user dropdown is the first
-// toggle; the session dropdown is the second.
+// assertion about the items has to open it first
 //
 async function openUserDropdown() {
-    const [userToggle] = screen.getAllByRole('button', { expanded: false });
-    await userEvent.click(userToggle);
+    await userEvent.click(document.querySelector('#basic-nav-dropdown'));
 }
+
+//
+// the button a phone or a tablet has on its bar, which opens the folded menu, and
+// whether that menu is open
+//
+const menuButton = () => document.querySelector('.navbar-toggler');
+const menuOpen = () => !menuButton().classList.contains('collapsed');
+
+async function openMenu() {
+    await userEvent.click(menuButton());
+}
+
+const comesBefore = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 beforeEach(() => {
     Auth.signOut.mockReset();
@@ -111,33 +137,218 @@ describe('the desktop dropdown', () => {
         expect(screen.getByRole('link', { name: 'Sign out' }))
             .toHaveAttribute('href', '/logout');
     });
+});
 
-    it('renders the session shortcuts in a second dropdown', async () => {
+//
+// the second menu, 'Session', whose four links each opened a 404 (#380)
+//
+describe('the menu that led nowhere', () => {
+    it.each([
+        ['a wide screen', DESKTOP],
+        ['a tablet', TABLET],
+        ['a phone', MOBILE],
+    ])('is gone on %s, and the reader\'s own is the last thing in the header', async (label, width) => {
+        renderMenu({ user: { name: 'jeff' }, width });
+        await openUserDropdown();
+
+        expect(screen.queryByText('Session')).toBeNull();
+        expect(document.querySelector('svg.books')).toBeNull();
+        ['Add new data', 'Append data', 'Generate model', 'Make prediction'].forEach((name) => {
+            expect(screen.queryByText(name)).toBeNull();
+        });
+        expect(document.querySelector('a[href^="/session"]')).toBeNull();
+        expect(document.querySelectorAll('#basic-nav-dropdown')).toHaveLength(1);
+        expect(document.querySelector('.navbar-collapse').lastElementChild)
+            .toContainElement(document.querySelector('#basic-nav-dropdown'));
+    });
+});
+
+describe('the site\'s pages on a wide screen (#380)', () => {
+    const row = () => document.querySelector('.site-links > div');
+
+    it('links to the five after the house, in the signed-out header\'s order, on one row', () => {
         renderMenu({ user: { name: 'jeff' } });
 
-        const toggles = screen.getAllByRole('button', { expanded: false });
-        await userEvent.click(toggles[1]);
-
-        expect(screen.getByRole('link', { name: 'Add new data' }))
-            .toHaveAttribute('href', '/session/data-new');
-        expect(screen.getByRole('link', { name: 'Append data' }))
-            .toHaveAttribute('href', '/session/data-append');
-        expect(screen.getByRole('link', { name: 'Generate model' }))
-            .toHaveAttribute('href', '/session/model-generate');
-        expect(screen.getByRole('link', { name: 'Make prediction' }))
-            .toHaveAttribute('href', '/session/model-predict');
+        expect([...row().children].map((item) => item.textContent))
+            .toEqual(['Stream', '|', 'Data', '|', 'Graph', '|', 'Model', '|', 'Services']);
+        expect(comesBefore(document.querySelector('.navbar-brand'), row())).toBe(true);
+        expect(comesBefore(row(), screen.getByRole('button', { name: 'Dark theme' }))).toBe(true);
     });
 
-    it('gives both dropdowns the same dom id', () => {
-        //
-        // DEFECT: the user dropdown and the session dropdown are both
-        // id='basic-nav-dropdown', and each menu points at that id with
-        // aria-labelledby. A screen reader resolves both to whichever element
-        // comes first, and getElementById can only ever reach one of them.
-        //
-        renderMenu({ user: { name: 'jeff' } });
+    it.each([
+        ['/stream', 'Stream'],
+        ['/stream/sec/alarm', 'Stream'],
+        ['/data', 'Data'],
+        ['/graph', 'Graph'],
+        ['/graph/retrieval', 'Graph'],
+        ['/model', 'Model'],
+        ['/model/pt-options/picks', 'Model'],
+        ['/services', 'Services'],
+        ['/services#contact', 'Services'],
+    ])('on %s, marks %s as where the reader is, and nothing else', (path, label) => {
+        renderMenu({ user: { name: 'jeff' }, path });
 
-        expect(document.querySelectorAll('#basic-nav-dropdown')).toHaveLength(2);
+        expect([...row().querySelectorAll('.active')].map((link) => link.textContent)).toEqual([label]);
+    });
+
+    it.each([
+        ['the home page', '/'],
+        ['the reader\'s own page', '/jeff'],
+        ['their settings', '/jeff/settings'],
+    ])('marks none of them on %s', (label, path) => {
+        renderMenu({ user: { name: 'jeff' }, path });
+
+        expect(row().querySelector('.active, [aria-current]')).toBeNull();
+    });
+
+    it('goes to a page through the router, and moves the mark to it', async () => {
+        renderMenu({ user: { name: 'jeff' }, path: '/model' });
+
+        expect(screen.getByRole('link', { name: 'Model' })).toHaveAttribute('aria-current', 'page');
+
+        await userEvent.click(screen.getByRole('link', { name: 'Services' }));
+
+        expect(screen.getByTestId('where')).toHaveTextContent('/services');
+        expect(screen.getByRole('link', { name: 'Services' })).toHaveAttribute('aria-current', 'page');
+        expect(screen.getByRole('link', { name: 'Model' })).not.toHaveAttribute('aria-current');
+    });
+
+    it('opens Graph onto its two pages, the one on screen marked, each through the router', async () => {
+        renderMenu({ user: { name: 'jeff' }, path: '/graph' });
+
+        await userEvent.click(screen.getByRole('button', { name: 'Graph' }));
+
+        const entries = [...document.querySelectorAll('.site-links .dropdown-menu.show a')];
+
+        expect(entries.map((entry) => [entry.textContent, entry.getAttribute('href')]))
+            .toEqual([['Training Graph', '/graph'], ['Retrieval Graph', '/graph/retrieval']]);
+        expect(entries.map((entry) => entry.classList.contains('active'))).toEqual([true, false]);
+
+        await userEvent.click(entries[1]);
+
+        expect(screen.getByTestId('where')).toHaveTextContent('/graph/retrieval');
+        expect(document.querySelector('.dropdown-menu.show')).toBeNull();
+    });
+});
+
+describe('the site\'s pages in the folded menu (#380)', () => {
+    const list = () => screen.getByRole('navigation', { name: 'Site' });
+    const pick = (name) => userEvent.click(within(list()).getByRole('link', { name }));
+
+    it.each([
+        ['a phone', MOBILE],
+        ['a tablet', TABLET],
+    ])('are the signed-out phone\'s six rows on %s, over the reader\'s own menu', async (label, width) => {
+        renderMenu({ user: { name: 'jeff' }, width });
+        await openMenu();
+
+        expect([...list().children].map((entry) => [entry.textContent, entry.getAttribute('href')])).toEqual([
+            ['Stream', '/stream'],
+            ['Data', '/data'],
+            ['Training Graph', '/graph'],
+            ['Retrieval Graph', '/graph/retrieval'],
+            ['Model', '/model'],
+            ['Services', '/services'],
+        ]);
+        expect(comesBefore(list(), document.querySelector('#basic-nav-dropdown'))).toBe(true);
+    });
+
+    it.each([
+        ['/stream/sec/alarm', 'Stream'],
+        ['/data', 'Data'],
+        ['/graph/all-sources.2026-09.20260924T050042Z.1024d', 'Training Graph'],
+        ['/graph/retrieval/2026-09-23', 'Retrieval Graph'],
+        ['/model/pt-gnn', 'Model'],
+        ['/services', 'Services'],
+    ])('mark %s as on %s, and nothing else', (path, label) => {
+        renderMenu({ user: { name: 'jeff' }, width: MOBILE, path });
+
+        const marked = [...list().querySelectorAll('.active, [aria-current="page"]')];
+
+        expect(marked.map((entry) => entry.textContent)).toEqual([label]);
+        expect(marked[0]).toHaveClass('active');
+        expect(marked[0]).toHaveAttribute('aria-current', 'page');
+    });
+
+    it('mark nothing on the reader\'s own page', () => {
+        renderMenu({ user: { name: 'jeff' }, width: MOBILE, path: '/jeff' });
+
+        expect(list().querySelector('.active, [aria-current]')).toBeNull();
+    });
+
+    it('open and close from the bar\'s button', async () => {
+        renderMenu({ user: { name: 'jeff' }, width: MOBILE });
+
+        expect(menuOpen()).toBe(false);
+
+        await openMenu();
+        expect(menuOpen()).toBe(true);
+
+        await userEvent.click(menuButton());
+        expect(menuOpen()).toBe(false);
+    });
+
+    it('go to the one picked through the router, and close the menu', async () => {
+        renderMenu({ user: { name: 'jeff' }, width: MOBILE, path: '/stream' });
+        await openMenu();
+        await pick('Retrieval Graph');
+
+        expect(screen.getByTestId('where')).toHaveTextContent('/graph/retrieval');
+        expect(menuOpen()).toBe(false);
+    });
+
+    it('close the menu when the page already on screen is picked', async () => {
+        renderMenu({ user: { name: 'jeff' }, width: MOBILE, path: '/stream' });
+        await openMenu();
+        await pick('Stream');
+
+        expect(screen.getByTestId('where')).toHaveTextContent('/stream');
+        expect(menuOpen()).toBe(false);
+    });
+});
+
+describe('the width the header folds at (#380)', () => {
+    //
+    // the bar and what is on it fold together, at the width the page's own
+    // 'large-viewport' starts at. Bootstrap's 'lg' starts a pixel sooner, and at
+    // 992px the bar was open with the folded menu on it, its icons off the screen
+    //
+    const parts = () => ({
+        open: document.querySelector('.navbar').className.includes('navbar-expand'),
+        row: document.querySelector('.site-links') !== null,
+        button: menuButton() !== null,
+        list: document.querySelector('.site-list') !== null,
+    });
+    const WIDE = { open: true, row: true, button: false, list: false };
+    const FOLDED = { open: false, row: false, button: true, list: true };
+
+    it.each([
+        [320, FOLDED],
+        [577, FOLDED],
+        [991, FOLDED],
+        [992, FOLDED],
+        [993, WIDE],
+        [1920, WIDE],
+    ])('is all one or all the other at %ipx', (width, expected) => {
+        renderMenu({ user: { name: 'jeff' }, width });
+
+        expect(parts()).toEqual(expected);
+    });
+
+    it('follows the window as it is resized', () => {
+        const resize = (width) => act(() => {
+            window.innerWidth = width;
+            window.dispatchEvent(new Event('resize'));
+        });
+
+        renderMenu({ user: { name: 'jeff' }, width: 993 });
+        expect(parts()).toEqual(WIDE);
+
+        resize(992);
+        expect(parts()).toEqual(FOLDED);
+
+        resize(993);
+        expect(parts()).toEqual(WIDE);
     });
 });
 
@@ -268,6 +479,18 @@ describe('signing out', () => {
         expect(window.location.href).toBe('http://localhost/');
     });
 
+    it('closes a phone\'s menu, as any entry of the reader\'s own does', async () => {
+        renderMenu({ user: { name: 'jeff' }, width: MOBILE });
+        await openMenu();
+        await openUserDropdown();
+
+        expect(menuOpen()).toBe(true);
+
+        await userEvent.click(screen.getByRole('link', { name: 'Sign out' }));
+
+        expect(menuOpen()).toBe(false);
+    });
+
     it('does not navigate when cognito rejects', async () => {
         Auth.signOut.mockRejectedValue(new Error('network down'));
 
@@ -304,20 +527,19 @@ describe('the house on the bar', () => {
 
 describe('the theme switch', () => {
     const toggle = () => screen.getByRole('button', { name: 'Dark theme' });
-    const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
     it('sits just left of the user\'s menu on a wide screen', () => {
         renderMenu({ user: { name: 'jeff' } });
 
         expect(toggle()).toHaveClass('theme-toggle-bar');
-        expect(before(toggle(), document.querySelector('.svg-dropdown-user'))).toBe(true);
+        expect(comesBefore(toggle(), document.querySelector('.svg-dropdown-user'))).toBe(true);
     });
 
     it('sits on a phone\'s bar beside the menu button, not inside the menu', () => {
         renderMenu({ user: { name: 'jeff' }, width: MOBILE });
 
         expect(toggle().closest('.navbar-collapse')).toBeNull();
-        expect(before(toggle(), document.querySelector('.navbar-toggler'))).toBe(true);
+        expect(comesBefore(toggle(), document.querySelector('.navbar-toggler'))).toBe(true);
     });
 
     it.each([

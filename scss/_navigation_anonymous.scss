@@ -13,14 +13,14 @@
 //       the phone's since #173. See '_theme.scss'.
 
 //
-// a Login button by night: a lighter gray than the site's button, whose fill is
-// about 1.1:1 off the dark page and 1.2:1 off the phone menu's #151515, and
+// a 'Log in' button by night: a lighter gray than the site's button, whose fill
+// is about 1.1:1 off the dark page and 1.2:1 off the phone menu's #151515, and
 // showed as little more than its border. #444 is about 1.7:1 off the page and
 // 1.9:1 off the menu, its border 2.4:1 and 2.6:1, so it reads as a button. A
 // step lighter under the pointer, where the site's button turns darker.
 //
-// One gray for both Logins -- the phone menu's (#175) and the headers' 'Login
-// in' (#177) -- so the two cannot drift apart.
+// One gray for both buttons -- the phone menu's (#175) and the wide header's
+// (#177) -- so the two cannot drift apart.
 //
 @mixin login-night {
   background-color: $dark-gray-3;
@@ -185,8 +185,8 @@
           }
 
           //
-          // Login and Register, as the wide header's two buttons, side by side
-          // under a line
+          // 'Log in' and 'Sign up', as the wide header's two buttons, side by
+          // side under a line
           //
           // Note: their ink is set here. Every link in a navbar is given the
           //       signed-in bar's white -- see '_navigation.scss' -- and this
@@ -223,7 +223,7 @@
             }
 
             //
-            // Login by night, beside Register's green (#175) -- see
+            // 'Log in' by night, beside the green of 'Sign up' (#175) -- see
             // 'login-night'
             //
             .btn:not(.btn-primary) {
@@ -349,7 +349,7 @@
 
         //
         // the Graph section: a dropdown dressed as the pills beside it. See
-        // GraphMenu in header-menu.jsx.
+        // GraphMenu in site-pages.jsx.
         //
         // Bootstrap draws its toggle as a .nav-link in a .nav-item, and the
         // rules this header has for those are the PHONE's -- a rule under every
@@ -498,7 +498,7 @@
 
     //
     // the headers' 'Log in' by night (#177), the wide one's and the sign-up
-    // page's: the phone menu's Login gray -- see 'login-night'. Its text keeps
+    // page's: the phone menu's gray for it -- see 'login-night'. Its text keeps
     // the page's own, which '.mn-2' holds it to.
     //
     .menu-container a.btn.mn-2 {

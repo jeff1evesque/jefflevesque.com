@@ -2,7 +2,7 @@
  * services.jsx: /services, what this site does, and how to have one like it
  * built (#378).
  *
- * Under the title, and the line saying who builds one:
+ * Under the title, and the line saying that we build sites like this one:
  *
  *     six cards   what the site does, a card each: its data, its charts, the
  *                 knowledge graph, the models, the email alarms and the API.
@@ -163,8 +163,8 @@ function ServicesLayout() {
                     <h1>Services</h1>
                 </div>
                 <p className='model-intro services-lead'>
-                    Jeff Levesque, LLC can build you a stock market website like this one. Here’s
-                    what this site does:
+                    We can build you a stock market website like this one. Here’s what this site
+                    does:
                 </p>
                 <div className='services-grid'>
                     {CARDS.map((card) => <ServiceCard key={card.id} {...card} />)}

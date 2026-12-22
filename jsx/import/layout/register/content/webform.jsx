@@ -8,17 +8,17 @@
  */
 
 import React, { Component } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import Auth from '@aws-amplify/auth';
 import { setLoginState } from '../../../redux/action/login.jsx';
 import { setLayout, setSpinner } from '../../../redux/action/page.jsx';
 import checkValidString from '../../../validator/valid-string.js';
 import checkValidPassword from '../../../validator/valid-password.js';
 import checkValidEmail from '../../../validator/valid-email.js';
+import { MFA_PROBLEMS, mfaProblem } from '../../../general/mfa.js';
 import FormGroup from '@mui/material/FormGroup';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Checkbox from '@mui/material/Checkbox';
-import QRCode from 'react-qr-code';
 import PropTypes from 'prop-types';
 
 class RegisterForm extends Component {
@@ -27,6 +27,8 @@ class RegisterForm extends Component {
         dispatchLogin: PropTypes.func,
         dispatchLayout: PropTypes.func,
         dispatchSpinner: PropTypes.func,
+        // handed the new reader's username, once they have MFA to set up (#380)
+        onMfa: PropTypes.func,
         user: PropTypes.shape({ name: PropTypes.string.isRequired, }),
     }
 
@@ -43,11 +45,14 @@ class RegisterForm extends Component {
             validated_password_server: true,
             validated_email_server: true,
             validated_username_server: true,
+            // whether the account was made, though the reader could not be logged in to it
+            account_made: false,
+            // what went wrong that is no one box's, as a key of MFA_PROBLEMS, or null
+            problem: null,
             value_username: '',
             value_email: '',
             value_password: '',
-            check_mfa: false,
-            cognito_path: null
+            check_mfa: false
         };
         this.handleSubmit = this.handleSubmit.bind(this);
         this.validate = this.validate.bind(this);
@@ -55,23 +60,12 @@ class RegisterForm extends Component {
         this.handlePassword = this.handlePassword.bind(this);
         this.handleEmail = this.handleEmail.bind(this);
         this.checkMfa = this.checkMfa.bind(this);
-        this.SetMfaType = this.SetMfaType.bind(this);
     }
 
     componentDidMount() {
         // update redux store
         const action = setLayout({ layout: 'register' });
         this.props.dispatchLayout(action);
-    }
-
-    async SetMfaType(mfa_type) {
-      try {
-          const user = await Auth.currentAuthenticatedUser();
-          const data = await Auth.setPreferredMFA(user, mfa_type);
-          console.log(data);
-      } catch (error) {
-          console.log(`Error: setting MFA type, ${error}`);
-      }
     }
 
     //
@@ -119,6 +113,16 @@ class RegisterForm extends Component {
         // display spinner
         this.props.dispatchSpinner(setSpinner({ spinner: true }));
 
+        // a new try, so what was said of the last one goes (#380)
+        this.setState({
+            problem: null,
+            validated_username_server: true,
+            validated_password_server: true,
+            validated_email_server: true
+        });
+
+        let made = false;
+
         try {
             await Auth.signUp({
                 username: this.state.value_username,
@@ -128,47 +132,50 @@ class RegisterForm extends Component {
                 }
             });
 
+            made = true;
+
             const user = await Auth.signIn(
                 this.state.value_username,
                 this.state.value_password
             );
 
-            this.SetMfaType('TOTP');
-
             //
             // on to the reader's own page, signed in, as log in leaves them. Its
             // address starts with a slash: without one it is a page under
-            // /register, where there is none, and a new reader saw a 404 (#378)
+            // /register, where there is none, and a new reader saw a 404 (#378).
+            //
+            // With the MFA box ticked they are signed in all the same, and the page
+            // sets MFA up before it sends them there -- see register.jsx (#380)
             //
             if (user) {
-                this.setState({
-                    ajax_done_result: user,
-                    redirect_path: `/${this.state.value_username}`
-                });
+                if (this.state.check_mfa) {
+                    this.props.onMfa(this.state.value_username);
+                } else {
+                    this.setState({
+                        ajax_done_result: user,
+                        redirect_path: `/${this.state.value_username}`
+                    });
+                }
                 this.props.dispatchLogin(setLoginState(this.state.value_username));
                 sessionStorage.setItem('username', this.state.value_username);
             }
         } catch (error) {
             const code = error.code;
-            const message = error.message;
+            const refused = code === 'InvalidParameterException' ? error.message.toLowerCase() : '';
 
-            if (code === 'UsernameExistsException') {
+            if (made) {
+                // another try would only say the username is taken
+                this.setState({ account_made: true });
+            } else if (code === 'UsernameExistsException') {
                 this.setState({ validated_username_server: false });
                 this.setState({ validated_username_server_error: 'exists' });
-            }
-
-            if (code === 'InvalidParameterException') {
-                if (message.toLowerCase().includes('email')) {
-                    this.setState({ validated_email_server: false });
-                    this.setState({ validated_email_server_error: 'format' });
-                }
-                if (message.toLowerCase().includes('password')) {
-                    this.setState({ validated_password_server: false });
-                }
-            }
-
-            if (code === 'InvalidPasswordException') {
+            } else if (refused.includes('email')) {
+                this.setState({ validated_email_server: false });
+                this.setState({ validated_email_server_error: 'format' });
+            } else if (code === 'InvalidPasswordException' || refused.includes('password')) {
                 this.setState({ validated_password_server: false });
+            } else {
+                this.setState({ problem: mfaProblem(error) });
             }
         }
 
@@ -258,22 +265,31 @@ class RegisterForm extends Component {
             }
         }
 
+        const problemNote = this.state.problem
+            ? <div className='invalid-pop' role='alert'>{MFA_PROBLEMS[this.state.problem]}</div>
+            : null;
+
         const redirect = this.state.ajax_done_result
             ? <Navigate to={this.state.redirect_path} />
             : null;
 
-        const mfa_content = this.state.check_mfa && this.state.cognito_path
-            ? <QRCode value={this.state.cognito_path}/>
-            : null;
+        if (this.state.account_made) {
+            return (
+                <p role='alert'>
+                    Your account is ready, but we couldn’t log you in. <Link to='/login'>Log in</Link> to use it.
+                </p>
+            );
+        }
 
         return (
             <form onSubmit={this.handleSubmit}>
-                {redirect}{usernameNote}{emailNote}{passwordNote}
+                {redirect}{problemNote}{usernameNote}{emailNote}{passwordNote}
                 <div className='form-group'>
-                    <label className={`form-label ${usernameClass}`}>
+                    <label className={`form-label ${usernameClass}`} htmlFor='register-username'>
                         Username
                     </label>
                     <input
+                        id='register-username'
                         className='input-block'
                         name='user[name]'
                         onInput={this.handleUsername}
@@ -283,10 +299,11 @@ class RegisterForm extends Component {
                 </div>
 
                 <div className='form-group'>
-                    <label className={`form-label ${emailClass}`}>
+                    <label className={`form-label ${emailClass}`} htmlFor='register-email'>
                         Email address (optional)
                     </label>
                     <input
+                        id='register-email'
                         className='input-block'
                         name='user[email]'
                         onInput={this.handleEmail}
@@ -299,10 +316,11 @@ class RegisterForm extends Component {
                 </div>
 
                 <div className='form-body form-highlight'>
-                    <label className={`form-label ${passwordClass}`}>
+                    <label className={`form-label ${passwordClass}`} htmlFor='register-password'>
                         Password
                     </label>
                     <input
+                        id='register-password'
                         className='input-block'
                         name='user[password]'
                         onInput={this.handlePassword}
@@ -321,8 +339,9 @@ class RegisterForm extends Component {
                             label='Enable MFA'
                         />
                     </FormGroup>
-
-                    {mfa_content}
+                    <p className='note'>
+                        Log in will also ask for a code from an app on your phone.
+                    </p>
                 </div>
 
                 <input

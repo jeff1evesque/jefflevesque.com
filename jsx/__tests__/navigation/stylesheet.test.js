@@ -2,7 +2,8 @@
  * stylesheet.test.js: what the header's stylesheet promises about the light and
  * dark switch, read out of '_navigation.scss', and about the phone's bar and its
  * menu, out of '_navigation_anonymous.scss' (#173), as the room around the wide
- * header's pages is (#378).
+ * header's pages is (#378). The signed-in header's pages, on their black bar, are
+ * read out of '_navigation_authenticated.scss' (#380).
  *
  * jsdom lays nothing out, so no suite can measure the room around the switch or
  * see the wash behind it under the pointer. What can be held is the rule that
@@ -218,8 +219,8 @@ describe('the Login gray by night (#175, #177)', () => {
     const variables = read('_variables.scss');
     const [mixin] = blocks(anonymous, '@mixin login-night');
     const rules = [
-        ['the phone menu\'s Login', blocks(anonymous, '.btn:not(.btn-primary)')[0]],
-        ['the headers\' Log in', blocks(anonymous, '.menu-container a.btn.mn-2')[0]],
+        ['the phone menu\'s Log in', blocks(anonymous, '.btn:not(.btn-primary)')[0]],
+        ['the wide header\'s Log in', blocks(anonymous, '.menu-container a.btn.mn-2')[0]],
     ];
 
     it('is one gray: a #444 fill and a #5a5a5a border, with no gradient', () => {
@@ -235,5 +236,117 @@ describe('the Login gray by night (#175, #177)', () => {
 
         expect(night).toMatch(/@include login-night\s*;/);
         expect(own(rule)).not.toMatch(/login-night/);
+    });
+});
+
+describe('the signed-in header\'s pages, on its black bar (#380)', () => {
+    const signedIn = read('_navigation_authenticated.scss');
+    const variables = read('_variables.scss');
+    const [row] = blocks(signedIn, 'div.navbar-nav.site-links');
+    const [links] = row ? blocks(row, '.dropdown-toggle') : [];
+    const [folded] = blocks(signedIn, '.phone-menu-link');
+
+    //
+    // a color in '_variables.scss' as red, green and blue, and the ratio of two of
+    // them as the web's own rule for readable text counts it, 21 at most
+    //
+    const color = (name) => {
+        const [, hex] = new RegExp(`\\$${name}\\s*:\\s*#([0-9a-f]+)\\s*;`).exec(variables);
+        const digits = hex.length === 3 ? [...hex].map((digit) => digit + digit).join('') : hex;
+
+        return [0, 2, 4].map((at) => parseInt(digits.slice(at, at + 2), 16));
+    };
+    const luminance = (rgb) => {
+        const [r, g, b] = rgb.map((c) => c / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a, b) => {
+        const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+
+        return (light + 0.05) / (dark + 0.05);
+    };
+    const BLACK = [0, 0, 0];
+    const inked = (name) => new RegExp(`(^|[\\s;])color\\s*:\\s*\\$${name}\\s*;`);
+
+    it('lights the page on screen in a green that reads on black, and the others light', () => {
+        const [active] = blocks(links, '&.active');
+        const [hover] = blocks(links, '&:hover');
+
+        expect(own(active)).toMatch(inked('dark-green-6'));
+        expect(contrast(color('dark-green-6'), BLACK)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(color('green-6'), BLACK)).toBeLessThan(4.5);
+
+        expect(own(links)).toMatch(inked('header-font-color'));
+        expect(own(hover)).toMatch(inked('header-font-color-hover'));
+        expect(contrast(color('header-font-color'), BLACK)).toBeGreaterThanOrEqual(7);
+    });
+
+    it('names it in green in the folded menu too, 4.5:1 on the band behind it', () => {
+        const [active] = blocks(folded, '&.active');
+        const [, share] = /\$dark-green-bar\s*:\s*mix\(\$green-2,\s*\$dark-white-1,\s*(\d+)%\)\s*;/.exec(variables);
+        const band = color('green-2').map((c, at) => (c * share + color('dark-white-1')[at] * (100 - share)) / 100);
+
+        expect(own(active)).toMatch(/background-color\s*:\s*\$dark-green-bar\s*;/);
+        expect(own(active)).toMatch(inked('dark-green-6'));
+        expect(contrast(color('dark-green-6'), band)).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it('takes no color that turns with the theme, since the bar is black in either', () => {
+        //
+        // a name in the ramp is the theme's -- see '_theme.scss' -- and by day a
+        // dark one, which would not show here
+        //
+        const [list] = blocks(signedIn, '.site-list');
+        const [arrow] = blocks(signedIn, '.phone-menu-arrow');
+
+        [row, list, folded, arrow].forEach((rule) => {
+            expect(rule).not.toMatch(/\$(white|gray|green)-(\d(?!-fixed)|bar)|--ink-rgb/);
+        });
+    });
+
+    it('shows a keyboard where it is, on the bar and in the folded menu', () => {
+        [links, folded].forEach((rule) => {
+            expect(blocks(rule, '&:focus-visible')[0]).toMatch(/outline\s*:\s*2px solid \$focus\s*;/);
+        });
+    });
+
+    it('keeps the five on one line', () => {
+        const [line] = blocks(row, '> div');
+
+        expect(line).toMatch(/display\s*:\s*flex\s*;/);
+        expect(line).toMatch(/white-space\s*:\s*nowrap\s*;/);
+        expect(line).not.toMatch(/flex-wrap/);
+    });
+
+    it('sets the Graph section\'s pages in line with the word their menu opens from', () => {
+        const [menu] = blocks(row, '.dropdown-menu');
+        const [, side] = /padding\s*:\s*0\s+([\d.]+)rem\s*;/.exec(own(links));
+
+        expect(own(menu)).toMatch(new RegExp(`margin-left\\s*:\\s*${side}rem - \\$user-dropdown-item-side\\s*;`));
+    });
+
+    it('keeps the page on screen green in that menu, over the white of a link already visited', () => {
+        //
+        // the page on screen always is one, and the reader's own menu draws those
+        // white by a rule this one has to outrank. A test page has visited nothing,
+        // so no browser check shows it
+        //
+        const [green] = blocks(row, '.dropdown-menu a.dropdown-item.active');
+
+        expect(signedIn).toMatch(/a\.dropdown-item:visited\s*\{/);
+        expect(own(green)).toMatch(inked('dark-green-6'));
+    });
+
+    it('is over every layer a page draws, as the menus that open from it lie over the page', () => {
+        const [wide] = blocks(signedIn, '.large-viewport');
+
+        expect(blocks(wide, '> .menu-container')[0]).toMatch(/z-index\s*:\s*1020\s*;/);
+    });
+
+    it('gives a row of the folded menu 44px for a finger, at the 14px root', () => {
+        const [, tall] = /min-height\s*:\s*([\d.]+)rem\s*;/.exec(own(folded));
+
+        expect(tall * 14).toBeGreaterThanOrEqual(44);
     });
 });

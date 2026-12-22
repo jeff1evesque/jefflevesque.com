@@ -13,7 +13,8 @@ ingest alarm, and each model's alarm.
 - The alarm page for each model, `/model/:model/alarm`, does the same for the model's
   alarms. Its bell is on its row of `/model`, and beside its name on `/model/:model`.
 - Account Settings, `/:user/settings`, verifies the reader's email address, and lists
-  every subscription, a stream's or a model's, with a way out.
+  every subscription, a stream's or a model's, with a way out. It also turns MFA on and
+  off, a code from an authenticator app that log in asks for after the password.
 
 It is unlike the four public APIs in the ways that matter here:
 

@@ -242,7 +242,7 @@ describe('the model pages (#243)', () => {
 
         expect(screen.getByRole('heading', { name: 'Model Alarms' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: '‹ tables' })).toHaveAttribute('href', '/model/tables');
-        expect(screen.getByText(/You need to login to subscribe to model alarms/)).toBeInTheDocument();
+        expect(screen.getByText(/You need to log in to subscribe to model alarms/)).toBeInTheDocument();
         expect(screen.queryByRole('checkbox')).toBeNull();
     });
 

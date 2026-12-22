@@ -279,7 +279,7 @@ describe('signed out', () => {
 
         await openAlarm();
 
-        expect(screen.getByText(/You need to login to subscribe to model alarms/)).toBeInTheDocument();
+        expect(screen.getByText(/You need to log in to subscribe to model alarms/)).toBeInTheDocument();
         expect(within(document.querySelector('.agreement-button')).getAllByRole('link').map((link) => link.textContent))
             .toEqual(expect.arrayContaining(['Sign up']));
         expect(screen.queryByLabelText('pt-gnn goes live ahead of its previous version')).toBeNull();
@@ -310,7 +310,7 @@ describe('signed in', () => {
 
         expect(acceptBox()).not.toBeChecked();
         expect(screen.getByRole('heading', { name: 'Subscribe to model alarms' })).toBeInTheDocument();
-        expect(screen.queryByText(/You need to login/)).toBeNull();
+        expect(screen.queryByText(/You need to log in/)).toBeNull();
     });
 
     it('lists the model\'s alarms, from the model\'s own list, each with a switch', async () => {
@@ -454,7 +454,7 @@ describe('signed in', () => {
 
         fireEvent.click(alarmSwitch());
 
-        expect(await screen.findByText(/You need to login to subscribe to model alarms/)).toBeInTheDocument();
+        expect(await screen.findByText(/You need to log in to subscribe to model alarms/)).toBeInTheDocument();
         expect(screen.queryByLabelText('pt-gnn goes live ahead of its previous version')).toBeNull();
     });
 
@@ -465,7 +465,7 @@ describe('signed in', () => {
 
         await openAlarm();
 
-        expect(await screen.findByText(/You need to login to subscribe to model alarms/)).toBeInTheDocument();
+        expect(await screen.findByText(/You need to log in to subscribe to model alarms/)).toBeInTheDocument();
     });
 
     it('holds the switch still, and says why, when the subscriptions could not be had', async () => {

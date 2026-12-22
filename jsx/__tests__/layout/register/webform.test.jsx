@@ -16,15 +16,22 @@
  *       comment above 'submission is gated on client-side validation' for what
  *       changed and why the check reads the values rather than the flags.
  *
- * Note: '@aws-amplify/auth' is mocked -- it is the network boundary.
+ * And where a finished sign-up leads: to the reader's own page, or first to the step
+ * that sets up MFA, for one who ticked its box (#380). The step takes the form's place
+ * on the page, so those cases draw all of the page, register.jsx.
+ *
+ * Note: '@aws-amplify/auth' is mocked -- it is the network boundary. The setup step is
+ *       the real one, and what it does with a wrong code is held in its own suite.
  *
  * Note: the component renders react-router's Navigate, so it needs a router.
  */
 
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Provider } from 'react-redux';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { combineReducers, createStore } from 'redux';
 
 jest.mock('@aws-amplify/auth', () => ({
     __esModule: true,
@@ -32,12 +39,18 @@ jest.mock('@aws-amplify/auth', () => ({
         signUp: jest.fn(),
         signIn: jest.fn(),
         currentAuthenticatedUser: jest.fn(),
+        setupTOTP: jest.fn(),
+        verifyTotpToken: jest.fn(),
         setPreferredMFA: jest.fn(),
     },
 }));
 
 import Auth from '@aws-amplify/auth';
 import RegisterForm from '../../../import/layout/register/content/webform.jsx';
+import RegisterLayout from '../../../import/layout/register/register.jsx';
+import layout from '../../../import/redux/reducer/layout.jsx';
+import user from '../../../import/redux/reducer/login.jsx';
+import page from '../../../import/redux/reducer/page.jsx';
 
 const NAME = 'jeff';
 const EMAIL = 'jeff@example.com';
@@ -74,6 +87,15 @@ async function fill({ name = NAME, email = EMAIL, password = PASSWORD } = {}) {
     if (email) await userEvent.type(f.email, email);
     if (password) await userEvent.type(f.password, password);
 }
+
+//
+// where the reader is
+//
+function Where() {
+    return <output data-testid='where'>{useLocation().pathname}</output>;
+}
+
+const where = () => screen.getByTestId('where').textContent;
 
 beforeEach(() => {
     jest.clearAllMocks();
@@ -118,6 +140,36 @@ describe('rendering', () => {
 
         expect(fields().submit).toBeInTheDocument();
         expect(fields().submit).toHaveValue('Create an account');
+    });
+
+    it('says what MFA means at log in, under its box', () => {
+        //
+        // in the look of the form's other notes (#380)
+        //
+        setup();
+
+        const box = screen.getByLabelText('Enable MFA');
+        const note = box.closest('.form-group-mui').nextElementSibling;
+
+        expect(box).not.toBeChecked();
+        expect(note).toHaveClass('note');
+        expect(note.textContent).toBe('Log in will also ask for a code from an app on your phone.');
+    });
+});
+
+describe('the labels (#380)', () => {
+    it.each([
+        ['Username', 'name'],
+        ['Email address (optional)', 'email'],
+        ['Password', 'password'],
+    ])('%s names its box, and pressing it puts the cursor there', async (label, field) => {
+        setup();
+
+        expect(screen.getByLabelText(label)).toBe(fields()[field]);
+
+        await userEvent.click(screen.getByText(label));
+
+        expect(fields()[field]).toHaveFocus();
     });
 });
 
@@ -372,10 +424,6 @@ describe('a finished sign-up (#378)', () => {
     // routes would take an address missing its slash for a whole one, and hide
     // that the reader is sent to a page under /register, where there is none
     //
-    function Where() {
-        return <output data-testid='where'>{useLocation().pathname}</output>;
-    }
-
     function mount() {
         const dispatchLogin = jest.fn();
         const dispatchSpinner = jest.fn();
@@ -402,8 +450,6 @@ describe('a finished sign-up (#378)', () => {
         return { dispatchLogin, dispatchSpinner };
     }
 
-    const where = () => screen.getByTestId('where').textContent;
-
     beforeEach(() => {
         sessionStorage.clear();
         Auth.signUp.mockResolvedValue({ user: { username: NAME } });
@@ -429,11 +475,8 @@ describe('a finished sign-up (#378)', () => {
         expect(sessionStorage.getItem('username')).toBe(NAME);
     });
 
-    it.each([
-        ['the name is taken', () => Auth.signUp.mockRejectedValue(Object.assign(new Error('taken'), { code: 'UsernameExistsException' }))],
-        ['the new account can\'t be signed in', () => Auth.signIn.mockRejectedValue(new Error('no answer'))],
-    ])('leaves the reader on the form, signed out, where %s', async (_, refuse) => {
-        refuse();
+    it('leaves the reader on the form, signed out, where the name is taken', async () => {
+        Auth.signUp.mockRejectedValue(Object.assign(new Error('taken'), { code: 'UsernameExistsException' }));
 
         const { dispatchLogin, dispatchSpinner } = mount();
 
@@ -445,6 +488,221 @@ describe('a finished sign-up (#378)', () => {
         expect(fields().submit).toBeInTheDocument();
         expect(dispatchLogin).not.toHaveBeenCalled();
         expect(sessionStorage.getItem('username')).toBeNull();
+    });
+
+    it('says the account is ready, and where to log in, where it was made but can\'t be signed in (#380)', async () => {
+        //
+        // the form said nothing, and pressed again, that the name is taken: by the account
+        // the reader had just made
+        //
+        Auth.signIn.mockRejectedValue(new Error('no answer'));
+
+        const { dispatchLogin, dispatchSpinner } = mount();
+
+        await fill();
+        await userEvent.click(fields().submit);
+
+        expect(await screen.findByRole('alert'))
+            .toHaveTextContent('Your account is ready, but we couldn’t log you in. Log in to use it.');
+        expect(screen.getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login');
+        expect(fields().submit).not.toBeInTheDocument();
+        await waitFor(() => expect(dispatchSpinner).toHaveBeenLastCalledWith({ type: 'SET-SPINNER', spinner: false }));
+        expect(dispatchLogin).not.toHaveBeenCalled();
+        expect(sessionStorage.getItem('username')).toBeNull();
+    });
+});
+
+describe('a sign-up with the MFA box ticked (#380)', () => {
+    const READER = { username: NAME };
+    const KEY = 'ABCDEFGH';
+
+    //
+    // the page at its own address, over the store the header reads who is signed in from
+    //
+    function mount() {
+        const store = createStore(combineReducers({ user, page, layout }), { user: { name: 'anonymous' } });
+
+        render(
+            <Provider store={store}>
+                <MemoryRouter initialEntries={['/register']}>
+                    <Routes>
+                        <Route path='/register' element={<RegisterLayout />} />
+                        <Route path='*' element={null} />
+                    </Routes>
+                    <Where />
+                </MemoryRouter>
+            </Provider>
+        );
+
+        return store;
+    }
+
+    const box = () => screen.getByLabelText('Enable MFA');
+    const headings = () => screen.queryAllByRole('heading').map((heading) => heading.textContent);
+    const press = (name) => userEvent.click(screen.getByRole('button', { name }));
+
+    //
+    // sign up, pressing the box as often as asked
+    //
+    async function signUp({ presses = 1 } = {}) {
+        await fill();
+
+        for (let at = 0; at < presses; at += 1) {
+            await userEvent.click(box());
+        }
+
+        await press('Create an account');
+    }
+
+    //
+    // everything the site asks the sign-in about MFA
+    //
+    function expectNothingAsked() {
+        expect(Auth.currentAuthenticatedUser).not.toHaveBeenCalled();
+        expect(Auth.setupTOTP).not.toHaveBeenCalled();
+        expect(Auth.verifyTotpToken).not.toHaveBeenCalled();
+        expect(Auth.setPreferredMFA).not.toHaveBeenCalled();
+    }
+
+    beforeEach(() => {
+        sessionStorage.clear();
+        Auth.signUp.mockResolvedValue({ user: READER });
+        Auth.signIn.mockResolvedValue(READER);
+        Auth.currentAuthenticatedUser.mockResolvedValue(READER);
+        Auth.setupTOTP.mockResolvedValue(KEY);
+        Auth.verifyTotpToken.mockResolvedValue({});
+        Auth.setPreferredMFA.mockResolvedValue('SUCCESS');
+    });
+
+    afterEach(() => {
+        sessionStorage.clear();
+        Object.values(Auth).forEach((ask) => ask.mockReset());
+    });
+
+    it('leads to the setup step, in place of the form and what an account gets', async () => {
+        mount();
+
+        expect(headings()).toContain('What a free account gets you');
+
+        await signUp();
+
+        expect(await screen.findByLabelText('The 6-digit code the app shows')).toBeInTheDocument();
+        expect(document.querySelector('.mfa-setup-key').textContent).toBe(KEY);
+        expect(headings()).toEqual(['Set up MFA']);
+        expect(fields().name).not.toBeInTheDocument();
+        expect(document.querySelector('.account-type')).not.toBeInTheDocument();
+        expect(where()).toBe('/register');
+    });
+
+    it('has the reader signed in by then, as their account is made', async () => {
+        const store = mount();
+
+        await signUp();
+        await screen.findByRole('button', { name: 'Turn on MFA' });
+
+        expect(store.getState().user).toEqual({ name: NAME });
+        expect(sessionStorage.getItem('username')).toBe(NAME);
+        expect(store.getState().page.effects.spinner).toBe(false);
+    });
+
+    it('goes on to the reader\'s own page once a code turns MFA on', async () => {
+        mount();
+
+        await signUp();
+        await userEvent.type(await screen.findByLabelText('The 6-digit code the app shows'), '123456');
+
+        expect(where()).toBe('/register');
+
+        await press('Turn on MFA');
+
+        await waitFor(() => expect(where()).toBe(`/${NAME}`));
+        expect(Auth.verifyTotpToken).toHaveBeenCalledWith(READER, '123456');
+        expect(Auth.setPreferredMFA).toHaveBeenCalledWith(READER, 'TOTP');
+    });
+
+    it('goes on to it too for one who skips the step, with MFA off', async () => {
+        const store = mount();
+
+        await signUp();
+        await screen.findByRole('button', { name: 'Turn on MFA' });
+        await press('Skip for now');
+
+        await waitFor(() => expect(where()).toBe(`/${NAME}`));
+        expect(store.getState().user).toEqual({ name: NAME });
+        expect(Auth.verifyTotpToken).not.toHaveBeenCalled();
+        expect(Auth.setPreferredMFA).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['left empty', 0],
+        ['ticked, and then emptied', 2],
+    ])('goes straight there with the box %s, and asks nothing about MFA', async (_, presses) => {
+        const store = mount();
+
+        await signUp({ presses });
+
+        await waitFor(() => expect(where()).toBe(`/${NAME}`));
+        expect(store.getState().user).toEqual({ name: NAME });
+        expect(sessionStorage.getItem('username')).toBe(NAME);
+        expectNothingAsked();
+    });
+
+    it('takes up the step again, with the same key, on a page loaded afresh', async () => {
+        //
+        // as a phone may on the way back from the app, which has that key by then. A page
+        // that is loaded afresh takes nothing down first, so what it kept is put back here
+        //
+        mount();
+        await signUp();
+        await screen.findByLabelText('The 6-digit code the app shows');
+        const held = sessionStorage.getItem('mfa-setup');
+        cleanup();
+        sessionStorage.setItem('mfa-setup', held);
+        Auth.setupTOTP.mockResolvedValue('HGFEDCBA');
+
+        mount();
+
+        expect(headings()).toEqual(['Set up MFA']);
+        await userEvent.type(await screen.findByLabelText('The 6-digit code the app shows'), '123456');
+        expect(document.querySelector('.mfa-setup-key').textContent).toBe(KEY);
+        expect(Auth.setupTOTP).toHaveBeenCalledTimes(1);
+
+        await press('Turn on MFA');
+
+        await waitFor(() => expect(where()).toBe(`/${NAME}`));
+        expect(Auth.setPreferredMFA).toHaveBeenCalledWith(READER, 'TOTP');
+    });
+
+    it('never gets to the step where the new account can\'t be signed in', async () => {
+        Auth.signIn.mockRejectedValue(new Error('no answer'));
+
+        const store = mount();
+
+        await signUp();
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('Your account is ready');
+        expect(headings()).not.toContain('Set up MFA');
+        expect(store.getState().user).toEqual({ name: 'anonymous' });
+        expect(sessionStorage.getItem('username')).toBeNull();
+        expectNothingAsked();
+    });
+
+    it('never gets to the step where the name is taken, with the form as it was', async () => {
+        Auth.signUp.mockRejectedValue(Object.assign(new Error('taken'), { code: 'UsernameExistsException' }));
+
+        const store = mount();
+
+        await signUp();
+
+        await waitFor(() => expect(store.getState().page.effects.spinner).toBe(false));
+        expect(headings()).toContain('Create a free account');
+        expect(headings()).not.toContain('Set up MFA');
+        expect(fields().name).toHaveValue(NAME);
+        expect(box()).toBeChecked();
+        expect(where()).toBe('/register');
+        expect(store.getState().user).toEqual({ name: 'anonymous' });
+        expect(sessionStorage.getItem('username')).toBeNull();
+        expectNothingAsked();
     });
 });
 
@@ -463,5 +721,41 @@ describe('failure handling', () => {
         await waitFor(() => expect(Auth.signUp).toHaveBeenCalled());
         expect(fields().name).toBeInTheDocument();
         expect(fields().submit).toBeInTheDocument();
+    });
+
+    const refusal = (code, message = 'refused') => Object.assign(new Error(message), { code: code });
+    const notes = () => [...document.querySelectorAll('.invalid-pop')].map((note) => note.textContent);
+
+    const REFUSALS = [
+        ['the name is taken', refusal('UsernameExistsException'), 'Username already registered.'],
+        ['the email is no address', refusal('InvalidParameterException', 'Invalid email address format.'), 'Invalid email format.'],
+        ['the password breaks a rule', refusal('InvalidPasswordException'), 'Password requirement not met.'],
+        ['the password is too short to be one', refusal('InvalidParameterException', 'Value at \'password\' failed'), 'Password requirement not met.'],
+        // these three used to say nothing
+        ['the network is down', refusal('NetworkError'), 'That didn’t work right now. Try again.'],
+        ['it was asked too often', refusal('TooManyRequestsException'), 'Too many tries. Wait a while, then try again.'],
+        ['it gives no reason', refusal('InvalidParameterException'), 'That didn’t work right now. Try again.'],
+    ];
+
+    it.each(REFUSALS)('says so when %s (#380)', async (_, error, said) => {
+        Auth.signUp.mockRejectedValue(error);
+        setup();
+
+        await fill();
+        await userEvent.click(fields().submit);
+
+        await waitFor(() => expect(notes()).toEqual([said]));
+        expect(fields().name).toHaveValue(NAME);
+    });
+
+    it('says only what is wrong with the last try (#380)', async () => {
+        setup();
+        await fill();
+
+        for (const [, error, said] of [...REFUSALS, REFUSALS[0]]) {
+            Auth.signUp.mockRejectedValueOnce(error);
+            await userEvent.click(fields().submit);
+            await waitFor(() => expect(notes()).toEqual([said]));
+        }
     });
 });

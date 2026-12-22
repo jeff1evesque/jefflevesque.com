@@ -141,6 +141,44 @@ describe('rendering', () => {
     });
 });
 
+describe('the labels (#380)', () => {
+    //
+    // both halves of what naming a box does: a screen reader says the label on reaching
+    // the box, and pressing the label puts the cursor in it. The first box has the cursor
+    // as the page opens, so it is taken away before each press.
+    //
+    async function expectNames(label, name) {
+        const box = document.querySelector(`[name="${name}"]`);
+
+        expect(screen.getByLabelText(label)).toBe(box);
+
+        document.activeElement.blur();
+        await userEvent.click(screen.getByText(label));
+        expect(box).toHaveFocus();
+    }
+
+    it.each([
+        ['Username or email address', 'user[login]'],
+        ['Password', 'user[password]'],
+    ])('"%s" names its box', async (label, name) => {
+        setup();
+
+        await expectNames(label, name);
+    });
+
+    it('"Verification Code" names its box, once the account has to be activated', async () => {
+        Auth.signIn.mockRejectedValue(
+            Object.assign(new Error('refused'), { code: 'UserNotConfirmedException' })
+        );
+        setup();
+
+        await userEvent.click(fields().submit);
+        await waitFor(() => expect(screen.getByText('Verification Code')).toBeInTheDocument());
+
+        await expectNames('Verification Code', 'user[verification]');
+    });
+});
+
 describe('typing', () => {
     it('the login field is controlled and reflects what was typed', async () => {
         setup();

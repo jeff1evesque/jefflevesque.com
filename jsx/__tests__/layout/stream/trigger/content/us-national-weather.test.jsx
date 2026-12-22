@@ -196,7 +196,7 @@ describe('the content itself', () => {
     it('requires a login before subscribing', () => {
         setup(WEATHER);
 
-        expect(bodyText()).toContain('You need to login to subscribe');
+        expect(bodyText()).toContain('You need to log in to subscribe');
     });
 
     it('describes a tumbling window, not a sliding one', () => {

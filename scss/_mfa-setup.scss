@@ -1,0 +1,137 @@
+// _mfa-setup.scss: setting up MFA (#380), on sign up and in Account Settings.
+//
+// Note: this partial, is ignored by the scss compiler, and can be imported
+//       into another scss file.
+//
+// Note: the step is a form of its own in '.register-form', and in Account Settings'
+//       '.account-section', and looks the same in both. Everything is under
+//       '#bootstrap-override .mfa-setup', to win over what '_webform.scss' gives a
+//       form's labels, text boxes and a phone's buttons, and 'style.scss' every button.
+//
+
+#bootstrap-override .mfa-setup {
+  p {
+    margin: 0 0 0.75rem;
+  }
+
+  //
+  // a white panel in either theme, with room around the code on every side: an app
+  // finds the code by that, and needs four of its squares. The largest they get, for
+  // the shortest name, is 4.3px, so this is nearly five.
+  //
+  .mfa-setup-qr {
+    background-color: $white-1-fixed;
+    border: 1px solid $gray-3;
+    border-radius: 5px;
+    margin: 0 0 1.25rem;
+    padding: 1.5rem;
+    width: fit-content;
+
+    svg {
+      display: block;
+    }
+  }
+
+  //
+  // the key, in fours, on a gray that says it is one thing to copy, as the ID token's
+  // is. The room between the fours is a margin, so it isn't copied, and a line breaks
+  // there and never inside one. One click selects all of it.
+  //
+  .mfa-setup-key {
+    background-color: $gray-1;
+    border-radius: 0.25rem;
+    color: $gray-8;
+    display: block;
+    font-size: 1rem;
+    line-height: 1.7;
+    margin: 0 0 0.75rem;
+    padding: 0.5rem 0.25rem 0.5rem 0.75rem;
+    -webkit-user-select: all;
+    user-select: all;
+
+    span {
+      display: inline-block;
+      margin-right: 0.5rem;
+    }
+  }
+
+  //
+  // a warning rather than a hint, so nearer the size of the text than a form's other
+  // notes are. It's one line on sign up, on a computer
+  //
+  .note {
+    font-size: 0.875rem;
+    margin: 0 0 1.5rem;
+  }
+
+  label {
+    display: block;
+    font-weight: 500;
+    margin: 0 0 0.4rem;
+  }
+
+  .input-block {
+    margin: 0 0 1.25rem;
+    max-width: 10rem;
+  }
+
+  //
+  // what went wrong, with as much room under it as the text box leaves over it
+  //
+  .invalid-pop {
+    margin: 0 0 1.25rem;
+  }
+
+  //
+  // the button, and the way out under it
+  //
+  .mfa-setup-actions {
+    align-items: flex-start;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .btn {
+    width: auto;
+  }
+
+  //
+  // the site's green, which 'style.scss' gives a link and an input that look like a
+  // button, and not a button
+  //
+  .btn-primary {
+    background-color: $green-5;
+    background-image: linear-gradient($green-2, $green-5);
+    border-color: $green-7;
+    color: $white-1-fixed;
+  }
+
+  .btn-primary:hover {
+    background-color: darken($green-5, 5%);
+    background-image: linear-gradient(darken($green-2, 5%), darken($green-5, 5%));
+    border-color: $green-7;
+  }
+
+  .mfa-setup-skip,
+  .mfa-setup-skip:hover {
+    background: none;
+    border-color: transparent;
+    color: $blue-hyperlink;
+    font-weight: 400;
+    padding-left: 0;
+    padding-right: 0;
+    text-decoration: none;
+  }
+
+  .mfa-setup-skip:hover {
+    text-decoration: underline;
+  }
+}
+
+//
+// a phone's buttons are a finger's height
+//
+#bootstrap-override .small-viewport .mfa-setup .btn {
+  min-height: 44px;
+}

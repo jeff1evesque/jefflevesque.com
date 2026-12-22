@@ -525,7 +525,7 @@ describe('signed out', () => {
 
         await waitFor(() => expect(document.querySelector('.title-count')).toHaveTextContent('1'));
 
-        expect(screen.getByText(/You need to login to subscribe to ingest alarms/)).toBeInTheDocument();
+        expect(screen.getByText(/You need to log in to subscribe to ingest alarms/)).toBeInTheDocument();
         expect(screen.queryByLabelText('Bureau of Labor Statistics ingest')).toBeNull();
         expect(screen.queryByRole('checkbox')).toBeNull();
     });
@@ -551,7 +551,7 @@ describe('signed in', () => {
         await renderSignedIn();
 
         expect(acceptBox()).not.toBeChecked();
-        expect(screen.queryByText(/You need to login/)).toBeNull();
+        expect(screen.queryByText(/You need to log in/)).toBeNull();
     });
 
     it('lists the stream\'s alarms, each with a switch', async () => {
@@ -741,7 +741,7 @@ describe('signed in', () => {
 
         fireEvent.click(alarmSwitch());
 
-        expect(await screen.findByText(/You need to login to subscribe/)).toBeInTheDocument();
+        expect(await screen.findByText(/You need to log in to subscribe/)).toBeInTheDocument();
         expect(screen.queryByLabelText('Bureau of Labor Statistics ingest')).toBeNull();
         expect(screen.queryByRole('alert')).toBeNull();
     });
@@ -754,7 +754,7 @@ describe('signed in', () => {
         renderAlarm('bls');
 
         await waitFor(() => expect(listSubscriptions).toHaveBeenCalled());
-        expect(await screen.findByText(/You need to login to subscribe/)).toBeInTheDocument();
+        expect(await screen.findByText(/You need to log in to subscribe/)).toBeInTheDocument();
     });
 
     it('holds every switch still, and says why, when the subscriptions could not be had', async () => {

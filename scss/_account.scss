@@ -109,6 +109,7 @@
     max-height: 8rem;
     overflow-y: auto;
     padding: 0.5rem 0.75rem;
+    -webkit-user-select: all;
     user-select: all;
     word-break: break-all;
   }
@@ -127,7 +128,8 @@
 
   //
   // the email address, and beside it whether it is verified: gray until it is, and
-  // green once it is -- the green the switches take when an alarm is on
+  // green once it is -- the green the switches take when an alarm is on. MFA's 'Off'
+  // and 'On' look the same (#380).
   //
   .account-email-address {
     overflow-wrap: anywhere;
@@ -156,10 +158,18 @@
   }
 
   //
-  // a code that was wrong, or could not be sent: under the button or the field it
-  // is about, with room between them
+  // MFA's has a line of its own, with nothing before it to keep clear of (#380)
   //
-  .account-email .account-problem {
+  .account-mfa .account-email-state {
+    margin-left: 0;
+  }
+
+  //
+  // a code that was wrong, or could not be sent, and MFA that could not be turned
+  // off (#380): under the button or the field it is about, with room between them
+  //
+  .account-email .account-problem,
+  .account-mfa .account-problem {
     margin-top: 0.75rem;
   }
 }

@@ -1,6 +1,11 @@
 /**
  * user-menu.jsx: menu for logged-in, and anonymous users.
  *
+ * The header links to the site's pages as the signed-out one does (#380) -- see
+ * site-pages.jsx. On a wide screen they are a row on the bar, after the house. On
+ * a phone or a tablet they are a list, over the reader's own menu, behind the
+ * bar's button.
+ *
  * The menu under a signed-in reader's name links to each options model's picks,
  * under an "Option picks" heading (#290): one item for every options model the
  * model api's listing has that is still trained, by its name, so one added or
@@ -17,8 +22,8 @@ import PropTypes from 'prop-types';
 import { Navbar, Nav, NavDropdown } from 'react-bootstrap';
 import { BreakpointRender } from 'rearm/lib/Breakpoint';
 import SvgUser from '../svg/svg-user.jsx';
-import SvgBooks from '../svg/svg-books.jsx';
 import { HomeBrand } from './menu-items/home.jsx';
+import { SiteLinks, SiteList } from './site-pages.jsx';
 import ThemeToggle from './theme-toggle.jsx';
 import setLogoutState from '../redux/action/logout.jsx';
 import { breakpoints } from '../general/breakpoints.js';
@@ -94,10 +99,16 @@ class UserMenu extends Component {
             // the option-pairs models whose pairs it links to after them
             // (#365), the same
             pair_models: [],
+            // whether the menu behind the bar's button is open: held here
+            // rather than left to the navbar, so a pick from the list of pages
+            // can close it (#380)
+            menu_open: false,
         };
 
       // bind allows 'this' object reference
         this.handleClick = this.handleClick.bind(this);
+        this.toggleMenu = this.toggleMenu.bind(this);
+        this.closeMenu = this.closeMenu.bind(this);
         this.render = this.render.bind(this);
     }
 
@@ -118,6 +129,14 @@ class UserMenu extends Component {
 
     componentWillUnmount() {
         this.alive = false;
+    }
+
+    toggleMenu(open) {
+        this.setState({ menu_open: open });
+    }
+
+    closeMenu() {
+        this.setState({ menu_open: false });
     }
 
     //
@@ -185,28 +204,14 @@ class UserMenu extends Component {
         return user;
     }
 
-    getSessionDropdown(title) {
-        return (
-            <Nav className='justify-content-end'>
-                <NavDropdown
-                    id='basic-nav-dropdown'
-                    title={title}
-                >
-                    <NavDropdown.Item href='/session/data-new'>Add new data</NavDropdown.Item>
-                    <NavDropdown.Item href='/session/data-append'>Append data</NavDropdown.Item>
-                    <NavDropdown.Item href='/session/model-generate'>Generate model</NavDropdown.Item>
-                    <NavDropdown.Item href='/session/model-predict'>Make prediction</NavDropdown.Item>
-                </NavDropdown>
-            </Nav>
-        )
-    }
-
     showDesktopUserDropdown() {
         const user = this.getCurrentUser();
-        const sessionDropdown = this.getSessionDropdown(<SvgBooks />);
 
         return (
             <Navbar.Collapse className='justify-content-end'>
+                <Nav className='site-links'>
+                    <SiteLinks />
+                </Nav>
                 <ThemeToggle className='theme-toggle-bar' />
                 <Nav>
                     <NavDropdown
@@ -228,7 +233,6 @@ class UserMenu extends Component {
                         </NavDropdown.Item>
                     </NavDropdown>
                 </Nav>
-                {sessionDropdown}
             </Navbar.Collapse>
         )
     }
@@ -241,16 +245,12 @@ class UserMenu extends Component {
                 <span className='menu-label'>{user}</span>
             </span>
         );
-        const session = (
-            <span>
-                <span><SvgBooks /></span>
-                <span className='menu-label'>{'Session'}</span>
-            </span>
-        );
-        const sessionDropdown = this.getSessionDropdown(session);
 
         return (
             <Navbar.Collapse className='justify-content-end responsive-navbar-nav'>
+                <nav className='site-list' aria-label='Site'>
+                    <SiteList onPick={this.closeMenu} />
+                </nav>
                 <Nav>
                     <NavDropdown id='basic-nav-dropdown' title={title}>
                         <NavDropdown.Item href={`/${user}`}>My Profile</NavDropdown.Item>
@@ -264,38 +264,47 @@ class UserMenu extends Component {
                         </NavDropdown.Item>
                     </NavDropdown>
                 </Nav>
-                {sessionDropdown}
             </Navbar.Collapse>
         )
     }
 
     render() {
-        const userDesktopDropdown = this.showDesktopUserDropdown();
-        const userMobileDropdown = this.showMobileUserDropdown();
-
+        //
+        // one width decides both what is on the bar and whether it folds: the
+        // one the page's own 'large-viewport' starts at. Bootstrap's 'lg' starts
+        // a pixel sooner, so at 992px the bar opened out with a phone's menu on
+        // it, and its icons ran off the screen (#380)
+        //
         return(
-            <Navbar collapseOnSelect expand='lg' variant='light'>
-                <Navbar.Brand><HomeBrand /></Navbar.Brand>
-                {/*
+            <BreakpointRender breakpoints={breakpoints} type='viewport'>
+                {bp => {
+                    const wide = bp.isGt('medium');
 
-                    the theme switch sits on the bar beside the button that
-                    opens the menu, where a narrow screen has one. A wide one
-                    has no such button, and draws it beside the user's menu
-                    instead -- see showDesktopUserDropdown.
+                    return (
+                        <Navbar
+                            collapseOnSelect
+                            expand={wide}
+                            expanded={this.state.menu_open}
+                            onToggle={this.toggleMenu}
+                            variant='light'
+                        >
+                            <Navbar.Brand><HomeBrand /></Navbar.Brand>
+                            {/*
 
-                */}
-                <BreakpointRender breakpoints={breakpoints} type='viewport'>
-                    {bp => (bp.isGt('medium') ? null : <ThemeToggle className='theme-toggle-bar' />)}
-                </BreakpointRender>
-                <Navbar.Toggle aria-controls='basic-navbar-nav' />
-                <BreakpointRender breakpoints={breakpoints} type='viewport'>
-                    {bp => (
-                        bp.isGt('medium')
-                            ? userDesktopDropdown
-                            : userMobileDropdown
-                    )}
-                </BreakpointRender>
-            </Navbar>
+                                the theme switch sits on the bar beside the
+                                button that opens the menu, where a narrow
+                                screen has one. A wide one has no such button,
+                                and draws it beside the user's menu instead --
+                                see showDesktopUserDropdown.
+
+                            */}
+                            {wide ? null : <ThemeToggle className='theme-toggle-bar' />}
+                            {wide ? null : <Navbar.Toggle aria-controls='basic-navbar-nav' />}
+                            {wide ? this.showDesktopUserDropdown() : this.showMobileUserDropdown()}
+                        </Navbar>
+                    );
+                }}
+            </BreakpointRender>
         );
     }
 }

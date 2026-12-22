@@ -108,8 +108,8 @@ describe('the Services page (#378)', () => {
         screen.getAllByRole('heading', { level: 2 }).forEach((heading) => expect(heading).toHaveClass('h5'));
     });
 
-    it('says who can build one, and what this one does, under the title', () => {
-        expect(screen.getByText('Jeff Levesque, LLC can build you a stock market website like this one. Here’s what this site does:')).toBeInTheDocument();
+    it('says that we can build one, and what this one does, under the title', () => {
+        expect(screen.getByText('We can build you a stock market website like this one. Here’s what this site does:')).toBeInTheDocument();
     });
 
     it('closes with what it doesn\'t offer', () => {
