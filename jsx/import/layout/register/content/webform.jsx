@@ -175,8 +175,13 @@ class RegisterForm extends Component {
         this.props.dispatchSpinner(setSpinner({ spinner: false }));
     }
 
+    //
+    // a username and an email address never hold a space, and a phone's keyboard
+    // adds one after a word it fills in: kept, it had the form refused with no
+    // word of why (#378)
+    //
     handleUsername(event) {
-        const username = event.target.value;
+        const username = event.target.value.trim();
         const check = !!checkValidString(username);
 
         this.setState({ validated_username: check });
@@ -188,7 +193,7 @@ class RegisterForm extends Component {
     // label says so (#378)
     //
     handleEmail(event) {
-        const email = event.target.value;
+        const email = event.target.value.trim();
         const check = !email || !!checkValidEmail(email);
 
         this.setState({ validated_email: check });
