@@ -26,10 +26,14 @@
  *       stream listing and Account Settings ask it on mount, and what they do with
  *       an answer is held in their own suites -- here, an answer landing after the
  *       assertions would be an update outside act().
+ *
+ * Note: one case draws the header too, and not the routes alone: a sign-up that goes on
+ *       to set up MFA, which has to outlast the header changing over it (#380).
  */
 
 import React from 'react';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { Provider } from 'react-redux';
 import { createStore, combineReducers } from 'redux';
@@ -40,6 +44,7 @@ jest.mock('@aws-amplify/auth', () => ({
         currentAuthenticatedUser: jest.fn().mockRejectedValue(new Error('not signed in')),
         signIn: jest.fn(),
         signUp: jest.fn(),
+        setupTOTP: jest.fn(),
         signOut: jest.fn(),
         currentSession: jest.fn().mockRejectedValue(new Error('no session')),
     },
@@ -73,12 +78,14 @@ jest.mock('../../import/general/get-data.js', () => {
     };
 });
 
+import Auth from '@aws-amplify/auth';
 import user from '../../import/redux/reducer/login.jsx';
 import layout from '../../import/redux/reducer/layout.jsx';
 import page from '../../import/redux/reducer/page.jsx';
 import article from '../../import/redux/reducer/article.jsx';
 import hide from '../../import/redux/reducer/hide.jsx';
 import MainRoute from '../../import/route/main-route.jsx';
+import PageLayoutState from '../../import/redux/container/page.jsx';
 
 //
 // the same shape store.jsx builds, minus the sessionStorage lookup for the
@@ -157,6 +164,51 @@ describe('registration route', () => {
             expect(screen.getByText('What a free account gets you')).toBeInTheDocument();
             expect(document.body.textContent).not.toMatch(/Humble Bee|Data Lizard|Sourcer Supreme/i);
         });
+    });
+});
+
+describe('a sign-up with the MFA box ticked, under the site\'s header (#380)', () => {
+    //
+    // the reader is signed in as the setup step is drawn, and the header turns into theirs
+    // over it. The page has to stay as it is: made again from its start, it would be the
+    // empty form
+    //
+    beforeEach(() => {
+        Auth.signUp.mockResolvedValue({ user: { username: 'jeff' } });
+        Auth.signIn.mockResolvedValue({ username: 'jeff' });
+        Auth.currentAuthenticatedUser.mockResolvedValue({ username: 'jeff' });
+        Auth.setupTOTP.mockResolvedValue('ABCD2345EFGH');
+        // the reader's header asks for the models: pending, as the calls above are
+        jest.spyOn(global, 'fetch').mockImplementation(() => new Promise(() => {}));
+    });
+
+    afterEach(() => {
+        Auth.currentAuthenticatedUser.mockRejectedValue(new Error('not signed in'));
+        global.fetch.mockRestore();
+        sessionStorage.clear();
+    });
+
+    it('keeps the step, and the one key it asked for, as the header turns into the reader\'s', async () => {
+        render(
+            <Provider store={buildStore()}>
+                <MemoryRouter initialEntries={['/register']}>
+                    <PageLayoutState />
+                </MemoryRouter>
+            </Provider>
+        );
+
+        expect(document.querySelector('.anonymous')).toBeInTheDocument();
+
+        await userEvent.type(screen.getByLabelText('Username'), 'jeff');
+        await userEvent.type(screen.getByLabelText('Password'), 'Abcdefghi1');
+        await userEvent.click(screen.getByLabelText('Enable MFA'));
+        await userEvent.click(screen.getByRole('button', { name: 'Create an account' }));
+
+        expect(await screen.findByRole('button', { name: 'Turn on MFA' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Set up MFA' })).toBeInTheDocument();
+        expect(document.querySelector('.authenticated')).toBeInTheDocument();
+        expect(document.querySelector('.anonymous')).not.toBeInTheDocument();
+        expect(Auth.setupTOTP).toHaveBeenCalledTimes(1);
     });
 });
 
