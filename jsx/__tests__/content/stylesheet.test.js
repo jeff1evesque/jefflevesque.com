@@ -11,6 +11,9 @@
  * And the panel around it, which by night stood half as far off the page as by
  * day, so a text box on it read as little more than its border.
  *
+ * And how wide each form may be: never wider than its page, which on a small phone
+ * each of them was (#380).
+ *
  * Note: read the way navigation/stylesheet.test.js reads '_navigation.scss':
  *       comments taken out, and a block found by its header, whole.
  */
@@ -20,9 +23,11 @@ import path from 'path';
 
 const SCSS = path.resolve(__dirname, '../../../scss/_webform.scss');
 const VARIABLES = path.resolve(__dirname, '../../../scss/_variables.scss');
+const BOOTSTRAP = path.resolve(__dirname, '../../../scss/_bootstrap-5.0.0-beta2.scss');
 
 const source = fs.readFileSync(SCSS, 'utf8').replace(/\/\/.*$/gm, '');
 const variables = fs.readFileSync(VARIABLES, 'utf8');
+const bootstrap = fs.readFileSync(BOOTSTRAP, 'utf8');
 
 //
 // the text between the braces of every block opened by `header`, at any depth
@@ -93,8 +98,8 @@ describe('a text box', () => {
 
 describe('the panel a text box sits in', () => {
     //
-    // '.form-highlight' heads three blocks: this one, a margin shared with
-    // '.form-body', and the register form's padding
+    // '.form-highlight' heads two blocks: this one, and a margin shared with
+    // '.form-body'
     //
     const panel = blocks(source, '.form-highlight').find((block) => /background-color/.test(block));
     const [night] = panel ? blocks(panel, '@include dark') : [];
@@ -117,5 +122,53 @@ describe('the panel a text box sits in', () => {
         const night = contrast(value('dark-white-1'), value('dark-form-panel'));
 
         expect(night).toBeCloseTo(day, 2);
+    });
+});
+
+describe('the width of the account forms (#380)', () => {
+    //
+    // a block's own widths, less those of the blocks inside it
+    //
+    function widths(block) {
+        let own = block;
+
+        while (own.includes('{')) {
+            own = own.replace(/[^;{}]*\{[^{}]*\}/g, '');
+        }
+
+        return Object.fromEntries(
+            [...own.matchAll(/(?:^|\s)((?:min-|max-)?width)\s*:\s*([^;]+);/g)].map(([, name, set]) => [name, set])
+        );
+    }
+
+    const [phone] = blocks(source, '.register-form-mobile');
+
+    it.each([
+        ['log in and the password reset', '.login-form,\n  .reset-password-form', '$mobile-width'],
+        ['sign up', '.register-form', '32rem'],
+    ])('%s: as wide as the page, up to a limit', (_, header, limit) => {
+        const [form] = blocks(source, header);
+
+        expect(widths(form)).toEqual({ 'max-width': limit, width: '100%' });
+    });
+
+    it('sign up on a phone: the same, up to a lower limit', () => {
+        expect(widths(phone)).toEqual({ 'max-width': '$mobile-width' });
+    });
+
+    it('sign up from 375px up: at that limit, as it always was, and short of the screen\'s edge', () => {
+        //
+        // it goes on into the room at its side, which is what Bootstrap keeps clear in a
+        // container, twice over: the page is one, and what holds the form is another
+        //
+        const [wider] = blocks(phone, '@media (min-width: 375px)');
+        const { width } = widths(wider);
+        const past = Number(width.match(/^calc\(100% \+ ([\d.]+)rem\)$/)[1]);
+        const clear = 2 * Number(bootstrap.match(/padding-right: var\(--bs-gutter-x, ([\d.]+)rem\)/)[1]);
+        const limit = Number(variables.match(/^\$mobile-width: ([\d.]+)rem;/m)[1]);
+        const rem = 14;
+
+        expect(past).toBeLessThan(clear);
+        expect(375 / rem - 2 * clear + past).toBeGreaterThanOrEqual(limit);
     });
 });
