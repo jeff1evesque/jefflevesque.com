@@ -154,6 +154,14 @@ if (typeof global.URL !== 'undefined' && !global.URL.createObjectURL) {
 }
 
 //
+// nor TextEncoder, which the QR code in MFA's setup step is drawn with (#380): sign up and
+// Account Settings both draw one
+//
+if (typeof global.TextEncoder === 'undefined') {
+    global.TextEncoder = require('util').TextEncoder;
+}
+
+//
 // structuredClone is a browser global everywhere this app runs, and JSDOM does not
 // implement it. general/multiselect.jsx calls it while rendering the selected
 // chips, so every component holding a MultiSelect -- the trigger left column among
