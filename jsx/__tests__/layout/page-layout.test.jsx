@@ -24,7 +24,7 @@
 import React from 'react';
 import { act, render, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, useLocation } from 'react-router-dom';
 
 jest.mock('../../import/route/main-route.jsx', () => ({
     __esModule: true,
@@ -394,6 +394,41 @@ describe('the footer', () => {
 
     it('links the terms page of the documentation', () => {
         expect(TERMS).toBe(`${DOCUMENTATION}/terms/`);
+    });
+});
+
+describe('where a page opens (#380)', () => {
+    const real = window.scrollTo;
+
+    beforeEach(() => {
+        window.scrollTo = jest.fn();
+    });
+
+    afterEach(() => {
+        window.scrollTo = real;
+    });
+
+    function follow(to) {
+        const { getByText } = render(
+            <MemoryRouter initialEntries={['/services']}>
+                <PageLayout />
+                <Link to={to}>go</Link>
+            </MemoryRouter>
+        );
+
+        return userEvent.click(getByText('go'));
+    }
+
+    it('is its top, for a link to another page', async () => {
+        await follow('/model');
+
+        expect(window.scrollTo.mock.calls).toEqual([[{ top: 0, left: 0, behavior: 'instant' }]]);
+    });
+
+    it('is left to the page, for a link to a part of one', async () => {
+        await follow('/data#listing');
+
+        expect(window.scrollTo).not.toHaveBeenCalled();
     });
 });
 
