@@ -193,6 +193,21 @@ describe('the wide header\'s five pages (#378)', () => {
         expect(sides(narrow)).toBe(0.75);
     });
 
+    it('moves the Graph section\'s menu as far left as its toggle\'s text, so its pages stay in line with it', () => {
+        const [moved] = blocks(narrow, '.menu-home-desktop .main-navigation-dropdown .dropdown-menu');
+
+        expect(moved).toMatch(/margin-left\s*:\s*-0\.75rem\s*;/);
+        expect(sides(toggle) - sides(narrow)).toBe(0.75);
+    });
+
+    it('puts the pill whose menu is open over the ones after it, which are drawn over its menu otherwise', () => {
+        const [pill] = blocks(read('style.scss'), '.border-oval-radius');
+        const [open] = blocks(anonymous, '.menu-home-desktop .border-oval-radius:has(> .main-navigation-dropdown.show)');
+        const layer = (text) => Number(/z-index\s*:\s*(-?\d+)\s*;/.exec(text)[1]);
+
+        expect(layer(open)).toBeGreaterThan(layer(pill));
+    });
+
     it('says so after the toggle\'s own rule, which is as specific and would win', () => {
         expect(anonymous.indexOf(narrow)).toBeGreaterThan(anonymous.indexOf(toggle));
     });
