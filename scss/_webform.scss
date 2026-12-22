@@ -114,12 +114,6 @@
     }
   }
 
-  .general-list {
-    li {
-      margin: 0.85rem 0;
-    }
-  }
-
   form {
     .note {
       .invalid {
@@ -435,10 +429,29 @@ div.agreement-mobile {
   }
 }
 
+//
+// what a free account gets a reader, under the sign-up form (#378): the heading,
+// and the boxes under it
+//
+.account-type-title {
+  font-size: 1.5rem;
+  margin: 2.5rem 0 1.25rem;
+}
+
 .account-type {
   div.agreement-mobile {
     margin-bottom: 1.5rem;
   }
+}
+
+//
+// side by side, the boxes share the tallest one's height, and no more: the minimum
+// above is for the terms on the alarm and trigger pages, which use the same box
+// (#378)
+//
+.large-viewport .account-type .agreement {
+  height: 100%;
+  min-height: 0;
 }
 
 #bootstrap-override {
