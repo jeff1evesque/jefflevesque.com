@@ -24,8 +24,8 @@ import ErrorFallback from '../formatter/boundary-error.jsx';
 import { DOCUMENTATION, TERMS } from '../general/api-url.js';
 
 //
-// whose site this is, as the footer's copyright line names it (#202). One
-// string, so a company formed later is a change here alone
+// whose site this is, as the footer's copyright line names it (#202). The
+// Services page names the company in words of its own (#378)
 //
 const OWNER = 'Jeff Levesque';
 
