@@ -211,9 +211,15 @@
       margin-bottom: 1rem;
       padding: 1rem 1.25rem;
 
+      //
+      // a button, which a keyboard reaches too, in the look of a link (#380)
+      //
       .link {
+        background: none;
+        border: 0;
         color: $blue-hyperlink;
         cursor: pointer;
+        padding: 0;
       }
 
       .link:hover {
@@ -370,6 +376,14 @@
       display: block;
       font-weight: 500;
       margin: 0 0 .4rem;
+    }
+
+    //
+    // 'Log in', where the account is ready but the reader isn't in it, stays in one piece:
+    // it came at the end of a phone's line, and split in two (#380)
+    //
+    [role='alert'] a {
+      white-space: nowrap;
     }
   }
 
