@@ -95,6 +95,16 @@ function operationsOf(document) {
     );
 }
 
+//
+// the columns the Model API page marks as sent only to an admin (#378), in the
+// order `text` lists them: every column named in a list item that says so
+//
+function adminColumnsOf(text) {
+    return text.match(/^- [\s\S]*?(?=\n- |\n\n)/gm)
+        .filter((item) => /only to an admin/.test(item.replace(/\s+/g, ' ')))
+        .flatMap((item) => [...new Set(item.match(/`\w+`/g))].map((name) => name.slice(1, -1)));
+}
+
 describe.each(DOCUMENTS)('%s.json', (name) => {
     const document = documentOf(name);
 
@@ -383,15 +393,17 @@ describe('model.json, from format 3 on (#279)', () => {
         expect(described).toMatch(/Its plain columns repeat the 1-day hold's/);
     });
 
-    it('leaves the picks\' columns to the Model API page, which names every one for signed-in readers (#290)', () => {
+    it('leaves the picks\' columns to the Model API page, which names every one for signed-in readers (#290), and the two only an admin gets (#378)', () => {
         const page = fs.readFileSync(path.join(OPENAPI, '..', 'model.md'), 'utf8');
-        const section = page.slice(page.indexOf('## Signed-in readers: the picks'), page.indexOf('## Errors'));
+        const section = page.slice(page.indexOf('## Signed-in readers: the picks'), page.indexOf('### A home-values model\'s predictions'));
 
         expect(section).toMatch(/^## Signed-in readers: the picks\n\n`GET https:\/\/api\.jefflevesque\.com\/v1\/private\/model\?Model=<name>&Report=picks`/);
         expect(section).toContain('Authorization: Bearer <ID token>');
         ['day', 'hold', 'rank', 'ticker', 'contract', 'call_put', 'strike', 'expiry', 'buy_on', 'sell_on',
             'last_bid', 'last_ask', 'chance', 'usual_chance', 'gain_low', 'gain_middle', 'gain_high']
             .forEach((column) => expect(section).toContain(`\`${column}\``));
+        expect(adminColumnsOf(section)).toEqual(['last_bid', 'last_ask']);
+        expect(section.replace(/\s+/g, ' ')).toContain('For everyone but an admin, `last_bid` and `last_ask` are left out, headings and all, not sent empty, so a script should read columns by name, not by position.');
         expect(operation.responses['200'].description).not.toMatch(/picks, an options model's picks/);
     });
 
@@ -1335,18 +1347,46 @@ describe('model.json, format 13: the option-pairs models, and each model\'s type
         expect(page).toContain('This `loss` has no parts');
     });
 
-    it('documents an option-pairs model\'s pairs for signed-in readers: no Ticker, its columns, and a 404 before its first, among the answers it shares with the picks', () => {
+    it('documents an option-pairs model\'s pairs for signed-in readers: no Ticker, its columns, the three only an admin gets and an example without them (#378), and a 404 before its first, among the answers it shares with the picks', () => {
         const section = text.slice(text.indexOf('### An option-pairs model\'s pairs'), text.indexOf('### A weather model\'s predictions for each state'));
         const answers = text.slice(text.indexOf('### Answers'), text.indexOf('## Errors'));
         const COLUMNS = [
             'day', 'rank', 'ticker', 'call', 'put', 'strike', 'expiry', 'buy_on', 'sell_on_20d', 'sell_on_30d',
             'stock_price', 'last_bid', 'last_ask', 'priced_move', 'usual_move', 'chance',
         ];
+        const PRICES = ['stock_price', 'last_bid', 'last_ask'];
+        const [, csv] = /```\n([^`]*)```/.exec(section);
+        const [header, ...lines] = csv.trim().split('\n').map((line) => line.split(','));
 
         expect(section).toMatch(/^### An option-pairs model's pairs\n/);
         COLUMNS.forEach((column) => expect(section).toContain(`\`${column}\``));
-        expect(section).toContain(`\n${COLUMNS.join(',')}\n`);
-        expect(section).toContain('\n2026-12-11,1,MU,MU    270219C00760000,MU    270219P00760000,760.0,2027-02-19,2026-12-14,2027-01-13,2027-01-28,756.29,182.7,189.5,0.0343,0.0424,0.6502\n');
+
+        //
+        // the three prices go only to an admin (#378), and no column on the page
+        // is marked so but these and the picks' two. The example is what everyone
+        // else gets: a header and a row without them, each cell under its heading
+        //
+        expect(adminColumnsOf(section)).toEqual(PRICES);
+        expect(adminColumnsOf(text)).toEqual(['last_bid', 'last_ask', ...PRICES]);
+        expect(page).toContain('For everyone but an admin, `stock_price`, `last_bid` and `last_ask` are left out, headings and all, not sent empty, so a script should read columns by name, not by position.');
+        expect(page).toContain('both sent only to an admin. An option is for 100 shares, so one of each costs 100 times `last_ask`;');
+        expect(header).toEqual(COLUMNS.filter((column) => !PRICES.includes(column)));
+        expect(lines.map((cells) => cells.length)).toEqual([header.length]);
+        expect(csvRowsOf(csv)).toEqual([{
+            day: '2026-12-11',
+            rank: '1',
+            ticker: 'MU',
+            call: 'MU    270219C00760000',
+            put: 'MU    270219P00760000',
+            strike: '760.0',
+            expiry: '2027-02-19',
+            buy_on: '2026-12-14',
+            sell_on_20d: '2027-01-13',
+            sell_on_30d: '2027-01-28',
+            priced_move: '0.0343',
+            usual_move: '0.0424',
+            chance: '0.6502',
+        }]);
         expect(section.replace(/\s+/g, ' ')).toContain('with no `Ticker`, as for a home-values model: `Model=tables-pairs&Report=picks`');
         expect(section).not.toContain('| Status |');
         expect(answers).toMatch(/\| 404 \| .*; an option-pairs model before its first pairs; or a home-values model before its first prediction \|/);
@@ -2886,6 +2926,49 @@ describe('knowledge-graph.json, when each graph started and finished (#285)', ()
         media('/knowledge-graph/tables/days').example.report.rows.forEach((row) => {
             expect({ day: row.day, fields: Object.keys(row) }).toEqual({ day: row.day, fields: ROW });
         });
+    });
+});
+
+describe('knowledge-graph.json and its page, the four questions about stock prices (#378)', () => {
+    const document = documentOf('knowledge-graph');
+    const page = fs.readFileSync(path.join(OPENAPI, '..', 'knowledge-graph.md'), 'utf8');
+    const start = page.indexOf('## For an admin: stock prices\n');
+    const end = page.indexOf('\n## ', start);
+    const section = page.slice(start, end);
+    const elsewhere = page.slice(0, start) + page.slice(end);
+    const FOUR = [
+        ['quotes', '`Symbol`, `Day`'],
+        ['last-quotes', '`Day`'],
+        ['minute-quotes', '`Symbol`, `Day`, optionally `From` and `To`'],
+        ['minute-quotes-at', '`Day`, `Time`'],
+    ];
+
+    it.each(FOUR)('leaves %s out of the document, since Try it out asks the public address', (question) => {
+        expect(Object.keys(document.paths)).not.toContain(`/knowledge-graph/tables/${question}`);
+    });
+
+    it.each(FOUR)('gives %s its private address on the page, and what it takes', (question, takes) => {
+        expect(section).toContain(`\nGET https://api.jefflevesque.com/v1/private/knowledge-graph/tables/${question}\n`);
+        expect(section).toContain(`\n| \`tables/${question}\` | ${takes} |`);
+        expect(page).not.toContain(`/v1/public/knowledge-graph/tables/${question}`);
+    });
+
+    it('gives the token their requests carry, who is refused, that no cache keeps an answer, and their sample questions', () => {
+        expect(section).toContain('\n```\nAuthorization: Bearer <ID token>\n```\n');
+        expect(section).toMatch(/^\| 200 \|.*`Cache-Control: private, no-store`/m);
+        expect(section).toMatch(/^\| 401 \| no valid ID token/m);
+        expect(section).toMatch(/^\| 403 \| anyone signed in who is not an admin; and at the public address, anyone at all \|$/m);
+        expect(section).toContain('\n### Sample questions\n');
+    });
+
+    it('names none of the four in the parts about the public address, and counts the operations Try it has', () => {
+        //
+        // `market/quotes` and `market-quotes`, which those parts do name, are a
+        // vocabulary rather than a question
+        //
+        expect(elsewhere).not.toMatch(/(`|tables\/)(last-|minute-)?quotes|minute quotes/);
+        expect(elsewhere).toContain('\nEight operations, one for each call');
+        expect(operationsOf(document)).toHaveLength(8);
     });
 });
 
