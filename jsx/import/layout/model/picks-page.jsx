@@ -267,6 +267,13 @@ export function pastBuyDay(buyOn, now = new Date()) {
     return Boolean(buyOn) && buyOn < newYorkToday(now);
 }
 
+//
+// whether a pick has a quote, a last bid or a last ask
+//
+function hasQuote(pick) {
+    return Number.isFinite(pick.last_bid) || Number.isFinite(pick.last_ask);
+}
+
 /**
  * one hold's picks, best first, as a table, and on a phone a card each:
  *
@@ -274,7 +281,7 @@ export function pastBuyDay(buyOn, now = new Date()) {
  *     Stock
  *     Option                   call or put and its strike, then its expiry, with
  *                              the contract's name under the pointer
- *     Bid / ask                its last quote
+ *     Bid / ask                its last quote, if any pick here has one (#378)
  *     Chance it makes money    the model's chance, the usual chance, and the gap
  *                              in points, over a bar: gray up to the lower of the
  *                              two, then the gap, green where the model's is above
@@ -285,6 +292,11 @@ export function pastBuyDay(buyOn, now = new Date()) {
  *
  * A phone's card names the chance and the gain by their headings -- see
  * '_model.scss'.
+ *
+ * Note: the model api sends the quotes only to an admin (#378). Where no pick has
+ *       one, the table has no column for them and says so in its class, so the
+ *       other columns take the room and a phone's card closes up. Where some do,
+ *       a pick with none reads as a dash.
  */
 export function PicksTable({ label, rows }) {
     const lows = rows.map((pick) => pick.gain_low).filter(Number.isFinite);
@@ -292,10 +304,11 @@ export function PicksTable({ label, rows }) {
     const low = Math.min(0, ...lows);
     const span = Math.max(0, ...highs) - low || 1;
     const at = (value) => ((value - low) / span) * 100;
+    const quoted = rows.some(hasQuote);
 
     return (
         <div className='model-picks-scroll'>
-            <table className='model-picks-table' aria-label={label}>
+            <table className={`model-picks-table${quoted ? '' : ' model-picks-no-quotes'}`} aria-label={label}>
                 <thead>
                     <tr>
                         <th scope='col' className='model-pick-rank'>#</th>
@@ -303,9 +316,12 @@ export function PicksTable({ label, rows }) {
                         <th scope='col' className='model-pick-option'>
                             Option <span className='model-pick-sub'>strike, expiry</span>
                         </th>
-                        <th scope='col' className='model-pick-quote'>
-                            Bid / ask <span className='model-pick-sub'>last quote</span>
-                        </th>
+                        {quoted
+                            ? (
+                                <th scope='col' className='model-pick-quote'>
+                                    Bid / ask <span className='model-pick-sub'>last quote</span>
+                                </th>
+                            ) : null}
                         <th scope='col' className='model-pick-chance'>
                             Chance it makes money <span className='model-pick-sub'>the model’s, the usual, the gap</span>
                         </th>
@@ -316,7 +332,7 @@ export function PicksTable({ label, rows }) {
                 </thead>
                 <tbody>
                     {rows.map((pick) => (
-                        <PickRow key={`${pick.hold}-${pick.rank}`} pick={pick} at={at} />
+                        <PickRow key={`${pick.hold}-${pick.rank}`} pick={pick} at={at} quoted={quoted} />
                     ))}
                 </tbody>
             </table>
@@ -329,7 +345,7 @@ PicksTable.propTypes = {
     rows: PropTypes.arrayOf(PropTypes.object).isRequired,
 };
 
-function PickRow({ pick, at }) {
+function PickRow({ pick, at, quoted }) {
     const gap = gapOf(pick);
     const side = gap !== null && gap < 0 ? 'below' : 'above';
     const low = pick.gain_low;
@@ -344,7 +360,7 @@ function PickRow({ pick, at }) {
                 <span title={pick.contract || undefined}>{optionWords(pick)}</span>
                 {pick.expiry ? <span className='model-pick-expiry'>{` · ${shortDay(pick.expiry)}`}</span> : null}
             </td>
-            <td className='model-pick-quote'>{`${dollars(pick.last_bid)} / ${dollars(pick.last_ask)}`}</td>
+            {quoted ? <td className='model-pick-quote'>{`${dollars(pick.last_bid)} / ${dollars(pick.last_ask)}`}</td> : null}
             <td className='model-pick-chance' data-label='Chance it makes money'>
                 <span className='model-pick-figures'>
                     <span className='model-pick-value'>{percent(pick.chance)}</span>
@@ -410,6 +426,10 @@ function PickRow({ pick, at }) {
 PickRow.propTypes = {
     pick: PropTypes.object.isRequired,
     at: PropTypes.func.isRequired,
+    //
+    // whether the table has the quotes' column (#378)
+    //
+    quoted: PropTypes.bool.isRequired,
 };
 
 /**
