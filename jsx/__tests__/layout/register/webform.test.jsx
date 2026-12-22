@@ -92,6 +92,20 @@ describe('rendering', () => {
         expect(fields().email).toBeInTheDocument();
     });
 
+    it('says the email is optional, and what leaving it out means', () => {
+        //
+        // the alarms go to it, and it can't be added later, so the form says so while
+        // the box is there to type it in (#378)
+        //
+        setup();
+
+        const group = fields().email.closest('.form-group');
+
+        expect(group.querySelector('.form-label').textContent).toBe('Email address (optional)');
+        expect(group.querySelector('.note').textContent)
+            .toBe('Want email alarms? Add it now. You can’t add it later.');
+    });
+
     it('renders the password field, masked', () => {
         setup();
 
@@ -103,6 +117,7 @@ describe('rendering', () => {
         setup();
 
         expect(fields().submit).toBeInTheDocument();
+        expect(fields().submit).toHaveValue('Create an account');
     });
 });
 
@@ -158,6 +173,30 @@ describe('validation', () => {
         await userEvent.type(fields().email, 'not-an-email');
 
         expect(document.querySelectorAll('.form-label.invalid').length).toBeGreaterThan(0);
+    });
+
+    it('unmarks the email once it is cleared, and marks a malformed one again', async () => {
+        //
+        // an empty email is fine to submit, so its label has nothing to say. It used to
+        // be marked all the same, once an address had been typed and taken out (#378)
+        //
+        setup();
+
+        const label = fields().email.closest('.form-group').querySelector('.form-label');
+
+        await userEvent.type(fields().email, EMAIL);
+        await userEvent.clear(fields().email);
+
+        expect(fields().email).toHaveValue('');
+        expect(label).not.toHaveClass('invalid');
+
+        await userEvent.type(fields().email, 'not-an-email');
+
+        expect(label).toHaveClass('invalid');
+
+        await userEvent.clear(fields().email);
+
+        expect(label).not.toHaveClass('invalid');
     });
 
     it('marks a password below the policy invalid as it is typed', async () => {
@@ -264,6 +303,18 @@ describe('validation', () => {
             setup();
 
             await fill({ email: '' });
+            await userEvent.click(fields().submit);
+
+            await waitFor(() => expect(Auth.signUp).toHaveBeenCalled());
+            expect(Auth.signUp.mock.calls[0][0].attributes).toEqual({});
+        });
+
+        it('accepts one whose email was typed and then cleared, and sends none', async () => {
+            Auth.signUp.mockResolvedValue({ user: { username: NAME } });
+            setup();
+
+            await fill();
+            await userEvent.clear(fields().email);
             await userEvent.click(fields().submit);
 
             await waitFor(() => expect(Auth.signUp).toHaveBeenCalled());
