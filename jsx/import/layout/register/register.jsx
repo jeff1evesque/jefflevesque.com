@@ -12,6 +12,7 @@ import { Navigate } from 'react-router-dom';
 import RegisterState from '../../redux/container/register.jsx';
 import AccountType from './content/account-type.jsx';
 import MfaSetup from '../../general/mfa-setup.jsx';
+import { settingUpMfa } from '../../general/mfa.js';
 import { BreakpointRender } from 'rearm/lib/Breakpoint';
 import { breakpoints } from '../../general/breakpoints.js';
 import { ErrorBoundary } from 'react-error-boundary';
@@ -21,8 +22,9 @@ class RegisterLayout extends Component {
     constructor() {
         super();
         this.state = {
-            // the new reader's username, once they have MFA to set up
-            username: null,
+            // the new reader's username, once they have MFA to set up, or null. The page may
+            // be loaded afresh while they do -- see mfa.js
+            username: settingUpMfa(),
             // whether they are through with that, or skipped it
             finished: false
         };
