@@ -325,10 +325,15 @@
     }
   }
 
+  //
+  // the width here, and in sign up's rules under it, is the most a form takes and not
+  // a size it keeps, which ran off the side of a small phone (#380)
+  //
   .login-form,
   .reset-password-form {
     margin: 0 auto;
-    width: $mobile-width;
+    max-width: $mobile-width;
+    width: 100%;
 
     .form-header {
       margin-bottom: 1rem;
@@ -344,10 +349,15 @@
   .register-form {
     color: $gray-7;
     margin: 0 auto 2rem;
-    width: 32rem;
+    max-width: 32rem;
+    width: 100%;
 
-    .form-highlight {
-      padding-bottom: 0;
+    //
+    // the note under the MFA box, as near it as the password's is to its own: the box
+    // has room around it for a finger (#380)
+    //
+    .form-group-mui + .note {
+      margin-top: -.35rem;
     }
 
     h1 {
@@ -364,11 +374,28 @@
   }
 
   .register-form-mobile {
-    width: $mobile-width;
+    max-width: $mobile-width;
+
+    //
+    // a smaller phone's is as wide as the boxes under it. From 375px up it goes on into
+    // the 1.5rem the page keeps clear at its side, and is as wide as it always was
+    // there (#380)
+    //
+    @media (min-width: 375px) {
+      width: calc(100% + 1.25rem);
+    }
 
     .btn {
       width: 100%;
     }
+  }
+
+  //
+  // setting up MFA comes with the reader signed in, right under their black bar: as much
+  // room over its title as /stream's has there (#380)
+  //
+  .authenticated .register-form {
+    margin-top: 1rem;
   }
 
   .account-type {
