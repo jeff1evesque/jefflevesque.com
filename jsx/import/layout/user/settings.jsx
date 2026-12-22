@@ -1,8 +1,9 @@
 /**
  * settings.jsx: a signed-in reader's account settings: their email address, which
  *               alarms go to and which they verify here; the alarms they subscribe
- *               to, each stream's and each model's (#255); and their ID token, for
- *               calling the account api from a script.
+ *               to, each stream's and each model's (#255); MFA, a code log in asks
+ *               for after the password (#380); and their ID token, for calling the
+ *               account api from a script.
  *
  * Who the reader is comes from their session's token, through the account api --
  * never from the '/:user' in the url, which is only the name the page was reached by.
@@ -28,6 +29,8 @@ import {
     unsubscribeModel,
 } from '../../general/account-api.js';
 import { emailAddress, sendEmailCode, verifyEmail } from '../../general/email-address.js';
+import { MFA_PROBLEMS, mfaOn, mfaProblem, turnOffMfa } from '../../general/mfa.js';
+import MfaSetup from '../../general/mfa-setup.jsx';
 import { API_DOCS } from '../../general/api-url.js';
 import streamName from '../../general/stream-name.js';
 
@@ -77,8 +80,8 @@ function emailProblem(error, doing) {
 }
 
 //
-// whether the email address and API access show: for a reader the session says is
-// signed in and the api has not answered as signed out. The two are asked at once
+// whether the email address, MFA and API access show: for a reader the session says
+// is signed in and the api has not answered as signed out. The two are asked at once
 // and can answer in either order, and the api's answer is the one that decides.
 //
 function isReader(state) {
@@ -148,6 +151,16 @@ class SettingsLayout extends Component {
             // hand still says otherwise -- see verifyEmail in email-address.js
             //
             email_stale: false,
+            //
+            // whether log in asks for a code too (#380): 'pending' until it is known,
+            // then 'off', 'setup' while the reader sets it up, or 'on' -- or 'failed'.
+            // See loadMfa.
+            //
+            mfa: 'pending',
+            // whether turning it off is on its way
+            mfa_busy: false,
+            // what went wrong with that last, as a key of MFA_PROBLEMS, or null
+            mfa_problem: null,
         };
 
         this.load = this.load.bind(this);
@@ -161,6 +174,9 @@ class SettingsLayout extends Component {
         this.sendCode = this.sendCode.bind(this);
         this.submitCode = this.submitCode.bind(this);
         this.emailSection = this.emailSection.bind(this);
+        this.loadMfa = this.loadMfa.bind(this);
+        this.removeMfa = this.removeMfa.bind(this);
+        this.mfaSection = this.mfaSection.bind(this);
     }
 
     componentDidMount() {
@@ -170,6 +186,7 @@ class SettingsLayout extends Component {
 
             if (signed_in) {
                 this.loadEmail();
+                this.loadMfa();
             }
         });
     }
@@ -339,6 +356,108 @@ class SettingsLayout extends Component {
         return (
             <section className='account-section account-email' id='email'>
                 <h4>Email address</h4>
+                {body}
+            </section>
+        );
+    }
+
+    loadMfa() {
+        mfaOn()
+            .then((on) => this.setState({ mfa: on ? 'on' : 'off' }))
+            .catch(() => this.setState({ mfa: 'failed' }));
+    }
+
+    //
+    // turn MFA off, and say so once the sign-in has answered. A refusal leaves it on,
+    // and says why.
+    //
+    removeMfa() {
+        this.setState({ mfa_busy: true, mfa_problem: null });
+
+        turnOffMfa()
+            .then(() => this.setState({ mfa: 'off', mfa_busy: false }))
+            .catch((error) => this.setState({ mfa_busy: false, mfa_problem: mfaProblem(error) }));
+    }
+
+    /**
+     * whether log in asks for a code from an app on the reader's phone, after their
+     * password, with a way to turn that on and off (#380) -- see mfa.js.
+     *
+     * Off, it is set up here with the step sign up has -- see mfa-setup.jsx. On, a
+     * button turns it off, which is also how a reader moves to a new phone: off, then
+     * set up again with that one.
+     *
+     * Note: what each of those did is what the section then says, rather than asking
+     *       the sign-in again. Cancel does ask: MFA can have been turned on with the
+     *       answer lost on its way, and 'Off' would be wrong.
+     */
+    mfaSection() {
+        const { mfa, mfa_busy, mfa_problem } = this.state;
+        let body;
+
+        if (mfa === 'pending') {
+            body = <p className='account-status'>Checking whether MFA is on&hellip;</p>;
+        } else if (mfa === 'failed') {
+            body = <p className='account-problem' role='alert'>Whether MFA is on could not be read right now.</p>;
+        } else if (mfa === 'setup') {
+            body = (
+                <MfaSetup
+                    onDone={() => this.setState({ mfa: 'on' })}
+                    onSkip={() => {
+                        this.setState({ mfa: 'pending' });
+                        this.loadMfa();
+                    }}
+                    skip='Cancel'
+                />
+            );
+        } else if (mfa === 'on') {
+            body = (
+                <>
+                    <p>
+                        <span className='account-email-state account-email-verified'>On</span>
+                    </p>
+                    <p className='account-status'>
+                        Log in also asks for a code from an app on your phone.
+                    </p>
+                    <Button
+                        variant='outlined'
+                        color='inherit'
+                        size='small'
+                        disabled={mfa_busy}
+                        onClick={this.removeMfa}
+                    >
+                        Turn off MFA
+                    </Button>
+                    {mfa_problem
+                        ? <p className='account-problem' role='alert'>{MFA_PROBLEMS[mfa_problem]}</p>
+                        : null}
+                </>
+            );
+        } else {
+            body = (
+                <>
+                    <p>
+                        <span className='account-email-state'>Off</span>
+                    </p>
+                    <p className='account-status'>
+                        Log in asks for your password alone. With MFA, it also asks for a code
+                        from an app on your phone.
+                    </p>
+                    <Button
+                        variant='outlined'
+                        color='inherit'
+                        size='small'
+                        onClick={() => this.setState({ mfa: 'setup' })}
+                    >
+                        Set up MFA
+                    </Button>
+                </>
+            );
+        }
+
+        return (
+            <section className='account-section account-mfa'>
+                <h4>MFA</h4>
                 {body}
             </section>
         );
@@ -568,6 +687,7 @@ class SettingsLayout extends Component {
                         <h4>Alarm subscriptions</h4>
                         {this.subscriptions()}
                     </section>
+                    {reader ? this.mfaSection() : null}
                     {reader ? this.apiAccess() : null}
                 </ErrorBoundary>
             </div>
