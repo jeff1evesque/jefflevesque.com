@@ -301,18 +301,17 @@ const CHARGE_SMALL = -100;
 const COLLIDE_GAP = 8;
 
 //
-// clear space kept between the page furniture at the top and the first thing
-// the graph may draw.
+// clear space kept between the header and the first thing the graph may draw.
 //
-// The canvas is absolutely positioned and was offset only below the "Site Under
-// Construction" banner, so where there was no banner it started at y=0 and the
-// cluster drifted up under the main navigation -- node types passing behind the
+// The canvas is absolutely positioned, so with no offset it starts at y=0 and the
+// cluster drifts up under the main navigation -- node types passing behind the
 // menu, which reads as the graph being clipped by something it should be under.
 //
-// The navigation is MEASURED rather than written down, the same as the banner
-// beside it, because there are two of them -- a desktop bar and a taller mobile
-// one -- and the stylesheet decides which is on screen. A constant here would be
-// right at one breakpoint and wrong at the other.
+// The navigation is MEASURED rather than written down, because there are two of
+// them -- a desktop bar and a taller mobile one -- and the stylesheet decides
+// which is on screen. A constant here would be right at one breakpoint and wrong
+// at the other. Nothing else is measured, since the yellow bar that stood over
+// the navigation came off every page (#378).
 //
 // Note: a wide screen's daylight only. A phone's canvas starts at the bar's own
 //       line, and its nodes may come up to it (#226): the page is short of
@@ -323,8 +322,7 @@ const GRAPH_TOP_PAD = 16;
 const topPad = (width) => (width < medium_minWidth ? 0 : GRAPH_TOP_PAD);
 
 /**
- * the y the canvas starts at: below everything fixed at the top of the page,
- * plus `pad` of daylight.
+ * the y the canvas starts at: below the header, plus `pad` of daylight.
  *
  * Note: bottoms are taken against the DOCUMENT rather than the viewport. A
  *       resize can arrive while the page is scrolled, and a viewport-relative
@@ -336,7 +334,7 @@ const topPad = (width) => (width < medium_minWidth ? 0 : GRAPH_TOP_PAD);
  *       that wins, without this needing to know which that is.
  */
 export function topInset(doc = document, scrolled = window.scrollY, pad = GRAPH_TOP_PAD) {
-    const bars = [...doc.querySelectorAll('.under-construction, .main-navigation')];
+    const bars = [...doc.querySelectorAll('.main-navigation')];
     const lowest = bars.reduce((most, bar) => {
         const rect = bar.getBoundingClientRect();
 
@@ -351,11 +349,10 @@ export function topInset(doc = document, scrolled = window.scrollY, pad = GRAPH_
  * document: its containing block's, its nearest positioned ancestor's.
  *
  * That is the document on a wide screen. On a phone it is the page's shell,
- * which holds the footer at its foot (#202), so it is positioned: it starts
- * under the banner, and 0.75rem in from either side. Placed as though counted
- * from the document, the canvas stood the banner's height too low -- and so ran
- * that far past the bottom of the screen, taking the page past its footer --
- * and 0.75rem right of the screen's edge, past its other side (#226).
+ * which holds the footer at its foot (#202), so it is positioned: it starts at
+ * the top of the document, with no bar over it since #378, and 0.75rem in from
+ * either side. Placed as though counted from the document, the canvas stood
+ * 0.75rem right of the screen's edge, past its other side (#226).
  *
  * Note: measured, as topInset is, rather than known: which ancestor is
  *       positioned is the stylesheet's to say, and at which widths.
@@ -540,10 +537,9 @@ class GraphCluster extends Component {
     }
 
     //
-    // the canvas sized to the window under the page's furniture, and placed
-    // there: its top at `topMargin` and its left at the screen's edge, both in
-    // the document's terms -- see blockOrigin, which turns them into its
-    // containing block's
+    // the canvas sized to the window under the header, and placed there: its top
+    // at `topMargin` and its left at the screen's edge, both in the document's
+    // terms -- see blockOrigin, which turns them into its containing block's
     //
     place(width, height) {
         const origin = blockOrigin(this.svgRef.current);
@@ -913,9 +909,9 @@ class GraphCluster extends Component {
         const width = window.innerWidth;
         const small = width < medium_minWidth;
 
-        // offset the whole canvas below the page furniture at the top -- the
-        // banner and the navigation -- so no node ever renders behind either.
-        // A wide screen leaves some daylight under them, and a phone none
+        // offset the whole canvas below the header, so no node ever renders
+        // behind it. A wide screen leaves some daylight under it, and a phone
+        // none
         this.topMargin = topInset(document, window.scrollY, topPad(width));
 
         const height = window.innerHeight - this.topMargin;
