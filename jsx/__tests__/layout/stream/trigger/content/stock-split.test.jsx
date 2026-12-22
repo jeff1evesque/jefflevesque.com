@@ -124,7 +124,7 @@ describe('the content itself', () => {
     it('requires a login before subscribing', () => {
         setup();
 
-        expect(bodyText()).toContain('You need to login to subscribe');
+        expect(bodyText()).toContain('You need to log in to subscribe');
     });
 
     it('explains what a split is, in both directions', () => {
