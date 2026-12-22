@@ -1,6 +1,7 @@
 /**
  * main-route.test.jsx: which graph page an address opens, and which model page
- * (#243), an option pairs model's pairs page among them (#365).
+ * (#243), an option pairs model's pairs page among them (#365), and that
+ * '/services' opens the Services page (#378).
  *
  * Two pages share the '/graph' prefix: the Training graph, which takes a build id
  * as '/graph/:graph', and the Retrieval graph at '/graph/retrieval'. The one thing
@@ -93,7 +94,10 @@ import article from '../../import/redux/reducer/article.jsx';
 import hide from '../../import/redux/reducer/hide.jsx';
 import MainRoute from '../../import/route/main-route.jsx';
 
-function renderAt(path) {
+//
+// the page at `path`, for a reader signed out
+//
+function mount(path) {
     const store = createStore(
         combineReducers({ user, page, layout, article, hide }),
         { user: { name: 'anonymous' }, page: { status: 'default' } }
@@ -106,6 +110,10 @@ function renderAt(path) {
             </MemoryRouter>
         </Provider>
     );
+}
+
+function renderAt(path) {
+    mount(path);
 
     const shown = screen.queryByTestId('graph-page');
 
@@ -311,5 +319,21 @@ describe('the model pages (#243)', () => {
 
         expect(store.getState().model.scores).toEqual({ direction: 'auc_up' });
         expect(screen.getByRole('button', { name: 'Up/down AUC' })).toHaveAttribute('aria-pressed', 'true');
+    });
+});
+
+describe('the Services page (#378)', () => {
+    const titles = () => screen.getAllByRole('heading', { level: 1 }).map((heading) => heading.textContent);
+
+    it('opens at /services, rather than reading it as a user', () => {
+        mount('/services');
+
+        expect(titles()).toEqual(['Services']);
+    });
+
+    it('leaves any other word in its place to the reader\'s own page', () => {
+        mount('/service');
+
+        expect(titles()).toEqual(['My Profile']);
     });
 });
