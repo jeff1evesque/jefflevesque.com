@@ -141,8 +141,7 @@ describe('the sign-in error paths', () => {
         ['UserNotConfirmedException'],
     ])('marks the form invalid for %s', async (code) => {
         //
-        // four separate flags, one per code, each driving a different note. They are
-        // independent 'if's rather than an else-chain, so all four are checked.
+        // four separate flags, one per code, each driving a different note
         //
         Auth.signIn.mockRejectedValue(cognitoError(code));
         setup();
@@ -215,55 +214,210 @@ describe('confirming an unactivated account during sign-in', () => {
         await userEvent.click(submit());
         await waitFor(() => expect(field('user[verification]')).toBeTruthy());
 
-        Auth.confirmSignUp.mockRejectedValue(
-            cognitoError('CodeMismatchException', 'Invalid verification code provided')
-        );
+        Auth.confirmSignUp.mockRejectedValue(cognitoError('CodeMismatchException'));
 
         await userEvent.type(field('user[verification]'), CODE);
         await userEvent.click(submit());
 
-        await waitFor(() =>
-            expect(notes().join(' ')).toContain('Invalid verification code provided')
-        );
+        await waitFor(() => expect(notes()).toEqual([`That code isn’t right. ${NEW_CODE}`]));
     });
 
     //
-    // the note that offers a new code. No log in leads to it: one with no verification code
-    // typed says 'User or verification code not valid.' in its place. So the state is set
-    // here, to keep the link it draws working.
+    // a log in to an account that isn't active yet, as far as being asked for its code. Every
+    // note after that offers a new code (#380)
     //
-    function reachResend() {
-        const held = React.createRef();
-        setup(held);
+    const NEW_CODE = 'Send a new code';
 
-        act(() => held.current.setState({
-            validated_user_verification_server: false,
-            value_username: USERNAME,
-        }));
+    async function reachActivation() {
+        Auth.signIn.mockRejectedValue(cognitoError('UserNotConfirmedException'));
+        const utils = setup();
 
-        expect(notes().join(' ')).toContain('Account requires activation');
+        await userEvent.type(field('user[login]'), USERNAME);
+        await givePassword();
+        await waitFor(() => expect(field('user[verification]')).toBeTruthy());
+
+        return utils;
     }
 
-    it('offers to resend the activation code', async () => {
-        Auth.resendSignUp.mockResolvedValue({});
-        reachResend();
+    it('asks for the code, and offers a new one, from the first log in (#380)', async () => {
+        //
+        // it used to say 'User or verification code not valid.' of a code nobody had been
+        // asked for, with no way to get another
+        //
+        await reachActivation();
 
-        await userEvent.click(document.querySelector('.link'));
-
-        await waitFor(() => expect(Auth.resendSignUp).toHaveBeenCalledWith(USERNAME));
+        expect(notes()).toEqual([`This account isn’t active yet. Enter the code from your email. ${NEW_CODE}`]);
+        expect(screen.getByRole('button', { name: NEW_CODE })).toHaveAttribute('type', 'button');
+        expect(Auth.confirmSignUp).not.toHaveBeenCalled();
     });
 
-    it('swallows a failed resend rather than breaking the form', async () => {
-        Auth.resendSignUp.mockRejectedValue(new Error('rate limited'));
-        const quiet = jest.spyOn(console, 'log').mockImplementation(() => {});
-        reachResend();
+    it.each([
+        ['is on its way', () => Auth.resendSignUp.mockResolvedValue({}), 'We sent a new code to your email.'],
+        ['could not be sent', () => Auth.resendSignUp.mockRejectedValue(new Error('no')), 'That didn’t work right now. Try again.'],
+        ['was asked for too often', () => Auth.resendSignUp.mockRejectedValue(cognitoError('LimitExceededException')), 'Too many tries. Wait a while, then try again.'],
+    ])('says so when a new code %s (#380)', async (what, answer, said) => {
+        const { dispatchSpinner } = await reachActivation();
+        answer();
+        dispatchSpinner.mockClear();
 
-        await userEvent.click(document.querySelector('.link'));
+        await userEvent.click(screen.getByRole('button', { name: NEW_CODE }));
 
-        await waitFor(() => expect(quiet).toHaveBeenCalled());
-        expect(field('user[login]')).toBeTruthy();
+        await waitFor(() => expect(notes()).toEqual([`${said} ${NEW_CODE}`]));
+        expect(Auth.resendSignUp.mock.calls).toEqual([[USERNAME]]);
+        expect(dispatchSpinner.mock.calls.map(([action]) => action.spinner)).toEqual([true, false]);
+    });
 
-        quiet.mockRestore();
+    it.each([
+        ['no code', '', 'Enter the code from your email.'],
+        ['one that has run out', CODE, 'That code is too old.'],
+    ])('says what is wrong with %s, and offers a new one (#380)', async (what, typed, said) => {
+        await reachActivation();
+        Auth.confirmSignUp.mockRejectedValue(cognitoError('ExpiredCodeException'));
+
+        if (typed) {
+            await userEvent.type(field('user[verification]'), typed);
+        }
+        await userEvent.click(submit());
+
+        await waitFor(() => expect(notes()).toEqual([`${said} ${NEW_CODE}`]));
+    });
+
+    it('lets the reader in with no code, where the account needs none by now (#380)', async () => {
+        const utils = await reachActivation();
+        Auth.signIn.mockResolvedValueOnce({ username: USERNAME });
+
+        await userEvent.click(submit());
+
+        await waitFor(() => expectSignedIn(utils));
+        expect(Auth.confirmSignUp).not.toHaveBeenCalled();
+    });
+
+    it('signs the reader in with a right code, and has no more to say of it (#380)', async () => {
+        const utils = await reachActivation();
+        Auth.confirmSignUp.mockResolvedValue('SUCCESS');
+
+        // a wrong password with it, so the page stays: the code was still right
+        Auth.signIn.mockRejectedValueOnce(cognitoError('NotAuthorizedException'));
+        await userEvent.type(field('user[verification]'), CODE);
+        await userEvent.click(submit());
+
+        await waitFor(() => expect(notes()).toEqual(['Invalid email, or password.']));
+        expect(field('user[verification]')).toBeNull();
+
+        Auth.signIn.mockResolvedValueOnce({ username: USERNAME });
+        await userEvent.click(submit());
+
+        await waitFor(() => expectSignedIn(utils));
+        expect(Auth.confirmSignUp).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('a log in after one that went wrong (#380)', () => {
+    const SAID = [
+        ['UserNotFoundException', 'User account does not exist.'],
+        ['NotAuthorizedException', 'Invalid email, or password.'],
+        ['InvalidParameterException', 'Password cannot be empty.'],
+        ['NetworkError', 'That didn’t work right now. Try again.'],
+    ];
+
+    async function fail(code) {
+        Auth.signIn.mockRejectedValueOnce(cognitoError(code));
+        await userEvent.click(submit());
+    }
+
+    async function begin() {
+        const utils = setup();
+
+        await userEvent.type(field('user[login]'), USERNAME);
+        await userEvent.type(field('user[password]'), PASSWORD);
+
+        return utils;
+    }
+
+    it.each(SAID)('gets the reader in, whatever was said before: %s', async (code, said) => {
+        //
+        // after an unknown username, the right one signed the reader in and left them on the
+        // form, still told the account does not exist
+        //
+        const utils = await begin();
+        await fail(code);
+        await waitFor(() => expect(notes()).toEqual([said]));
+
+        Auth.signIn.mockResolvedValueOnce({ username: USERNAME });
+        await userEvent.click(submit());
+
+        await waitFor(() => expectSignedIn(utils));
+    });
+
+    it('says only what is wrong this time', async () => {
+        await begin();
+
+        for (const [code, said] of [...SAID, ...SAID.slice(0, 1)]) {
+            await fail(code);
+            await waitFor(() => expect(notes()).toEqual([said]));
+        }
+    });
+});
+
+describe('a log in that gave no reason (#380)', () => {
+    const LIMIT = 'Too many tries. Wait a while, then try again.';
+
+    it.each([
+        ['the network is down', cognitoError('NetworkError'), 'That didn’t work right now. Try again.'],
+        ['it was asked too often', cognitoError('TooManyRequestsException'), LIMIT],
+        // said of a right password too, for a while
+        ['there were five wrong passwords', cognitoError('NotAuthorizedException', 'Password attempts exceeded'), LIMIT],
+        ['the password was reset by hand', cognitoError('PasswordResetRequiredException'), 'Your password has to be reset. Use “Forgot password?” to choose a new one.'],
+    ])('says so when %s', async (what, error, said) => {
+        const utils = setup();
+        Auth.signIn.mockRejectedValue(error);
+
+        await userEvent.type(field('user[login]'), USERNAME);
+        await givePassword();
+
+        await waitFor(() => expect(notes()).toEqual([said]));
+        expectNotSignedIn(utils);
+    });
+
+    it('asks for the username when there is none', async () => {
+        //
+        // the library's own refusal, which has no code
+        //
+        setup();
+        Auth.signIn.mockRejectedValue(new Error('Username cannot be empty'));
+
+        await userEvent.click(submit());
+
+        await waitFor(() => expect(notes()).toEqual(['Enter your username or email address.']));
+    });
+
+    it.each([
+        ['a temporary password', 'NEW_PASSWORD_REQUIRED', 'That password is temporary. Ask whoever gave it to you for a permanent one.'],
+        ['anything else it is owed first', 'MFA_SETUP', 'That didn’t work right now. Try again.'],
+    ])('does not take %s for being signed in', async (what, challenge, said) => {
+        //
+        // the sign-in resolves, with no session yet: the page used to say the reader was in
+        //
+        const utils = setup();
+        Auth.signIn.mockResolvedValue(owing(challenge));
+
+        await userEvent.type(field('user[login]'), USERNAME);
+        await givePassword();
+
+        await waitFor(() => expect(notes()).toEqual([said]));
+        expect(field('user[mfa]')).toBeNull();
+        expectNotSignedIn(utils);
+    });
+
+    it('leaves out the space a phone\'s keyboard adds after a username', async () => {
+        const utils = setup();
+        Auth.signIn.mockResolvedValue({ username: USERNAME });
+
+        await userEvent.type(field('user[login]'), `${USERNAME} `);
+        await givePassword();
+
+        await waitFor(() => expectSignedIn(utils));
+        expect(Auth.signIn).toHaveBeenCalledWith(USERNAME, PASSWORD);
     });
 });
 
