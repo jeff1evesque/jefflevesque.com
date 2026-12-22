@@ -74,8 +74,8 @@ class NoticeTerms extends Component {
             var header = this.props.header;
         } else {
             var header = isMobile
-                ? 'Login to subscribe'
-                : `You need to login to subscribe to ${subject}`;
+                ? 'Log in to subscribe'
+                : `You need to log in to subscribe to ${subject}`;
         }
 
         if ('notice' in this.props) {
