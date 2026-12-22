@@ -20,7 +20,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import QRCode from 'react-qr-code';
-import { MFA_PROBLEMS, codeOf, mfaProblem, startMfa, turnOnMfa } from './mfa.js';
+import { MFA_PROBLEMS, codeOf, endMfaSetup, mfaProblem, startMfa, turnOnMfa } from './mfa.js';
 
 function MfaSetup({ onDone, onSkip, skip }) {
     // the key and the address the QR code holds, null until they arrive
@@ -48,6 +48,8 @@ function MfaSetup({ onDone, onSkip, skip }) {
                 if (drawn.current) {
                     setBusy(false);
                     setSetup(made);
+                } else {
+                    endMfaSetup();
                 }
             })
             .catch(refused);
@@ -71,6 +73,7 @@ function MfaSetup({ onDone, onSkip, skip }) {
 
         return () => {
             drawn.current = false;
+            endMfaSetup();
         };
     }, []);
 
