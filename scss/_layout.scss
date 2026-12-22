@@ -85,10 +85,17 @@ body {
 }
 
 //
-// every page's last line: the copyright, Docs and Terms (#202). Small and gray,
-// centered, one line on the narrowest phone, with no line over it (#204). The
-// shell is a column whose content grows to fill it, so the footer sits at the
-// window's foot on a short page, and after everything on a long one.
+// every page's last line: the copyright, Contact, Docs and Terms (#202, #378).
+// Small and gray, centered, one line on the narrowest phone, with no line over
+// it (#204). The shell is a column whose content grows to fill it, so the
+// footer sits at the window's foot on a short page, and after everything on a
+// long one.
+//
+// The line is a fit row -- see '_fit-row.scss' -- since a 360px phone has no
+// room at full size for Contact and the copyright's two years, and Terms would
+// fall to a line of its own, behind its dot (#378). It needs 25.5rem: a phone
+// 378px wide or more sees it at full size, and a narrower one sees it smaller.
+// It still wraps where a reader's browser enlarges the text.
 //
 // Note: under '#bootstrap-override', which colors every link.
 //
@@ -133,21 +140,27 @@ $site-footer-room: 6.2rem;
 }
 
 #bootstrap-override .site-footer {
+  @include fit-row(25.5);
   align-items: center;
   color: $gray-6;
   display: flex;
   flex-wrap: wrap;
-  font-size: 0.9rem;
-  gap: 0.25rem 0.6rem;
   justify-content: center;
   margin-top: 2rem;
 
   //
   // 10px less over the text than the line had, and 10px more under it: the
-  // text stands 10px higher, and the footer is no taller (#204)
+  // text stands 10px higher, and the footer is no taller (#204). None at the
+  // sides: the shell's own keeps the line off a phone's edge, and the line
+  // needs the room (#378)
   //
-  padding: calc(1.25rem - 10px) 1rem calc(1.5rem + 10px);
+  padding: calc(1.25rem - 10px) 0 calc(1.5rem + 10px);
+  row-gap: 0.25rem;
   z-index: 1;
+
+  > * {
+    font-size: calc(0.9 * var(--fit-rem));
+  }
 
   a,
   a:link,
@@ -164,13 +177,19 @@ $site-footer-room: 6.2rem;
 
   //
   // a middle dot between each, drawn rather than written, so a screen reader
-  // reads three things and no punctuation
+  // reads four things and no punctuation. The room before it is the link's
+  // margin and not the row's gap, since a fit row cannot size itself in
+  // '--fit-rem' (#378)
   //
+  a {
+    margin-left: calc(0.6 * var(--fit-rem));
+  }
+
   a::before {
     color: $gray-4;
     content: '\00B7';
     display: inline-block;
-    margin-right: 0.6rem;
+    margin-right: calc(0.6 * var(--fit-rem));
     text-decoration: none;
   }
 }
