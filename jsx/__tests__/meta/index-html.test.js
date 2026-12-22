@@ -12,9 +12,8 @@
  * Note: under meta/, beside the other suites that read a file of the repository
  *       rather than a module.
  *
- * Note: and one thing the page draws rather than runs: the construction banner,
- *       straight onto the body, whose color is held by its rule in 'style.scss'.
- *       See the last suite.
+ * Note: and one thing the page no longer draws: the yellow bar that stood over
+ *       every page until #378. See the last suite.
  */
 
 const fs = require('fs');
@@ -144,22 +143,16 @@ describe('the theme script', () => {
     });
 });
 
-describe('the construction banner', () => {
+describe('the page\'s body', () => {
     //
-    // drawn straight onto the body, outside the react container, so it takes the
-    // page's text color unless its rule gives it one -- and on a dark page that is
-    // a light gray, 1.1:1 on the banner's yellow
+    // the yellow bar was drawn here rather than by the bundle, straight onto the
+    // body, over the container every page is drawn into
     //
-    const STYLE = path.join(__dirname, '..', '..', '..', 'scss', 'style.scss');
-    const source = fs.readFileSync(STYLE, 'utf8').replace(/\/\/.*$/gm, '');
-    const rule = (source.match(/(^|\s)\.under-construction\s*\{([^}]*)\}/) || [])[2];
+    it('has no yellow bar, and nothing else over the page (#378)', () => {
+        const { body } = new DOMParser().parseFromString(html, 'text/html');
 
-    it('is drawn by the page', () => {
-        expect(html).toContain(`class='under-construction'`);
-    });
-
-    it('holds its text at the fixed near-black on its yellow, in either theme', () => {
-        expect(rule).toMatch(/background-color\s*:\s*#ffd733\s*;/);
-        expect(rule).toMatch(/(^|\s)color\s*:\s*\$gray-9-fixed\s*;/);
+        expect(html).not.toMatch(/under.construction/i);
+        expect(body.firstElementChild.id).toBe('bootstrap-override');
+        expect(body.textContent.trim()).toBe('');
     });
 });
