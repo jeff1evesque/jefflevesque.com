@@ -29,8 +29,8 @@ jest.mock('../../../import/general/account-api.js', () => ({
 }));
 
 //
-// the sign-in library, which keeps the email address and verifies it -- see
-// general/email-address.js, which is real here
+// the sign-in library, which keeps the email address and verifies it, and turns MFA on
+// and off (#380) -- see general/email-address.js and general/mfa.js, which are real here
 //
 jest.mock('@aws-amplify/auth', () => ({
     __esModule: true,
@@ -39,6 +39,10 @@ jest.mock('@aws-amplify/auth', () => ({
         currentSession: jest.fn(),
         verifyCurrentUserAttribute: jest.fn(),
         verifyCurrentUserAttributeSubmit: jest.fn(),
+        getPreferredMFA: jest.fn(),
+        setPreferredMFA: jest.fn(),
+        setupTOTP: jest.fn(),
+        verifyTotpToken: jest.fn(),
     },
 }));
 
@@ -77,6 +81,10 @@ beforeEach(() => {
     Auth.currentSession.mockImplementation(pending);
     Auth.verifyCurrentUserAttribute.mockImplementation(pending);
     Auth.verifyCurrentUserAttributeSubmit.mockImplementation(pending);
+    Auth.getPreferredMFA.mockImplementation(pending);
+    Auth.setPreferredMFA.mockImplementation(pending);
+    Auth.setupTOTP.mockImplementation(pending);
+    Auth.verifyTotpToken.mockImplementation(pending);
 });
 
 //
@@ -384,7 +392,7 @@ describe('the email address', () => {
         await renderReader(VERIFIED);
 
         expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent))
-            .toEqual(['Email address', 'Alarm subscriptions', 'API access']);
+            .toEqual(['Email address', 'Alarm subscriptions', 'MFA', 'API access']);
     });
 
     it('is the section the alarm page links to', async () => {
@@ -620,6 +628,272 @@ describe('the email address', () => {
 
         expect(Auth.verifyCurrentUserAttributeSubmit).toHaveBeenCalledTimes(1);
         expect(within(section()).getByRole('button', { name: 'Verify' })).toBeDisabled();
+    });
+});
+
+describe('MFA (#380)', () => {
+    //
+    // whether log in asks for a code from an app on the reader's phone too, with a way
+    // to turn that on and off. The setup step is the real one, which sign up shares.
+    //
+    const heading = () => screen.queryByRole('heading', { level: 4, name: 'MFA' });
+    const section = () => heading().parentElement;
+
+    const READER = { username: 'reader', attributes: { sub: 'a-reader' } };
+    const OFF = 'Log in asks for your password alone. With MFA, it also asks for a code from an app on your phone.';
+    const ON = 'Log in also asks for a code from an app on your phone.';
+
+    //
+    // the page for a signed-in reader whose sign-in holds this as their MFA, with the
+    // section drawn
+    //
+    async function renderReader(mfa) {
+        signedIn.mockResolvedValue(true);
+        listSubscriptions.mockResolvedValue([HELD]);
+        Auth.currentAuthenticatedUser.mockResolvedValue(READER);
+        Auth.getPreferredMFA.mockResolvedValue(mfa);
+        Auth.setupTOTP.mockResolvedValue('ABCDEFGH');
+        Auth.verifyTotpToken.mockResolvedValue({});
+        Auth.setPreferredMFA.mockResolvedValue('SUCCESS');
+
+        renderSettings();
+
+        await screen.findByRole('heading', { level: 4, name: 'MFA' });
+        await waitFor(() => expect(section()).not.toHaveTextContent('Checking whether MFA is on'));
+    }
+
+    const press = (name) => fireEvent.click(within(section()).getByRole('button', { name: name }));
+
+    async function setUp() {
+        press('Set up MFA');
+        await within(section()).findByLabelText('The 6-digit code the app shows');
+    }
+
+    function submit(code) {
+        fireEvent.change(within(section()).getByLabelText('The 6-digit code the app shows'), { target: { value: code } });
+        press('Turn on MFA');
+    }
+
+    function expectOff() {
+        expect(within(section()).getByText('Off')).not.toHaveClass('account-email-verified');
+        expect(section()).toHaveTextContent(OFF);
+        expect(within(section()).getAllByRole('button').map((button) => button.textContent)).toEqual(['Set up MFA']);
+    }
+
+    function expectOn() {
+        //
+        // green, as an email address that is verified is
+        //
+        expect(within(section()).getByText('On')).toHaveClass('account-email-state', 'account-email-verified');
+        expect(section()).toHaveTextContent(ON);
+        expect(within(section()).getAllByRole('button').map((button) => button.textContent)).toEqual(['Turn off MFA']);
+    }
+
+    it('is not shown to a reader who is signed out, and nothing is asked', async () => {
+        signedIn.mockResolvedValue(false);
+        listSubscriptions.mockResolvedValue(null);
+
+        renderSettings();
+
+        await screen.findByRole('link', { name: 'Sign in' });
+        expect(heading()).toBeNull();
+        expect(Auth.currentAuthenticatedUser).not.toHaveBeenCalled();
+        expect(Auth.getPreferredMFA).not.toHaveBeenCalled();
+    });
+
+    it('says it is checking, and offers nothing, until it is known', async () => {
+        signedIn.mockResolvedValue(true);
+        listSubscriptions.mockResolvedValue([]);
+
+        renderSettings();
+
+        await screen.findByRole('heading', { level: 4, name: 'MFA' });
+        expect(section()).toHaveTextContent('Checking whether MFA is on\u2026');
+        expect(within(section()).queryByRole('button')).toBeNull();
+    });
+
+    it('says so when it could not be read, and offers nothing', async () => {
+        signedIn.mockResolvedValue(true);
+        listSubscriptions.mockResolvedValue([]);
+        Auth.currentAuthenticatedUser.mockResolvedValue(READER);
+        Auth.getPreferredMFA.mockRejectedValue(new Error('network'));
+
+        renderSettings();
+
+        expect(await screen.findByText('Whether MFA is on could not be read right now.')).toHaveAttribute('role', 'alert');
+        expect(within(section()).queryByRole('button')).toBeNull();
+        expect(within(section()).queryByText('Off')).toBeNull();
+        expect(within(section()).queryByText('On')).toBeNull();
+    });
+
+    it('says it is off, and offers to set it up', async () => {
+        await renderReader('NOMFA');
+
+        expectOff();
+        expect(Auth.setupTOTP).not.toHaveBeenCalled();
+    });
+
+    it('says it is on, and offers to turn it off', async () => {
+        await renderReader('SOFTWARE_TOKEN_MFA');
+
+        expectOn();
+    });
+
+    it('is set up with the step sign up has, then says it is on', async () => {
+        await renderReader('NOMFA');
+        await setUp();
+
+        expect(within(section()).queryByText('Off')).toBeNull();
+        expect(within(section()).getAllByRole('button').map((button) => button.textContent))
+            .toEqual(['Turn on MFA', 'Cancel']);
+
+        submit('123 456');
+
+        await within(section()).findByText('On');
+        expectOn();
+        expect(Auth.verifyTotpToken).toHaveBeenCalledWith(READER, '123456');
+        expect(Auth.setPreferredMFA.mock.calls).toEqual([[READER, 'TOTP']]);
+    });
+
+    it('stays in the setup step after a wrong code, with MFA still off', async () => {
+        await renderReader('NOMFA');
+        Auth.verifyTotpToken.mockRejectedValue(Object.assign(new Error('no'), { code: 'EnableSoftwareTokenMFAException' }));
+        await setUp();
+
+        submit('000000');
+
+        expect(await within(section()).findByRole('alert'))
+            .toHaveTextContent('That code isn’t right. Try the one the app shows now.');
+        expect(within(section()).queryByText('On')).toBeNull();
+        expect(Auth.setPreferredMFA).not.toHaveBeenCalled();
+    });
+
+    it('goes back to off on Cancel, having turned nothing on', async () => {
+        await renderReader('NOMFA');
+        await setUp();
+
+        press('Cancel');
+
+        await within(section()).findByText('Off');
+        expectOff();
+        expect(Auth.setPreferredMFA).not.toHaveBeenCalled();
+    });
+
+    //
+    // the sign-in turned it on, its answer was lost, and nor could it be asked right then:
+    // all the setup step can say is that it didn't work. See mfa.js.
+    //
+    async function lose() {
+        await renderReader('NOMFA');
+        await setUp();
+        Auth.setPreferredMFA.mockRejectedValue(new Error('network'));
+        Auth.getPreferredMFA.mockRejectedValue(new Error('network'));
+
+        submit('123456');
+
+        expect(await within(section()).findByRole('alert')).toHaveTextContent('That didn’t work right now. Try again.');
+    }
+
+    it('says it is on after Cancel, when it was turned on after all', async () => {
+        await lose();
+        Auth.getPreferredMFA.mockResolvedValue('SOFTWARE_TOKEN_MFA');
+
+        press('Cancel');
+
+        await within(section()).findByText('On');
+        expectOn();
+    });
+
+    it('does not say it is off after Cancel, when that is not known', async () => {
+        await lose();
+
+        press('Cancel');
+
+        expect(section()).toHaveTextContent('Checking whether MFA is on\u2026');
+        expect(await within(section()).findByRole('alert')).toHaveTextContent('Whether MFA is on could not be read right now.');
+        expect(within(section()).queryByText('Off')).toBeNull();
+    });
+
+    it('is turned off, then says it is off', async () => {
+        await renderReader('SOFTWARE_TOKEN_MFA');
+
+        press('Turn off MFA');
+
+        await within(section()).findByText('Off');
+        expectOff();
+        expect(Auth.setPreferredMFA.mock.calls).toEqual([[READER, 'NOMFA']]);
+    });
+
+    it.each([
+        ['off', 'NOMFA', ['on', 'off', 'on']],
+        ['on', 'SOFTWARE_TOKEN_MFA', ['off', 'on', 'off']],
+    ])('goes each way from %s, and back, asking whether it is on just once', async (name, mfa, turns) => {
+        await renderReader(mfa);
+
+        for (const turn of turns) {
+            if (turn === 'on') {
+                await setUp();
+                submit('123456');
+                await within(section()).findByText('On');
+                expectOn();
+            } else {
+                press('Turn off MFA');
+                await within(section()).findByText('Off');
+                expectOff();
+            }
+        }
+
+        expect(Auth.setPreferredMFA.mock.calls.map(([, held]) => (held === 'TOTP' ? 'on' : 'off'))).toEqual(turns);
+        expect(Auth.getPreferredMFA).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ['when the sign-in does not answer', undefined, 'That didn’t work right now. Try again.'],
+        ['after too many tries', 'LimitExceededException', 'Too many tries. Wait a while, then try again.'],
+    ])('is still on, and says why, %s', async (name, code, message) => {
+        await renderReader('SOFTWARE_TOKEN_MFA');
+        Auth.setPreferredMFA.mockRejectedValueOnce(Object.assign(new Error('no'), { code: code }));
+
+        press('Turn off MFA');
+
+        expect(await within(section()).findByRole('alert')).toHaveTextContent(message);
+        expectOn();
+
+        //
+        // and what went wrong is gone as soon as they try again
+        //
+        press('Turn off MFA');
+
+        expect(within(section()).queryByRole('alert')).toBeNull();
+        await within(section()).findByText('Off');
+        expectOff();
+    });
+
+    it('is turned off by one press, however many are made while that is on its way', async () => {
+        await renderReader('SOFTWARE_TOKEN_MFA');
+        Auth.setPreferredMFA.mockImplementation(pending);
+
+        press('Turn off MFA');
+        press('Turn off MFA');
+
+        await waitFor(() => expect(Auth.setPreferredMFA).toHaveBeenCalled());
+        expect(within(section()).getByRole('button', { name: 'Turn off MFA' })).toBeDisabled();
+        expect(Auth.setPreferredMFA).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ['on', 'SOFTWARE_TOKEN_MFA', async () => {}],
+        ['off', 'NOMFA', async () => {}],
+        ['being set up', 'NOMFA', setUp],
+    ])('is taken away once the session has ended, while it is %s', async (name, mfa, arrange) => {
+        await renderReader(mfa);
+        await arrange();
+        unsubscribe.mockResolvedValue(null);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Unsubscribe' }));
+
+        await screen.findByRole('link', { name: 'Sign in' });
+        expect(heading()).toBeNull();
     });
 });
 
