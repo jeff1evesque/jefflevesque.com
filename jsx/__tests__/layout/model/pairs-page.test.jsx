@@ -678,22 +678,22 @@ describe('a file with no prices, as anyone but an admin gets it (#378)', () => {
         ]);
     });
 
-    it('has the table and a stock found ask their own rows where they are not told, and do as they are told where they are', () => {
+    it('has the table and a stock found show prices only where they are told the file has them', () => {
         const [mu] = pairPicksOf();
         const [bare] = withoutPrices([mu]);
-        const table = render(<PairsTable rows={[mu]} />);
+        const table = render(<PairsTable rows={[mu]} prices />);
 
         expect(headings()).toContain('Cost');
-        table.rerender(<PairsTable rows={[bare]} />);
+        table.rerender(<PairsTable rows={[bare]} prices={false} />);
         expect(headings()).not.toContain('Cost');
         table.rerender(<PairsTable rows={[bare]} prices />);
         expect(tableRows()[0][3]).toBe('– a share' + '– for one of each');
         table.unmount();
 
-        const found = render(<PairFound row={mu} />);
+        const found = render(<PairFound row={mu} prices />);
 
         expect(foundLines()[0]).toBe('MU at $756.29, number 1 of the 10 best');
-        found.rerender(<PairFound row={bare} />);
+        found.rerender(<PairFound row={bare} prices={false} />);
         expect(foundLines()[0]).toBe('MU number 1 of the 10 best');
         found.rerender(<PairFound row={bare} prices />);
         expect(foundLines()[0]).toBe('MU at –, number 1 of the 10 best');
