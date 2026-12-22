@@ -11,7 +11,8 @@
  * newest check that went live was tested on the nights, and scored the figures,
  * that its page shows before its first results; the newest 10 nights have no
  * 30-day results yet; and the pairs come in rank order, a stock outside the 100
- * with no rank and no chance.
+ * with no rank and no chance. Their file is an admin's, which has the prices
+ * (#378).
  */
 
 import modelReport from '../../../import/worker/model/report.js';
@@ -497,8 +498,21 @@ describe('pairsTrackOf (#365)', () => {
 });
 
 describe('pairPicksOf (#365)', () => {
-    it('writes the pairs file under the header the api documents', () => {
+    it('writes the pairs file under the header the api documents, with the prices only an admin gets (#378)', () => {
         expect(pairPicksCsv().split('\n')[0]).toBe('day,rank,ticker,call,put,strike,expiry,buy_on,sell_on_20d,sell_on_30d,stock_price,last_bid,last_ask,priced_move,usual_move,chance');
+    });
+
+    //
+    // what the pages' tests take the file of anyone but an admin to read as: the
+    // api leaves the three columns out of it, headings included (#378)
+    //
+    it('reads as the same pairs with no prices, each null, once their three columns are left out (#378)', () => {
+        const prices = ['stock_price', 'last_bid', 'last_ask'];
+        const lines = pairPicksCsv().split('\n').map((line) => line.split(','));
+        const report = lines.map((cells) => cells.filter((cell, at) => !prices.includes(lines[0][at])).join(',')).join('\n');
+
+        expect(report.split('\n')[0]).toBe('day,rank,ticker,call,put,strike,expiry,buy_on,sell_on_20d,sell_on_30d,priced_move,usual_move,chance');
+        expect(run({ kind: 'pair-picks', report: report }).rows).toEqual(pairPicksOf().map((row) => ({ ...row, stock_price: null, last_bid: null, last_ask: null })));
     });
 
     it('writes MU\'s line as the api documents it, and reads it as number 1', () => {
