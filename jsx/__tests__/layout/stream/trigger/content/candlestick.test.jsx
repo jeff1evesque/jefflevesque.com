@@ -88,7 +88,7 @@ describe('the terms notice', () => {
     it('states that subscribing needs a login', () => {
         setup();
 
-        expect(bodyText()).toContain('You need to login to subscribe');
+        expect(bodyText()).toContain('You need to log in to subscribe');
     });
 
     it('lowercases the trigger name inside the sentence', () => {
@@ -164,7 +164,7 @@ describe('on mobile', () => {
         mockMobile = true;
         setup();
 
-        expect(bodyText()).toContain('Login to subscribe');
+        expect(bodyText()).toContain('Log in to subscribe');
     });
 });
 
