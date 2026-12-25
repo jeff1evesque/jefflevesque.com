@@ -63,7 +63,14 @@
 
 import THROUGHPUT_KEY from './throughput-key.js';
 import RAN_KEY from './ran-key.js';
-import { coverageBucket, firstRun, intervalExpected, intervalHoliday, scheduleFor } from './ingest-schedule.js';
+import {
+    coverageBucket,
+    coverageSupported,
+    firstRun,
+    intervalExpected,
+    intervalHoliday,
+    scheduleFor,
+} from './ingest-schedule.js';
 import { missingIntervals } from './ingest-gaps.js';
 import { stepInterval, windowStart } from './rolling-window.js';
 
@@ -124,8 +131,16 @@ export function streamBars(chart_data, stream, rate, field_datetime, stream_sour
     //
     const first = first_run === undefined ? firstRun(chart_data, field_datetime, stream_source) : first_run;
 
+    //
+    // Note: a stream that names no minute, as one that runs once a day, has none
+    //       due at the minute rate, so whether its quiet run was due is asked of
+    //       the hour it landed in (#382)
+    //
+    const due_rate = r === 'minute' && !coverageSupported(stream, r) ? 'hour' : r;
+
     const reported = new Map();
-    const quiet = new Map();
+    const quiet = new Set();
+    const rows = [];
 
     (chart_data || []).forEach((item) => {
         const when = item ? item[field_datetime] : null;
@@ -136,20 +151,22 @@ export function streamBars(chart_data, stream, rate, field_datetime, stream_sour
 
         const totals = rowTotals(item, stream_source);
 
-        //
-        // Note: a quiet run counts only where one was due (#382). The scraper
-        //       runs on a federal holiday too and finds nothing, and that day is
-        //       still not scheduled, by the holiday's name. Asked of the window
-        //       the run counts toward, since it can land in any minute of it
-        //
         if (totals.throughput > 0) {
-            reported.set(when.valueOf(), { when, ...totals });
-        } else if (
-            ranQuiet(item, stream_source)
-            && intervalExpected(stream, r, coverageBucket(stream, r, when), first)
-        ) {
-            quiet.set(when.valueOf(), { when });
+            reported.set(when.valueOf(), totals);
+        } else if (!ranQuiet(item, stream_source)) {
+            return;
+        } else if (intervalExpected(stream, due_rate, coverageBucket(stream, r, when), first)) {
+            //
+            // Note: a quiet run is drawn only where one was due (#382). The
+            //       scraper runs on a federal holiday too and finds nothing, and
+            //       that day is still not scheduled, by the holiday's name. Asked
+            //       of the window the run counts toward, since it can land in any
+            //       minute of it
+            //
+            quiet.add(when.valueOf());
         }
+
+        rows.push({ [field_datetime]: when });
     });
 
     //
@@ -162,7 +179,10 @@ export function streamBars(chart_data, stream, rate, field_datetime, stream_sour
     //       as quiet, so it is not called missed as well, and the other minutes
     //       of its window stay between runs (#239)
     //
-    const rows = [...reported.values(), ...quiet.values()].map((row) => ({ [field_datetime]: row.when }));
+    // Note: nor is it asked of a quiet run only where one was due. A holiday's
+    //       say the stream was running, so a run lost the morning after is
+    //       missed, and not waited for
+    //
     const missing = new Set(
         missingIntervals(rows, stream, r, field_datetime, now, clock, first_run).map((when) => when.valueOf())
     );
