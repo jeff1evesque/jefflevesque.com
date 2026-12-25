@@ -614,6 +614,17 @@ $stream-held: rgba($green-2, 0.32);
 }
 
 //
+// a run that found nothing new (#382), drawn as a low solid line in the muted
+// text's gray: neither the red box of a miss nor the blue of a report, and solid
+// where the strip of nothing due is hatched and nearly the page's own color
+//
+.stream-bar-quiet {
+  background-color: $gray-6;
+  border-radius: 2px 2px 0 0;
+  height: 3px;
+}
+
+//
 // nothing due, drawn as a thin hatched strip; a minute between runs thinner
 // still
 //
@@ -696,6 +707,10 @@ $stream-held: rgba($green-2, 0.32);
 
   &.stream-bar-missed {
     height: 0.9rem;
+  }
+
+  &.stream-bar-quiet {
+    height: 3px;
   }
 
   &.stream-bar-off {
