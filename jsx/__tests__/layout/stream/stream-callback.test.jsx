@@ -13,6 +13,10 @@
  *       stubbed to hand back what it is given. The real one scales rows against the
  *       rolling window, which is measured from now -- what is asserted here is what the
  *       page merged and handed on, not what a date-dependent window kept of it.
+ *
+ * Note: but for the last describe, which stubs neither step and runs the worker the
+ *       page starts, with the clock held: a report's text goes in, and its row's bars
+ *       and figures come out (#382).
  */
 
 //
@@ -26,7 +30,8 @@ jest.mock('../../../import/general/account-api.js', () => ({
 }));
 
 import React from 'react';
-import { render, act, screen, fireEvent } from '@testing-library/react';
+import { render, act, cleanup, screen, fireEvent } from '@testing-library/react';
+import { readString } from 'react-papaparse';
 import { MemoryRouter } from 'react-router-dom';
 
 const mockWorkers = [];
@@ -55,7 +60,22 @@ import getData from '../../../import/general/get-data.js';
 import StreamLayout, { SLOW_AFTER_MS } from '../../../import/layout/stream/stream.jsx';
 import THROUGHPUT_KEY from '../../../import/general/throughput-key.js';
 import { STREAMS } from '../../../import/general/stream-id.js';
+import { feedSeries } from '../../../import/general/stream-feeds.js';
+import { barSummary } from '../../../import/general/stream-bars.js';
 import { performanceStream } from '../../../import/general/api-url.js';
+import { holdClockOn } from '../../../test-support/pinned-clock.js';
+
+//
+// uninstrumented copies of the five validators, whose text the worker is handed --
+// see validator-source.js
+//
+import {
+    checkValidArray,
+    checkValidInt,
+    checkValidObject,
+    checkValidString,
+    trim
+} from '../../../test-support/validator-source.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -589,5 +609,631 @@ describe('the Rate buttons', () => {
         });
 
         expect(getData).not.toHaveBeenCalled();
+    });
+});
+
+describe('a report, from its text to its row (#382)', () => {
+    //
+    // the whole way the page carries one: the text the api answers, parsed as
+    // get-data.js parses it, reshaped by the worker the page starts, then merged,
+    // scaled and drawn by the page itself.
+    //
+    // A run that worked and found nothing new leaves a row with nothing succeeded
+    // and nothing failed, and three other things look like it by the time a bar is
+    // drawn: a zero the page drew in for a gap, a zero the api padded a report with,
+    // and a series that left no row beside one that did. They are told apart between
+    // those steps, so each case here goes through every one of them.
+    //
+    // Note: each report is in the live one's form, and the week of 2026-12-21 is what
+    //       it held on the 25th. EDGAR was closed on Thursday the 24th by executive
+    //       order, a day no rule names: every run worked, and found no filings.
+    //
+    // Note: the times are eastern, as the api answers them, and as jest.config.js pins
+    //       the suite.
+    //
+    const HEADER = 'group_by,window_start,total_success,total_success_mean,total_success_max,'
+        + 'total_fail,total_fail_mean,total_fail_max';
+
+    //
+    // what a bar says of itself, by its kind
+    //
+    const QUIET = 'Ran, nothing new';
+    const MISSED = 'Missed: a run was due, and nothing reported';
+    const BETWEEN = 'Between runs: the run due here landed in another minute';
+    const OFF = 'Not scheduled';
+    const PENDING = 'Nothing reported yet';
+
+    const dec = (d, hour = 0, minute = 0, second = 0) => new Date(2026, 11, d, hour, minute, second);
+    const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+    const two = (n) => String(n).padStart(2, '0');
+
+    //
+    // one line of a report: what a series brought on a day of December, and how much
+    // failed. A day is dated at noon, as the api dates one
+    //
+    const line = (series, d, brought, { hour = 12, minute = 0, failed = 0 } = {}) => [
+        series,
+        `2026-12-${two(d)} ${two(hour)}:${two(minute)}:00-0500`,
+        brought, `${brought}.0`, brought,
+        failed, `${failed}.0`, failed,
+    ].join(',');
+
+    //
+    // the page at an address, with nothing stubbed on it
+    //
+    function open(query) {
+        const held = React.createRef();
+
+        cleanup();
+        window.history.replaceState({}, '', `/stream?${query}`);
+        render(<MemoryRouter><StreamLayout ref={held} /></MemoryRouter>);
+
+        return held.current;
+    }
+
+    //
+    // what crosses from a worker to the page: plain values, lists and dates, and
+    // nothing else a row could be marked with
+    //
+    function crossed(value) {
+        if (value instanceof Date) {
+            return new Date(value.valueOf());
+        }
+
+        if (Array.isArray(value)) {
+            return value.map(crossed);
+        }
+
+        return value && typeof value === 'object'
+            ? Object.fromEntries(Object.entries(value).map(([key, held]) => [key, crossed(held)]))
+            : value;
+    }
+
+    //
+    // the answer of the worker the page started, to the message the page posted it
+    //
+    function reshaped({ fn, posted: [message] }) {
+        const { onmessage, postMessage } = self;
+        const answers = [];
+
+        self.postMessage = (answer) => answers.push(answer);
+
+        try {
+            fn();
+            self.onmessage({
+                data: {
+                    ...message,
+                    stringifiedTrim: trim.toString(),
+                    stringifiedCheckValidInt: checkValidInt.toString(),
+                    stringifiedCheckValidObject: checkValidObject.toString(),
+                    stringifiedCheckValidArray: checkValidArray.toString(),
+                    stringifiedCheckValidString: checkValidString.toString(),
+                },
+            });
+        } finally {
+            self.onmessage = onmessage;
+            self.postMessage = postMessage;
+        }
+
+        return crossed(answers[0]);
+    }
+
+    //
+    // `stream`'s row once the page at `query` has been answered with `lines`, in the
+    // order the api answers them: series by series, oldest first
+    //
+    function drawn(stream, lines, query = 'rate=day') {
+        const page = open(query);
+        const [, , answer, , source] = getData.mock.calls.filter((call) => call[5] === stream).pop();
+
+        readString(`${[HEADER, ...[...lines].sort()].join('\n')}\n`, {
+            download: false,
+            header: true,
+            complete: ({ data }) => act(() => {
+                answer({ data: data, source: source, stream: stream });
+            }),
+        });
+
+        const worker = mockWorkers[mockWorkers.length - 1];
+
+        act(() => {
+            worker.onmessage({ data: reshaped(worker) });
+        });
+
+        return page.rows().find((row) => row.stream === stream);
+    }
+
+    const barAt = (row, when) => row.bars.find((bar) => bar.start.valueOf() === when.valueOf());
+    const says = (row, when) => barSummary(barAt(row, when));
+    const kinds = (row) => new Set(row.bars.map((bar) => bar.kind));
+
+    describe('the week EDGAR was closed for a day', () => {
+        holdClockOn(dec(25, 7, 10));
+
+        const WEEK = [
+            line('companyfacts', 21, 498),
+            line('companyfacts', 22, 498),
+            line('companyfacts', 23, 496),
+            line('companyfacts', 24, 496),
+            line('sec', 21, 368188),
+            line('sec', 22, 292450),
+            line('sec', 23, 372838),
+            line('sec', 24, 0),
+            line('sec', 25, 0),
+        ];
+
+        it('draws the closed day as quiet, and Christmas as not scheduled, though its runs left a row too', () => {
+            const row = drawn('sec', WEEK);
+
+            expect(range(21, 25).map((d) => says(row, dec(d)))).toEqual([
+                '368,188 records', '292,450 records', '372,838 records', QUIET, 'Not scheduled: Christmas Day',
+            ]);
+            expect(barAt(row, dec(24))).toEqual({ start: dec(24), kind: 'quiet' });
+            expect(barAt(row, dec(25))).toEqual({ start: dec(25), kind: 'off', holiday: 'Christmas Day' });
+        });
+
+        it('counts the closed day as covered, and neither its health nor its total moves', () => {
+            //
+            // 14 of the twenty days to the 25th were due, and this report holds four of
+            // them: three that brought filings, and the closed one
+            //
+            expect(drawn('sec', WEEK).figures).toEqual({ health: '100.00%', coverage: '28.57%', total: '1,033,476' });
+        });
+
+        it('leaves the company facts waiting for their run on the 25th, whatever row the filings left', () => {
+            const row = drawn('sec-companyfacts', WEEK);
+
+            expect(range(21, 25).map((d) => says(row, dec(d)))).toEqual([
+                '498 records', '498 records', '496 records', '496 records', PENDING,
+            ]);
+        });
+
+        it('draws the closed day by the hour as quiet from 6 to 22, and the holiday after it by its name', () => {
+            //
+            // the company facts' 23:00 row is in the same report, and is none of the
+            // filings', which are not due in that hour
+            //
+            const row = drawn('sec', [
+                line('companyfacts', 24, 496, { hour: 23 }),
+                ...range(8, 22).map((hour) => line('sec', 24, 0, { hour })),
+                line('sec', 25, 0, { hour: 6 }),
+                line('sec', 25, 0, { hour: 7 }),
+            ], 'rate=hour');
+
+            range(8, 22).forEach((hour) => {
+                expect([hour, says(row, dec(24, hour))]).toEqual([hour, QUIET]);
+            });
+            expect([dec(24, 23), dec(25, 5)].map((when) => says(row, when))).toEqual([OFF, OFF]);
+            expect([dec(25, 6), dec(25, 7)].map((when) => says(row, when)))
+                .toEqual(['Not scheduled: Christmas Day', 'Not scheduled: Christmas Day']);
+            expect(row.figures).toEqual({ health: 'n/a', coverage: '100.00%', total: 'n/a' });
+        });
+    });
+
+    describe('the closed day itself, read by the minute as it went', () => {
+        holdClockOn(dec(24, 10, 57, 30));
+
+        //
+        // every run of the hour found nothing, and the company facts' row is not in
+        // the hour, so nothing in the whole report succeeded or failed. It is a report
+        // of twelve runs all the same, and not a report with nothing in it
+        //
+        const runs = (minutes) => minutes.map((minute) => line('sec', 24, 0, { hour: 10, minute }));
+        const DUE = range(0, 11).map((i) => i * 5);
+
+        it('draws every run of the hour as quiet, and covers the hour', () => {
+            const row = drawn('sec', runs(DUE), 'rate=minute');
+
+            DUE.forEach((minute) => {
+                expect([minute, says(row, dec(24, 10, minute))]).toEqual([minute, QUIET]);
+            });
+            expect(says(row, dec(24, 10, 56))).toBe(OFF);
+            expect(row.figures).toEqual({ health: 'n/a', coverage: '100.00%', total: 'n/a' });
+        });
+
+        it('draws a run lost among them as missed', () => {
+            const row = drawn('sec', runs(DUE.filter((minute) => minute !== 25)), 'rate=minute');
+
+            expect([20, 25, 30].map((minute) => says(row, dec(24, 10, minute)))).toEqual([QUIET, MISSED, QUIET]);
+        });
+    });
+
+    describe('two series in one report, each drawn from its own row', () => {
+        holdClockOn(dec(25, 7, 10));
+
+        const filings = (brought, figures) => line('sec', 22, brought, figures);
+        const facts = (brought, figures) => line('companyfacts', 22, brought, figures);
+
+        //
+        // a report whose days either side of the 22nd brought both
+        //
+        const around = (lines) => [
+            line('sec', 21, 368188), line('companyfacts', 21, 498),
+            ...lines,
+            line('sec', 23, 372838), line('companyfacts', 23, 496),
+        ];
+
+        it.each([
+            ['the filings lost, the company facts in', [facts(498)], MISSED, '498 records'],
+            ['the filings quiet, the company facts in', [filings(0), facts(498)], QUIET, '498 records'],
+            ['the filings quiet, the company facts lost', [filings(0)], QUIET, MISSED],
+            ['the filings in, the company facts quiet', [filings(292450), facts(0)], '292,450 records', QUIET],
+            ['the filings in, the company facts lost', [filings(292450)], '292,450 records', MISSED],
+            ['the filings lost, the company facts quiet', [facts(0)], MISSED, QUIET],
+            ['both quiet', [filings(0), facts(0)], QUIET, QUIET],
+            ['both lost', [], MISSED, MISSED],
+            [
+                'the filings quiet, the company facts failed',
+                [filings(0), facts(0, { failed: 500 })],
+                QUIET,
+                'Failed: 500 failed, nothing succeeded',
+            ],
+        ])('%s', (day, lines, said_filings, said_facts) => {
+            expect(says(drawn('sec', around(lines)), dec(22))).toBe(said_filings);
+            expect(says(drawn('sec-companyfacts', around(lines)), dec(22))).toBe(said_facts);
+        });
+
+        it('leaves a Saturday, which only the company facts run on, not scheduled for the filings', () => {
+            const report = around([line('companyfacts', 19, 498)]);
+
+            expect(says(drawn('sec', report), dec(19))).toBe(OFF);
+            expect(says(drawn('sec-companyfacts', report), dec(19))).toBe('498 records');
+        });
+
+        it.each([
+            ['before', 1],
+            ['after', 23],
+        ])('reads the filings\' quiet run in a day the company facts\' row falls %s it in', (when, hour) => {
+            //
+            // two times of one day, which its bar folds into one
+            //
+            const report = around([filings(0, { hour: 10 }), facts(498, { hour })]);
+
+            expect(says(drawn('sec', report), dec(22))).toBe(QUIET);
+        });
+
+        it('draws a day that held a quiet run and a good one by what the good one brought', () => {
+            const report = around([filings(0, { hour: 10 }), filings(7, { hour: 11 })]);
+
+            expect(says(drawn('sec', report), dec(22))).toBe('7 records');
+        });
+    });
+
+    describe('a quiet day among good ones', () => {
+        holdClockOn(dec(22, 20));
+
+        //
+        // the weekdays of the twenty days to Tuesday the 22nd, all fourteen of them due
+        //
+        const WEEKDAYS = [3, 4, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 21, 22];
+
+        it.each([
+            [
+                'covers a day whose run found nothing new',
+                [line('sec', 15, 0)],
+                QUIET,
+                { health: '100.00%', coverage: '100.00%', total: '13,000' },
+            ],
+            [
+                'does not cover a day that left no row, whose zero the page drew in itself',
+                [],
+                MISSED,
+                { health: '100.00%', coverage: '92.86%', total: '13,000' },
+            ],
+            [
+                'does not cover a day whose run failed',
+                [line('sec', 15, 0, { failed: 40 })],
+                'Failed: 40 failed, nothing succeeded',
+                { health: '99.69%', coverage: '92.86%', total: '13,000' },
+            ],
+        ])('%s', (what, lines, said, figures) => {
+            const good = WEEKDAYS.filter((d) => d !== 15).map((d) => line('sec', d, 1000));
+            const row = drawn('sec', [...good, ...lines]);
+
+            expect(says(row, dec(15))).toBe(said);
+            expect(row.figures).toEqual(figures);
+        });
+
+        it('begins a report as a good one does: a day lost after it is missed, and one before it waits', () => {
+            const row = drawn('sec', [line('sec', 17, 0), line('sec', 21, 1000), line('sec', 22, 1000)]);
+
+            expect(range(16, 18).map((d) => says(row, dec(d)))).toEqual([PENDING, QUIET, MISSED]);
+        });
+    });
+
+    describe('the day still filling', () => {
+        holdClockOn(dec(22, 6, 7));
+
+        it('is quiet once its runs have found nothing, and waits until one has run', () => {
+            const before = [line('sec', 18, 1000), line('sec', 21, 1000)];
+
+            expect(says(drawn('sec', [...before, line('sec', 22, 0)]), dec(22))).toBe(QUIET);
+            expect(says(drawn('sec', before), dec(22))).toBe(PENDING);
+        });
+    });
+
+    describe('by the hour, in a window that has ended', () => {
+        holdClockOn(dec(25, 7, 10));
+
+        //
+        // Tuesday the 22nd, midnight to 23:00, the filings due from 6 to 22. A row in
+        // each of those hours leaves no gap between them, as a padded report's rows
+        // leave none
+        //
+        const TUESDAY = 'rate=hour&end=2026-12-22T23:00:00-05:00';
+        const hours = (brought) => range(6, 22)
+            .filter((hour) => brought(hour) !== null)
+            .map((hour) => line('sec', 22, brought(hour), { hour }));
+
+        it('keeps the quiet hours of a day with a row in every hour', () => {
+            const quiet = [6, 7, 12];
+            const row = drawn('sec', hours((hour) => (quiet.includes(hour) ? 0 : 900)), TUESDAY);
+
+            expect(range(6, 22).filter((hour) => says(row, dec(22, hour)) === QUIET)).toEqual(quiet);
+            expect(says(row, dec(22, 8))).toBe('900 records');
+            expect(row.figures).toEqual({ health: '100.00%', coverage: '100.00%', total: '12,600' });
+        });
+
+        it('draws an hour lost beside them as missed', () => {
+            const row = drawn('sec', hours((hour) => (hour === 14 ? null : hour === 12 ? 0 : 900)), TUESDAY);
+
+            expect([12, 13, 14].map((hour) => says(row, dec(22, hour)))).toEqual([QUIET, '900 records', MISSED]);
+            expect(row.figures.coverage).toBe('94.12%');
+        });
+
+        it('draws a day with no good run at all as quiet but for the hour it lost', () => {
+            const row = drawn('sec', hours((hour) => (hour === 14 ? null : 0)), TUESDAY);
+
+            range(6, 22).forEach((hour) => {
+                expect([hour, says(row, dec(22, hour))]).toEqual([hour, hour === 14 ? MISSED : QUIET]);
+            });
+            expect([5, 23].map((hour) => says(row, dec(22, hour)))).toEqual([OFF, OFF]);
+            expect(row.figures).toEqual({ health: 'n/a', coverage: '94.12%', total: 'n/a' });
+        });
+    });
+
+    describe('by the minute, in a window that has ended', () => {
+        holdClockOn(dec(25, 7, 10));
+
+        //
+        // 10:00 to 10:59 on Tuesday the 22nd, a run due every five minutes
+        //
+        const MORNING = 'rate=minute&end=2026-12-22T10:59:00-05:00';
+        const runs = (minutes) => Object.entries(minutes)
+            .map(([minute, brought]) => line('sec', 22, brought, { hour: 10, minute: Number(minute) }));
+        const good = (without) => Object.fromEntries(
+            range(0, 11).map((i) => i * 5).filter((minute) => !without.includes(minute)).map((minute) => [minute, 300])
+        );
+
+        it('draws a quiet run where it ran, and one that never landed as missed', () => {
+            const row = drawn('sec', runs({ ...good([10, 25]), 10: 0 }), MORNING);
+
+            expect([5, 10, 11, 25].map((minute) => says(row, dec(22, 10, minute))))
+                .toEqual(['300 records', QUIET, OFF, MISSED]);
+            expect(row.figures).toEqual({ health: '100.00%', coverage: '91.67%', total: '3,000' });
+        });
+
+        it('does not call the window of a quiet run that landed late missed as well', () => {
+            //
+            // 10:10's run, landing at 10:12. A failed one is drawn the same way (#239)
+            //
+            const row = drawn('sec', runs({ ...good([10]), 12: 0 }), MORNING);
+
+            expect([10, 12].map((minute) => says(row, dec(22, 10, minute)))).toEqual([BETWEEN, QUIET]);
+            expect(row.figures.coverage).toBe('100.00%');
+        });
+    });
+
+    describe('the weather\'s report, which the api pads', () => {
+        holdClockOn(dec(25, 7, 10));
+
+        //
+        // the api answers a row for every interval of the weather's window, and a zero
+        // where nothing ran. So no zero in it says that a run found nothing, and an
+        // interval due with a zero in it is a run that was lost
+        //
+        const PADDED = {
+            day: {
+                query: 'rate=day&end=2026-12-22T00:00:00-05:00',
+                lines: (brought) => range(3, 22).map((d) => line('weather', d, brought(d))),
+                lost: 10,
+                when: dec(10),
+                due: () => true,
+                coverage: '95.00%',
+            },
+            hour: {
+                query: 'rate=hour&end=2026-12-22T23:00:00-05:00',
+                lines: (brought) => range(0, 23).map((hour) => line('weather', 22, brought(hour), { hour })),
+                lost: 14,
+                when: dec(22, 14),
+                due: () => true,
+                coverage: '95.83%',
+            },
+            minute: {
+                query: 'rate=minute&end=2026-12-22T10:59:00-05:00',
+                lines: (brought) => range(0, 59).map((minute) => line('weather', 22, brought(minute), { hour: 10, minute })),
+                lost: 25,
+                when: dec(22, 10, 25),
+                due: (minute) => minute % 5 === 0,
+                coverage: '91.67%',
+            },
+        };
+
+        it.each(['day', 'hour', 'minute'])('draws a lost run as missed by the %s, and no zero as quiet', (rate) => {
+            const { query, lines, lost, when, due, coverage } = PADDED[rate];
+            const row = drawn('us-national-weather', lines((n) => (due(n) && n !== lost ? 284 : 0)), query);
+
+            expect(says(row, when)).toBe(MISSED);
+            expect(kinds(row)).not.toContain('quiet');
+            expect(row.figures).toMatchObject({ health: '100.00%', coverage: coverage });
+        });
+
+        it.each(['day', 'hour', 'minute'])('reads a report of nothing but zeros as an outage by the %s, not a quiet stream', (rate) => {
+            const { query, lines } = PADDED[rate];
+            const row = drawn('us-national-weather', lines(() => 0), query);
+
+            expect(kinds(row)).not.toContain('quiet');
+            expect(kinds(row)).not.toContain('reported');
+            expect(row.figures).toEqual({ health: 'n/a', coverage: 'n/a', total: 'n/a' });
+        });
+    });
+
+    describe('a stream that runs every day of the week', () => {
+        holdClockOn(dec(22, 20));
+
+        //
+        // the twenty days to the 22nd, a row on each: no gap between them, and no
+        // padding either
+        //
+        const report = (tenth) => [
+            ...range(3, 22).filter((d) => d !== 10).map((d) => line('bls', d, 6941)),
+            ...tenth,
+        ];
+
+        it('keeps its quiet day, rather than taking the row for padding', () => {
+            const row = drawn('bls', report([line('bls', 10, 0)]));
+
+            expect(range(9, 11).map((d) => says(row, dec(d)))).toEqual(['6,941 records', QUIET, '6,941 records']);
+            expect(row.figures).toEqual({ health: '100.00%', coverage: '100.00%', total: '131,879' });
+        });
+
+        it('is still missed on a day it left no row', () => {
+            const row = drawn('bls', report([]));
+
+            expect(says(row, dec(10))).toBe(MISSED);
+            expect(row.figures).toEqual({ health: '100.00%', coverage: '95.00%', total: '131,879' });
+        });
+    });
+
+    describe('the morning after a holiday', () => {
+        holdClockOn(new Date(2026, 10, 27, 8, 10));
+
+        //
+        // Friday 2026-11-27, whose runs are due from 6. Every row in the window is of
+        // Thanksgiving, when the scraper ran and nothing was due
+        //
+        const nov = (d, hour) => new Date(2026, 10, d, hour);
+        const thanksgiving = range(9, 22)
+            .map((hour) => line('sec', 26, 0, { hour }).replace('2026-12-', '2026-11-'));
+
+        it('is missed in an hour that left no row, since the holiday\'s runs say the stream was running', () => {
+            const row = drawn('sec', thanksgiving, 'rate=hour');
+
+            expect([6, 7, 8].map((hour) => says(row, nov(27, hour)))).toEqual([MISSED, MISSED, PENDING]);
+            expect([9, 22].map((hour) => says(row, nov(26, hour))))
+                .toEqual(['Not scheduled: Thanksgiving Day', 'Not scheduled: Thanksgiving Day']);
+        });
+    });
+
+    describe('a run of a stream that runs once a day, read by the minute', () => {
+        holdClockOn(dec(22, 15, 30));
+
+        const run = (hour, minute) => drawn('bls', [line('bls', 22, 0, { hour, minute })], 'rate=minute');
+
+        it('is quiet in the hour it was due, though the schedule names no minute', () => {
+            const row = run(15, 5);
+
+            expect([4, 5, 6].map((minute) => says(row, dec(22, 15, minute)))).toEqual([OFF, QUIET, OFF]);
+            expect(row.figures).toEqual({ health: 'n/a', coverage: 'n/a', total: 'n/a' });
+        });
+
+        it('is not scheduled in an hour it was not', () => {
+            expect(says(run(14, 45), dec(22, 14, 45))).toBe(OFF);
+        });
+    });
+
+    describe('a stream due from its first run', () => {
+        holdClockOn(dec(22, 20));
+
+        it('begins at a day whose runs found nothing new, so a day lost after it is missed', () => {
+            const report = Object.entries({ 17: 0, 19: 20, 20: 20, 21: 20, 22: 20 }).flatMap(([d, brought]) => (
+                feedSeries('housing').map((series) => line(series, Number(d), brought))
+            ));
+            const row = drawn('housing', report);
+
+            [row, ...row.feeds].forEach((each) => {
+                expect(range(16, 19).map((d) => says(each, dec(d))).slice(0, 3)).toEqual([OFF, QUIET, MISSED]);
+                expect(each.figures.coverage).toBe('83.33%');
+            });
+        });
+
+        it('begins at a feed\'s own quiet run, the hour before the others are due', () => {
+            const others = ['cfpb/apor_fixed', 'fdic/national_rates', 'ncua/rates'];
+            const row = drawn('rates', [
+                line('fed/prime_rate', 22, 0, { hour: 17 }),
+                ...others.map((series) => line(series, 22, 20, { hour: 18 })),
+            ], 'rate=hour');
+            const prime = row.feeds.find((feed) => feed.series === 'fed/prime_rate');
+
+            expect(says(prime, dec(22, 17))).toBe(QUIET);
+            expect(prime.figures).toEqual({ health: 'n/a', coverage: '100.00%', total: 'n/a' });
+            expect([17, 18].map((hour) => says(row, dec(22, hour)))).toEqual([OFF, '60 records']);
+        });
+    });
+
+    describe('a stream\'s feeds, each a sub-row of its own', () => {
+        holdClockOn(dec(22, 20));
+
+        //
+        // Thursday the 17th to Tuesday the 22nd: five feeds run daily, the prime rate
+        // on weekdays, and the mortgage rate on Monday the 21st alone
+        //
+        const DAYS = range(17, 22);
+        const RUNS = {
+            'cfpb/apor_adjustable': DAYS,
+            'cfpb/apor_fixed': DAYS,
+            'fdic/national_rates': DAYS,
+            'fed/consumer_credit_terms': DAYS,
+            'fed/prime_rate': [17, 18, 21, 22],
+            'fhfa/nmdb_rate': [21],
+            'ncua/rates': DAYS,
+        };
+
+        //
+        // 20 records from each run, but where `figures` gives a feed's day its own
+        // count, or null for no row at all
+        //
+        const report = (figures) => Object.entries(RUNS).flatMap(([series, days]) => {
+            const own = figures[series] || {};
+            const brought = { ...Object.fromEntries(days.map((d) => [d, 20])), ...own };
+
+            return Object.entries(brought)
+                .filter(([, count]) => count !== null)
+                .map(([d, count]) => line(series, Number(d), count));
+        });
+
+        const feed = (row, series) => row.feeds.find((found) => found.series === series);
+        const week = (row) => DAYS.map((d) => says(row, dec(d)));
+
+        it('draws a feed\'s quiet day as quiet and its lost one as missed, and covers the quiet one alone', () => {
+            const ncua = feed(drawn('rates', report({ 'ncua/rates': { 19: null, 21: 0 } })), 'ncua/rates');
+
+            expect(week(ncua)).toEqual(['20 records', '20 records', MISSED, '20 records', QUIET, '20 records']);
+            expect(ncua.figures).toEqual({ health: '100.00%', coverage: '83.33%', total: '80' });
+        });
+
+        it('draws a quiet run on a day the feed is not due as not scheduled', () => {
+            //
+            // the mortgage rate's Monday, when it had nothing new, and a run started by
+            // hand the day after
+            //
+            const nmdb = feed(drawn('rates', report({ 'fhfa/nmdb_rate': { 21: 0, 22: 0 } })), 'fhfa/nmdb_rate');
+
+            expect(week(nmdb)).toEqual([OFF, OFF, OFF, OFF, QUIET, OFF]);
+            expect(nmdb.figures).toEqual({ health: 'n/a', coverage: '100.00%', total: 'n/a' });
+        });
+
+        it('draws the row itself as quiet where every feed that ran was, and a feed that left no row as missed', () => {
+            const sunday = Object.fromEntries(Object.keys(RUNS).filter((series) => RUNS[series].includes(20))
+                .map((series) => [series, { 20: series === 'ncua/rates' ? null : 0 }]));
+            const row = drawn('rates', report(sunday));
+
+            expect(says(row, dec(20))).toBe(QUIET);
+            expect(row.figures.coverage).toBe('100.00%');
+            expect(says(feed(row, 'fdic/national_rates'), dec(20))).toBe(QUIET);
+            expect(says(feed(row, 'fed/prime_rate'), dec(20))).toBe(OFF);
+            expect(says(feed(row, 'ncua/rates'), dec(20))).toBe(MISSED);
+            expect(feed(row, 'ncua/rates').figures.coverage).toBe('83.33%');
+        });
     });
 });

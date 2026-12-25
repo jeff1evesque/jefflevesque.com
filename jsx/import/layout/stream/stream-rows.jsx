@@ -27,7 +27,8 @@
  *       is fully healthy, so nearly every bar was the same blue. Failures are
  *       still marked, by the red dot over a bar, and counted in its popup. An
  *       interval where nothing succeeded is no bar, but the red crossed box a
- *       miss is (#239).
+ *       miss is (#239). One whose run worked and found nothing new is a low gray
+ *       line instead, since nothing went wrong (#382).
  *
  * Note: the bars are not tab stops. A row of up to sixty of them, five rows
  *       deep, would put three hundred stops between a keyboard and the rest of
@@ -579,6 +580,10 @@ export function StreamLegend() {
                 <span className='stream-rows-key'>
                     <span className='stream-rows-swatch stream-rows-swatch-failed' />
                     Some failed
+                </span>
+                <span className='stream-rows-key'>
+                    <span className='stream-rows-swatch stream-bar-quiet' />
+                    Ran, nothing new
                 </span>
                 <span className='stream-rows-key'>
                     <span className='stream-rows-swatch stream-bar-off' />

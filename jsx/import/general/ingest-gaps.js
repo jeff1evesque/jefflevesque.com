@@ -24,6 +24,7 @@
  */
 
 import THROUGHPUT_KEY from './throughput-key.js';
+import RAN_KEY from './ran-key.js';
 import { coverageBucket, expectedIntervals, intervalBegun, scheduleDay } from './ingest-schedule.js';
 import { intervalStart, stepInterval } from './rolling-window.js';
 
@@ -158,8 +159,12 @@ export function missingIntervals(chart_data, stream, rate, field_datetime, now =
     the zeroed row carries a key per series AND its throughput key, the same
     shape the aggregator emits, so the listing's totals keep summing rows of one
     kind. zero adds nothing to either side of the health ratio, and coverage
-    counts an interval only where a record succeeded, so neither figure
-    moves -- the fill changes what the chart draws and nothing else
+    counts an interval only where a record succeeded or a run found nothing new,
+    so neither figure moves -- the fill changes what the chart draws and nothing
+    else
+
+    Note: the row says no run was in it, so its zero is not taken for that of a
+          run that found nothing new (#382) -- see ran-key.js
 
 */}
 export function fillMissingIntervals(
@@ -183,6 +188,7 @@ export function fillMissingIntervals(
         (stream_source || []).forEach((source) => {
             row[source] = 0;
             row[`${source}${THROUGHPUT_KEY}`] = 0;
+            row[`${source}${RAN_KEY}`] = false;
         });
 
         return row;
@@ -258,6 +264,11 @@ function reportIsPadded(rows, rate, field_datetime) {
           hide the failure and leave health describing rows the chart no longer
           shows
 
+    Note: and on its run, whatever it brought (#382). a stream that runs every
+          day has a row for every day, with no padding in it, so its zero is a
+          run that found nothing new. no row of a stream the api pads says a run
+          was in it, so all of its zeros still go -- see ran-key.js
+
     Note: a report that is padded and entirely empty is returned whole. every
           row would otherwise be dropped and the chart would render blank, which
           claims less than the flat zero line an outage of that length deserves
@@ -273,7 +284,7 @@ export function dropPaddedEmpties(chart_data, rate, field_datetime, stream_sourc
     }
 
     const carried = chart_data.filter((item) => item && (stream_source || []).some(
-        (source) => item[`${source}${THROUGHPUT_KEY}`] > 0
+        (source) => item[`${source}${THROUGHPUT_KEY}`] > 0 || item[`${source}${RAN_KEY}`]
     ));
 
     return carried.length ? carried : chart_data;

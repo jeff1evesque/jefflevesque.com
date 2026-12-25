@@ -44,6 +44,7 @@ import { feedSeries } from './stream-feeds.js';
 import { federalHoliday } from './federal-holidays.js';
 import { EARLY_CLOSE, earlyClose, marketHoliday } from './market-calendar.js';
 import THROUGHPUT_KEY from './throughput-key.js';
+import RAN_KEY from './ran-key.js';
 
 
 {/*
@@ -139,13 +140,14 @@ const SCHEDULE_TIMEZONE = 'America/New_York';
           the five minute feed covers the hour the objection was about
 
     Note: what 'sec' does carry, and 'weather' does not, is quiet runs. its rows
-          are new filings, so a run that found none writes no artifact and leaves
-          no bucket -- indistinguishable here from a run that never happened, and
-          counted against coverage either way. seven consecutive hours at a full
-          twelve of twelve say a healthy hour fills every slot, so the figure is
-          reporting the stream rather than the filing rate; a market-wide lull
-          would still read low. 'weather' has no such gap, since the national
-          alert set is never empty
+          are new filings, and a run that found none writes a row of nothing
+          succeeded and nothing failed. that is a run, so it is drawn as quiet
+          and counted as covered, where it used to read as one that never
+          happened (#382) -- see 'quiet' in stream-bars.js. so a lull does not
+          lower coverage, and only a run that wrote no row, or one that failed,
+          does. 'weather' has no such runs, since the national alert set is never
+          empty, and the api pads its report: a zero there is an interval nothing
+          ran in
 
     Note: bls merges ten feeds, and they no longer report in on schedules of
           their own. between them they used to land at 8, 10, 12 and 14 eastern,
@@ -689,10 +691,11 @@ export function expectedIntervals(stream, rate, now = new Date(), first_run = nu
 {/*
 
     the interval the first run in 'rows' reported in, for a schedule whose
-    'since' is FIRST_RUN: the earliest row carrying a record or a failure,
-    since a run that got nothing still ran. A zero the page drew in for a gap
-    carries neither, so it is not taken for a run. null when no row reports,
-    and then nothing is due yet
+    'since' is FIRST_RUN: the earliest row carrying a record or a failure, or
+    one whose run found nothing new (#382), since a run that got nothing still
+    ran. A zero the page drew in for a gap is none of them, so it is not taken
+    for a run -- see ran-key.js. null when no row reports, and then nothing is
+    due yet
 
     Note: 'rows' are the chart's, already one per interval at the rate drawn,
           so the earliest is dated to the start of the interval it fell in
@@ -709,7 +712,9 @@ export function firstRun(rows, field_datetime, stream_source) {
         }
 
         const ran = (stream_source || []).some((source) => (
-            Number(item[source]) > 0 || Number(item[`${source}${THROUGHPUT_KEY}`]) > 0
+            Number(item[source]) > 0
+            || Number(item[`${source}${THROUGHPUT_KEY}`]) > 0
+            || item[`${source}${RAN_KEY}`] === true
         ));
 
         if (ran && (!first || when < first)) {

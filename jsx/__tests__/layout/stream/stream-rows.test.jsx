@@ -296,6 +296,20 @@ describe('the bars', () => {
             .toHaveAttribute('aria-label', 'SEC Filings, Tue, Sep 29: Failed: 518,579 failed, nothing succeeded');
     });
 
+    it('draw a run that found nothing new as its own kind, not as a miss, with no height or dot (#382)', () => {
+        setup([stream('SEC Filings', {
+            bars: [
+                { start: at(28), kind: 'reported', records: 200, failed: 0, health: 1 },
+                { start: at(29), kind: 'quiet' },
+            ],
+        })]);
+
+        expect(bars()[1].className).toBe('stream-bar stream-bar-quiet');
+        expect(bars()[1].style.height).toBe('');
+        expect(rowOf('SEC Filings').querySelectorAll('[role="img"]')[1])
+            .toHaveAttribute('aria-label', 'SEC Filings, Tue, Sep 29: Ran, nothing new');
+    });
+
     it('are shaded by their height, and dotted where some failed (#167)', () => {
         setup([stream('SEC Filings', { bars: BARS })]);
 
@@ -451,6 +465,14 @@ describe('the popup by a bar a mouse points at (#167)', () => {
         point(slots()[3]);
 
         expect(tip().querySelector('.stream-bar-tip-what')).toHaveTextContent('Missed: a run was due, and nothing reported');
+    });
+
+    it('says that a run found nothing new (#382)', () => {
+        setup([stream('SEC Filings', { bars: [{ start: at(29), kind: 'quiet' }] })]);
+
+        point(slots()[0]);
+
+        expect(tip().querySelector('.stream-bar-tip-what').textContent).toBe('Ran, nothing new');
     });
 
     it.each(['month', 'day', 'hour', 'minute'])('says nothing about a click, by the %s (#179)', (rate) => {
@@ -1020,8 +1042,10 @@ describe('around the rows', () => {
 
         const legend = document.querySelector('.stream-rows-legend').textContent;
 
-        ['Height and shade', 'Fewer', 'More', 'Missed, or nothing succeeded', 'Some failed', 'Not scheduled']
-            .forEach((key) => expect(legend).toContain(key));
+        [
+            'Height and shade', 'Fewer', 'More', 'Missed, or nothing succeeded', 'Some failed', 'Ran, nothing new',
+            'Not scheduled',
+        ].forEach((key) => expect(legend).toContain(key));
     });
 
     it('draws the shades as one ramp, from the fewest records to the most (#167)', () => {

@@ -14,6 +14,7 @@
  */
 
 import THROUGHPUT_KEY from '../../import/general/throughput-key.js';
+import RAN_KEY from '../../import/general/ran-key.js';
 import {
     missingIntervals,
     fillMissingIntervals,
@@ -275,6 +276,17 @@ describe('fillMissingIntervals', () => {
         });
     });
 
+    it('says no run of any series was in the row it adds (#382)', () => {
+        //
+        // a run that found nothing new leaves a zero as well, and is drawn as one that
+        // ran. The two rows differ in this alone.
+        //
+        const rows = [row(day(2026, 3, 16)), row(day(2026, 3, 18))];
+        const [, gap] = fillMissingIntervals(rows, 'stock-market', 'day', FIELD, SOURCE, NOW);
+
+        expect(SOURCE.map((source) => gap[`${source}${RAN_KEY}`])).toEqual([false, false]);
+    });
+
     it('leaves the rows untouched when nothing is missing', () => {
         //
         // returned by identity rather than copied, so a chart with no gap does not
@@ -428,6 +440,20 @@ describe('dropPaddedEmpties', () => {
 
         expect(dropped).toHaveLength(13);
         expect(dropped.map(v => v[FIELD])).toContainEqual(minute(14, 7));
+    });
+
+    it('keeps the zero of a run that found nothing new, and drops the padding around it (#382)', () => {
+        //
+        // a stream that runs in every interval has a row in every interval, so its rows
+        // stand as close as a padded report's do. A zero that a run left is what it
+        // found, and not the report's own.
+        //
+        const rows = [190, 0, 0, 210].map((records, i) => ({
+            ...wx(new Date(2026, 2, 18, 10 + i), records),
+            [`weather${RAN_KEY}`]: i !== 2,
+        }));
+
+        expect(dropPaddedEmpties(rows, 'hour', FIELD, WEATHER)).toEqual([rows[0], rows[1], rows[3]]);
     });
 
     it('returns a wholly empty report untouched', () => {

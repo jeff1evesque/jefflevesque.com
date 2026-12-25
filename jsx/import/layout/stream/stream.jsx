@@ -44,6 +44,7 @@ import { limitedUntil } from '../../general/rate-limit.js';
 import { readOrder, readSort, writeOrder, writeSort } from '../../general/listing-preference.js';
 import { readLayout, writeLayout } from '../../general/layout-preference.js';
 import THROUGHPUT_KEY from '../../general/throughput-key.js';
+import RAN_KEY from '../../general/ran-key.js';
 import {
     STOCK_MARKET,
     STOCK_TICKERS,
@@ -55,19 +56,20 @@ import {
     canonicalStream
 } from '../../general/stream-id.js';
 import { SECTION_IDS, sectionsFor } from '../../general/stream-sections.js';
-import { streamBars, scheduleLabel } from '../../general/stream-bars.js';
+import { ranQuiet, streamBars, scheduleLabel } from '../../general/stream-bars.js';
 import { SOURCE_LABELS, feedSeries, hasFeeds, streamFeeds } from '../../general/stream-feeds.js';
 import scrollMargin from '../../general/scroll-margin.js';
 {/*
 
-    'runsContinuously' left with the weather branch. It answered whether a silent
-    interval is a real gap or a schedule, which decided 'FillEmptyBuckets' -- a
-    property of how the stream is COLLECTED, and so now the api's to answer per
-    stream. 'expectedIntervals' stays: coverage still asks whether the scraper
-    ran, which is a question about the chart rather than about the request.
+    'runsContinuously' no longer decides 'FillEmptyBuckets': whether a silent
+    interval is a real gap or a schedule is a property of how the stream is
+    COLLECTED, and so the api's to answer per stream. It still says here which
+    stream the api answers padded, whose zeros are no run's (#382).
+    'expectedIntervals' stays too: coverage still asks whether the scraper ran,
+    which is a question about the chart rather than about the request.
 
 */}
-import { coverageBucket, expectedIntervals, firstRun } from '../../general/ingest-schedule.js';
+import { coverageBucket, expectedIntervals, firstRun, runsContinuously } from '../../general/ingest-schedule.js';
 {/*
 
     the chart's own gap fill, and deliberately NOT the report's
@@ -439,6 +441,9 @@ function streamCoverage(chart_data, stream, rate, field_datetime, stream_source,
         figure counts against. one where some records succeeded and some failed
         is covered, and health says how it did
 
+        Note: so is one whose run worked and found nothing new (#382): the run
+              was due, it ran, and there was nothing to bring
+
     */}
     {/*
 
@@ -456,7 +461,7 @@ function streamCoverage(chart_data, stream, rate, field_datetime, stream_source,
             return total + (checkValidObject(source, item) && !isNaN(item[source]) ? item[source] : 0);
         }, 0);
 
-        if (records > 0 && item[field_datetime] instanceof Date) {
+        if ((records > 0 || ranQuiet(item, stream_source)) && item[field_datetime] instanceof Date) {
             carried.add(coverageBucket(stream, rate, item[field_datetime]).valueOf());
         }
     });
@@ -1610,6 +1615,12 @@ class StreamLayout extends Component {
                 return;
             }
 
+            //
+            // Note: asked of the report's rows, not of what they brought (#382). A
+            //       window whose runs all found nothing new holds a row for each,
+            //       with nothing in it. It is a report all the same, and its runs
+            //       are drawn as quiet
+            //
             if (
                 checkValidObject('data', event)
                 && 'selected_source' in event.data
@@ -1617,7 +1628,7 @@ class StreamLayout extends Component {
                 && `chart_data_${event.data.selected_source}` in event.data
                 && `stream_throughput_${event.data.selected_source}` in event.data
                 && event.data[`chart_data_${event.data.selected_source}`]
-                && event.data[`stream_throughput_${event.data.selected_source}`]
+                && event.data[`chart_data_${event.data.selected_source}`].length > 0
             ) {
                 var chart_data = event.data.chart_data_original;
                 var selected_source = event.data.selected_source;
@@ -1822,6 +1833,7 @@ class StreamLayout extends Component {
         const arr_date = [];
         const arr_result = [];
         const stream_source = this.state[`stream_source_${selected_stream}`];
+        const padded = runsContinuously(selected_stream);
         v = v ? v.toLowerCase() : this.state[`stream_rate_${selected_stream}`].toLowerCase();
 
         if (selected_stream && Object.keys(chart_data || {}).length > 0) {
@@ -1889,7 +1901,21 @@ class StreamLayout extends Component {
                     throughput-key.js) so the two aggregate together and the
                     listing's health stays a ratio of the same rows
 
+                    Note: and whether the report held a row of the series here at
+                          all (see ran-key.js), which the zero below would hide:
+                          the filings' own row on a day they brought none is a
+                          run, and the company facts' row on a day the filings
+                          have none is not (#382). A stream the api pads has a
+                          row for every interval, so a row there says nothing of
+                          a run. A row held from an earlier batch is scaled
+                          already, and carries its own answer
+
                 */}
+
+                const ran = (source) => {
+                    const key = `${source}${RAN_KEY}`;
+                    return !padded && (key in item ? item[key] : source in item);
+                };
 
                 if (index === -1) {
                     arr_date.push(date_string);
@@ -1899,13 +1925,16 @@ class StreamLayout extends Component {
                         const throughput = `${source}${THROUGHPUT_KEY}`;
                         obj[source] = isNaN(item[source]) ? 0 : item[source];
                         obj[throughput] = isNaN(item[throughput]) ? 0 : item[throughput];
+                        obj[`${source}${RAN_KEY}`] = ran(source);
                     });
                     arr_result.push(obj);
                 } else {
                     stream_source.forEach((source) => {
                         const throughput = `${source}${THROUGHPUT_KEY}`;
+                        const held = `${source}${RAN_KEY}`;
                         arr_result[index][source] += isNaN(item[source]) ? 0 : item[source]
                         arr_result[index][throughput] += isNaN(item[throughput]) ? 0 : item[throughput];
+                        arr_result[index][held] = arr_result[index][held] || ran(source);
                     });
                 }
             });

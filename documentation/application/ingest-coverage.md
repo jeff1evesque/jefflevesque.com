@@ -11,8 +11,8 @@ that ratio, and it disappears. A stream whose scraper stopped for a day can stil
 a health of 100%.
 
 Coverage is the only figure on the page that can see that day. It counts the
-intervals in the window that a run was **due** in, and checks how many of them carried
-data. Its denominator comes from
+intervals in the window that a run was **due** in, and checks how many of them had a
+run that worked, whether or not it found anything new. Its denominator comes from
 [`jsx/import/general/ingest-schedule.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/general/ingest-schedule.js),
 which records when each stream's scraper is supposed to run.
 
@@ -40,8 +40,14 @@ which finds the missed intervals, and
 [`jsx/import/general/stream-bars.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/general/stream-bars.js),
 which draws them.
 
-Two kinds of interval are not misses, and are drawn apart from them:
+Three kinds of interval are not misses, and are drawn apart from them:
 
+- an interval whose runs all worked and found nothing new reads "Ran, nothing new", and
+  counts as covered. The SEC was closed on Thursday 2026-12-24 by executive order: the
+  scraper asked for filings all day, and there were none to find
+  ([#382](https://github.com/jeff1evesque/jefflevesque.com/issues/382)). A run that
+  never happened leaves no row, and is still missed, and one that failed is still drawn
+  as failed: neither is covered;
 - an interval no run was due in -- a weekend on a weekday-only stream, a federal
   holiday for the SEC filings, a market holiday or the afternoon of an early close for
   the S&P 500 Tickers and Options, an hour outside its hours, a minute between its runs
@@ -94,3 +100,5 @@ hundreds missed.
 - [#314](https://github.com/jeff1evesque/jefflevesque.com/issues/314): the S&P 500
   Tickers, graded a minute at a time, and on the market's own calendar: no minute of a
   market holiday is due, nor any from an early close on.
+- [#382](https://github.com/jeff1evesque/jefflevesque.com/issues/382): an interval whose
+  runs worked and found nothing new is covered, rather than missed.

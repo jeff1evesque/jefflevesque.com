@@ -175,6 +175,11 @@ than a `304`, and it counts toward the [rate limit](index.md#what-they-share).
 
 `report` is `null` when the window holds no rows.
 
+A bucket whose runs all worked and found nothing new holds a row of zeros, as the SEC's
+filings do for 2026-12-24, when the SEC was closed. A bucket no run reported in holds no
+row at all, so `/stream` can tell the two apart. The weather's answer is the exception:
+the api gives it a row for every bucket, so a zero there is a bucket no run reported in.
+
 The application reads `group_by`, `window_start`, `total_success` and `total_fail`.
 It sums each source's successes and failures by bucket into one bar per interval,
 and computes the stream's health and ingest coverage from the same rows. See

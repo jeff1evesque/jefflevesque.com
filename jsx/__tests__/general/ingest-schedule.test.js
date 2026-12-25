@@ -32,6 +32,7 @@ import {
 import { missingIntervals } from '../../import/general/ingest-gaps.js';
 import { feedSeries } from '../../import/general/stream-feeds.js';
 import THROUGHPUT_KEY from '../../import/general/throughput-key.js';
+import RAN_KEY from '../../import/general/ran-key.js';
 import { STREAMS } from '../../import/general/stream-id.js';
 
 //
@@ -819,6 +820,13 @@ describe('firstRun', () => {
 
     it('takes a run that priced nothing, since it ran', () => {
         expect(firstRun([row(34, 503, 503), row(32, 0, 503)], 'window_start', ['price'])).toEqual(at(32));
+    });
+
+    it('takes a run that found nothing new, and not the same zero where none ran (#382)', () => {
+        const zero = (ran) => ({ ...row(32, 0, 0), [`price${RAN_KEY}`]: ran });
+
+        expect(firstRun([row(34, 503, 503), zero(true)], 'window_start', ['price'])).toEqual(at(32));
+        expect(firstRun([row(34, 503, 503), zero(false)], 'window_start', ['price'])).toEqual(at(34));
     });
 
     it('passes over a zero drawn in for a gap, and a row with no date', () => {

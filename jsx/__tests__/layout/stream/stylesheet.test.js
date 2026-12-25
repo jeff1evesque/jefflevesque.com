@@ -3,8 +3,8 @@
  * own (#206, #208), its rows' grips, a phone's rows (#218), a phone's line of
  * controls, which keeps to one line on every phone (#222, #224) and stands 1rem
  * under the gray line (#272), the sections the rows are grouped under (#346),
- * and a stream's feeds, last on a phone as on a wide screen (#352), read out of
- * '_stream.scss'.
+ * a stream's feeds, last on a phone as on a wide screen (#352), and the bar of a
+ * run that found nothing new (#382), read out of '_stream.scss'.
  *
  * jsdom lays nothing out and resolves no stylesheet, so no suite can see where
  * the figures stand. What can be held is the rule that decides it: the figures
@@ -126,6 +126,25 @@ describe('the figures\' boxes, which /data draws too (#230)', () => {
         expect(source).not.toMatch(/(^|\s)\.stream-focus-figure\s*\{/);
         expect(source).not.toMatch(/\.stream-focus-figure-(good|bad|total)/);
         expect(source).not.toMatch(/\.stream-focus-(noted|long|short)/);
+    });
+});
+
+describe('the bar of a run that found nothing new (#382)', () => {
+    const quiet = own(first('.stream-bar-quiet'));
+
+    it('has a height and a color, so it shows, where a bar still waiting on its run has none', () => {
+        expect(Number((quiet.match(/height\s*:\s*([\d.]+)(px|rem)\s*;/) || [])[1])).toBeGreaterThan(0);
+        expect(quiet).toMatch(/background(-color)?\s*:/);
+        expect(own(first('.stream-bar-pending'))).toMatch(/height\s*:\s*0\s*;/);
+    });
+
+    it('wears neither a miss\'s red nor its outline, since nothing went wrong', () => {
+        expect(own(first('.stream-bar-missed'))).toMatch(/border\s*:\s*2px solid var\(--stream-missed\)\s*;/);
+        expect(quiet).not.toMatch(/--stream-missed|border\s*:/);
+    });
+
+    it('takes its color from the theme, so it reads by night as by day', () => {
+        expect(quiet).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(\d/i);
     });
 });
 
