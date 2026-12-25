@@ -189,6 +189,21 @@ describe('a row that carried nothing', () => {
         expect(barAt(streamBars(rows, 'sec', 'day', FIELD, ['sec'], NOW), day(15)).kind).toBe('missed');
     });
 
+    it('is not read as a quiet run either, where the page drew the row in for a gap (#382)', () => {
+        //
+        // a run that found nothing new leaves a zero too, and stream-callback.test.jsx
+        // reads one from a report's text. This zero is the page's own
+        //
+        const rows = fillMissingIntervals(
+            [row('sec', day(14), 120), row('sec', day(16), 50)], 'sec', 'day', FIELD, ['sec'], NOW
+        );
+        const bars = streamBars(rows, 'sec', 'day', FIELD, ['sec'], NOW);
+
+        expect(rows.map((item) => item[FIELD])).toContainEqual(day(15));
+        expect(barAt(bars, day(15)).kind).toBe('missed');
+        expect(bars.map((bar) => bar.kind)).not.toContain('quiet');
+    });
+
     it('skips a row whose date never parsed', () => {
         const rows = [
             row('sec', day(14), 120),
@@ -434,6 +449,7 @@ describe('what a bar says of itself', () => {
     });
 
     it.each([
+        ['quiet', 'Ran, nothing new'],
         ['missed', 'Missed: a run was due, and nothing reported'],
         ['between', 'Between runs: the run due here landed in another minute'],
         ['off', 'Not scheduled'],
