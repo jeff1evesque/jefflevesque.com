@@ -139,13 +139,14 @@ const SCHEDULE_TIMEZONE = 'America/New_York';
           the five minute feed covers the hour the objection was about
 
     Note: what 'sec' does carry, and 'weather' does not, is quiet runs. its rows
-          are new filings, so a run that found none writes no artifact and leaves
-          no bucket -- indistinguishable here from a run that never happened, and
-          counted against coverage either way. seven consecutive hours at a full
-          twelve of twelve say a healthy hour fills every slot, so the figure is
-          reporting the stream rather than the filing rate; a market-wide lull
-          would still read low. 'weather' has no such gap, since the national
-          alert set is never empty
+          are new filings, and a run that found none writes a row of nothing
+          succeeded and nothing failed. that is a run, so it is drawn as quiet
+          and counted as covered, where it used to read as one that never
+          happened (#382) -- see 'quiet' in stream-bars.js. so a lull does not
+          lower coverage, and only a run that wrote no row, or one that failed,
+          does. 'weather' has no such runs, since the national alert set is never
+          empty, and the api pads its report: a zero there is an interval nothing
+          ran in
 
     Note: bls merges ten feeds, and they no longer report in on schedules of
           their own. between them they used to land at 8, 10, 12 and 14 eastern,
