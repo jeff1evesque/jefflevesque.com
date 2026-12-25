@@ -44,6 +44,7 @@ import { feedSeries } from './stream-feeds.js';
 import { federalHoliday } from './federal-holidays.js';
 import { EARLY_CLOSE, earlyClose, marketHoliday } from './market-calendar.js';
 import THROUGHPUT_KEY from './throughput-key.js';
+import RAN_KEY from './ran-key.js';
 
 
 {/*
@@ -690,10 +691,11 @@ export function expectedIntervals(stream, rate, now = new Date(), first_run = nu
 {/*
 
     the interval the first run in 'rows' reported in, for a schedule whose
-    'since' is FIRST_RUN: the earliest row carrying a record or a failure,
-    since a run that got nothing still ran. A zero the page drew in for a gap
-    carries neither, so it is not taken for a run. null when no row reports,
-    and then nothing is due yet
+    'since' is FIRST_RUN: the earliest row carrying a record or a failure, or
+    one whose run found nothing new (#382), since a run that got nothing still
+    ran. A zero the page drew in for a gap is none of them, so it is not taken
+    for a run -- see ran-key.js. null when no row reports, and then nothing is
+    due yet
 
     Note: 'rows' are the chart's, already one per interval at the rate drawn,
           so the earliest is dated to the start of the interval it fell in
@@ -710,7 +712,9 @@ export function firstRun(rows, field_datetime, stream_source) {
         }
 
         const ran = (stream_source || []).some((source) => (
-            Number(item[source]) > 0 || Number(item[`${source}${THROUGHPUT_KEY}`]) > 0
+            Number(item[source]) > 0
+            || Number(item[`${source}${THROUGHPUT_KEY}`]) > 0
+            || item[`${source}${RAN_KEY}`] === true
         ));
 
         if (ran && (!first || when < first)) {
