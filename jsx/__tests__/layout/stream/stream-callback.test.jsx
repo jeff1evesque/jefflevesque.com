@@ -60,6 +60,7 @@ import getData from '../../../import/general/get-data.js';
 import StreamLayout, { SLOW_AFTER_MS } from '../../../import/layout/stream/stream.jsx';
 import THROUGHPUT_KEY from '../../../import/general/throughput-key.js';
 import { STREAMS } from '../../../import/general/stream-id.js';
+import { feedSeries } from '../../../import/general/stream-feeds.js';
 import { barSummary } from '../../../import/general/stream-bars.js';
 import { performanceStream } from '../../../import/general/api-url.js';
 import { holdClockOn } from '../../../test-support/pinned-clock.js';
@@ -1101,6 +1102,72 @@ describe('a report, from its text to its row (#382)', () => {
 
             expect(says(row, dec(10))).toBe(MISSED);
             expect(row.figures).toEqual({ health: '100.00%', coverage: '95.00%', total: '131,879' });
+        });
+    });
+
+    describe('the morning after a holiday', () => {
+        holdClockOn(new Date(2026, 10, 27, 8, 10));
+
+        //
+        // Friday 2026-11-27, whose runs are due from 6. Every row in the window is of
+        // Thanksgiving, when the scraper ran and nothing was due
+        //
+        const nov = (d, hour) => new Date(2026, 10, d, hour);
+        const thanksgiving = range(9, 22)
+            .map((hour) => line('sec', 26, 0, { hour }).replace('2026-12-', '2026-11-'));
+
+        it('is missed in an hour that left no row, since the holiday\'s runs say the stream was running', () => {
+            const row = drawn('sec', thanksgiving, 'rate=hour');
+
+            expect([6, 7, 8].map((hour) => says(row, nov(27, hour)))).toEqual([MISSED, MISSED, PENDING]);
+            expect([9, 22].map((hour) => says(row, nov(26, hour))))
+                .toEqual(['Not scheduled: Thanksgiving Day', 'Not scheduled: Thanksgiving Day']);
+        });
+    });
+
+    describe('a run of a stream that runs once a day, read by the minute', () => {
+        holdClockOn(dec(22, 15, 30));
+
+        const run = (hour, minute) => drawn('bls', [line('bls', 22, 0, { hour, minute })], 'rate=minute');
+
+        it('is quiet in the hour it was due, though the schedule names no minute', () => {
+            const row = run(15, 5);
+
+            expect([4, 5, 6].map((minute) => says(row, dec(22, 15, minute)))).toEqual([OFF, QUIET, OFF]);
+            expect(row.figures).toEqual({ health: 'n/a', coverage: 'n/a', total: 'n/a' });
+        });
+
+        it('is not scheduled in an hour it was not', () => {
+            expect(says(run(14, 45), dec(22, 14, 45))).toBe(OFF);
+        });
+    });
+
+    describe('a stream due from its first run', () => {
+        holdClockOn(dec(22, 20));
+
+        it('begins at a day whose runs found nothing new, so a day lost after it is missed', () => {
+            const report = Object.entries({ 17: 0, 19: 20, 20: 20, 21: 20, 22: 20 }).flatMap(([d, brought]) => (
+                feedSeries('housing').map((series) => line(series, Number(d), brought))
+            ));
+            const row = drawn('housing', report);
+
+            [row, ...row.feeds].forEach((each) => {
+                expect(range(16, 19).map((d) => says(each, dec(d))).slice(0, 3)).toEqual([OFF, QUIET, MISSED]);
+                expect(each.figures.coverage).toBe('83.33%');
+            });
+        });
+
+        it('begins at a feed\'s own quiet run, the hour before the others are due', () => {
+            const others = ['cfpb/apor_fixed', 'fdic/national_rates', 'ncua/rates'];
+            const row = drawn('rates', [
+                line('fed/prime_rate', 22, 0, { hour: 17 }),
+                ...others.map((series) => line(series, 22, 20, { hour: 18 })),
+            ], 'rate=hour');
+            const prime = row.feeds.find((feed) => feed.series === 'fed/prime_rate');
+
+            expect(says(prime, dec(22, 17))).toBe(QUIET);
+            expect(prime.figures).toEqual({ health: 'n/a', coverage: '100.00%', total: 'n/a' });
+            expect([17, 18].map((hour) => says(row, dec(22, hour)))).toEqual([OFF, '60 records']);
         });
     });
 
