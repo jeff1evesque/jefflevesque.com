@@ -15,6 +15,11 @@
  *                 bring failed -- where it used to write none, which was a miss.
  *                 Nothing arrived either way, so the Coverage figure counts it
  *                 as one.
+ *   - 'quiet'     a run was due, worked, and found nothing new (#382): the
+ *                 interval carried a row of the stream's own, with nothing
+ *                 succeeded and nothing failed. EDGAR was closed on Christmas
+ *                 Eve 2026, and every run that day brought no filing. Nothing
+ *                 was lost, so the Coverage figure counts it as covered.
  *   - 'missed'    a run was due and the interval carried nothing, by the same
  *                 test the Coverage figure counts -- see 'missingIntervals'.
  *   - 'between'   a minute that holds no run of its own, because the run due in
@@ -39,7 +44,8 @@
  * Note: the bars take the rows the page has already scaled -- bucketed to the
  *       rate, narrowed to its window, the report's padding off and the missing
  *       intervals zeroed (see toggleChartScale in stream.jsx). A zeroed row
- *       carries no throughput, so it is not read as a report.
+ *       carries no throughput, and says no run was in it (see ran-key.js), so
+ *       it is read neither as a report nor as a quiet run.
  *
  * Note: a bar carries its health rather than its coverage. A report carries one
  *       row per interval, so a daily bar can say how many records a day brought
@@ -56,6 +62,7 @@
  */
 
 import THROUGHPUT_KEY from './throughput-key.js';
+import RAN_KEY from './ran-key.js';
 import { coverageBucket, firstRun, intervalExpected, intervalHoliday, scheduleFor } from './ingest-schedule.js';
 import { missingIntervals } from './ingest-gaps.js';
 import { stepInterval, windowStart } from './rolling-window.js';
@@ -80,6 +87,19 @@ export function rowTotals(item, stream_source) {
 }
 
 //
+// whether a row is a run that worked and found nothing new (#382): nothing in it
+// succeeded or failed, and the report held a row of one of the series itself --
+// see ran-key.js. Another series' row does not say it, nor does a zero the page
+// drew in or the api padded with
+//
+export function ranQuiet(item, stream_source) {
+    const { records, throughput } = rowTotals(item, stream_source);
+
+    return !records && !throughput
+        && (stream_source || []).some((source) => item[`${source}${RAN_KEY}`] === true);
+}
+
+//
 // every interval of the window, oldest first, as a bar -- see the top of this
 // file for what each kind means
 //
@@ -98,7 +118,14 @@ export function streamBars(chart_data, stream, rate, field_datetime, stream_sour
         return [];
     }
 
+    //
+    // where a schedule that begins with its first run begins (#314): before
+    // it, or before any run at all, nothing was due -- see FIRST_RUN
+    //
+    const first = first_run === undefined ? firstRun(chart_data, field_datetime, stream_source) : first_run;
+
     const reported = new Map();
+    const quiet = new Map();
 
     (chart_data || []).forEach((item) => {
         const when = item ? item[field_datetime] : null;
@@ -109,33 +136,39 @@ export function streamBars(chart_data, stream, rate, field_datetime, stream_sour
 
         const totals = rowTotals(item, stream_source);
 
+        //
+        // Note: a quiet run counts only where one was due (#382). The scraper
+        //       runs on a federal holiday too and finds nothing, and that day is
+        //       still not scheduled, by the holiday's name. Asked of the window
+        //       the run counts toward, since it can land in any minute of it
+        //
         if (totals.throughput > 0) {
             reported.set(when.valueOf(), { when, ...totals });
+        } else if (
+            ranQuiet(item, stream_source)
+            && intervalExpected(stream, r, coverageBucket(stream, r, when), first)
+        ) {
+            quiet.set(when.valueOf(), { when });
         }
     });
 
     //
-    // a miss is asked of the rows that reported, not of every row: the page has
-    // already zeroed each missing interval, and a zeroed row would answer that
-    // the interval arrived
+    // a miss is asked of the rows that hold a run, not of every row: the page
+    // has already zeroed each missing interval, and a zeroed row would answer
+    // that the interval arrived
     //
-    // Note: a run that brought nothing still reported: its failures. It is
-    //       drawn where it ran, as failed, so it is not called missed as well,
-    //       and the other minutes of its window stay between runs (#239)
+    // Note: a run that brought nothing still reported: its failures, or that
+    //       there was nothing new (#382). It is drawn where it ran, as failed or
+    //       as quiet, so it is not called missed as well, and the other minutes
+    //       of its window stay between runs (#239)
     //
-    const rows = [...reported.values()].map((row) => ({ [field_datetime]: row.when }));
+    const rows = [...reported.values(), ...quiet.values()].map((row) => ({ [field_datetime]: row.when }));
     const missing = new Set(
         missingIntervals(rows, stream, r, field_datetime, now, clock, first_run).map((when) => when.valueOf())
     );
     const covered = new Set(
         rows.map((row) => coverageBucket(stream, r, row[field_datetime]).valueOf())
     );
-
-    //
-    // where a schedule that begins with its first run begins (#314): before
-    // it, or before any run at all, nothing was due -- see FIRST_RUN
-    //
-    const first = first_run === undefined ? firstRun(chart_data, field_datetime, stream_source) : first_run;
 
     const bars = [];
 
@@ -153,6 +186,8 @@ export function streamBars(chart_data, stream, rate, field_datetime, stream_sour
             });
         } else if (row) {
             bars.push({ start: new Date(key), kind: 'failed', records: 0, failed: row.throughput, health: 0 });
+        } else if (quiet.has(key)) {
+            bars.push({ start: new Date(key), kind: 'quiet' });
         } else if (missing.has(key)) {
             bars.push({ start: new Date(key), kind: 'missed' });
         } else if (!intervalExpected(stream, r, cursor, first)) {
@@ -211,6 +246,7 @@ export function barSummary(bar) {
     //       by its date, a Sat or a Sun, and a Monday not scheduled does not
     //
     return {
+        quiet: 'Ran, nothing new',
         missed: 'Missed: a run was due, and nothing reported',
         between: 'Between runs: the run due here landed in another minute',
         off: bar.holiday ? `Not scheduled: ${bar.holiday}` : 'Not scheduled',
