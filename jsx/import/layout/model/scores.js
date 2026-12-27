@@ -2031,16 +2031,42 @@ export function liveNight(since, history = null) {
 
 /**
  * the date a model's live version went live, 'YYYY-MM-DD', wherever a page says
- * when (#384): the listing's own, `live.went_live_on`, from format 19 on. A
- * version is built from `live.since` and goes live when its run ends, the next
- * morning on most nights, and days later where the run was late: those built
- * from Thu Dec 24, 2026 went live on Sun Dec 27. Where the listing gives no
- * date, it is worked out from `live.since` as before, and from the model's
- * `history` where the page has one -- see liveNight. Nothing for a model with no
- * live version.
+ * when (#384), but on a weather model's own card, which names its Monday -- see
+ * model-page.jsx's weekLiveFigure. It is the listing's own,
+ * `live.went_live_on`, from format 19 on. A version is built from `live.since`
+ * and goes live when its run ends, the next morning on most nights, and days
+ * later where the run was late: those built from Thu Dec 24, 2026 went live on
+ * Sun Dec 27. Where the listing gives no date, it is worked out from
+ * `live.since` as before, and from the model's `history` where the page has one
+ * -- see liveNight. Nothing for a model with no live version.
  */
 export function wentLiveOn(model, history = null) {
     return model.live.went_live_on || liveNight(model.live.since, history);
+}
+
+/**
+ * the date a model's run for the night of `day` ran, 'YYYY-MM-DD' (#384): where
+ * its version is the live one, the date that went live, as its card says it --
+ * see wentLiveOn -- and otherwise the morning `history` has the night's run on,
+ * or the day after it where it has none -- see liveNight. Nothing for no day.
+ */
+export function runDate(model, day, history = null) {
+    return day && day === model.live.since ? wentLiveOn(model, history) : liveNight(day, history);
+}
+
+/**
+ * the nights in a model's `history` that a new version went live, for its track
+ * record's chart (#384): each its `day`, and `late`, the date the version went
+ * live where its run was days late -- see runDate -- as the one for Thu Dec 24,
+ * 2026 ran on Sun Dec 27. `late` is null where it ran by the next morning, as
+ * most do. None where there is no history.
+ */
+export function wentLiveNights(model, history) {
+    return (Array.isArray(history) ? history : []).filter((row) => row.went_live).map((row) => {
+        const ran = runDate(model, row.day, history);
+
+        return { day: row.day, late: ran > liveNight(row.day) ? ran : null };
+    });
 }
 
 //
@@ -3806,9 +3832,9 @@ export function twoPasses(row) {
  *     name     by name
  *     went     the most attempts gone live first
  *     since    the live version that went live last first, by the date
- *              wentLiveOn gives, which its row says (#384). A retired model's
- *              went live before it retired, and comes after every model still
- *              trained
+ *              wentLiveOn gives (#384), which its row says unless it was taken
+ *              down. A retired model's went live before it retired, and comes
+ *              after every model still trained
  *
  * Ties are broken by name, so the order never depends on the listing's. On a
  * `hold` (#300), the scores are each model's on it -- see scoresOn -- or with
