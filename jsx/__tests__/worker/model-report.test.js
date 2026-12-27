@@ -23,8 +23,9 @@
  * record with each pick's call on each night; and a file of their calls
  * (#376). From format 17 they give their loss and up/down AUC beside their
  * accuracy, each night's AUC already pooled over the nights an average takes
- * in, so it is never averaged again (#376). A file of picks or of pairs that
- * leaves the prices out reads as having none (#378).
+ * in, so it is never averaged again (#376). From format 19 a live version has
+ * the date it went live beside the day it was built from (#384). A file of picks
+ * or of pairs that leaves the prices out reads as having none (#378).
  *
  * Most of the cases below drive the imported function in this process, the way
  * the stream workers' tests do: it assigns self.onmessage, and the handler is
@@ -137,7 +138,7 @@ describe('the listing', () => {
             retired: null,
             scored_days: 30,
             average_days: 20,
-            live: { since: '2026-10-10', kind: 'nightly', days: null, fine_tune: null },
+            live: { since: '2026-10-10', went_live_on: null, kind: 'nightly', days: null, fine_tune: null },
             attempts: { total: 30, went_live: 4 },
             score: { loss: 1.6, auc_up: 0.56, auc_beats: 0.53, acc_up: 0.54, ...NO_PARTS },
             baseline: { loss: 1.66, auc_up: 0.5, auc_beats: 0.5, acc_up: 0.52, ...NO_PARTS },
@@ -225,7 +226,7 @@ describe('the listing', () => {
     it('reads a live block or an attempts block that is not an object as empty', () => {
         const [model] = run({ kind: 'list', report: listingOf([entry({ live: 'x', attempts: null })]) }).models;
 
-        expect(model.live).toEqual({ since: null, kind: null, days: null, fine_tune: null });
+        expect(model.live).toEqual({ since: null, went_live_on: null, kind: null, days: null, fine_tune: null });
         expect(model.attempts).toEqual({ total: 0, went_live: 0 });
     });
 
@@ -461,7 +462,7 @@ describe('the listing', () => {
         const read = (days) => run({ kind: 'list', report: listingOf([entry({ live: { since: '2026-10-23', kind: 'first', days: days } })]) }).models[0].live;
 
         it('keeps the days it trained on, those that decided when it stopped, and the first and last of them', () => {
-            expect(read(DAYS)).toEqual({ since: '2026-10-23', kind: 'first', days: DAYS, fine_tune: null });
+            expect(read(DAYS)).toEqual({ since: '2026-10-23', went_live_on: null, kind: 'first', days: DAYS, fine_tune: null });
         });
 
         it('keeps a version that learned from one day, and trims the days it names, as every other day', () => {
@@ -2146,7 +2147,9 @@ describe('a home-values model, by month, from format 12 on (#350)', () => {
             expect(model.average_days).toBe(12);
             expect(daily.average_days).toBe(20);
             expect(answer.average_days).toBe(20);
-            expect(model.live).toEqual({ since: '2026-11-21', kind: 'first', days: { training: 120, stopping: 3, first: '2016-04-01', last: '2026-06-01' }, fine_tune: null });
+            expect(model.live).toEqual({
+                since: '2026-11-21', went_live_on: null, kind: 'first', days: { training: 120, stopping: 3, first: '2016-04-01', last: '2026-06-01' }, fine_tune: null,
+            });
         });
 
         it('keeps `monthly`, a monthly retrain, as its live version\'s kind, as before for every other kind', () => {
@@ -2500,7 +2503,7 @@ describe('a format 11 report, which reads as before (#350)', () => {
             retired: null,
             scored_days: 30,
             average_days: 20,
-            live: { since: '2026-11-30', kind: 'weekly', days: null, fine_tune: null },
+            live: { since: '2026-11-30', went_live_on: null, kind: 'weekly', days: null, fine_tune: null },
             attempts: { total: 30, went_live: 4 },
             score: { loss: 1.6, auc_up: 0.56, auc_beats: 0.53, acc_up: 0.54, ...NO_PARTS },
             baseline: { loss: 1.66, auc_up: 0.5, auc_beats: 0.5, acc_up: 0.52, ...NO_PARTS },
@@ -2958,7 +2961,7 @@ describe('the option-pairs models, and the types of model, from format 13 on (#3
                 retired: null,
                 scored_days: 0,
                 average_days: 20,
-                live: { since: '2026-12-14', kind: 'first', days: null, fine_tune: null },
+                live: { since: '2026-12-14', went_live_on: null, kind: 'first', days: null, fine_tune: null },
                 attempts: { total: 1, went_live: 1 },
                 score: null,
                 baseline: null,
@@ -3614,7 +3617,9 @@ describe('the weather model, and the categories of model, from format 14 on (#37
                 started: '2026-11-09',
                 retired: null,
                 scored_days: 4,
-                live: { since: '2026-11-30', kind: 'weekly', days: { training: 550, stopping: 13, first: '2016-01-04', last: '2026-10-12' }, fine_tune: null },
+                live: {
+                    since: '2026-11-30', went_live_on: null, kind: 'weekly', days: { training: 550, stopping: 13, first: '2016-01-04', last: '2026-10-12' }, fine_tune: null,
+                },
                 attempts: { total: 6, went_live: 2 },
                 score: { loss: 0.912, ...NO_STOCK },
                 baseline: { loss: 1.016, ...NO_STOCK },
@@ -4506,6 +4511,7 @@ const MLP_READ = {
     average_days: 20,
     live: {
         since: '2027-06-01',
+        went_live_on: null,
         kind: 'monthly',
         days: { training: 4612, stopping: 250, first: '2008-01-02', last: '2027-04-30' },
         fine_tune: null,
@@ -4826,7 +4832,7 @@ describe('the refiner models, from format 16 on (#376)', () => {
         ])('carries no held_out for a live version the listing %s', (name, heldOut) => {
             const [model] = sixteen([refinerEntry({ live: refinerLive(heldOut) })]).models;
 
-            expect(model.live).toEqual({ since: '2027-06-01', kind: 'monthly', days: MLP_READ.live.days, fine_tune: null });
+            expect(model.live).toEqual({ since: '2027-06-01', went_live_on: null, kind: 'monthly', days: MLP_READ.live.days, fine_tune: null });
         });
 
         it('gives no other model\'s live version its held_out, which the listing has given every model since format 10, so a stock, pairs or weather model\'s reads exactly as before', () => {
@@ -4837,8 +4843,10 @@ describe('the refiner models, from format 16 on (#376)', () => {
             ]).models;
 
             [stock, pairs, weather].forEach((model) => expect(model.live).not.toHaveProperty('held_out'));
-            expect(stock.live).toEqual({ since: '2026-12-17', kind: 'nightly', days: null, fine_tune: null });
-            expect(weather.live).toEqual({ since: '2026-11-30', kind: 'weekly', days: { training: 550, stopping: 13, first: '2016-01-04', last: '2026-10-12' }, fine_tune: null });
+            expect(stock.live).toEqual({ since: '2026-12-17', went_live_on: null, kind: 'nightly', days: null, fine_tune: null });
+            expect(weather.live).toEqual({
+                since: '2026-11-30', went_live_on: null, kind: 'weekly', days: { training: 550, stopping: 13, first: '2016-01-04', last: '2026-10-12' }, fine_tune: null,
+            });
         });
 
         it.each([
@@ -5665,6 +5673,68 @@ describe('the refiner models from format 17 on: their loss and up/down AUC (#376
     });
 });
 
+//
+// a format 19 listing (#384) of three live versions, each with the date it went
+// live beside the day it was built from: pt-options', built from Thu Dec 24,
+// 2026 and live on Sun Dec 27, as its run was late; the weather model's, live
+// the next morning; and a refiner model's, live a week later
+//
+const WENT_LIVE = {
+    kind: 'list',
+    report: {
+        format_version: 19,
+        average_days: 20,
+        types: REFINER_TYPES,
+        categories: MODEL_CATEGORIES,
+        ...listingOf([
+            entry({ name: 'pt-options', task: 'option-picks', live: { since: '2026-12-24', went_live_on: '2026-12-27', kind: 'weekly' } }),
+            weatherEntry({ live: { ...weatherEntry().live, since: '2026-12-21', went_live_on: '2026-12-22' } }),
+            refinerEntry({ live: { ...refinerLive(REFINER_HELD_OUT), since: '2026-12-11', went_live_on: '2026-12-18', kind: 'first' } }),
+        ]),
+    },
+};
+
+describe('the date a live version went live, from format 19 on (#384)', () => {
+    //
+    // the live version a format 19 listing of one model reads as, built from Thu
+    // Dec 24, 2026, with `live` over its own
+    //
+    const read = (live) => run({
+        kind: 'list',
+        report: { format_version: 19, average_days: 20, ...listingOf([entry({ live: { since: '2026-12-24', kind: 'weekly', ...live } })]) },
+    }).models[0].live;
+
+    it('keeps it as a day beside the day the version was built from, which stays as it was', () => {
+        expect(read({ went_live_on: '2026-12-27' })).toEqual({ since: '2026-12-24', went_live_on: '2026-12-27', kind: 'weekly', days: null, fine_tune: null });
+    });
+
+    it('trims it, as it does the day the version was built from', () => {
+        expect(read({ since: ' 2026-12-24', went_live_on: ' 2026-12-27 ' })).toMatchObject({ since: '2026-12-24', went_live_on: '2026-12-27' });
+    });
+
+    it.each([
+        ['left out, as before format 19', undefined],
+        ['given as null, where the trainer doesn\'t know the date', null],
+        ['given as a word', 'yesterday'],
+        ['given as empty text', ''],
+        ['given as a number', 20261227],
+        ['given as a time and not a day', '2026-12-27T14:41:05+00:00'],
+        ['given as an object', { day: '2026-12-27' }],
+    ])('reads null, and leaves the day the version was built from as it was, for one %s', (name, date) => {
+        expect(read({ went_live_on: date })).toEqual({ since: '2026-12-24', went_live_on: null, kind: 'weekly', days: null, fine_tune: null });
+    });
+
+    it('reads a weather model\'s and a refiner model\'s as any other\'s, beside all else their live versions have', () => {
+        const [options, weather, refiner] = run(WENT_LIVE).models;
+
+        expect(options.live).toEqual({ since: '2026-12-24', went_live_on: '2026-12-27', kind: 'weekly', days: null, fine_tune: null });
+        expect(weather.live).toEqual({
+            since: '2026-12-21', went_live_on: '2026-12-22', kind: 'weekly', days: { training: 550, stopping: 13, first: '2016-01-04', last: '2026-10-12' }, fine_tune: null,
+        });
+        expect(refiner.live).toEqual({ ...MLP_READ.live, since: '2026-12-11', went_live_on: '2026-12-18', kind: 'first' });
+    });
+});
+
 describe('a report with nothing in it, and one that is not a report', () => {
     it.each(['history', 'track-record'])('%s answered with null, or with no rows, has none yet', (kind) => {
         expect(run({ kind: kind, report: null }).rows).toEqual([]);
@@ -6174,5 +6244,16 @@ describe('the worker as the bundle builds it', () => {
         expect([record.rows[24].average.auc_up, record.rows[24].baseline_average.auc_up]).toEqual([0.74, 0.57]);
         expect(record.rows.map((row) => row.average_counts.auc_up).slice(0, 4)).toEqual([0, 0, 3, 4]);
         expect(record.rows[24].average.loss).toBeCloseTo(0.65, 10);
+    });
+
+    it('reads format 19 from its text alone, as the imported function does: the date each live version went live (#384)', () => {
+        const [listed] = runBuilt(SOURCE, WENT_LIVE);
+
+        expect(listed).toEqual(run(WENT_LIVE));
+        expect(listed.models.map((model) => [model.name, model.live.since, model.live.went_live_on])).toEqual([
+            ['pt-options', '2026-12-24', '2026-12-27'],
+            ['linear-flood-alerts', '2026-12-21', '2026-12-22'],
+            [MLP, '2026-12-11', '2026-12-18'],
+        ]);
     });
 });
