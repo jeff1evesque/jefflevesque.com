@@ -787,11 +787,12 @@ function daysLabel(model, hold, rows) {
 // down when it was, and why (#263) -- naming no hold for a model that predicts
 // one (#361).
 //
-// When is the date the version went live, as its page has it (#320): the
-// listing's own, from format 19 on (#384) -- see scores.js's wentLiveOn. Where
-// the listing has none, it is still worked out. The list has no history, so it
-// is the day after the one the version was built from, which differs from the
-// page's only for a night the trainer ran more than a day late.
+// When is the date the version went live, as its page has it (#320), but for a
+// weather model's page, which names its Monday (#370): the listing's own, from
+// format 19 on (#384) -- see scores.js's wentLiveOn. Where the listing has none,
+// it is still worked out. The list has no history, so it is the day after the
+// one the version was built from, which differs from the page's only for a night
+// the trainer ran more than a day late.
 //
 // A formula makes no attempts (#365): it is checked, not trained, so its line
 // counts the go-live checks it passed, '1 of 1 go-live checks passed'
