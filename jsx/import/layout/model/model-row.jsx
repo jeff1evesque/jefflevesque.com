@@ -133,7 +133,6 @@ import {
     isOwnPart,
     levelWith,
     liveKind,
-    liveNight,
     lossParts,
     monthName,
     namedHold,
@@ -159,6 +158,7 @@ import {
     weekDay,
     weekSpan,
     weeksSpan,
+    wentLiveOn,
     withSummary,
 } from './scores.js';
 
@@ -787,10 +787,11 @@ function daysLabel(model, hold, rows) {
 // down when it was, and why (#263) -- naming no hold for a model that predicts
 // one (#361).
 //
-// When is the morning the version ran, as its page names it (#320). The list has
-// no history, so it is the day after the trainer's own -- see scores.js's
-// liveNight -- which differs from the page's only for a night the trainer ran
-// more than a day late.
+// When is the date the version went live, as its page has it (#320): the
+// listing's own, from format 19 on (#384) -- see scores.js's wentLiveOn. Where
+// the listing has none, it is still worked out. The list has no history, so it
+// is the day after the one the version was built from, which differs from the
+// page's only for a night the trainer ran more than a day late.
 //
 // A formula makes no attempts (#365): it is checked, not trained, so its line
 // counts the go-live checks it passed, '1 of 1 go-live checks passed'
@@ -811,9 +812,10 @@ function sinceOf(model, status) {
     }
 
     const kind = liveKind(model.live.kind);
+    const on = wentLiveOn(model);
 
     return {
-        since: model.live.since ? `Live since ${nightName(liveNight(model.live.since))}${kind ? `, ${kind}` : ''}` : 'No live version yet',
+        since: on ? `Live since ${nightName(on)}${kind ? `, ${kind}` : ''}` : 'No live version yet',
         went: went,
     };
 }
@@ -1357,6 +1359,7 @@ ModelRow.propTypes = {
         average_days: PropTypes.number,
         live: PropTypes.shape({
             since: PropTypes.string,
+            went_live_on: PropTypes.string,
             kind: PropTypes.string,
         }).isRequired,
         attempts: PropTypes.shape({
