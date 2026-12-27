@@ -409,6 +409,20 @@ export function notIn(points) {
         : null;
 }
 
+//
+// what a day's popup says of the new version made that night, `night`: that it
+// went live, and where its run was days late, on which date (#384), as the Live
+// version card names it -- see scores.js's wentLiveNights. Nothing for a day
+// with none
+//
+function wentWords(night) {
+    if (!night) {
+        return null;
+    }
+
+    return night.late ? `A new version went live on ${nightName(night.late)}` : 'A new version went live this night';
+}
+
 function TrackChart({ name, rows, score, others, other, otherRows, onOther, wentLive = [], hold = null, days = WINDOW, about = '' }) {
     const { theme } = useContext(ThemeModeContext);
     const colors = chartColors(theme);
@@ -433,7 +447,8 @@ function TrackChart({ name, rows, score, others, other, otherRows, onOther, went
     // the nights a new version went live that are days on the chart: a night
     // the record has no day for has nowhere to stand
     //
-    const ticks = wentLive.filter((day) => points.some((point) => point.day === day));
+    const ticks = wentLive.filter((night) => points.some((point) => point.day === night.day));
+    const tickOn = (day) => ticks.find((night) => night.day === day);
 
     //
     // the days whose score set off a check that took the live version down,
@@ -502,7 +517,7 @@ function TrackChart({ name, rows, score, others, other, otherRows, onOther, went
             rows: tipRows,
             foot: [
                 point.single === null ? none : null,
-                ticks.includes(point.day) ? 'A new version went live this night' : null,
+                wentWords(tickOn(point.day)),
                 point.down ? `Live version taken down: ${checkWords(point.down, { name: name })}` : null,
             ].filter(Boolean).join(' · ') || null,
         };
@@ -605,10 +620,10 @@ function TrackChart({ name, rows, score, others, other, otherRows, onOther, went
                                         ? <Line dataKey='other' stroke={OTHER_COLOR} strokeWidth={2} dot={false} isAnimationActive={false} connectNulls />
                                         : null}
                                     <Line dataKey='average' stroke={colors.better} strokeWidth={2.5} dot={false} isAnimationActive={false} connectNulls />
-                                    {ticks.map((day) => (
+                                    {ticks.map((night) => (
                                         <ReferenceLine
-                                            key={day}
-                                            x={day}
+                                            key={night.day}
+                                            x={night.day}
                                             shape={(props) => <WentLiveTick {...props} color={colors.live} />}
                                         />
                                     ))}
@@ -634,16 +649,20 @@ function TrackChart({ name, rows, score, others, other, otherRows, onOther, went
                             ...(ticks.length ? [{ key: 'went', label: 'New version', text: true }] : []),
                             ...(downs.length ? [{ key: 'down', label: 'Taken down', text: true }] : []),
                         ]}
-                        rows={points.slice().reverse().map((point) => ({
-                            key: point.day,
-                            day: shortDay(point.day),
-                            single: cell(point.single),
-                            average: cell(point.average),
-                            other: cell(point.other),
-                            baseline: cell(point.baseline),
-                            went: ticks.includes(point.day) ? 'went live' : '',
-                            down: point.down ? checkWords(point.down, { name: name }) : '',
-                        }))}
+                        rows={points.slice().reverse().map((point) => {
+                            const night = tickOn(point.day);
+
+                            return {
+                                key: point.day,
+                                day: shortDay(point.day),
+                                single: cell(point.single),
+                                average: cell(point.average),
+                                other: cell(point.other),
+                                baseline: cell(point.baseline),
+                                went: night ? `went live${night.late ? ` ${shortDay(night.late)}` : ''}` : '',
+                                down: point.down ? checkWords(point.down, { name: name }) : '',
+                            };
+                        })}
                     />
                 </>
             )}
@@ -698,9 +717,13 @@ TrackChart.propTypes = {
     otherRows: PropTypes.array,
     onOther: PropTypes.func.isRequired,
     //
-    // the nights a new version went live, from the model's history
+    // the nights a new version went live, from the model's history, and the date
+    // it did where its run was days late (#384) -- see scores.js's wentLiveNights
     //
-    wentLive: PropTypes.arrayOf(PropTypes.string),
+    wentLive: PropTypes.arrayOf(PropTypes.shape({
+        day: PropTypes.string.isRequired,
+        late: PropTypes.string,
+    })),
     //
     // the hold an options model's record is drawn on, in trading days, or none
     // for a model with no holds (#279), and from format 5 a stock model's, or
