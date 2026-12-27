@@ -2029,6 +2029,20 @@ export function liveNight(since, history = null) {
     return night ? night.tested : daysAfter(since, 1);
 }
 
+/**
+ * the date a model's live version went live, 'YYYY-MM-DD', wherever a page says
+ * when (#384): the listing's own, `live.went_live_on`, from format 19 on. A
+ * version is built from `live.since` and goes live when its run ends, the next
+ * morning on most nights, and days later where the run was late: those built
+ * from Thu Dec 24, 2026 went live on Sun Dec 27. Where the listing gives no
+ * date, it is worked out from `live.since` as before, and from the model's
+ * `history` where the page has one -- see liveNight. Nothing for a model with no
+ * live version.
+ */
+export function wentLiveOn(model, history = null) {
+    return model.live.went_live_on || liveNight(model.live.since, history);
+}
+
 //
 // the day `count` days after `day`, each 'YYYY-MM-DD'
 //
@@ -3791,7 +3805,8 @@ export function twoPasses(row) {
  *              and the highest of the rest. A model with none yet comes last
  *     name     by name
  *     went     the most attempts gone live first
- *     since    the live version that went live last first. A retired model's
+ *     since    the live version that went live last first, by the date
+ *              wentLiveOn gives, which its row says (#384). A retired model's
  *              went live before it retired, and comes after every model still
  *              trained
  *
@@ -3808,7 +3823,7 @@ export function sortModels(models, sort, key, hold = null, records = null) {
         name: byName,
         went: (a, b) => b.attempts.went_live - a.attempts.went_live,
         since: (a, b) => {
-            const when = (model) => (model.retired ? '' : model.live.since || '');
+            const when = (model) => (model.retired ? '' : wentLiveOn(model));
 
             return when(b).localeCompare(when(a));
         },
