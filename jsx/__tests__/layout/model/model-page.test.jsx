@@ -813,6 +813,25 @@ describe('the summary', () => {
         expect(rowsOf(stat('Attempts that went live'))).toContainEqual(['Last attempt', 'Sun Dec 27, took over']);
     });
 
+    it.each([
+        ['the listing gives', WENT_LATE, '2026-12-25'],
+        ['its history gives, where the listing has none,', { ...WENT_LATE, went_live_on: null }, '2026-12-27'],
+    ])('says the date %s in the popup of its track record\'s chart too, for a version whose run was days late (#384)', async (from, live, tested) => {
+        answer({
+            listing: listingOf([modelOf({ live: live })]),
+            history: historyOf(1, { 0: { kind: 'weekly', went_live: true, tested: tested } }, '2026-12-24'),
+            track: trackOf(1, '2026-12-24'),
+        });
+        await open();
+
+        const track = screen.getByRole('region', { name: 'Track record: Loss' });
+
+        act(() => pointAt(track.querySelector('.recharts-wrapper'), 300));
+
+        expect(stat('Live version').querySelector('.model-stat-value')).toHaveTextContent(/^Sun Dec 27$/);
+        expect(track.querySelector('.model-tip-foot')).toHaveTextContent(/^A new version went live on Sun Dec 27$/);
+    });
+
     it('says what the count is of where there is no history too (#300)', async () => {
         answer({ history: null });
 
