@@ -253,6 +253,7 @@ import {
     weekSpan,
     weeksAfter,
     weeksSpan,
+    wentLiveOn,
     whenRows,
     withRatesDays,
     withSummary,
@@ -930,6 +931,41 @@ describe('sortModels', () => {
 
         expect(names(sortModels([undated, ...models], 'since', 'loss')).slice(-2)).toEqual(['a', 'beater']);
         expect(names(sortModels([modelOf({ name: 'b' }), modelOf({ name: 'a' })], 'went', 'loss'))).toEqual(['a', 'b']);
+    });
+
+    describe('newest live version first, by the date each went live (#384)', () => {
+        const liveOf = (name, live, overrides = {}) => modelOf({ name: name, live: { kind: 'weekly', ...live }, ...overrides });
+
+        //
+        // a run a week late, and one the morning after its day: built Dec 11 and
+        // live Dec 18, and built Dec 14 and live Dec 15
+        //
+        const late = liveOf('late', { since: '2026-12-11', went_live_on: '2026-12-18' });
+        const onTime = liveOf('on-time', { since: '2026-12-14', went_live_on: '2026-12-15' });
+
+        it('puts the one that went live last first, though it was built from the earlier day', () => {
+            expect(names(sortModels([onTime, late], 'since', 'loss'))).toEqual(['late', 'on-time']);
+            expect(names(sortModels([late, onTime], 'since', 'loss'))).toEqual(['late', 'on-time']);
+        });
+
+        it('takes one with no date in the listing by the day after it was built, among those with one', () => {
+            const missing = liveOf('missing', { since: '2026-12-16' });
+            const unknown = liveOf('unknown', { since: '2026-12-15', went_live_on: null });
+
+            expect(names(sortModels([unknown, onTime, missing, late], 'since', 'loss'))).toEqual(['late', 'missing', 'unknown', 'on-time']);
+        });
+
+        it('breaks a tie on the date by name, whatever day each was built from', () => {
+            const built = liveOf('a-late', { since: '2026-12-10', went_live_on: '2026-12-15' });
+
+            expect(names(sortModels([onTime, built], 'since', 'loss'))).toEqual(['a-late', 'on-time']);
+        });
+
+        it('keeps a retired model after the rest, though its last version went live after theirs', () => {
+            const retired = liveOf('a-retired', { since: '2026-12-24', went_live_on: '2026-12-27' }, { retired: '2026-12-28' });
+
+            expect(names(sortModels([retired, onTime, late], 'since', 'loss'))).toEqual(['late', 'on-time', 'a-retired']);
+        });
     });
 
     it('sorts by name for a sort it does not know, and leaves the list it was handed alone', () => {
@@ -1660,6 +1696,53 @@ describe('liveNight, the morning the live version ran (#320)', () => {
         expect(liveNight(null)).toBe('');
         expect(liveNight(undefined)).toBe('');
         expect(liveNight('', ptGnnHistory())).toBe('');
+    });
+});
+
+describe('wentLiveOn, the date the live version went live (#384)', () => {
+    //
+    // pt-options as it stood on Sun, Dec 27, 2026: built from Thu, Dec 24, by a
+    // run Christmas held up until that Sunday. `nightRan` is its history then,
+    // that night's run on the morning `tested`
+    //
+    const ptOptions = (live = {}) => modelOf({ name: 'pt-options', live: { since: '2026-12-24', kind: 'weekly', ...live } });
+    const nightRan = (tested) => ptOptionsHistory().concat([{ ...ptOptionsHistory()[3], day: '2026-12-24', tested: tested }]);
+
+    it('is the date the listing gives, with a history or with none', () => {
+        const model = ptOptions({ went_live_on: '2026-12-27' });
+
+        expect(wentLiveOn(model)).toBe('2026-12-27');
+        expect(wentLiveOn(model, null)).toBe('2026-12-27');
+        expect(wentLiveOn(model, [])).toBe('2026-12-27');
+        expect(wentLiveOn(model, nightRan('2026-12-27'))).toBe('2026-12-27');
+        expect(nightName(wentLiveOn(model))).toBe('Sun Dec 27');
+    });
+
+    it('is the listing\'s date even where the history has the night on another morning', () => {
+        expect(wentLiveOn(ptOptions({ went_live_on: '2026-12-27' }), nightRan('2026-12-26'))).toBe('2026-12-27');
+    });
+
+    it('is worked out as before where the listing has no date, or doesn\'t know it: the history\'s morning, or else the day after', () => {
+        [{}, { went_live_on: null }].forEach((live) => {
+            const model = ptOptions(live);
+
+            expect(wentLiveOn(model)).toBe('2026-12-25');
+            expect(wentLiveOn(model, null)).toBe('2026-12-25');
+            expect(wentLiveOn(model, ptOptionsHistory())).toBe('2026-12-25');
+            expect(wentLiveOn(model, nightRan(null))).toBe('2026-12-25');
+            expect(wentLiveOn(model, nightRan('2026-12-27'))).toBe('2026-12-27');
+
+            [undefined, null, [], ptOptionsHistory(), nightRan(null), nightRan('2026-12-27')].forEach((history) => {
+                expect(wentLiveOn(model, history)).toBe(liveNight('2026-12-24', history));
+            });
+        });
+    });
+
+    it('is nothing for a model with no live version', () => {
+        [{ since: null, kind: null }, { since: null, kind: null, went_live_on: null }].forEach((live) => {
+            expect(wentLiveOn(modelOf({ live: live }))).toBe('');
+            expect(wentLiveOn(modelOf({ live: live }), ptGnnHistory())).toBe('');
+        });
     });
 });
 
