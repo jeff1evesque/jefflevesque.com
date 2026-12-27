@@ -1133,6 +1133,11 @@ export default () => {
     // as before, and its AUCs on its validation days, which no page draws, so
     // they are passed over -- see heldOutOf
     //
+    // From format 19 (#384) a live version has the date it went live,
+    // `went_live_on`, beside the day it was built from, `since`: the next
+    // morning, or later where its run was late. Null in an older listing, and
+    // where the trainer doesn't know the date.
+    //
     function listing(report) {
         if (!isRecord(report) || !Array.isArray(report.models)) {
             return null;
@@ -1176,6 +1181,7 @@ export default () => {
                 average_days: months ? MONTHS : averageDays,
                 live: {
                     since: dayOf(live.since),
+                    went_live_on: dayOf(live.went_live_on),
                     kind: LIVE_KINDS.indexOf(live.kind) >= 0 ? live.kind : null,
                     days: liveDaysOf(live.days),
                     fine_tune: fineTuneOf(live.fine_tune),
