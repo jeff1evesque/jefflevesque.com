@@ -2190,7 +2190,7 @@ describe('model.md, format 16: the refiner listing and summary (#376)', () => {
 
     it('names format 16, and what it added', () => {
         expect(text).toMatch(/\| 16 \| the refiner task, `refiner-moves`: its models' entries, with the hold `20d` and `live`'s `held_out` with the `reason` `monthly_refit`, and their summary, with its `picks` and `averages\.picks`;/);
-        expect(text).toMatch(/Also the type `mlp`, with `types` listing only the types in use, and the weather task's `name`, "Alert counts" \|\n\nIt goes up/);
+        expect(text).toMatch(/Also the type `mlp`, with `types` listing only the types in use, and the weather task's `name`, "Alert counts" \|$/m);
     });
 
     it('says what a refiner model calls, how it is scored beside always calling up, its two picks, its no-floods copy, and that each monthly version goes live with no test', () => {
@@ -2375,7 +2375,7 @@ describe('model.json, format 16: the Refiner moves models (#376)', () => {
         const listed = listing.properties.format_version.description;
 
         expect(listed).toContain('16: the refiner task, refiner-moves: its models\' listing entries, with the hold 20d and live\'s held_out\'s reason monthly_refit, and the model type mlp; a refiner model\'s summary, with its picks and each pick\'s averages;');
-        expect(listed).toContain('its history, a row per monthly attempt, with fitting_days and stopping_days as counts; its track record, with picks and each pick\'s columns; and its calls, for signed-in readers. It goes up');
+        expect(listed).toContain('its history, a row per monthly attempt, with fitting_days and stopping_days as counts; its track record, with picks and each pick\'s columns; and its calls, for signed-in readers.');
     });
 
     it('documents mlp, the new type, last among the types, and Refiner moves\' place among the tasks, with the weather task named Alert counts', () => {
@@ -2883,6 +2883,61 @@ describe('models.md, the refiner models\' three scores (#376)', () => {
         expect(words).toContain('- **Up/down AUC:** how well its chances rank the calls that went up above the ones that went down. 0.5 is a coin flip, and higher is better.');
         expect(words).toContain('- **Up/down accuracy:** the percent of its calls that were right. Higher is better.');
         expect(words).toContain('**Its baseline,** the numbers the model is compared against: for Loss and Up/down AUC, the same model trained without the floods; for Up/down accuracy, always calling up, which is right as often as the picks went up.');
+    });
+});
+
+//
+// the date a live version went live (#384), beside the day it was built from,
+// which both the document and its page called the night it went live
+//
+describe('model.json and model.md, format 19: the date a live version went live (#384)', () => {
+    const listing = documentOf('model').paths['/model'].get.responses['200'].content['application/json'].schema.properties.report.anyOf[0];
+    const live = listing.properties.models.items.properties.live;
+    const text = fs.readFileSync(path.join(OPENAPI, '..', 'model.md'), 'utf8');
+
+    //
+    // the page's row for `live`, in its table of a model's fields
+    //
+    const row = text.split('\n').find((line) => line.startsWith('| `live` | '));
+
+    it('names format 19, and what it added, in the same words in both lists', () => {
+        const added = 'live\'s went_live_on, the date the live version went live';
+
+        expect(listing.properties.format_version.description).toContain(` 19: ${added}. `);
+        expect(text.replace(/`/g, '')).toContain(`\n| 19 | ${added} |\n`);
+    });
+
+    it('documents went_live_on after since, as a day or null, which a listing need not have', () => {
+        const added = live.properties.went_live_on;
+
+        expect(Object.keys(live.properties).slice(0, 2)).toEqual(['since', 'went_live_on']);
+        expect(added.type).toEqual(['string', 'null']);
+        expect(live.required).not.toContain('went_live_on');
+        expect(added.description).toMatch(/^From format 19: the date the version went live, Eastern time, as YYYY-MM-DD, or null where it isn't known\./);
+        expect(added.description).toMatch(/the morning after since on most nights, or days later when the run was late: the versions built from 2026-12-24 went live on 2026-12-27\.$/);
+    });
+
+    it('takes a live version with the date, with null for it, or without it, and refuses a date that is not text', () => {
+        const valid = ajv().compile(live);
+        const version = { since: '2026-12-24', kind: 'weekly' };
+
+        expect(valid({ ...version, went_live_on: '2026-12-27' })).toBe(true);
+        expect(valid({ ...version, went_live_on: null })).toBe(true);
+        expect(valid(version)).toBe(true);
+        expect(valid({ ...version, went_live_on: 20261227 })).toBe(false);
+    });
+
+    it('calls since the day the version was built from, not the night it went live, in the document and on the page', () => {
+        const { description } = live.properties.since;
+
+        expect(description).toMatch(/^The day the version was built from, as YYYY-MM-DD: the day of its row in its history\./);
+        expect(description).not.toMatch(/night it went live/);
+        expect(row).toContain('`since`, the day it was built from, not the night it went live, and `kind`,');
+    });
+
+    it('says on the page when a version goes live: the morning after since, or days later after a late run', () => {
+        expect(row).toContain('From format 19, `went_live_on`, the date it went live, Eastern time: the morning after `since` on most nights, or days later when the run was late.');
+        expect(row).toContain('The versions built from 2026-12-24 went live on 2026-12-27. `null` where it isn\'t known.');
     });
 });
 
