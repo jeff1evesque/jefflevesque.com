@@ -283,6 +283,7 @@ import {
     twoPasses,
     weekDay,
     weekScored,
+    wentLiveNights,
     wentLiveOn,
     whenRows,
     withSummary,
@@ -2676,7 +2677,7 @@ class ModelPage extends Component {
                 other={offered}
                 otherRows={offered ? other_rows : undefined}
                 onOther={this.pickOther}
-                wentLive={Array.isArray(history) ? history.filter((row) => row.went_live).map((row) => row.day) : []}
+                wentLive={wentLiveNights(model, history)}
             />
         );
     }
@@ -3287,7 +3288,7 @@ class ModelPage extends Component {
     // is -- see refinerCardNote. A score the listing gives none of, as Loss and
     // Up/down AUC before format 17, is a dash, with no line against its baseline.
     // Before its first night is scored, when its first result comes in and how
-    // long each takes. Then its live version, by the morning it ran, and its
+    // long each takes. Then its live version, by the date it went live, and its
     // monthly attempts, each one of which goes live. No hold, no place among its
     // task's models, and nothing of loss parts, take-down checks or a fine-tune,
     // which it hasn't. `picks` are its summary's, or its track record's while the
