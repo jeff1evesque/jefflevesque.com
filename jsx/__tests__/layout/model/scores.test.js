@@ -217,6 +217,7 @@ import {
     resultName,
     riskWords,
     roundAxis,
+    runDate,
     scoreIn,
     scoreKeeper,
     scoreOf,
@@ -253,6 +254,7 @@ import {
     weekSpan,
     weeksAfter,
     weeksSpan,
+    wentLiveNights,
     wentLiveOn,
     whenRows,
     withRatesDays,
@@ -1743,6 +1745,68 @@ describe('wentLiveOn, the date the live version went live (#384)', () => {
             expect(wentLiveOn(modelOf({ live: live }))).toBe('');
             expect(wentLiveOn(modelOf({ live: live }), ptGnnHistory())).toBe('');
         });
+    });
+});
+
+describe('runDate, the date the run for a night ran (#384)', () => {
+    //
+    // pt-gnn, whose live version was built from Tue Oct 27, 2026, and went live
+    // three days on; and its history, with the run for Fri Oct 23 on the Monday
+    //
+    const live = modelOf({ live: { since: '2026-10-27', went_live_on: '2026-10-30', kind: 'nightly' } });
+    const rows = () => ptGnnHistory().map((row) => (row.day === '2026-10-23' ? { ...row, tested: '2026-10-26' } : row));
+
+    it('is the date the live version went live for the night it was built from, as its card says it', () => {
+        expect(runDate(live, '2026-10-27')).toBe('2026-10-30');
+        expect(runDate(live, '2026-10-27', rows())).toBe('2026-10-30');
+        expect(runDate(modelOf({ live: { since: '2026-10-27', kind: 'nightly' } }), '2026-10-27', rows())).toBe('2026-10-28');
+    });
+
+    it('is the morning the history has any other night\'s run on, or the day after the night where it has none', () => {
+        expect(runDate(live, '2026-10-23', rows())).toBe('2026-10-26');
+        expect(runDate(live, '2026-10-26', rows())).toBe('2026-10-27');
+        expect(runDate(live, '2026-10-23')).toBe('2026-10-24');
+        expect(runDate(live, '2026-10-23', null)).toBe('2026-10-24');
+    });
+
+    it('is nothing for no day, of a model with no live version too', () => {
+        expect(runDate(live, '')).toBe('');
+        expect(runDate(modelOf({ live: { since: null, went_live_on: null, kind: null } }), null, rows())).toBe('');
+    });
+});
+
+describe('wentLiveNights, the nights a track record\'s chart marks (#384)', () => {
+    const live = (date = {}) => modelOf({ live: { since: '2026-10-27', kind: 'nightly', ...date } });
+
+    it('are those whose version went live, each with the date it did where its run was days late', () => {
+        const rows = ptGnnHistory().map((row) => (row.day === '2026-10-23' ? { ...row, tested: '2026-10-26' } : row));
+
+        expect(wentLiveNights(live(), rows)).toEqual([
+            { day: '2026-10-09', late: null },
+            { day: '2026-10-13', late: null },
+            { day: '2026-10-16', late: null },
+            { day: '2026-10-21', late: null },
+            { day: '2026-10-22', late: null },
+            { day: '2026-10-23', late: '2026-10-26' },
+            { day: '2026-10-27', late: null },
+        ]);
+    });
+
+    it('take the live version\'s date from the listing, as its card does', () => {
+        const last = (date) => wentLiveNights(live(date), ptGnnHistory()).pop();
+
+        expect(last({ went_live_on: '2026-10-30' })).toEqual({ day: '2026-10-27', late: '2026-10-30' });
+        expect(last({ went_live_on: '2026-10-28' })).toEqual({ day: '2026-10-27', late: null });
+    });
+
+    it('are not late where the run was on the night itself', () => {
+        const [first] = wentLiveNights(live(), ptGnnHistory().map((row) => ({ ...row, tested: row.day })));
+
+        expect(first).toEqual({ day: '2026-10-09', late: null });
+    });
+
+    it('are none where there is no history', () => {
+        [undefined, null, []].forEach((history) => expect(wentLiveNights(live(), history)).toEqual([]));
     });
 });
 
