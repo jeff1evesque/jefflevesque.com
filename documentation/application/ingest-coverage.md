@@ -22,7 +22,8 @@ which records when each stream's scraper is supposed to run.
     `ingest-schedule.js` because the application has no access to that
     infrastructure. A schedule changed there has to be changed here too, or the stream
     reports a coverage it should not. Each entry was confirmed against the live
-    performance report before it was written down, which is the check to repeat.
+    performance report before it was written down, but for a new stream's, which has
+    no report until it runs. That is the check to repeat.
 
 The schedule reads every hour in eastern time, including for a reader elsewhere: a
 reader in California asking whether 09:00 eastern was due must not have their own
@@ -50,9 +51,10 @@ Three kinds of interval are not misses, and are drawn apart from them:
   as failed: neither is covered;
 - an interval no run was due in -- a weekend on a weekday-only stream, a federal
   holiday for the SEC filings, a market holiday or the afternoon of an early close for
-  the S&P 500 Tickers and Options, an hour outside its hours, a minute between its runs
-  -- is a thin hatched strip. EWY Daily Close runs on market holidays too, so for it a
-  market holiday with no run is a miss;
+  the S&P 500 Tickers and Options, an hour outside its hours, a minute between its
+  runs, or any time before the first run of a stream graded from it (see
+  [Its color](#its-color)) -- is a thin hatched strip. EWY Daily Close runs on market
+  holidays too, so for it a market holiday with no run is a miss;
 - an interval older than the first row the report returned, or the one still filling,
   is left empty: neither can be called a miss yet. The first is a miss after all when
   the stream was already running then: its schedule began earlier, or the report holds
@@ -84,6 +86,10 @@ back before it. They are a second feed of the `sec` stream, graded on their own
 schedule: on the filings' five minutes, each daily run would read as one run among
 hundreds missed.
 
+Four streams had no known start when their schedules were written down: S&P 500 Tickers,
+EWY Daily Close, Housing Market and Consumer Rates. Each is graded from the first run in
+the window, so nothing before it counts as due, and a window with no run reads `n/a`.
+
 ## History
 
 - [#30](https://github.com/jeff1evesque/jefflevesque.com/issues/30): the bls stream's
@@ -104,4 +110,5 @@ hundreds missed.
 - [#382](https://github.com/jeff1evesque/jefflevesque.com/issues/382): an interval whose
   runs worked and found nothing new is covered, rather than missed.
 - [#388](https://github.com/jeff1evesque/jefflevesque.com/issues/388): EWY Daily Close,
-  graded once a weekday from its first run on, market holidays included.
+  graded twice a weekday from its first run on, at 16:20 and at its 20:20 backup, market
+  holidays included.
