@@ -23,6 +23,14 @@
  * Up/down AUC, it calls each one's baseline the same model trained without the
  * floods, not a know-nothing one.
  *
+ * From format 20 models of Chip equipment moves are compared so too, each on the
+ * hold its list is on, 3 days or 5 (#393). Their buy calls can be few and far
+ * between, so a line averages every scored night so far rather than the newest
+ * 20, as the line under the title, the chart's description and its table say,
+ * and each one's baseline is buying every night. Every night is scored, with a
+ * buy call or without one, so a night without one keeps its place on the line,
+ * the average so far carried over it -- see scores.js's rowScored.
+ *
  * Each model is drawn in the color it was given when it was ticked, which it
  * keeps for as long as it stays ticked -- see ModelLayout.pick -- so unticking
  * one does not repaint the others. The legend names each in the page's own text
@@ -59,6 +67,7 @@ import {
     BASELINE_DASH,
     COMPARE_COLORS,
     DEFAULT_HOLD,
+    EVERY_NIGHT,
     NAMED_HOLDS,
     WITHOUT_FLOODS,
     alignDays,
@@ -71,6 +80,7 @@ import {
     holdLabel,
     holdsFor,
     holdsOf,
+    inChips,
     inRefiners,
     isMinuteHold,
     longDay,
@@ -78,6 +88,7 @@ import {
     refinerBaseline,
     resultDays,
     resultName,
+    rowScored,
     scoreIn,
     scoreOf,
     sharedScores,
@@ -134,6 +145,13 @@ const HEIGHT = 300;
 // what the pages say of a day a model has no score for, and never will
 //
 const NO_SCORE = 'no score this day';
+
+//
+// what each line is for models of Chip equipment moves (#393), as the line under
+// the title, the chart's description and its table's name say it, where any
+// other model's is an average of its newest days alone
+//
+const EVERY_SCORED = 'averages of every scored night so far';
 
 //
 // why a model has no point on a day: before it started, after it retired, or a
@@ -204,10 +222,21 @@ function CompareChart({ picks, records, score, task, tasks = [task], summaries =
     const missing = picks.filter((pick) => records[pick.model.name] === null);
 
     //
+    // whether the models compared are of Chip equipment moves (#393), which are
+    // compared with no other task's
+    //
+    const chips = inChips(task);
+
+    //
     // how many scored days each line averages (#293): the listing's, which every
-    // model in it carries, so the first one compared says it for them all
+    // model in it carries, so the first one compared says it for them all. A line
+    // of a Chip equipment moves model averages every scored night, however many
+    // days the listing says (#393). `lines` is how the line under the title says
+    // it, and `averages` how the chart's description and its table's name do
     //
     const days = averageDays(picks[0].model);
+    const lines = chips ? EVERY_SCORED : `averages of the last ${days} days`;
+    const averages = chips ? EVERY_SCORED : `${days}-day averages`;
 
     //
     // models of more than one task (#279): what each predicts, the scores the
@@ -228,10 +257,17 @@ function CompareChart({ picks, records, score, task, tasks = [task], summaries =
     // what each model's own baseline is, as the line under the title and the
     // chart's description say it: the know-nothing baseline, but for models of
     // Refiner moves on Loss and Up/down AUC (#376), whose baseline is the same
-    // model trained without the floods -- see scores.js's refinerBaseline
+    // model trained without the floods -- see scores.js's refinerBaseline -- and
+    // for those of Chip equipment moves, whose is buying every night (#393)
     //
     const floods = inRefiners(task) && refinerBaseline(score) === WITHOUT_FLOODS;
-    const ownBaseline = floods ? 'baseline, the same model trained without the floods' : 'know-nothing baseline';
+    let ownBaseline = 'know-nothing baseline';
+
+    if (chips) {
+        ownBaseline = `baseline, buying ${EVERY_NIGHT}`;
+    } else if (floods) {
+        ownBaseline = 'baseline, the same model trained without the floods';
+    }
 
     const held = {};
 
@@ -254,12 +290,14 @@ function CompareChart({ picks, records, score, task, tasks = [task], summaries =
     //
     // a model's average and its baseline's on a day, on its column: none on a
     // day whose result on its hold is not in yet, whose average would be of the
-    // days before it alone
+    // days before it alone. A night of Chip equipment moves with no buy call has
+    // its result as any other has (#393) -- see rowScored -- so its average is
+    // that of the nights so far
     //
     const averageOf = (row, name, field) => {
         const { column, hold } = columns[name];
 
-        return row && (!hold || scoreIn(row.score, column) !== null) ? scoreIn(row[field], column) : null;
+        return row && (!hold || rowScored(row, score, hold)) ? scoreIn(row[field], column) : null;
     };
 
     const aligned = alignDays(held);
@@ -323,9 +361,9 @@ function CompareChart({ picks, records, score, task, tasks = [task], summaries =
         // score
         //
         const unscored = (pick) => {
-            const { column, hold } = columns[pick.model.name];
+            const { hold } = columns[pick.model.name];
 
-            return Boolean(hold) && scoreIn(entry[pick.model.name].score, column) === null;
+            return Boolean(hold) && !rowScored(entry[pick.model.name], score, hold);
         };
 
         const why = ({ model }) => {
@@ -343,7 +381,8 @@ function CompareChart({ picks, records, score, task, tasks = [task], summaries =
 
         //
         // a model whose record has no column for the score, as a stock model's
-        // written before the top 10's had, comes after the rest (#279)
+        // written before the top 10's had, comes after the rest (#279), as does
+        // a Chip equipment moves model before its first buy call (#393)
         //
         const scored = picks
             .filter((pick) => entry[pick.model.name] && !unscored(pick))
@@ -366,10 +405,12 @@ function CompareChart({ picks, records, score, task, tasks = [task], summaries =
 
             //
             // how many days its average takes in (#363), which its name says while
-            // they are fewer than the listing's: none where it has no average
+            // they are fewer than the listing's: none where it has no average --
+            // and never for Chip equipment moves, whose average is of every
+            // night it has (#393)
             //
             const count = scoreIn(row.average_counts, columns[pick.model.name].column);
-            const fewer = count && count < averageDays(pick.model);
+            const fewer = !chips && count && count < averageDays(pick.model);
 
             return {
                 key: pick.model.name,
@@ -415,7 +456,7 @@ function CompareChart({ picks, records, score, task, tasks = [task], summaries =
                     {`${together(tasks.map((each) => each.name))}, scored on the same days. `}
                     {trades ? `${trades} ` : ''}
                     {note ? `${note} ` : ''}
-                    {`Lines are averages of the last ${days} days, and each model’s own ${ownBaseline}${floods ? ',' : ''} is dashed in its color. ${axisNote(score)}`}
+                    {`Lines are ${lines}, and each model’s own ${ownBaseline}${chips || floods ? ',' : ''} is dashed in its color. ${axisNote(score)}`}
                 </p>
                 <Legend
                     items={[
@@ -448,7 +489,7 @@ function CompareChart({ picks, records, score, task, tasks = [task], summaries =
             {waiting.length
                 ? <p className='model-status'>Loading the track records&hellip;</p>
                 : (
-                    <div className='model-chart' role='img' aria-label={`${scoreOf(score).label}, ${days}-day averages of ${together(names)}, each beside its own ${ownBaseline}. The numbers are in the table below.`}>
+                    <div className='model-chart' role='img' aria-label={`${scoreOf(score).label}, ${averages} ${chips ? 'for' : 'of'} ${together(names)}, each beside its own ${ownBaseline}. The numbers are in the table below.`}>
                         <ResponsiveContainer width='100%' height={HEIGHT}>
                             <ComposedChart data={data} margin={{ top: 12, right: 12, bottom: 4, left: 0 }} {...panel.events()}>
                                 <CartesianGrid stroke={colors.grid} vertical={false} />
@@ -498,7 +539,7 @@ function CompareChart({ picks, records, score, task, tasks = [task], summaries =
                 )}
             {waiting.length ? null : <Readout tip={tipOf(panel.dayFor())} line={!panel.phone} />}
             <Numbers
-                label={`${scoreOf(score).label}, ${days}-day averages`}
+                label={`${scoreOf(score).label}, ${averages}`}
                 columns={[
                     { key: 'day', label: 'Day', text: true },
                     ...picks.map((pick) => ({ key: `slot${pick.slot}`, label: pick.model.name })),
