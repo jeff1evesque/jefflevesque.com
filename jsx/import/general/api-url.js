@@ -125,8 +125,8 @@ const TERMS = `${DOCUMENTATION}/terms/`;
 // the weather stream's dataset is 'us-weather-alert' -- and the datalake's names
 // are its own, so they are not assumed to stay alike.
 //
-// Note: the stock tickers have no dataset yet (#314), so /data does not list
-//       them, and /stream does
+// Note: the stock tickers have no dataset yet (#314), nor does EWY's daily close
+//       (#388), so /data does not list them, and /stream does
 //
 // Note: the housing market and consumer rates datasets (#344) are named as their
 //       streams are. Both answer in the bls dataset's shape, a row per category
@@ -151,7 +151,8 @@ const DATASETS = {
 //
 // Note: the stock tickers are asked for by their own id, 'stock-tickers', which
 //       the api takes for 'stocktickers' (#314). The hyphenated id is the one
-//       its migration to hyphenated ids keeps, so it is not mapped here
+//       its migration to hyphenated ids keeps, so it is not mapped here. Nor
+//       is 'daily-close' (#388), which the api takes for 'dailyclose'
 //
 // Note: the housing market and consumer rates rows (#344) are asked for by
 //       their own ids, the same strings as the api's. They are mapped anyway,
