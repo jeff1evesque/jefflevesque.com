@@ -3889,7 +3889,8 @@ class ModelPage extends Component {
                     <HoldPicker hold={hold} onHold={onHold} holds={holds} note={holdNote(task)} />
                 </div>
                 <p className='model-hold-line'>{holdLine(task, hold)}</p>
-                <ChipCall name={model.name} reader={reader} calls={calls} />
+                {/* a retired model makes no calls, and its row has no link to one -- see model-row.jsx */}
+                {model.retired ? null : <ChipCall name={model.name} reader={reader} calls={calls} />}
                 {this.chipSummary(model, task, score, hold, today)}
                 {this.report(track, 'track record', TRACK_CARD, () => <ChipTrack rows={track} model={model} hold={hold} today={today} />)}
                 {this.chipResults(hold, chipStage(model, hold) === 'waiting')}
