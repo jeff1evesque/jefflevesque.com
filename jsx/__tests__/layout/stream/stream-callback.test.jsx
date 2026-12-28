@@ -1190,37 +1190,55 @@ describe('a report, from its text to its row (#382)', () => {
         holdClockOn(dec(28, 17));
 
         //
-        // from its first run, on Thursday the 17th, to Monday the 28th: Monday the
-        // 21st's failed, and Tuesday the 22nd's was lost. The market was closed on
-        // Friday the 25th, and it runs on such a day all the same
+        // two runs a weekday, at 4:20 PM and, as a backup, at 8:20 PM, from the
+        // first on Thursday the 17th to 5 PM on Monday the 28th. The 21st's first
+        // run failed and its backup worked, both of the 22nd's were lost, and both
+        // of the 23rd's failed. The market was closed on Friday the 25th, and they
+        // run on such a day all the same
         //
+        const good = (d, hour) => line('close', d, 1, { hour, minute: 20 });
+        const failed = (d, hour) => line('close', d, 0, { hour, minute: 20, failed: 1 });
         const RUNS = [
-            ...[17, 18, 23, 24, 25, 28].map((d) => line('close', d, 1)),
-            line('close', 21, 0, { failed: 1 }),
+            ...[17, 18, 24, 25].flatMap((d) => [good(d, 16), good(d, 20)]),
+            failed(21, 16), good(21, 20),
+            failed(23, 16), failed(23, 20),
+            good(28, 16),
         ];
 
-        it('draws a good run, a failed one, a lost one and a market holiday\'s, and nothing due at a weekend', () => {
+        it('adds up a day\'s two runs, good, failed, lost or a market holiday\'s, and has none due at a weekend', () => {
             const row = drawn('daily-close', RUNS);
 
             expect(range(16, 28).map((d) => [d, says(row, dec(d))])).toEqual([
                 [16, OFF],
-                [17, '1 record'],
-                [18, '1 record'],
+                [17, '2 records'],
+                [18, '2 records'],
                 [19, OFF],
                 [20, OFF],
-                [21, 'Failed: 1 failed, nothing succeeded'],
+                [21, '1 record, 1 failed (health 50%)'],
                 [22, MISSED],
-                [23, '1 record'],
-                [24, '1 record'],
-                [25, '1 record'],
+                [23, 'Failed: 2 failed, nothing succeeded'],
+                [24, '2 records'],
+                [25, '2 records'],
                 [26, OFF],
                 [27, OFF],
                 [28, '1 record'],
             ]);
-            expect(row.figures).toEqual({ health: '85.71%', coverage: '75.00%', total: '6' });
+            expect(row.figures).toEqual({ health: '76.92%', coverage: '75.00%', total: '10' });
         });
 
-        it('is missed on a market holiday whose run was lost, as on any weekday', () => {
+        it.each([
+            ['both runs reported', () => true, '1 record', { health: '100.00%', coverage: '100.00%', total: '2' }],
+            ['the backup was lost', (run) => !run.includes(' 20:20:'), MISSED, { health: '100.00%', coverage: '50.00%', total: '1' }],
+        ])('is due in the hour of each run, on a day %s', (_, kept, backup, figures) => {
+            const day = RUNS.filter((run) => run.includes('2026-12-24') && kept(run));
+            const row = drawn('daily-close', day, 'rate=hour&end=2026-12-24T23:00:00-05:00');
+
+            expect([15, 16, 19, 20, 21].map((hour) => says(row, dec(24, hour))))
+                .toEqual([OFF, '1 record', OFF, backup, OFF]);
+            expect(row.figures).toEqual(figures);
+        });
+
+        it('is missed on a market holiday whose runs were lost, as on any weekday', () => {
             const row = drawn('daily-close', RUNS.filter((run) => !run.includes('2026-12-25')));
 
             expect(says(row, dec(25))).toBe(MISSED);
