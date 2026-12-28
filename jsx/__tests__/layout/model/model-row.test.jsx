@@ -9,7 +9,11 @@
  * beside always calling up, a link to its calls, its bell, its summary's trend
  * line, and before its first result, when that comes in -- and on Loss and
  * Up/down AUC, beside the same model without the floods, a dash until format 17
- * gives them.
+ * gives them. From #393, a Chip equipment moves model's row, from format 20, on
+ * its 3 and 5-day holds: its buy calls beside buying the four every night, how
+ * many there have been, a link to tonight's, its summary's trend line since it
+ * started, and before a hold's first result, and its first with a buy call, what
+ * stands in their place.
  *
  * Note: the trend line is as wide as the room its row gives it, measured in the
  *       browser; under jsdom nothing measures, so it is drawn at its 132px, and
@@ -41,6 +45,7 @@ import { HOME_LOSS_NOTE, TREND_MONTHS, compareBlocked } from '../../../import/la
 import { PAIR_SCORES, hasScore, inMonths, inPairs, listedHolds, scoresFor, showsParts } from '../../../import/layout/model/scores.js';
 import { TREND_WEEKS, WEATHER_LOSS_NOTE, categoryOf, inWeeks } from '../../../import/layout/model/scores.js';
 import { REFINER_AUC_NOTE, REFINER_LOSS_NOTE, REFINER_NOTE, firstCallResult, modelTypeName, refinerTrend } from '../../../import/layout/model/scores.js';
+import { chipStage } from '../../../import/layout/model/scores.js';
 import { holdClockOn } from '../../../test-support/pinned-clock.js';
 import { PAIRS_TASK, format12Of, format13ListingOf, pairsModelOf, pairsTrackOf } from '../../../test-support/model-fixtures.js';
 import { STOCK_SCORES, heldModelOf, heldTrackOf, tapAt } from '../../../test-support/model-fixtures.js';
@@ -49,6 +54,7 @@ import { HOUSING_TASK, housingModelOf, housingTrackOf } from '../../../test-supp
 import { minutesListingOf, minutesTrackOf, pricesListingOf, pricesModelOf, pricesRecordsOf } from '../../../test-support/model-fixtures.js';
 import { MODEL_CATEGORIES, WEATHER_TASK, format13Of, format14ListingOf, weatherModelOf, weatherSummaryOf, weatherTrackOf } from '../../../test-support/model-fixtures.js';
 import { REFINER_MODELS, REFINER_TASK, format16ListingOf, refinerModelOf, refinerSummaryOf, refinerTrackOf } from '../../../test-support/model-fixtures.js';
+import { CHIP_MODEL, CHIP_TASK, chipModelOf, chipSummaryOf, chipTrackOf, format20ListingOf } from '../../../test-support/model-fixtures.js';
 
 function draw(props = {}) {
     const onPick = props.onPick || jest.fn();
@@ -1232,6 +1238,15 @@ describe('the box over a trend line near its right end (#318)', () => {
 
         expect(container.querySelector('.model-trend-tip')).not.toBeNull();
         expect(leftOf(container)).toBeLessThan(128);
+    });
+
+    it('stays over the line on a computer too on a Chip equipment moves model\'s row, whose longest name is the widest (#393)', () => {
+        const { container } = drawChips({ score: 'call_wins', hold: 5 });
+
+        pointAt(container.querySelector('.recharts-wrapper'), nightAt(chipAxisOf(), 2), 18);
+
+        expect(container.querySelector('.model-trend-tip')).toHaveTextContent('Buy calls that made money, 5-day hold');
+        expect(leftOf(container)).toBe(4);
     });
 });
 
@@ -3324,5 +3339,523 @@ describe('refinerOn (#376)', () => {
         expect(on.score).toEqual(model.score);
         expect(on.baseline).toEqual(model.baseline);
         expect(on.days).toBe(105);
+    });
+});
+
+//
+// the axis of days a list's daily rows share (#393), with a Chip equipment moves
+// model's row among them, `nights` of its nights scored over 3 days: with all 87,
+// the newest 60 of them, Feb 5 to May 3, 2027 -- see refinerAxisOf
+//
+function chipAxisOf(nights = 87) {
+    return recentDays({ [CHIP_MODEL]: refinerTrend(chipSummaryOf({ nights: nights }), 'call_gain_3d') });
+}
+
+//
+// formula-chip-equipment's row (#393) with `nights` of its nights scored over 3
+// days, 0, 2, 12 or all 87 of the fixtures', as /model's list draws it: on Gain
+// per buy call and the 3-day hold unless a case says otherwise, with its summary,
+// and its track record, which the list loads for the comparison
+//
+function drawChips({ nights = 87, ...props } = {}) {
+    return draw({
+        model: chipModelOf({ nights: nights }),
+        task: CHIP_TASK,
+        score: 'call_gain',
+        hold: 3,
+        rows: chipTrackOf({ nights: nights }),
+        summary: chipSummaryOf({ nights: nights }),
+        axis: chipAxisOf(nights),
+        ...props,
+    });
+}
+
+//
+// formula-chip-equipment with `score` at `value` on its 3-day hold (#393), as
+// the hold's and as its own, beside every night's +0.50% and 62.1%
+//
+function chipsScoring(score, value) {
+    const model = chipModelOf();
+    const held = model.holds['3d'];
+
+    return {
+        ...model,
+        score: { ...model.score, [score]: value },
+        holds: { ...model.holds, '3d': { ...held, score: { ...held.score, [score]: value } } },
+    };
+}
+
+//
+// formula-chip-equipment's summary (#393) with `calls` buy calls among its
+// nights on its 3-day hold
+//
+function chipsCalling(calls) {
+    const summary = chipSummaryOf();
+    const { averages } = summary;
+
+    return { ...summary, averages: { ...averages, holds: { ...averages.holds, '3d': { ...averages.holds['3d'], call_nights: calls } } } };
+}
+
+//
+// its summary (#393) as on the night `count` of its nights have an average of
+// its buy calls, the newest of its trend: every night before them has every
+// night's average alone, as one before its first buy call with a result has
+//
+function chipsSince(count) {
+    const summary = chipSummaryOf();
+    const first = summary.trend.length - count;
+    const none = { call_gain: null, call_wins: null, call_gain_3d: null, call_wins_3d: null, call_gain_5d: null, call_wins_5d: null };
+
+    return { ...summary, trend: summary.trend.map((point, at) => (at < first ? { ...point, ...none } : point)) };
+}
+
+//
+// the points a trend line is drawn through (#393), each [x, y], and how many
+// pieces it is in: one for a line with no break
+//
+function pointsOf(curve) {
+    const path = curve.getAttribute('d');
+
+    return {
+        pieces: path.match(/M/g).length,
+        points: path.match(/[ML][^MLZ]+/g).map((point) => point.slice(1).split(',').map(Number)),
+    };
+}
+
+//
+// where a night of a line drawn at its 132px stands (#393), `back` nights before
+// the axis' newest, which is at 128px, past its 4px margin, as pointAt and tapAt
+// take it
+//
+const nightAt = (axis, back = 0) => 128 - (124 / (axis.length - 1)) * back;
+
+//
+// the box over a row's trend line (#393): its title, then each line's name and
+// number, or null for none
+//
+function tipOf(container) {
+    const tip = container.querySelector('.model-trend-tip');
+
+    return tip && [tip.querySelector('.model-tip-title').textContent].concat([...tip.querySelectorAll('.model-tip-row')].map((row) => [
+        row.querySelector('.model-tip-name').textContent,
+        row.querySelector('.model-tip-value').textContent,
+    ]));
+}
+
+//
+// what each of its scores' notes says (#393)
+//
+const CHIP_NOTES = {
+    call_gain: 'The four’s average gain on the nights with a buy call, over every scored night since it started. Higher is better. It’s set beside buying the four every night.',
+    call_wins: 'The share of the nights with a buy call on which the four, averaged, made money, over every scored night since it started. Higher is better. It’s set beside buying the four every night.',
+};
+
+describe('a Chip equipment moves model\'s row, from format 20 (#393)', () => {
+    holdClockOn(new Date(2027, 4, 8, 12));
+
+    afterEach(() => {
+        mockMobile = false;
+    });
+
+    describe('its score, once a buy call has a result on each hold', () => {
+        it.each([
+            ['Gain per buy call on 3 days', 'call_gain', 3, 'Gain per buy call: ', ['+0.98%', '18 buy calls in 87 nights', '▲ 0.48 pts better than every night, +0.50%']],
+            ['Gain per buy call on 5 days', 'call_gain', 5, 'Gain per buy call, 5-day hold: ', ['+1.35%', '18 buy calls in 85 nights', '▲ 0.62 pts better than every night, +0.73%']],
+            ['Buy calls that made money on 3 days', 'call_wins', 3, 'Buy calls that made money: ', ['66.7%', '18 buy calls in 87 nights', '▲ 4.6 pts better than every night, 62.1%']],
+            ['Buy calls that made money on 5 days', 'call_wins', 5, 'Buy calls that made money, 5-day hold: ', ['61.1%', '18 buy calls in 85 nights', '▲ 4.6 pts better than every night, 56.5%']],
+        ])('prints %s beside every night\'s, over how many buy calls, which carry its note', async (which, score, hold, name, figures) => {
+            const { container } = drawChips({ score: score, hold: hold });
+
+            expect(chipStage(chipModelOf(), hold)).toBe('scored');
+            expect(nameOf(container).textContent).toBe(name);
+            expect(figuresOf(container)).toEqual(figures);
+            expect(linesOf(container)).toHaveLength(1);
+            expect(linesOf(container)[0]).toHaveClass('model-gap-better');
+            expect(linesOf(container)[0].querySelector('.model-gap-arrow')).toHaveTextContent(/^▲$/);
+            expect(daysOf(container)).toHaveAccessibleDescription(CHIP_NOTES[score]);
+
+            await userEvent.hover(daysOf(container));
+
+            expect(await screen.findByRole('tooltip')).toHaveTextContent(CHIP_NOTES[score]);
+        });
+
+        it('says when it is worse than every night, or level with it', () => {
+            const worse = drawChips({ model: chipsScoring('call_gain', -0.0021) }).container;
+            const level = drawChips({ model: chipsScoring('call_gain', 0.005) }).container;
+            const fewer = drawChips({ model: chipsScoring('call_wins', 0.5), score: 'call_wins' }).container;
+
+            expect(figuresOf(worse)).toEqual(['−0.21%', '18 buy calls in 87 nights', '▼ 0.71 pts worse than every night, +0.50%']);
+            expect(linesOf(worse)[0]).toHaveClass('model-gap-worse');
+            expect(figuresOf(level)).toEqual(['+0.50%', '18 buy calls in 87 nights', 'level with every night, +0.50%']);
+            expect(linesOf(level)[0].querySelector('.model-gap-arrow')).toBeNull();
+            expect(figuresOf(fewer)).toEqual(['50.0%', '18 buy calls in 87 nights', '▼ 12.1 pts worse than every night, 62.1%']);
+        });
+
+        it('says one buy call, and one night, as one', () => {
+            const model = chipModelOf();
+            const one = { ...model, holds: { ...model.holds, '3d': { ...model.holds['3d'], days: 1 } } };
+
+            expect(daysOf(drawChips({ summary: chipsCalling(1) }).container)).toHaveTextContent(/^1 buy call in 87 nights$/);
+            expect(daysOf(drawChips({ model: one, summary: chipsCalling(1) }).container)).toHaveTextContent(/^1 buy call in 1 night$/);
+        });
+
+        it.each([
+            [3, '+0.98%', '▲ 0.48 pts better than every night, +0.50%'],
+            [5, '+1.35%', '▲ 0.62 pts better than every night, +0.73%'],
+        ])('holds a bar for its buy calls while its summary is on its way, on %d days, and nothing else', (hold, figure, gap) => {
+            const { container } = drawChips({ hold: hold, summary: undefined });
+
+            expect(figuresOf(container)).toEqual([figure, '', gap]);
+            expect(daysOf(container).querySelector('.graph-pending-bar')).not.toBeNull();
+            expect(container.querySelectorAll('.graph-pending-bar')).toHaveLength(1);
+            expect(daysOf(container)).toHaveAccessibleDescription(CHIP_NOTES.call_gain);
+        });
+
+        it.each([
+            [3, '+0.98%', '87 nights so far'],
+            [5, '+1.35%', '85 nights so far'],
+        ])('counts its nights alone where its summary could not be had, on %d days', (hold, figure, nights) => {
+            const { container } = drawChips({ hold: hold, summary: null });
+
+            expect(figuresOf(container).slice(0, 2)).toEqual([figure, nights]);
+            expect(container.querySelector('.graph-pending-bar')).toBeNull();
+        });
+
+        it('counts its nights alone where its summary has no count of its buy calls', () => {
+            expect(daysOf(drawChips({ summary: chipsCalling(null) }).container)).toHaveTextContent(/^87 nights so far$/);
+            expect(daysOf(drawChips({ summary: { ...chipSummaryOf(), averages: null } }).container)).toHaveTextContent(/^87 nights so far$/);
+            expect(daysOf(drawChips({ summary: { ...chipSummaryOf(), averages: { days: 87 } } }).container)).toHaveTextContent(/^87 nights so far$/);
+        });
+
+        it('draws its figures from the listing and its summary alone, whatever its track record', () => {
+            const drawn = (props) => drawChips(props).container.innerHTML.replace(/recharts\d+-clip/g, 'clip');
+
+            expect(drawn({ rows: undefined })).toBe(drawn({}));
+            expect(drawn({ rows: null })).toBe(drawn({}));
+            expect(drawn({ rows: [] })).toBe(drawn({}));
+        });
+
+        it('is laid out as a stock model\'s row, with no loss parts', () => {
+            const { container } = drawChips({ parts: true });
+
+            expect(cellsOf(container)).toEqual(['model-cell-compare', 'model-cell-model', 'model-cell-score', 'model-cell-trend', 'model-cell-since']);
+        });
+    });
+
+    describe('its name line, and under its description', () => {
+        it('has its type\'s and its category\'s pills, as the listing names them, and no bell, even for a reader who holds its alarm', () => {
+            const listing = format20ListingOf();
+            const model = chipModelOf();
+            const { container } = drawChips({ type: modelTypeName(model, listing), category: categoryOf(model, listing), held: true });
+
+            expect([...container.querySelector('.model-name-line').children].map((part) => part.textContent)).toEqual([CHIP_MODEL, 'Live', 'Formula', 'Finance']);
+            expect(container.querySelector('.model-bell')).toBeNull();
+            expect(screen.queryByRole('link', { name: /^Alarm for/ })).toBeNull();
+        });
+
+        it('links to tonight\'s call on its page, last under its description, and to nothing else', () => {
+            const { container } = drawChips();
+            const link = screen.getByRole('link', { name: 'See tonight’s call ›' });
+
+            expect(link).toHaveAttribute('href', '/model/formula-chip-equipment#calls');
+            expect(link).toHaveClass('model-picks-link');
+            expect(container.querySelector('.model-description').nextElementSibling).toBe(link);
+            expect(container.querySelector('.model-cell-model').lastElementChild).toBe(link);
+            expect(screen.getAllByRole('link')).toHaveLength(2);
+        });
+
+        it('has no link to tonight\'s call once it has retired, as it makes none', () => {
+            const { container } = drawChips({ model: chipModelOf({ retired: '2027-05-05' }) });
+
+            expect(screen.queryByRole('link', { name: /See tonight’s call/ })).toBeNull();
+            expect(sinceOf(container)).toEqual(['Retired May 5', 'a formula: it never trains']);
+        });
+    });
+
+    describe('its foot', () => {
+        it('says when it went live, naming no version, and that it never trains, in place of go-live checks', () => {
+            expect(sinceOf(drawChips().container)).toEqual(['Live since Tue Dec 29', 'a formula: it never trains']);
+        });
+
+        it('leaves tables-pairs, the other formula, its first version and its go-live checks', () => {
+            const { container } = pairsRow(pairsModelOf('tables-pairs', 'none'));
+
+            expect(sinceOf(container)).toEqual(['Live since Tue Dec 15, first version', '1 of 1 go-live checks passed']);
+            expect(container).not.toHaveTextContent('it never trains');
+        });
+
+        it('says a trained model\'s attempts, were one listed for the task', () => {
+            const { live } = chipModelOf();
+            const model = chipModelOf({ type: 'gbdt', live: { ...live, kind: 'weekly' }, attempts: { total: 3, went_live: 2 } });
+
+            expect(sinceOf(drawChips({ model: model }).container)).toEqual(['Live since Tue Dec 29, weekly retrain', '2 of 3 attempts went live']);
+        });
+    });
+
+    describe('its trend line', () => {
+        it.each([
+            [3, 'Gain per buy call'],
+            [5, 'Gain per buy call, 5-day hold'],
+        ])('is titled Average since it started, on %d days, whatever the days on the axis', (hold, label) => {
+            const { container } = drawChips({ hold: hold });
+
+            expect(container.querySelector('.model-cell-trend > .model-trend-span')).toHaveTextContent(/^Average since it started$/);
+            expect(screen.getByRole('img', { name: `formula-chip-equipment's ${label}, average since it started` })).toBeInTheDocument();
+            expect(drawChips({ axis: [] }).container.querySelector('.model-trend-span')).toHaveTextContent(/^Average since it started$/);
+        });
+
+        it('draws its average beside every night\'s, dashed, with no dots', () => {
+            const { container } = drawChips();
+            const colors = chartColors('light');
+            const [baseline, value] = container.querySelectorAll('.recharts-line-curve');
+
+            expect(container.querySelectorAll('.recharts-line')).toHaveLength(2);
+            expect(container.querySelectorAll('.recharts-line-dot')).toHaveLength(0);
+            expect(value).toHaveAttribute('stroke', colors.better);
+            expect(value).not.toHaveAttribute('stroke-dasharray');
+            expect(baseline).toHaveAttribute('stroke', colors.baseline);
+            expect(baseline).toHaveAttribute('stroke-dasharray', '5 4');
+        });
+
+        it.each([
+            ['Gain per buy call on 3 days', 'call_gain', 3, 0, ['May 3', ['Gain per buy call', '+0.98%'], ['Every night', '+0.50%']]],
+            ['Buy calls that made money on 3 days', 'call_wins', 3, 0, ['May 3', ['Buy calls that made money', '66.7%'], ['Every night', '62.1%']]],
+            ['Gain per buy call on 5 days', 'call_gain', 5, 2, ['Apr 29', ['Gain per buy call, 5-day hold', '+1.35%'], ['Every night', '+0.73%']]],
+            ['Buy calls that made money on 5 days', 'call_wins', 5, 2, ['Apr 29', ['Buy calls that made money, 5-day hold', '61.1%'], ['Every night', '56.5%']]],
+        ])('names its newest night with a result under the pointer, its %s and every night\'s', (which, score, hold, back, named) => {
+            const { container } = drawChips({ score: score, hold: hold });
+
+            pointAt(container.querySelector('.recharts-wrapper'), nightAt(chipAxisOf(), back), 18);
+
+            expect(tipOf(container)).toEqual(named);
+        });
+
+        it('ends on 5 days at the newest night with a 5-day result, in one piece, with no box over the two after it', () => {
+            const axis = chipAxisOf();
+            const { container } = drawChips({ hold: 5 });
+            const wrapper = container.querySelector('.recharts-wrapper');
+
+            expect(axis).toHaveLength(60);
+            [...container.querySelectorAll('.recharts-line-curve')].map(pointsOf).forEach(({ pieces, points }) => {
+                expect(pieces).toBe(1);
+                expect(points).toHaveLength(58);
+                expect(points[57][0]).toBeCloseTo(nightAt(axis, 2), 1);
+            });
+
+            [0, 1].forEach((back) => {
+                pointAt(wrapper, nightAt(axis, back), 18);
+
+                expect(tipOf(container)).toBeNull();
+            });
+        });
+
+        it('is drawn from its summary\'s trend, not its track record', () => {
+            const summary = chipSummaryOf();
+            const newest = summary.trend.length - 1;
+            const trend = summary.trend.map((point, at) => (at === newest ? { ...point, call_gain_3d: 0.02, baseline_call_gain_3d: -0.01 } : point));
+            const { container } = drawChips({ summary: { ...summary, trend: trend } });
+
+            pointAt(container.querySelector('.recharts-wrapper'), 128, 18);
+
+            expect(tipOf(container)).toEqual(['May 3', ['Gain per buy call', '+2.00%'], ['Every night', '−1.00%']]);
+        });
+
+        it('has a dash for its score on the nights before its first buy call with a result, beside every night\'s number', () => {
+            const axis = chipAxisOf();
+            const { container } = drawChips({ summary: chipsSince(10) });
+            const wrapper = container.querySelector('.recharts-wrapper');
+            const [baseline, value] = [...container.querySelectorAll('.recharts-line-curve')].map((curve) => pointsOf(curve).points);
+            const before = chipSummaryOf().trend[49];
+
+            expect(baseline).toHaveLength(60);
+            expect(value).toHaveLength(10);
+
+            pointAt(wrapper, nightAt(axis, 10), 18);
+
+            expect(tipOf(container)).toEqual([shortDay(before.day), ['Gain per buy call', '–'], ['Every night', formatScore(before.baseline_call_gain_3d, 'call_gain')]]);
+        });
+
+        it('has a dot on the first night with a buy call scored, as a line of one point draws nothing', () => {
+            const { container } = drawChips({ summary: chipsSince(1) });
+            const dots = container.querySelectorAll('.recharts-line-dot');
+
+            expect(dots).toHaveLength(1);
+            expect(Number(dots[0].getAttribute('cx'))).toBeCloseTo(128, 1);
+            expect(dots[0]).toHaveAttribute('fill', chartColors('light').better);
+            expect(drawChips({ summary: chipsSince(2) }).container.querySelectorAll('.recharts-line-dot')).toHaveLength(0);
+        });
+
+        it('holds its place, under its title, while its summary is on its way', () => {
+            const { container } = drawChips({ summary: undefined });
+
+            expect(screen.getByLabelText('Loading the trend')).toHaveClass('model-trend-pending');
+            expect(container.querySelector('.model-trend-span')).toHaveTextContent(/^Average since it started$/);
+        });
+
+        it('prints a dash, and says why, where its summary could not be had', () => {
+            const { container } = drawChips({ summary: null });
+
+            expect(container.querySelector('.model-trend-none')).toHaveTextContent(/^–$/);
+            expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'Could not be loaded');
+        });
+
+        it('prints a dash, and says why, where its nights are older than the axis', () => {
+            const { container } = drawChips({ axis: ['2027-08-02', '2027-08-03'] });
+
+            expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', 'Not scored in the last 60 days');
+        });
+
+        it('opens the box of a night tapped on a phone, with or without a buy call scored by then, and none of one with no result yet', () => {
+            mockMobile = true;
+
+            const axis = chipAxisOf();
+            const late = drawChips({ summary: chipsSince(10) }).container;
+            const five = drawChips({ hold: 5 }).container;
+            const tap = (container, back) => act(() => tapAt(container.querySelector('.recharts-wrapper'), nightAt(axis, back), 18));
+
+            tap(late, 0);
+            expect(tipOf(late)).toEqual(['May 3', ['Gain per buy call', '+0.98%'], ['Every night', '+0.50%']]);
+
+            tap(late, 10);
+            expect(tipOf(late)[1]).toEqual(['Gain per buy call', '–']);
+
+            tap(five, 0);
+            expect(tipOf(five)).toBeNull();
+
+            tap(five, 2);
+            expect(tipOf(five)[0]).toBe('Apr 29');
+        });
+    });
+
+    describe('its compare box', () => {
+        const listing = format20ListingOf();
+        const model = chipModelOf();
+        const blockedAmong = (models) => compareBlocked(model, [], undefined, listing.tasks, [], models);
+
+        it('is disabled while no other model has its task, and says so', async () => {
+            drawChips({ blocked: blockedAmong(listing.models) });
+
+            const box = screen.getByRole('checkbox', { name: 'Compare formula-chip-equipment' });
+
+            expect(box).toBeDisabled();
+            await userEvent.hover(box.parentElement);
+            expect(await screen.findByRole('tooltip')).toHaveTextContent(/^No other model predicts chip equipment moves, so there’s nothing to compare it with\.$/);
+        });
+
+        it('ticks the model once a second is listed for the task', async () => {
+            const { onPick } = drawChips({ blocked: blockedAmong(listing.models.concat([{ ...model, name: 'another-chip-model' }])) });
+            const box = screen.getByRole('checkbox', { name: 'Compare formula-chip-equipment' });
+
+            expect(box).not.toBeDisabled();
+            await userEvent.click(box);
+            expect(onPick).toHaveBeenCalledWith(model);
+        });
+    });
+});
+
+//
+// what a Chip equipment moves model's row says on a hold while no buy call has a
+// result there (#393): its figure, what stands in its nights' place, no line
+// against every night, and a dash for its trend line, titled `why`, under its
+// title -- on each score, and whether its summary is in, on its way or could not
+// be had, as none of it waits for that
+//
+function expectNoFigures({ nights, hold, line, why }) {
+    CHIP_TASK.scores.forEach((score) => {
+        const { container } = drawChips({ nights: nights, hold: hold, score: score });
+
+        expect(figuresOf(container)).toEqual(['–', line, '']);
+        expect(daysOf(container)).toHaveAccessibleDescription(CHIP_NOTES[score]);
+        expect(container.querySelector('.model-trend-none')).toHaveTextContent(/^–$/);
+        expect(container.querySelector('.model-trend-none')).toHaveAttribute('title', why);
+        expect(container.querySelector('.model-trend-span')).toHaveTextContent(/^Average since it started$/);
+
+        [undefined, null].forEach((summary) => {
+            expect(figuresOf(drawChips({ nights: nights, hold: hold, score: score, summary: summary }).container)).toEqual(['–', line, '']);
+        });
+    });
+}
+
+describe('a Chip equipment moves model\'s row the morning after its first night, Tue Dec 29, 2026 (#393)', () => {
+    holdClockOn(new Date(2026, 11, 29, 12));
+
+    it.each([
+        [3, 'First result on Mon, Jan 4'],
+        [5, 'First result on Wed, Jan 6'],
+    ])('says when its first result comes in over %d days, the sell day of its first night', (hold, line) => {
+        expect(chipStage(chipModelOf({ nights: 0 }), hold)).toBe('waiting');
+        expectNoFigures({ nights: 0, hold: hold, line: line, why: 'No night scored yet' });
+    });
+
+    it('reads New, and still says when it went live, and links to tonight\'s call', () => {
+        const { container } = drawChips({ nights: 0 });
+
+        expect(container.querySelector('.model-pill')).toHaveTextContent(/^New$/);
+        expect(sinceOf(container)).toEqual(['Live since Tue Dec 29', 'a formula: it never trains']);
+        expect(screen.getByRole('link', { name: 'See tonight’s call ›' })).toHaveAttribute('href', '/model/formula-chip-equipment#calls');
+    });
+
+    it('titles its trend line\'s dash by its summary where that could not be had, as any row does', () => {
+        expect(drawChips({ nights: 0, summary: null }).container.querySelector('.model-trend-none')).toHaveAttribute('title', 'Could not be loaded');
+    });
+});
+
+describe('a Chip equipment moves model\'s row with two nights scored over 3 days and none over 5, Wed Jan 6, 2027 (#393)', () => {
+    holdClockOn(new Date(2027, 0, 6, 12));
+
+    it('says no buy call is scored yet over 3 days, and when its first result comes in over 5, that day', () => {
+        expect(chipStage(chipModelOf({ nights: 2 }), 3)).toBe('no-call');
+        expect(chipStage(chipModelOf({ nights: 2 }), 5)).toBe('waiting');
+        expectNoFigures({ nights: 2, hold: 3, line: 'No buy call scored yet, in 2 nights', why: 'No buy call scored yet' });
+        expectNoFigures({ nights: 2, hold: 5, line: 'First result on Wed, Jan 6', why: 'No night scored yet' });
+    });
+
+    it('counts its 3-day nights in its pill, whichever hold is picked', () => {
+        [3, 5].forEach((hold) => {
+            expect(drawChips({ nights: 2, hold: hold }).container.querySelector('.model-pill')).toHaveTextContent(/^New · day 2 of 20$/);
+        });
+    });
+
+    it('says one night as one', () => {
+        const model = chipModelOf({ nights: 2 });
+        const one = { ...model, scored_days: 1, holds: { ...model.holds, '3d': { ...model.holds['3d'], days: 1 } } };
+
+        expect(daysOf(drawChips({ nights: 2, model: one }).container)).toHaveTextContent(/^No buy call scored yet, in 1 night$/);
+    });
+});
+
+describe('a Chip equipment moves model\'s row once the day its first 5-day result was due has gone by with none, Thu Jan 7, 2027 (#393)', () => {
+    holdClockOn(new Date(2027, 0, 7, 12));
+
+    it('says it has no scored nights yet on that hold, rather than a day gone by', () => {
+        expectNoFigures({ nights: 2, hold: 5, line: 'no scored nights yet', why: 'No night scored yet' });
+    });
+});
+
+describe('a Chip equipment moves model\'s row with 12 nights scored and no buy call among them, Thu Jan 21, 2027 (#393)', () => {
+    holdClockOn(new Date(2027, 0, 21, 12));
+
+    it.each([
+        [3, 'No buy call scored yet, in 12 nights'],
+        [5, 'No buy call scored yet, in 10 nights'],
+    ])('says so over %d days, with no line against every night, whose own numbers the listing has', (hold, line) => {
+        const model = chipModelOf({ nights: 12 });
+
+        expect(chipStage(model, hold)).toBe('no-call');
+        expect(model.holds[`${hold}d`].baseline.call_gain).toEqual(expect.any(Number));
+        expectNoFigures({ nights: 12, hold: hold, line: line, why: 'No buy call scored yet' });
+    });
+});
+
+describe('a refiner model\'s row beside a Chip equipment moves model\'s (#393)', () => {
+    it('keeps its own words: always up, its last 20 days, their span, its attempts and its calls', () => {
+        const { container } = drawRefiner({ hold: 20 });
+
+        expect(figuresOf(container)).toEqual(['67.5%', 'last 20 days', '▲ 2.5 pts better than always up, 65.0%']);
+        expect(container.querySelector('.model-trend-span')).toHaveTextContent(/^20-day average, Feb 26 – May 21$/);
+        expect(newestTip(container)).toEqual(['May 21', ['Up/down accuracy', '67.5%'], ['Always up', '65.0%']]);
+        expect(sinceOf(container)).toEqual(['Live since Wed Jun 2, monthly retrain', '7 of 7 attempts went live']);
+        expect(screen.getByRole('link', { name: 'See its calls ›' })).toHaveAttribute('href', '/model/mlp-refinery-floods#calls');
+        expect(screen.queryByRole('link', { name: /tonight/ })).toBeNull();
     });
 });
