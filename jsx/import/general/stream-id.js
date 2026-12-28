@@ -40,9 +40,10 @@ export const SEC_COMPANYFACTS = 'sec-companyfacts';
 export const STOCK_TICKERS = 'stock-tickers';
 
 //
-// the closing price of EWY, a US-listed fund of Korean stocks, saved once each
-// weekday (#388). The two streams above quote the S&P 500, which EWY isn't in.
-// The performance api answers it as 'dailyclose', and takes this id as its alias
+// the closing price of EWY, a US-listed fund of Korean stocks (#388): two runs
+// each weekday, the second a backup. stock-market and stock-tickers quote the S&P
+// 500, which EWY isn't in. The performance api answers it as 'dailyclose', and
+// takes this id as its alias
 //
 export const DAILY_CLOSE = 'daily-close';
 
