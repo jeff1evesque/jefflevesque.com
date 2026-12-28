@@ -81,11 +81,10 @@ export default function streamName(name) {
 {/*
 
     the universe a stream covers, for streams where the title alone would leave
-    it ambiguous. only three of the stock streams qualify: they sit adjacent in
-    the listing, and the split feed differs from the two S&P 500 streams
-    precisely in scope. the fourth, 'daily-close', names its one fund in its
-    label (#388). a stream absent from this map renders no 'Coverage' row rather
-    than an empty one
+    it ambiguous. only three of the stock streams qualify: the split feed differs
+    from the two S&P 500 streams precisely in scope. the fourth, 'daily-close',
+    names its one fund in its label (#388). a stream absent from this map renders
+    no 'Coverage' row rather than an empty one
 
 */}
 const STREAM_COVERAGE = {
