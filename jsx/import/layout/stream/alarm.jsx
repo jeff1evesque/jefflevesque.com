@@ -432,19 +432,18 @@ class StreamAlarm extends Component {
             } else if (stream === DAILY_CLOSE) {
                 {/*
 
-                    a window a day, holding that day's run: one record, the
-                    close it saved (#388). The else below left the summary
-                    reading 'runs null. null.'
+                    a window a day, holding that day's two runs: one record
+                    each, the close it saved (#388)
 
                     Note: a run saves the latest close, not the day's, since it
                           runs on a market holiday too, when there is no new one
 
                 */}
 
-                var ingest_interval = 'daily at 4:20pm ET (M-F)';
+                var ingest_interval = 'daily at 4:20pm and 8:20pm ET (M-F)';
                 var ingest_content_1 = `
                     It saves the closing price of EWY, a US-listed fund of Korean
-                    stocks`;
+                    stocks. The 8:20pm run is a backup`;
                 var ingest_content_2_mobile = `
                     Each run saves one record, the latest closing price`;
                 var ingest_content_2 = `
