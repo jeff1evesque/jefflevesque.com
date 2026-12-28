@@ -93,10 +93,11 @@ describe('the listing', () => {
         expect(screen.getByText('Consumer Rates')).toBeInTheDocument();
     });
 
-    it('lists no stream without a dataset, such as the stock tickers (#314)', () => {
+    it('lists no stream without a dataset, such as the stock tickers (#314) and EWY\'s daily close (#388)', () => {
         setup();
 
         expect(screen.queryByText('S&P 500 Tickers')).toBeNull();
+        expect(screen.queryByText('EWY Daily Close')).toBeNull();
     });
 
     it('never leaks a raw stream id to the screen', () => {
@@ -105,6 +106,7 @@ describe('the listing', () => {
         const text = bodyText();
         expect(text).not.toContain('stock-market');
         expect(text).not.toContain('stock-tickers');
+        expect(text).not.toContain('daily-close');
         expect(text).not.toContain('sec-companyfacts');
         expect(text).not.toContain('us-national-weather');
     });
