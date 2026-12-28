@@ -12,7 +12,8 @@
  * their own, under layout/model/; these cases are about the page round them.
  * From #376, a format 16 listing's Refiner moves list, and its weather list,
  * named as the listing names it, and the Refiner moves list's three scores, Loss
- * and Up/down AUC a dash until format 17 gives them.
+ * and Up/down AUC a dash until format 17 gives them. From #386, Status is the
+ * filters' first set, and its Retired opens unticked.
  */
 
 jest.mock('recharts', () => require('../../test-support/model-fixtures.js').sizedRecharts());
@@ -159,6 +160,14 @@ function box(name) {
 }
 
 //
+// Retired ticked in the filters, which opens unticked (#386), for a case about
+// the sample listing's retired model, beater, or about its list
+//
+async function showRetired() {
+    await userEvent.click(within(screen.getByRole('complementary', { name: 'Filters' })).getByRole('button', { name: /^Retired \d+$/ }));
+}
+
+//
 // the page over the store it has in the app: what a picker hands up comes back
 // as its list's score or hold, as redux/container/model.jsx has it
 //
@@ -216,10 +225,12 @@ describe('the bells (#255)', () => {
     it('gives every model that has not retired a plain bell, for a reader signed out', async () => {
         answer();
         await open();
+        await showRetired();
 
         ['pt-gnn', 'tables', 'fresh'].forEach((name) => {
             expect(bellOf(name)).toHaveAttribute('data-testid', 'NotificationsIcon');
         });
+        expect(namesIn('Beat the average')).toEqual(['beater']);
         expect(document.querySelector('a[href="/model/beater/alarm"]')).toBeNull();
     });
 
@@ -397,7 +408,7 @@ describe('the page before the listing', () => {
             const rows = [...filters().querySelectorAll('.model-filter-pending')];
 
             expect(filters()).toHaveClass('model-filters-open');
-            expect(rows.map((row) => row.textContent)).toEqual(['', 'Live', 'New', 'Behind baseline', 'Retired']);
+            expect(rows.map((row) => row.textContent)).toEqual(['Live', 'New', 'Behind baseline', 'Retired', '']);
             rows.forEach((row) => expect(row.querySelector('.model-filter-count > .graph-pending-bar')).not.toBeNull());
             expect(filters().querySelector('.model-filter-sets')).toHaveAttribute('aria-hidden', 'true');
         });
@@ -499,6 +510,7 @@ describe('the lists', () => {
         answer();
 
         await open();
+        await showRetired();
 
         expect(document.querySelector('.model-count')).toHaveTextContent('4');
         expect(within(group('Next-day direction')).getByText('3 models')).toBeInTheDocument();
@@ -510,6 +522,7 @@ describe('the lists', () => {
         answer();
 
         await open();
+        await showRetired();
 
         const spans = [...document.querySelectorAll('.model-cell-trend > .model-trend-span')].map((span) => span.textContent);
 
@@ -525,6 +538,7 @@ describe('the lists', () => {
             answer();
 
             await open();
+            await showRetired();
 
             expect(foldOf('Next-day direction')).toHaveAttribute('aria-expanded', 'true');
             expect(foldOf('Beat the average')).toHaveAttribute('aria-expanded', 'true');
@@ -534,6 +548,7 @@ describe('the lists', () => {
             answer();
 
             await open();
+            await showRetired();
             await userEvent.click(foldOf('Next-day direction'));
 
             const folded = group('Next-day direction');
@@ -556,12 +571,15 @@ describe('the lists', () => {
 
             const { unmount } = await open();
 
+            await showRetired();
+
             await userEvent.click(foldOf('Beat the average'));
 
             expect(readLayout('model-list', 'wide').fold).toEqual({ beats: true });
 
             unmount();
             await open();
+            await showRetired();
 
             expect(foldOf('Beat the average')).toHaveAttribute('aria-expanded', 'false');
             expect(foldOf('Next-day direction')).toHaveAttribute('aria-expanded', 'true');
@@ -575,6 +593,7 @@ describe('the lists', () => {
         answer(listing);
 
         await open();
+        await showRetired();
 
         expect(group('Beat the average').querySelector('.model-group-detail')).toBeNull();
     });
@@ -820,7 +839,7 @@ describe('the title (#296)', () => {
         answer();
         await open();
 
-        expect(document.querySelector('.model-intro')).toHaveTextContent(/^Models4$/);
+        expect(document.querySelector('.model-intro')).toHaveTextContent(/^Models3 of 4$/);
         expect(document.querySelector('.model-lede')).toBeNull();
         expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
         expect(screen.queryByRole('button', { name: 'Less' })).toBeNull();
@@ -894,7 +913,7 @@ describe('the title (#296)', () => {
         answer();
         await open();
 
-        await userEvent.click(screen.getByRole('button', { name: 'Filters 4 models' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Filters 3 of 4 models' }));
 
         expect(readLayout('model', 'narrow').fold).toEqual({ filters: false });
         wideScreen();
@@ -912,13 +931,14 @@ describe('the filters', () => {
         return screen.getByRole('complementary', { name: 'Filters' });
     }
 
-    it('offer every task and every status as a row, pressed while its models are shown, with how many it holds', async () => {
+    it('offer every status and every task as a row, pressed while its models are shown, with how many it holds', async () => {
         answer();
         await open();
 
-        const rows = within(filters()).getAllByRole('button', { pressed: true });
+        const rows = (pressed) => within(filters()).getAllByRole('button', { pressed: pressed }).map((row) => row.textContent);
 
-        expect(rows.map((row) => row.textContent)).toEqual(['Next-day direction3', 'Beat the average1', 'Live2', 'New1', 'Retired1']);
+        expect(rows(true)).toEqual(['Live2', 'New1', 'Next-day direction3', 'Beat the average1']);
+        expect(rows(false)).toEqual(['Retired1']);
         expect(within(filters()).queryByRole('checkbox')).toBeNull();
         expect(within(filters()).getByRole('region', { name: 'What it predicts' })).toBeInTheDocument();
         expect(within(filters()).getByRole('region', { name: 'Status' })).toBeInTheDocument();
@@ -927,6 +947,7 @@ describe('the filters', () => {
     it('hide a task\'s list when its row is pressed, and show it again when it is pressed again (#251)', async () => {
         answer();
         await open();
+        await showRetired();
 
         const row = screen.getByRole('button', { name: 'Beat the average 1' });
 
@@ -966,7 +987,7 @@ describe('the filters', () => {
         await userEvent.click(screen.getByRole('button', { name: 'Behind baseline 1' }));
 
         expect(namesIn('Next-day direction')).toEqual(['pt-gnn', 'tables', 'fresh']);
-        expect(document.querySelector('.model-count')).toHaveTextContent('4 of 5');
+        expect(document.querySelector('.model-count')).toHaveTextContent('3 of 5');
     });
 
     it('leave Behind baseline out of a listing before format 2, which can take no model down (#263)', async () => {
@@ -1015,6 +1036,7 @@ describe('the filters', () => {
     it('say while folded how many models they show, and how many of them where some are hidden', async () => {
         answer();
         await open();
+        await showRetired();
 
         const heading = within(filters()).getByRole('button', { name: 'Filters' });
 
@@ -1036,7 +1058,7 @@ describe('the filters', () => {
         answer();
         await open();
 
-        const heading = within(filters()).getByRole('button', { name: 'Filters 4 models' });
+        const heading = within(filters()).getByRole('button', { name: 'Filters 3 of 4 models' });
 
         expect(filters()).toHaveClass('model-filters-closed');
         expect(heading).toHaveAttribute('aria-expanded', 'false');
@@ -1044,6 +1066,109 @@ describe('the filters', () => {
         await userEvent.click(heading);
 
         expect(filters()).toHaveClass('model-filters-open');
+    });
+});
+
+describe('Status, the filters\' first set, with Retired unticked at first (#386)', () => {
+    const filters = () => screen.getByRole('complementary', { name: 'Filters' });
+    const setNames = () => [...filters().querySelectorAll('.model-filter-set > h6')].map((heading) => heading.textContent);
+    const statuses = () => within(within(filters()).getByRole('region', { name: 'Status' })).getAllByRole('button')
+        .map((row) => [row.textContent, row.getAttribute('aria-pressed')]);
+    const listed = () => [...document.querySelectorAll('.model-row .model-name')].map((name) => name.textContent);
+    const count = () => document.querySelector('.model-count').textContent;
+
+    //
+    // the sample listing with the models named retired, and no other
+    //
+    const retiring = (...names) => listingOf(listingOf().models.map((model) => (
+        { ...model, retired: names.includes(model.name) ? '2026-10-19' : null }
+    )));
+
+    it.each([
+        [12, ['Status', 'What it predicts']],
+        [13, ['Status', 'What it predicts', 'Model type']],
+        [14, ['Status', 'Category', 'What it predicts', 'Model type']],
+    ])('is over every other set of a format %i listing', async (format, sets) => {
+        answer({ ...format14ListingOf(), format_version: format }, () => null);
+        await open();
+
+        expect(setNames()).toEqual(sets);
+    });
+
+    it('is first while the listing is on its way too, with its rows in the order they stay in', async () => {
+        const listing = deferred();
+        const rows = () => [...filters().querySelector('.model-filter-set').querySelectorAll('.model-filter-name')].map((name) => name.textContent);
+
+        answer();
+        loadListing.mockReturnValue(listing.promise);
+        await open();
+
+        expect(setNames()).toEqual(['Status', 'What it predicts']);
+        expect(rows()).toEqual(['Live', 'New', 'Behind baseline', 'Retired']);
+
+        await act(async () => listing.resolve(listingOf(listingOf().models.map((model) => ({ ...model, behind: behindOf() })))));
+
+        expect(setNames()).toEqual(['Status', 'What it predicts']);
+        expect(rows()).toEqual(['Live', 'New', 'Behind baseline', 'Retired']);
+    });
+
+    it('opens with every status ticked but Retired, whose model has no row, and the counts say one is hidden', async () => {
+        answer(retiring('pt-gnn'));
+        await open();
+
+        expect(statuses()).toEqual([['Live2', 'true'], ['New1', 'true'], ['Retired1', 'false']]);
+        expect(listed()).toEqual(['tables', 'fresh', 'beater']);
+        expect(count()).toBe('3 of 4');
+
+        await userEvent.click(within(filters()).getByRole('button', { name: 'Filters' }));
+
+        expect(filters().querySelector('.model-filters-summary')).toHaveTextContent(/^3 of 4 models$/);
+    });
+
+    it('lists the retired models once Retired is ticked, each with its badge, and hides them once it is unticked', async () => {
+        answer(retiring('pt-gnn'));
+        await open();
+        await showRetired();
+
+        expect(listed()).toEqual(['pt-gnn', 'tables', 'fresh', 'beater']);
+        expect(screen.getByRole('link', { name: 'pt-gnn' }).closest('.model-row').querySelector('.model-pill-retired')).toHaveTextContent(/^Retired$/);
+        expect(count()).toBe('4');
+
+        await userEvent.click(within(filters()).getByRole('button', { name: 'Retired 1' }));
+
+        expect(listed()).toEqual(['tables', 'fresh', 'beater']);
+        expect(count()).toBe('3 of 4');
+    });
+
+    it('hides nothing, and counts every model, where none has retired', async () => {
+        answer(retiring());
+        await open();
+
+        expect(statuses()).toContainEqual(['Retired0', 'false']);
+        expect(listed()).toEqual(['pt-gnn', 'tables', 'fresh', 'beater']);
+        expect(count()).toBe('4');
+    });
+
+    it('draws no list whose models have all retired until Retired is ticked, though its task still counts them', async () => {
+        answer(retiring('beater'));
+        await open();
+
+        expect(screen.queryByRole('region', { name: 'Beat the average' })).toBeNull();
+        expect(within(filters()).getByRole('button', { name: 'Beat the average 1' })).toHaveAttribute('aria-pressed', 'true');
+
+        await showRetired();
+
+        expect(namesIn('Beat the average')).toEqual(['beater']);
+    });
+
+    it('still draws a retired model that a link compares', async () => {
+        at('/model?compare=pt-gnn,tables');
+        answer(retiring('pt-gnn'));
+        await open();
+
+        expect(screen.getByRole('heading', { name: 'Comparing pt-gnn and tables' })).toBeInTheDocument();
+        expect(window.location.search).toBe('?compare=pt-gnn,tables');
+        expect(listed()).not.toContain('pt-gnn');
     });
 });
 
@@ -1203,7 +1328,7 @@ describe('the filters, dragged and kept (#253)', () => {
 
         const { unmount } = await open();
 
-        await userEvent.click(within(filters()).getByRole('button', { name: 'Filters 4 models' }));
+        await userEvent.click(within(filters()).getByRole('button', { name: 'Filters 3 of 4 models' }));
 
         expect(readLayout('model', 'narrow').fold).toEqual({ filters: false });
         expect(readLayout('model', 'wide').fold).toEqual({});
@@ -1259,7 +1384,9 @@ describe('two tasks, from format 3 on (#279)', () => {
             (name) => (name === 'pt-options' ? optionsTrackOf(5) : withTop10(trackOf(5))),
         );
         await open();
+        await showRetired();
 
+        expect(namesIn('Option picks')).toEqual(['pt-options']);
         expect(screen.queryByRole('link', { name: 'See its picks ›' })).toBeNull();
     });
 
@@ -1466,6 +1593,7 @@ describe('compare', () => {
     it('lets no model of another task be ticked beside them, and says why', async () => {
         answer();
         await open();
+        await showRetired();
 
         await userEvent.click(box('pt-gnn'));
 
@@ -2292,7 +2420,6 @@ describe('only what each model predicts (#361)', () => {
             }));
 
             press(MOVES, 'Score', 'Up/down AUC');
-            filter('Retired');
 
             expect(namesIn(MOVES)).toEqual(['tables-gnn', 'tables-gnn-rates']);
             expect(countOf(MOVES)).toBe('2 of 3 models');
@@ -2877,10 +3004,10 @@ describe('a format 13 listing: Model type under Filters, and the Option pairs li
     const count = () => document.querySelector('.model-count').textContent;
 
     describe('Model type, under Filters', () => {
-        it('comes between What it predicts and Status: a row for each type, in the listing\'s order, pressed, with how many models it holds', async () => {
+        it('comes last, under What it predicts: a row for each type, in the listing\'s order, pressed, with how many models it holds', async () => {
             await thirteen();
 
-            expect(setNames()).toEqual(['What it predicts', 'Model type', 'Status']);
+            expect(setNames()).toEqual(['Status', 'What it predicts', 'Model type']);
             expect(typeRows()).toEqual(COUNTED);
             within(typeSet()).getAllByRole('button').forEach((row) => expect(row).toHaveAttribute('aria-pressed', 'true'));
             expect(count()).toBe('12');
@@ -2911,14 +3038,14 @@ describe('a format 13 listing: Model type under Filters, and the Option pairs li
         it.each([13, 14])('is there from format 13 on: format %i', async (format) => {
             await thirteen('both', {}, (listing) => ({ ...listing, format_version: format }));
 
-            expect(setNames()).toEqual(['What it predicts', 'Model type', 'Status']);
+            expect(setNames()).toEqual(['Status', 'What it predicts', 'Model type']);
             expect(typeRows()).toEqual(COUNTED);
         });
 
         it('isn\'t there at format 12, where the column keeps its two sets', async () => {
             await stored(format12Of(format13ListingOf()), recordsOf());
 
-            expect(setNames()).toEqual(['What it predicts', 'Status']);
+            expect(setNames()).toEqual(['Status', 'What it predicts']);
             expect(within(filters()).queryByRole('region', { name: 'Model type' })).toBeNull();
             expect(count()).toBe('9');
         });
@@ -2926,7 +3053,7 @@ describe('a format 13 listing: Model type under Filters, and the Option pairs li
         it('isn\'t there before format 13 even where the listing names types, and no model\'s type hides it', async () => {
             await thirteen('both', {}, (listing) => ({ ...listing, format_version: 12 }));
 
-            expect(setNames()).toEqual(['What it predicts', 'Status']);
+            expect(setNames()).toEqual(['Status', 'What it predicts']);
             expect(count()).toBe('12');
         });
 
@@ -2936,14 +3063,14 @@ describe('a format 13 listing: Model type under Filters, and the Option pairs li
         ])('isn\'t there where a format 13 listing %s', async (which, change) => {
             await thirteen('both', {}, change);
 
-            expect(setNames()).toEqual(['What it predicts', 'Status']);
+            expect(setNames()).toEqual(['Status', 'What it predicts']);
         });
 
         it('isn\'t drawn while the listing is on its way, as its format isn\'t known until it is in', async () => {
             loadListing.mockReturnValue(new Promise(() => {}));
             await open();
 
-            expect(setNames()).toEqual(['What it predicts', 'Status']);
+            expect(setNames()).toEqual(['Status', 'What it predicts']);
         });
 
         it('takes its rows from the listing\'s types, in their order and by their names but GNN and RNN (#368), so a type it adds needs nothing more', async () => {
@@ -3093,6 +3220,7 @@ describe('a format 13 listing: Model type under Filters, and the Option pairs li
             const down = changing('tables-options', (model) => ({ ...model, down: { since: '2026-12-10', days: 1, in_a_row: 5 } }));
 
             await thirteen('both', {}, (listing) => down(retired(listing)));
+            filter('Retired');
 
             expect(nameLine('pt-gnn').querySelector('.model-pill-retired')).not.toBeNull();
             expect(badgesOf('pt-gnn').map((badge) => badge.textContent)).toEqual(['GNN']);
@@ -3451,11 +3579,11 @@ describe('a format 14 listing: Category under Filters, a category badge on each 
     const badgesOf = (name) => [...rowOf(name).querySelectorAll('.model-pill-category')];
 
     describe('Category, under Filters', () => {
-        it('comes first, over What it predicts: a row for each category, in the listing\'s order, pressed, with how many models it holds', async () => {
+        it('comes between Status and What it predicts: a row for each category, in the listing\'s order, pressed, with how many models it holds', async () => {
             await fourteen();
 
             expect(format14ListingOf().categories).toEqual(MODEL_CATEGORIES);
-            expect(setNames()).toEqual(['Category', 'What it predicts', 'Model type', 'Status']);
+            expect(setNames()).toEqual(['Status', 'Category', 'What it predicts', 'Model type']);
             expect(rowsOf('Category')).toEqual(['Finance12', 'Weather1']);
             within(setOf('Category')).getAllByRole('button').forEach((row) => expect(row).toHaveAttribute('aria-pressed', 'true'));
             expect(within(setOf('Category')).getByRole('button', { name: 'Weather 1' })).toBeInTheDocument();
@@ -3583,7 +3711,7 @@ describe('a format 14 listing: Category under Filters, a category badge on each 
         it('isn\'t there before format 14, even where the listing names categories, and no model\'s category hides it', async () => {
             await fourteen({}, (listing) => ({ ...listing, format_version: 13 }));
 
-            expect(setNames()).toEqual(['What it predicts', 'Model type', 'Status']);
+            expect(setNames()).toEqual(['Status', 'What it predicts', 'Model type']);
             expect(document.querySelectorAll('.model-filter-dot, .model-pill-category')).toHaveLength(0);
             expect(lists()).toEqual(OTHERS.concat([WEATHER]));
             expect(count()).toBe('13');
@@ -3595,7 +3723,7 @@ describe('a format 14 listing: Category under Filters, a category badge on each 
         ])('isn\'t there where a format 14 listing %s', async (which, change) => {
             await fourteen({}, change);
 
-            expect(setNames()).toEqual(['What it predicts', 'Model type', 'Status']);
+            expect(setNames()).toEqual(['Status', 'What it predicts', 'Model type']);
             expect(document.querySelectorAll('.model-filter-dot, .model-pill-category')).toHaveLength(0);
         });
 
@@ -3603,7 +3731,7 @@ describe('a format 14 listing: Category under Filters, a category badge on each 
             loadListing.mockReturnValue(new Promise(() => {}));
             await open();
 
-            expect(setNames()).toEqual(['What it predicts', 'Status']);
+            expect(setNames()).toEqual(['Status', 'What it predicts']);
             expect(filters().querySelector('.model-filter-dot')).toBeNull();
         });
     });
@@ -4016,7 +4144,7 @@ describe('a format 14 listing: Category under Filters, a category badge on each 
             const first = await stored(format13Of(format14ListingOf()), records);
             const page = document.querySelector('.model-layout').outerHTML.replace(/recharts\d+-clip/g, 'recharts-clip');
 
-            expect(setNames()).toEqual(['What it predicts', 'Model type', 'Status']);
+            expect(setNames()).toEqual(['Status', 'What it predicts', 'Model type']);
             expect(document.querySelectorAll('.model-filter-dot, .model-pill-category')).toHaveLength(0);
             expect(lists()).toEqual(OTHERS);
             expect(count()).toBe('12');
