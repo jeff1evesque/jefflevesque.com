@@ -44,7 +44,7 @@ import {
     TICKER,
     performanceStream,
 } from '../../import/general/api-url.js';
-import { STREAMS, HOUSING, RATES } from '../../import/general/stream-id.js';
+import { STREAMS, DAILY_CLOSE, HOUSING, RATES, canonicalStream } from '../../import/general/stream-id.js';
 import { hasFeeds } from '../../import/general/stream-feeds.js';
 
 //
@@ -247,6 +247,20 @@ describe('the housing market and consumer rates streams (#344)', () => {
             expect(group.description).toContain(stream);
             expect(group.schema.enum).toContain(performanceUrl(stream, 'day', 'UTC').searchParams.get('Group'));
         });
+    });
+});
+
+describe('EWY\'s daily close (#388)', () => {
+    it.each([DAILY_CLOSE, 'dailyclose'])('is asked for by its own id, given %s', (name) => {
+        expect(String(performanceUrl(name, 'day', 'America/New_York'))).toBe(
+            'https://api.jefflevesque.com/v1/public/performance'
+            + '?Stream=daily-close&Interval=day&Timezone=America%2FNew_York'
+        );
+    });
+
+    it('has no dataset, so /data does not list it', () => {
+        expect(STREAMS).toContain(DAILY_CLOSE);
+        expect(Object.keys(DATASETS)).not.toContain(DAILY_CLOSE);
     });
 });
 
@@ -856,6 +870,38 @@ describe('what is sent is what is documented', () => {
         expect(PERFORMANCE_ASKED).toEqual([...report.properties.streams.items.enum].sort());
         expect(PERFORMANCE_ASKED)
             .toEqual([...parameterOf(document, 'stream').schema.enum].sort());
+    });
+
+    it('every other list of streams in the performance document holds the same ones', () => {
+        //
+        // each file's own stream, the example listing, and the stream of both
+        // archive routes: a stream added to some of the lists and not to the rest
+        // would leave the document at odds with itself
+        //
+        const document = documentOf('performance');
+        const listing = document.paths['/performance/archive'].get.responses['200'].content['application/json'];
+        const lists = [
+            listing.schema.properties.report.properties.archives.items.properties.stream.enum,
+            listing.example.report.streams,
+            ...parametersOf(document, 'path').filter(({ name }) => name === 'stream').map(({ schema }) => schema.enum),
+        ];
+
+        expect(lists).toHaveLength(4);
+        lists.forEach((list) => {
+            expect([...list].sort()).toEqual(PERFORMANCE_ASKED);
+        });
+    });
+
+    it('the 400 for a stream the api does not know names every one it does', () => {
+        //
+        // by the api's own names, which run the words together. Each leads to a
+        // stream's id
+        //
+        const { report } = documentOf('performance').paths['/performance'].get
+            .responses['400'].content['application/json'].examples['unknown stream'].value;
+        const named = report.split('expected one of ')[1].split(', ');
+
+        expect(named.map(canonicalStream).sort()).toEqual(PERFORMANCE_ASKED);
     });
 
     it('every dataset a page asks the datalake about is a documented Data', () => {
