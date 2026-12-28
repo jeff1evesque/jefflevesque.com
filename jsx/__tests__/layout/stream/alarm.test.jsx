@@ -260,7 +260,7 @@ describe('the page body', () => {
     it.each([
         ['stock-market', /between 9:30am through 4:30pm EDT/],
         ['stock-tickers', /every minute from 9:30am through 4pm ET \(M-F\)/],
-        ['daily-close', /daily at 4:20pm ET \(M-F\)/],
+        ['daily-close', /daily at 4:20pm and 8:20pm ET \(M-F\)/],
         ['stock-split', /daily at 12am EDT/],
         ['us-national-weather', /every 5 minutes \(everyday\)/],
         ['bls', /every 1 hour \(everyday\)/],
@@ -292,8 +292,8 @@ describe('the page body', () => {
         const text = document.body.textContent.replace(/\s+/g, ' ');
 
         expect(text).toContain(
-            'The EWY Daily Close ingest stream runs daily at 4:20pm ET (M-F). '
-            + 'It saves the closing price of EWY, a US-listed fund of Korean stocks.'
+            'The EWY Daily Close ingest stream runs daily at 4:20pm and 8:20pm ET (M-F). '
+            + 'It saves the closing price of EWY, a US-listed fund of Korean stocks. The 8:20pm run is a backup.'
         );
         expect(screen.getByText('Each run saves one record, the latest closing price')).toBeInTheDocument();
         expect(screen.getByText('1day')).toBeInTheDocument();
