@@ -29,6 +29,11 @@ The schedule reads every hour in eastern time, including for a reader elsewhere:
 reader in California asking whether 09:00 eastern was due must not have their own
 09:00 answered instead.
 
+A day on the chart is the reader's own, from their midnight to the next, so it can hold
+parts of two eastern days. It is due when any hour of it is. London's Saturday begins at
+19:00 on Friday in New York, after Friday's last market run, so no S&P 500 run is due in
+it.
+
 ## Gaps in the rows
 
 Each stream's row on `/stream` draws a bar per interval of the window. An interval a
@@ -112,3 +117,6 @@ the window, so nothing before it counts as due, and a window with no run reads `
 - [#388](https://github.com/jeff1evesque/jefflevesque.com/issues/388): EWY Daily Close,
   graded twice a weekday from its first run on, at 16:20 and at its 20:20 backup, market
   holidays included.
+- [#390](https://github.com/jeff1evesque/jefflevesque.com/issues/390): a reader's day is
+  due when any hour of it is. It went by the weekday in New York as the day began, so
+  outside eastern time some days off read as missed.
