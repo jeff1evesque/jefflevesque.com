@@ -9292,6 +9292,14 @@ describe('the Chip equipment moves model\'s page (#393)', () => {
             expect(whenText()).toBe(whenOn(['Fri, Feb 26', 'Mon, Mar 1', 'Thu, Mar 4', 'Mon, Mar 8']));
         });
 
+        it.each([['in', true], ['out', false]])('are named tonight\'s for no model that has retired, for a reader signed %s', async (signed, reader) => {
+            chips({ reader: reader, listing: listingWith({ retired: '2027-03-01' }) });
+            await open(NAME);
+
+            expect(screen.queryByRole('heading', { name: 'Tonight’s call' })).toBeNull();
+            expect(screen.queryByText('Sign in to see tonight’s call')).toBeNull();
+        });
+
         it.each([['in', true], ['out', false]])('are where a link to them lands, once, for a reader signed %s', async (signed, reader) => {
             const scrolled = [];
 
