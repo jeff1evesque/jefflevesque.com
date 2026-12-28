@@ -1094,6 +1094,7 @@ describe('the styles of a Chip equipment moves model’s two cards', () => {
         expect(wide).toBeGreaterThan(-1);
         expect(phone).toBeGreaterThan(wide);
         expect(narrowest).toBeGreaterThan(phone);
+        expect(scss).toMatch(/@media \(min-width: 360px\) and \(max-width: 399\.98px\) \{\s*\.model-chip-when \.model-picks-when-time \.model-chip-kept \{\s*white-space: normal;/);
         expect(scss).toMatch(/\.model-chip-when \.model-picks-when-row \{\s*align-content: start;\s*grid-template-columns: minmax\(0, 1fr\);\s*row-gap: 1px;\s*\}/);
     });
 });
