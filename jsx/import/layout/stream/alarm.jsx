@@ -40,6 +40,7 @@ import { loadArchiveListing, archiveFiles, archives } from '../../general/archiv
 import {
     STOCK_MARKET,
     STOCK_TICKERS,
+    DAILY_CLOSE,
     STOCK_SPLIT,
     BLS,
     SEC,
@@ -424,6 +425,32 @@ class StreamAlarm extends Component {
                     minute's poll: one record, counting the stocks it got a price for`;
                 var late_arrival = false;
                 var x_unit = 'min';
+                var x_increment = 1;
+                var window_1_purple = false;
+                var window_1_green = false;
+                var window_2_blue = false;
+            } else if (stream === DAILY_CLOSE) {
+                {/*
+
+                    a window a day, holding that day's run: one record, the
+                    close it saved (#388). The else below left the summary
+                    reading 'runs null. null.'
+
+                    Note: a run saves the latest close, not the day's, since it
+                          runs on a market holiday too, when there is no new one
+
+                */}
+
+                var ingest_interval = 'daily at 4:20pm ET (M-F)';
+                var ingest_content_1 = `
+                    It saves the closing price of EWY, a US-listed fund of Korean
+                    stocks`;
+                var ingest_content_2_mobile = `
+                    Each run saves one record, the latest closing price`;
+                var ingest_content_2 = `
+                    Each run saves one record, the latest closing price`;
+                var late_arrival = false;
+                var x_unit = 'day';
                 var x_increment = 1;
                 var window_1_purple = false;
                 var window_1_green = false;
