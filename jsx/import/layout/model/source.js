@@ -8,7 +8,7 @@
  * state (#370), and a refiner model's calls (#376).
  *
  *     GET <model>                                              -> { report: { tasks: [...], models: [...] } }
- *     GET <model>?Model=<name>&Report=summary                  -> { report: { status, average_days, [picks,] averages, trend } }
+ *     GET <model>?Model=<name>&Report=summary                  -> { report: { status, average_days, [picks,] averages, [check,] trend } }
  *     GET <model>?Model=<name>&Report=history                  -> { report: '<csv>' }
  *     GET <model>?Model=<name>&Report=track-record             -> { report: '<csv>' }
  *     GET <private model>?Model=<name>&Report=picks[&Ticker=AAPL]
@@ -26,6 +26,12 @@
  * how many scored weeks its scores average (#370), or a refiner model's, which
  * names the picks it calls (#376); or a report's rows, with a track record's
  * averages worked out over that many days.
+ *
+ * From format 20 a chip equipment model (#393) is asked for what a refiner model
+ * is: its summary, beside its track record, and its calls, from its private
+ * path with no Ticker -- see loadChipPicks. Its summary has its averages on each
+ * of its two holds, 3 days and 5, and its `check`, a test of it on past years,
+ * and its track record's averages are over every scored night since it started.
  *
  * Note: the public answers' envelope is read by get-graph-schema.js's `report`,
  *       as the tables' is. Every api answers in it, and one reading of it means
@@ -53,7 +59,8 @@ const MODEL = ENDPOINTS.model;
 // stock with none; and picks that could not be read. loadZipPicks says the same
 // three of a home-values model's predictions (#350), loadPairPicks of a pairs
 // model's pairs (#365), loadStatePicks of a weather model's predictions
-// (#370), and loadCallPicks of a refiner model's calls (#376)
+// (#370), loadCallPicks of a refiner model's calls (#376), and loadChipPicks of
+// a chip equipment model's (#393)
 //
 export const PICKS_SIGNED_OUT = 'signed-out';
 export const NO_PICKS = 'none';
@@ -138,6 +145,11 @@ export function loadListing(base = MODEL) {
  * `picks`, each { id, name }: its accuracy over its newest scored nights
  * beside always calling up's, each pick's averages over every scored night,
  * by its id, and its accuracy as of each scored night.
+ *
+ * So is a chip equipment model's (#393), whose `picks` are the four stocks its
+ * calls are to buy: its averages on each of its holds, over every scored night
+ * since it started, beside those of buying the four every night, its averages
+ * as of each scored night, and its `check`, a test of it on past years.
  */
 export function loadSummary(name, base = MODEL) {
     //
@@ -156,7 +168,8 @@ export function loadSummary(name, base = MODEL) {
  * first, or null where they cannot be had. A model with none yet has an empty
  * list, which is not a failure. A track record's averages are over the last
  * `averageDays` of its days, the listing's `average_days` (#293), and the last 20
- * for none.
+ * for none -- but a chip equipment model's, which are over every one of its
+ * scored nights, whatever `averageDays` says (#393).
  */
 export function loadReport(name, kind, averageDays = null, base = MODEL) {
     //
@@ -229,8 +242,9 @@ export function loadOptionPicks(name, ticker = null, base = MODEL_PICKS) {
 //
 // a model's whole file of picks, the private path's answer to Report=picks with
 // no Ticker, asked as the signed-in reader and read as `kind`, a home-values
-// model's (#350), a pairs model's (#365), a weather model's (#370) or a refiner
-// model's (#376): its rows, or what loadZipPicks says in their place
+// model's (#350), a pairs model's (#365), a weather model's (#370), a refiner
+// model's (#376) or a chip equipment model's (#393): its rows, or what
+// loadZipPicks says in their place
 //
 function wholeFile(name, kind, base) {
     const what = `${base} Model=${name} Report=picks`;
@@ -310,6 +324,22 @@ export function loadStatePicks(name, base = MODEL_PICKS) {
  */
 export function loadCallPicks(name, base = MODEL_PICKS) {
     return wholeFile(name, 'call-picks', base);
+}
+
+/**
+ * a chip equipment model's calls (#393): a row for each of its newest 60
+ * nights, the newest first, as the worker's 'chip-picks' reads them -- whether
+ * it said to buy its four stocks, the day a buy call buys them on and the two
+ * days it sells them on, 3 and 5 trading days later, and once each hold's
+ * result is in, what the four made on it, averaged, and whether that was money
+ * made. A night it says nothing for has no row. They are asked for as
+ * tables-housing's predictions are -- see loadZipPicks -- Report=picks with no
+ * Ticker, the whole file at once, and where there are none to hand back the
+ * answer is one of the same three: PICKS_SIGNED_OUT, and nothing asked, for no
+ * reader signed in; NO_PICKS for none yet; and PICKS_FAILED for anything else.
+ */
+export function loadChipPicks(name, base = MODEL_PICKS) {
+    return wholeFile(name, 'chip-picks', base);
 }
 
 export { MODEL };
