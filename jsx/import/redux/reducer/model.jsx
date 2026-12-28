@@ -11,8 +11,9 @@
  *
  * A score the pages do not know is not taken, so the store never holds one no
  * picker has a button for; neither is a hold that is none of theirs -- 1, 5 and
- * 20 days, Combined, 1, 3 and 12 months (#350), and 5, 15 and 30 minutes (#361)
- * -- nor a score or a list's hold for no task.
+ * 20 days, Combined, 1, 3 and 12 months (#350), 5, 15 and 30 minutes (#361), the
+ * option pairs' 30 days (#365) and the Chip equipment moves model's 3 (#393) --
+ * nor a score or a list's hold for no task.
  *
  */
 
