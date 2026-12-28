@@ -711,7 +711,7 @@ class StreamLayout extends Component {
             //
             'stream_source_stock-tickers': ['price'],
             //
-            // the daily close's one series: a row per run, once a weekday (#388)
+            // the daily close's one series: a row per run, two a weekday (#388)
             //
             'stream_source_daily-close': ['close'],
             'stream_source_stock-split': ['alpha', 'beta', 'gamma'],
