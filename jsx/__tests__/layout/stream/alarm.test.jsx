@@ -484,8 +484,8 @@ describe('the alarm count', () => {
 
     it('says a stream has no alarms yet when its list is empty (#314)', async () => {
         //
-        // the stock tickers', until their alarm is added: account-api.js takes
-        // the api's 404 'no such stream' for an empty list, and the page lists the
+        // a new stream's, until its alarm is added: account-api.js takes the
+        // api's 404 'no such stream' for an empty list, and the page lists the
         // alarm once there is one
         //
         streamAlarms.mockResolvedValue([]);
