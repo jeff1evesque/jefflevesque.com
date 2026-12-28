@@ -8,7 +8,7 @@
  * and from #300 it sits there on a computer too: the page has no sort menu, whose
  * row it shared, and each list is best score first.
  * One list per task -- what a model predicts -- beside a column of filters, by
- * task and by status, which folds to a rail as /graph's columns do and is a
+ * status and by task, which folds to a rail as /graph's columns do and is a
  * folded band on a phone (#251). Every row carries the model's live version, how
  * many of its attempts went live, a trend line of its score, and last its latest
  * score against the know-nothing baseline, over as many scored days as the
@@ -43,8 +43,8 @@
  * 5-minute moves has holds of its own, 5, 15 and 30 minutes, and no Combined.
  *
  * From format 13 the listing says what type of model each one is (#365), and the
- * filters have a third set, Model type, between what a model predicts and its
- * status: a row for each of the listing's `types`, in its order and by its names,
+ * filters have a third set, Model type, last, under what a model predicts: a
+ * row for each of the listing's `types`, in its order and by its names,
  * but GNN and RNN in short (#368), so a new type needs no change here -- see
  * scores.js's typeName. Each row's model has the same name in a badge after its
  * status. A model with no type, or one the types don't name, is always shown, and
@@ -57,8 +57,8 @@
  * see scores.js's sharedScores.
  *
  * From format 14 the listing says what each model is about, Finance or Weather
- * (#370), and the filters have a fourth set, Category, at their top, over what a
- * model predicts: a row for each of the listing's `categories`, in its order and
+ * (#370), and the filters have a fourth set, Category, between its status and
+ * what it predicts: a row for each of the listing's `categories`, in its order and
  * by its names, each with a dot in the color of its badge, so a new category
  * needs no change here. Each row's model has its category in a badge after its
  * type's -- see parts.jsx's CategoryPill. A model with no category, or one the
@@ -450,12 +450,13 @@ class ModelLayout extends Component {
             // not be had, and the summary once it is in -- see source.js's
             // loadSummary
             summaries: {},
-            // the categories (#370), the tasks, the types of model (#365) and
-            // the statuses unticked in the filters
+            // the statuses, the categories (#370), the tasks and the types of
+            // model (#365) unticked in the filters: at first Retired alone, so
+            // the page opens on the models still trained (#386)
+            hidden_statuses: ['retired'],
             hidden_categories: [],
             hidden_tasks: [],
             hidden_types: [],
-            hidden_statuses: [],
             // the models ticked to compare, each with its color slot, in the
             // order of the slots
             picked: [],
@@ -793,11 +794,11 @@ class ModelLayout extends Component {
     }
 
     //
-    // the filters: from format 14 what a model is about (#370), what it
-    // predicts, from format 13 what type of model it is (#365), and its status,
-    // each a row that is pressed while its models are shown, with how many
-    // models it holds. In a column that folds to a rail as /graph's do, by its
-    // heading or the arrow on its edge, and a band over the lists on a phone.
+    // the filters: first a model's status (#386), from format 14 what it is
+    // about (#370), what it predicts, and from format 13 what type of model it
+    // is (#365), each a row that is pressed while its models are shown, with how
+    // many models it holds. In a column that folds to a rail as /graph's do, by
+    // its heading or the arrow on its edge, and a band over the lists on a phone.
     // While the listing is on its way, the same column, open or folded as this
     // browser kept it, with a bar where the band says how many models it shows
     // (#274) -- and no Category or Model type, as the format that decides
@@ -852,14 +853,15 @@ class ModelLayout extends Component {
     }
 
     //
-    // the sets of filters the column holds once the listing is in: from format
-    // 14 the categories, in the listing's order, at the top (#370), then the
+    // the sets of filters the column holds once the listing is in: the statuses
+    // at the top (#386), as the one set that opens with a row unticked, Retired,
+    // a weather model's by its summary once that is in (#370) -- see statusFor.
+    // Then from format 14 the categories, in the listing's order (#370), the
     // tasks, in the order of their lists, Home values (#350) and Weather alerts
-    // (#370) last, then from format 13 the types of model, in the listing's
-    // order (#365), and the statuses, a weather model's by its summary once
-    // that is in (#370) -- see statusFor. A category or a type counts the
-    // models of it, so one with no category or type, or of one the listing
-    // doesn't name, is in no row's count, and no row hides it
+    // (#370) last, and from format 13 the types of model, in the listing's order
+    // (#365). A category or a type counts the models of it, so one with no
+    // category or type, or of one the listing doesn't name, is in no row's
+    // count, and no row hides it
     //
     filterSets() {
         const { listing, hidden_categories, hidden_tasks, hidden_types, hidden_statuses } = this.state;
@@ -895,6 +897,18 @@ class ModelLayout extends Component {
 
         return (
             <div className='model-filter-sets' id='model-filter-sets'>
+                <section className='model-filter-set' aria-label='Status'>
+                    <h6>Status</h6>
+                    <ul>
+                        {statuses.map((status) => row(
+                            status.key,
+                            status.label,
+                            models.filter((model) => this.statusFor(model) === status.key).length,
+                            !hidden_statuses.includes(status.key),
+                            () => this.toggleFilter('hidden_statuses', status.key),
+                        ))}
+                    </ul>
+                </section>
                 {categories.length
                     ? (
                         <section className='model-filter-set' aria-label='Category'>
@@ -938,27 +952,16 @@ class ModelLayout extends Component {
                             </ul>
                         </section>
                     ) : null}
-                <section className='model-filter-set' aria-label='Status'>
-                    <h6>Status</h6>
-                    <ul>
-                        {statuses.map((status) => row(
-                            status.key,
-                            status.label,
-                            models.filter((model) => this.statusFor(model) === status.key).length,
-                            !hidden_statuses.includes(status.key),
-                            () => this.toggleFilter('hidden_statuses', status.key),
-                        ))}
-                    </ul>
-                </section>
             </div>
         );
     }
 
     //
-    // the two sets before the listing names its tasks (#274): each set's
-    // heading, a bar for the task, and a row for each status, whose names never
-    // change, with a bar for its count. Laid out as the rows are, though not
-    // yet controls, so hidden from a screen reader -- see '.model-filter-pending'
+    // the two sets before the listing names its tasks (#274), Status first as it
+    // stays (#386): each set's heading, a row for each status, whose names never
+    // change, with a bar for its count, and a bar for the task. Laid out as the
+    // rows are, though not yet controls, so hidden from a screen reader -- see
+    // '.model-filter-pending'
     //
     pendingFilters() {
         const row = (key, name, at) => (
@@ -974,12 +977,12 @@ class ModelLayout extends Component {
         return (
             <div className='model-filter-sets' id='model-filter-sets' aria-hidden='true'>
                 <section className='model-filter-set'>
-                    <h6>What it predicts</h6>
-                    <ul>{row('task', <PendingBar width='6rem' />, 0)}</ul>
+                    <h6>Status</h6>
+                    <ul>{STATUSES.map((status, at) => row(status.key, status.label, at))}</ul>
                 </section>
                 <section className='model-filter-set'>
-                    <h6>Status</h6>
-                    <ul>{STATUSES.map((status, at) => row(status.key, status.label, at + 1))}</ul>
+                    <h6>What it predicts</h6>
+                    <ul>{row('task', <PendingBar width='6rem' />, STATUSES.length)}</ul>
                 </section>
             </div>
         );
