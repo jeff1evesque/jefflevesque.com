@@ -267,6 +267,7 @@ describe('the ingest types, through get_promise', () => {
         ['us-national-weather-ingest'],
         ['stock-market-ingest'],
         ['stock-tickers-ingest'],
+        ['daily-close-ingest'],
         ['stock-split-ingest'],
     ])('%s takes the same fetch path', async (type) => {
         const callback = jest.fn();
@@ -291,6 +292,7 @@ describe('every remaining type falls back to sample data', () => {
         ['us-national-weather-ingest', 'papaParseCsv', 'group_by,window_start,total_success'],
         ['stock-market-ingest', 'papaParseCsv', 'group_by,window_start,total_success'],
         ['stock-tickers-ingest', 'papaParseCsv', 'group_by,window_start,total_success'],
+        ['daily-close-ingest', 'papaParseCsv', 'group_by,window_start,total_success'],
         ['stock-split-ingest', 'papaParseCsv', 'group_by,window_start,total_success'],
         ['housing-ingest', 'papaParseCsv', 'group_by,window_start,total_success'],
         ['rates-ingest', 'papaParseCsv', 'group_by,window_start,total_success'],
@@ -374,6 +376,28 @@ describe('the feed streams\' sample data (#344)', () => {
 
         expect(global.fetch).toHaveBeenCalled();
         expect(papaParseCsv).not.toHaveBeenCalled();
+    });
+});
+
+describe('the daily close\'s sample data (#388)', () => {
+    it('is a run a weekday, one record each, one of them failed', () => {
+        //
+        // the week ending Wednesday 2026-12-02, which holds a weekend and a
+        // month's start
+        //
+        jest.useFakeTimers().setSystemTime(new Date(2026, 11, 2, 12, 0, 0));
+        getData('daily-close-ingest', null, () => {});
+        jest.useRealTimers();
+
+        expect(papaParseCsv.mock.calls[0][0].split('\n')).toEqual([
+            'group_by,window_start,total_success,total_fail,window_every',
+            'close,2026-11-26 16:20:00,1,0,1.days',
+            'close,2026-11-27 16:20:00,1,0,1.days',
+            'close,2026-11-30 16:20:00,0,1,1.days',
+            'close,2026-12-01 16:20:00,1,0,1.days',
+            'close,2026-12-02 16:20:00,1,0,1.days',
+            ',,,',
+        ]);
     });
 });
 
@@ -539,6 +563,7 @@ describe('telling the caller a request failed', () => {
         ['us-national-weather-ingest'],
         ['stock-market-ingest'],
         ['stock-tickers-ingest'],
+        ['daily-close-ingest'],
         ['stock-split-ingest'],
     ])('is told for %s too', async (type) => {
         const failed = jest.fn();
