@@ -467,6 +467,21 @@ describe('a stream whose request fails', () => {
         expect(rowStatus('stock-market')).toBe('Loading');
     });
 
+    it('says so for EWY\'s daily close, which an api that does not know it yet refuses, while every other row loads (#388)', () => {
+        const { page } = setup();
+        const others = STREAMS.filter((stream) => stream !== 'daily-close');
+
+        failRequest('daily-close');
+        others.forEach((stream) => {
+            const [source] = page.state[`stream_source_${stream}`];
+
+            reply(page, {}, answer(stream, source, [1]), [stream, page.asked[stream]]);
+        });
+
+        expect(rowStatus('daily-close')).toBe('Could not load this stream.Retry');
+        expect(others.map(rowStatus)).toEqual(others.map(() => null));
+    });
+
     it('asks again from its Retry button, and loads as before', () => {
         const { page } = setup();
 
@@ -1168,6 +1183,57 @@ describe('a report, from its text to its row (#382)', () => {
             expect(says(prime, dec(22, 17))).toBe(QUIET);
             expect(prime.figures).toEqual({ health: 'n/a', coverage: '100.00%', total: 'n/a' });
             expect([17, 18].map((hour) => says(row, dec(22, hour)))).toEqual([OFF, '60 records']);
+        });
+    });
+
+    describe('EWY\'s daily close, a record from each run (#388)', () => {
+        holdClockOn(dec(28, 17));
+
+        //
+        // from its first run, on Thursday the 17th, to Monday the 28th: Monday the
+        // 21st's failed, and Tuesday the 22nd's was lost. The market was closed on
+        // Friday the 25th, and it runs on such a day all the same
+        //
+        const RUNS = [
+            ...[17, 18, 23, 24, 25, 28].map((d) => line('close', d, 1)),
+            line('close', 21, 0, { failed: 1 }),
+        ];
+
+        it('draws a good run, a failed one, a lost one and a market holiday\'s, and nothing due at a weekend', () => {
+            const row = drawn('daily-close', RUNS);
+
+            expect(range(16, 28).map((d) => [d, says(row, dec(d))])).toEqual([
+                [16, OFF],
+                [17, '1 record'],
+                [18, '1 record'],
+                [19, OFF],
+                [20, OFF],
+                [21, 'Failed: 1 failed, nothing succeeded'],
+                [22, MISSED],
+                [23, '1 record'],
+                [24, '1 record'],
+                [25, '1 record'],
+                [26, OFF],
+                [27, OFF],
+                [28, '1 record'],
+            ]);
+            expect(row.figures).toEqual({ health: '85.71%', coverage: '75.00%', total: '6' });
+        });
+
+        it('is missed on a market holiday whose run was lost, as on any weekday', () => {
+            const row = drawn('daily-close', RUNS.filter((run) => !run.includes('2026-12-25')));
+
+            expect(says(row, dec(25))).toBe(MISSED);
+        });
+
+        it.each([
+            ['before its first run', 'rate=day'],
+            ['by the hour of a day it lost', 'rate=hour&end=2026-12-22T23:00:00-05:00'],
+        ])('reads not scheduled, with no figures, where its report is empty: %s', (when, query) => {
+            const row = drawn('daily-close', [], query);
+
+            expect(kinds(row)).toEqual(new Set(['off']));
+            expect(row.figures).toEqual({ health: 'n/a', coverage: 'n/a', total: 'n/a' });
         });
     });
 
