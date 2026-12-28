@@ -15,13 +15,14 @@ reader chooses.
 
 `Data` names a **dataset**, not a stream. The two are the same string for seven of the
 eight streams `/data` lists, and not for the weather stream, whose id is answered with a
-400. The ninth stream, `stock-tickers`, the S&P 500 Tickers, has no dataset yet, and
-`/data` does not list it:
+400. The other two streams, `stock-tickers`, the S&P 500 Tickers, and `daily-close`, EWY
+Daily Close, have no dataset, and `/data` does not list them:
 
 | Stream | Dataset |
 |---|---|
 | `stock-market` | `stock-market` |
 | `stock-tickers` | none yet |
+| `daily-close` | none |
 | `stock-split` | `stock-split` |
 | `bls` | `bls` |
 | `sec` | `sec` |
