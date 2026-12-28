@@ -53,7 +53,9 @@ and the alarms are a list of these, a stream's and a model's:
   has had no new records for longer than its usual gap, and recovers when records arrive
   again. The usual gap is a couple of hours for the weather feed, about a business day
   for the market and filings feeds, about a day and a half for the SEC's company facts,
-  every day counted, and longer for the feeds that publish weekly or monthly.
+  every day counted, and longer for the feeds that publish weekly or monthly. Four
+  streams have no alarm yet, and asking for theirs answers a `404`: S&P 500 Tickers, EWY
+  Daily Close, Housing Market and Consumer Rates.
 - **One alarm per model: `live`.** It goes off when a new version goes live and, on the
   days it was tested on, its loss is lower than both the version it replaced and the
   know-nothing baseline's. Not every go-live does: a new version that goes live doesn't
