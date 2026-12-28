@@ -380,10 +380,10 @@ describe('the feed streams\' sample data (#344)', () => {
 });
 
 describe('the daily close\'s sample data (#388)', () => {
-    it('is a run a weekday, one record each, one of them failed', () => {
+    it('is two runs a weekday, one record each, the backup making up for a failed run', () => {
         //
         // the week ending Wednesday 2026-12-02, which holds a weekend and a
-        // month's start
+        // month's start. The failed run is Monday's, the third of its five days
         //
         jest.useFakeTimers().setSystemTime(new Date(2026, 11, 2, 12, 0, 0));
         getData('daily-close-ingest', null, () => {});
@@ -392,10 +392,15 @@ describe('the daily close\'s sample data (#388)', () => {
         expect(papaParseCsv.mock.calls[0][0].split('\n')).toEqual([
             'group_by,window_start,total_success,total_fail,window_every',
             'close,2026-11-26 16:20:00,1,0,1.days',
+            'close,2026-11-26 20:20:00,1,0,1.days',
             'close,2026-11-27 16:20:00,1,0,1.days',
+            'close,2026-11-27 20:20:00,1,0,1.days',
             'close,2026-11-30 16:20:00,0,1,1.days',
+            'close,2026-11-30 20:20:00,1,0,1.days',
             'close,2026-12-01 16:20:00,1,0,1.days',
+            'close,2026-12-01 20:20:00,1,0,1.days',
             'close,2026-12-02 16:20:00,1,0,1.days',
+            'close,2026-12-02 20:20:00,1,0,1.days',
             ',,,',
         ]);
     });
@@ -761,6 +766,40 @@ describe('argument forwarding', () => {
         expect(call[2]).toBe(true);
         expect(call[5]).toBe('src');
         expect(call[6]).toBe('stm');
+    });
+
+    describe.each([
+        ['bls-ingest'],
+        ['sec-ingest'],
+        ['us-national-weather-ingest'],
+        ['stock-market-ingest'],
+        ['stock-tickers-ingest'],
+        ['daily-close-ingest'],
+        ['stock-split-ingest'],
+        ['housing-ingest'],
+        ['rates-ingest'],
+    ])('%s', (type) => {
+        //
+        // a row waits for an answer that names its stream, so one handed back
+        // under another name would leave it loading (#388)
+        //
+        it('names the source and the stream in the answer it fetched', async () => {
+            const callback = jest.fn();
+            mockFetch({ report: 'group_by,total_success\nx,1' });
+
+            await getData(type, URL, callback, false, 'src', 'stm');
+
+            expect(callback).toHaveBeenCalledTimes(1);
+            expect(callback.mock.calls[0][0]).toMatchObject({ source: 'src', stream: 'stm' });
+        });
+
+        it('hands both to its sample\'s reader, which reads the header row', () => {
+            const callback = jest.fn();
+
+            getData(type, null, callback, true, 'src', 'stm');
+
+            expect(papaParseCsv.mock.calls[0].slice(1)).toEqual([callback, true, false, true, 'src', 'stm']);
+        });
     });
 
     it('defaults source and stream to null', () => {
