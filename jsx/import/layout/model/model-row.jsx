@@ -447,22 +447,27 @@ function monthDomain(data) {
 // no week scored yet, or none on the axis of weeks. A refiner model's (#376),
 // its summary could not be had, no night scored yet, nights scored but no
 // figures on the score -- as on Loss before format 17 gives it -- or none on
-// the axis of days. A Chip equipment moves model's (#393), its summary could not
-// be had, no night scored on the hold yet, nights scored but none with a buy
-// call, by the `stage` it is in there -- see scores.js's chipStage -- or none on
-// the axis of days. `task` is the model's task, or the model itself
+// the axis of days. A Chip equipment moves model's (#393), no night scored on the
+// hold yet, or nights scored but none with a buy call, by the `stage` the listing
+// has it in there, with its summary or without it -- see scores.js's chipStage --
+// its summary could not be had, or none on the axis of days. `task` is the
+// model's task, or the model itself
 //
 function noTrendWhy(rows, task, scored, stage) {
+    if (inChips(task) && stage === 'waiting') {
+        return 'No night scored yet';
+    }
+
+    if (inChips(task) && stage === 'no-call') {
+        return 'No buy call scored yet';
+    }
+
     if (!rows) {
         return 'Could not be loaded';
     }
 
     if (inRefiners(task) && !scored) {
         return rows.length ? 'No figures for this score yet' : 'No night scored yet';
-    }
-
-    if (inChips(task) && !scored) {
-        return stage === 'waiting' ? 'No night scored yet' : 'No buy call scored yet';
     }
 
     if (inWeeks(task)) {
