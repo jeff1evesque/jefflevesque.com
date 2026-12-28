@@ -13,6 +13,7 @@
 import {
     STOCK_MARKET,
     STOCK_TICKERS,
+    DAILY_CLOSE,
     STOCK_SPLIT,
     BLS,
     SEC,
@@ -34,6 +35,10 @@ describe('the ids', () => {
             .toEqual(['stock-market', 'stock-tickers', 'stock-split', 'bls', 'sec', 'us-national-weather']);
     });
 
+    it('and EWY\'s daily close, which it answers as \'dailyclose\' and takes by this id as well (#388)', () => {
+        expect(DAILY_CLOSE).toBe('daily-close');
+    });
+
     it('and the company facts, which it answers as a series of sec (#211)', () => {
         expect(SEC_COMPANYFACTS).toBe('sec-companyfacts');
     });
@@ -47,12 +52,12 @@ describe('the ids', () => {
         //
         // section by section, as /stream's headings group them (#346): the stock
         // market's, the minute poll right after the 20-minute run so the two S&P
-        // 500 streams sit side by side (#314); the SEC's filings and company
-        // facts; the economy's, bls then the housing market and consumer rates
-        // (#344); and the weather last
+        // 500 streams sit side by side (#314), then EWY's daily close (#388); the
+        // SEC's filings and company facts; the economy's, bls then the housing
+        // market and consumer rates (#344); and the weather last
         //
         expect(STREAMS).toEqual([
-            'stock-market', 'stock-tickers', 'stock-split', 'sec', 'sec-companyfacts',
+            'stock-market', 'stock-tickers', 'daily-close', 'stock-split', 'sec', 'sec-companyfacts',
             'bls', 'housing', 'rates', 'us-national-weather',
         ]);
     });
@@ -90,6 +95,9 @@ describe('canonicalStream', () => {
         ['stocktickers', 'stock-tickers'],
         ['StockTickers', 'stock-tickers'],
         ['Stock-Tickers', 'stock-tickers'],
+        ['dailyclose', 'daily-close'],
+        ['DailyClose', 'daily-close'],
+        ['Daily-Close', 'daily-close'],
         ['Housing', 'housing'],
         ['HOUSING', 'housing'],
         ['Rates', 'rates'],
@@ -116,7 +124,7 @@ describe('canonicalStream', () => {
 
     it.each([
         'no-such-stream', '', 'us-weather-alert', 'weather', 'market', 'companyfacts',
-        'housing/home_value', 'ncua/rates', 'fed', 'rate',
+        'housing/home_value', 'ncua/rates', 'fed', 'rate', 'close',
     ])(
         'finds no stream for %p',
         (name) => {
@@ -126,7 +134,8 @@ describe('canonicalStream', () => {
             // 'companyfacts' is the series the performance api answers the
             // company facts under, and not a name either (#211). Nor is a
             // feed's series, nor its source (#344): 'ncua/rates' is a feed of
-            // the rates stream, not the stream
+            // the rates stream, not the stream. Nor is 'close', the series of
+            // EWY's daily close
             //
             expect(canonicalStream(name)).toBeNull();
         }
