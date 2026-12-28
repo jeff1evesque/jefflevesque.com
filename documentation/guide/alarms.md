@@ -11,8 +11,8 @@ You choose which streams and models to hear about.
 
 ## What a stream's alarm is
 
-Each stream has one alarm, its ingest alarm. The S&P 500 Tickers, the newest stream,
-has none yet.
+Each stream has one alarm, its ingest alarm, except for four that have none yet: S&P 500
+Tickers, EWY Daily Close, Housing Market and Consumer Rates.
 
 - **Into alarm:** a stream goes into alarm when it has had no new records for longer
   than its usual gap.

@@ -40,6 +40,14 @@ export const SEC_COMPANYFACTS = 'sec-companyfacts';
 export const STOCK_TICKERS = 'stock-tickers';
 
 //
+// the closing price of EWY, a US-listed fund of Korean stocks (#388): two runs
+// each weekday, the second a backup. stock-market and stock-tickers quote the S&P
+// 500, which EWY isn't in. The performance api answers it as 'dailyclose', and
+// takes this id as its alias
+//
+export const DAILY_CLOSE = 'daily-close';
+
+//
 // the housing market and national consumer rates (#344): one row each, which
 // opens into its feeds -- see stream-feeds.js. The performance and datalake
 // apis both answer to these ids as they are
@@ -53,7 +61,8 @@ export const RATES = 'rates';
 // only the streams with a dataset -- see DATASETS in api-url.js
 //
 export const STREAMS = [
-    STOCK_MARKET, STOCK_TICKERS, STOCK_SPLIT, SEC, SEC_COMPANYFACTS, BLS, HOUSING, RATES, US_NATIONAL_WEATHER
+    STOCK_MARKET, STOCK_TICKERS, DAILY_CLOSE, STOCK_SPLIT, SEC, SEC_COMPANYFACTS, BLS, HOUSING, RATES,
+    US_NATIONAL_WEATHER
 ];
 
 //
@@ -71,6 +80,7 @@ export const STREAMS = [
 const NAMES = new Map([
     ['stockmarket', STOCK_MARKET],
     ['stocktickers', STOCK_TICKERS],
+    ['dailyclose', DAILY_CLOSE],
     ['stockmarketstocksplit', STOCK_SPLIT],
     ['stocksplit', STOCK_SPLIT],
     ['bls', BLS],

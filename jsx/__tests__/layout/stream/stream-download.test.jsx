@@ -82,6 +82,7 @@ beforeEach(() => {
 describe('downloadData, per stream', () => {
     it.each([
         ['stock-market', 'stock-market-ingest'],
+        ['daily-close', 'daily-close-ingest'],
         ['stock-split', 'stock-split-ingest'],
         ['bls', 'bls-ingest'],
         ['sec', 'sec-ingest'],
@@ -348,6 +349,7 @@ describe('the performance query', () => {
 describe('running locally', () => {
     it.each([
         ['stock-market', 'stock-market-ingest'],
+        ['daily-close', 'daily-close-ingest'],
         ['stock-split', 'stock-split-ingest'],
         ['bls', 'bls-ingest'],
         ['sec', 'sec-ingest'],

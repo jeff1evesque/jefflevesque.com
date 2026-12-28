@@ -14,6 +14,10 @@
  * poll that quotes the stocks every minute of the trading day. Both cover the
  * S&P 500, and their 'Coverage' says so.
  *
+ * 'daily-close' is labeled for the one fund whose close it saves, EWY (#388),
+ * and by its ticker, as the fund is known. It takes no 'Coverage': the label
+ * already says all it covers, and only /data shows one.
+ *
  * 'stock-split' is labeled for what it is rather than given the index name:
  * split detection runs against the entire market, not the index (a July sample
  * is 27 tickers -- abtc, snal, srxh, hkit -- with no index member among them).
@@ -33,6 +37,7 @@
 import {
     STOCK_MARKET,
     STOCK_TICKERS,
+    DAILY_CLOSE,
     STOCK_SPLIT,
     BLS,
     SEC,
@@ -46,6 +51,7 @@ import {
 const STREAM_LABELS = {
     [STOCK_MARKET]: 'S&P 500 Options',
     [STOCK_TICKERS]: 'S&P 500 Tickers',
+    [DAILY_CLOSE]: 'EWY Daily Close',
     [STOCK_SPLIT]: 'Stock Splits',
     [US_NATIONAL_WEATHER]: 'US Weather Alerts',
     [BLS]: 'Bureau of Labor Statistics',
@@ -75,10 +81,10 @@ export default function streamName(name) {
 {/*
 
     the universe a stream covers, for streams where the title alone would leave
-    it ambiguous. only the stock streams qualify: they sit adjacent in the
-    listing, and the split feed differs from the two S&P 500 streams precisely
-    in scope. a stream absent from this map renders no 'Coverage' row rather
-    than an empty one
+    it ambiguous. only three of the stock streams qualify: the split feed differs
+    from the two S&P 500 streams precisely in scope. the fourth, 'daily-close',
+    names its one fund in its label (#388). a stream absent from this map renders
+    no 'Coverage' row rather than an empty one
 
 */}
 const STREAM_COVERAGE = {

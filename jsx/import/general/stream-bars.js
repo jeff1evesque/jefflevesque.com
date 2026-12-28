@@ -300,6 +300,9 @@ const EVERY_DAY = {
 //       them -- 'Mon-Sat, once a day' -- which reads right for a run of days in
 //       a row, as the only such schedule is (#211)
 //
+// Note: a schedule that names two hours has a run in each: 'weekdays, twice a
+//       day' (#388)
+//
 export function scheduleLabel(stream) {
     const schedule = scheduleFor(stream);
 
@@ -321,5 +324,7 @@ export function scheduleLabel(stream) {
         return `${schedule.days[0]}-${schedule.days[schedule.days.length - 1]}, once a day`;
     }
 
-    return schedule.weekdays ? 'weekdays, once a day' : 'once a day';
+    const times = schedule.hours_named ? 'twice a day' : 'once a day';
+
+    return schedule.weekdays ? `weekdays, ${times}` : times;
 }

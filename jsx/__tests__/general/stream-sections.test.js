@@ -36,7 +36,7 @@ const SAVED = [
 describe('the sections', () => {
     it('are the four headings /stream draws, in its order, each with its rows', () => {
         expect(STREAM_SECTIONS).toEqual([
-            { id: 'stocks', label: 'Stock market', streams: ['stock-market', 'stock-tickers', 'stock-split'] },
+            { id: 'stocks', label: 'Stock market', streams: ['stock-market', 'stock-tickers', 'daily-close', 'stock-split'] },
             { id: 'sec', label: 'SEC', streams: ['sec', 'sec-companyfacts'] },
             { id: 'economy', label: 'Economy', streams: ['bls', 'housing', 'rates'] },
             { id: 'weather', label: 'Weather', streams: ['us-national-weather'] },
@@ -74,6 +74,7 @@ describe('sectionOf', () => {
     it.each([
         ['stock-market', 'stocks'],
         ['stock-tickers', 'stocks'],
+        ['daily-close', 'stocks'],
         ['stock-split', 'stocks'],
         ['sec', 'sec'],
         ['sec-companyfacts', 'sec'],
@@ -120,6 +121,17 @@ describe('sectionsFor', () => {
         ]);
     });
 
+    it('puts a stream the reader\'s order was saved without last in its section, not under Other', () => {
+        //
+        // EWY's daily close, in an order saved before the site had it: read back,
+        // it joins at the end (see readOrder in listing-preference.js)
+        //
+        const sections = sectionsFor([...SAVED, 'daily-close']);
+
+        expect(sections.map((section) => section.id)).toEqual(['stocks', 'sec', 'economy', 'weather']);
+        expect(sections[0].streams).toEqual(['stock-split', 'stock-market', 'stock-tickers', 'daily-close']);
+    });
+
     it('keeps a sorted list sorted inside each section, and the sections in their own order', () => {
         //
         // Z to A, which starts with the weather
@@ -128,7 +140,7 @@ describe('sectionsFor', () => {
 
         expect(sections.map((section) => section.id)).toEqual(['stocks', 'sec', 'economy', 'weather']);
         expect(sections.map((section) => section.streams)).toEqual([
-            ['stock-tickers', 'stock-split', 'stock-market'],
+            ['stock-tickers', 'stock-split', 'stock-market', 'daily-close'],
             ['sec-companyfacts', 'sec'],
             ['rates', 'housing', 'bls'],
             ['us-national-weather'],

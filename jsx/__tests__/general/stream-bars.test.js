@@ -464,6 +464,7 @@ describe('how often a stream runs', () => {
     it.each([
         ['stock-market', 'weekdays, every 20 min'],
         ['stock-tickers', 'weekdays, every minute'],
+        ['daily-close', 'weekdays, twice a day'],
         ['stock-split', 'weekdays, once a day'],
         ['bls', 'once a day'],
         ['sec', 'weekdays, every 5 min'],
@@ -515,6 +516,95 @@ describe('a stream due from its first run (#314)', () => {
 
         expect(bars.length).toBeGreaterThan(0);
         expect(bars.every((bar) => bar.kind === 'off')).toBe(true);
+    });
+});
+
+describe('EWY\'s daily close, by the day (#388)', () => {
+    //
+    // two runs each weekday, at 16:20 and, as a backup, at 20:20. Each counts one
+    // record, stored or failed, and a day's row is the sum of its two. Read at noon
+    // on Tuesday 2026-12-01, in a window from Thursday 2026-11-12: its first runs
+    // here are Monday the 16th's. On the 18th the first failed and the backup
+    // worked, on the 19th both failed, on the 20th neither wrote a row, and on the
+    // 23rd one of them did. Thanksgiving, the 26th, had both
+    //
+    const nov = (d) => new Date(2026, 10, d);
+    const RUNS = [
+        ...[16, 17, 24, 25, 26, 27, 30].map((d) => row('close', nov(d), 2)),
+        row('close', nov(18), 1, 2),
+        row('close', nov(19), 0, 2),
+        row('close', nov(23), 1),
+    ];
+    const drawn = (rows) => streamBars(rows, 'daily-close', 'day', FIELD, ['close'], new Date(2026, 11, 1, 12));
+    const said = (rows, date) => barSummary(barAt(drawn(rows), date));
+
+    it.each([
+        ['a day with both runs', 17, '2 records'],
+        ['a day whose backup made up for a failed run', 18, '1 record, 1 failed (health 50%)'],
+        ['a day both runs failed', 19, 'Failed: 2 failed, nothing succeeded'],
+        ['a day with one of its two rows', 23, '1 record'],
+        ['a weekday with no run', 20, 'Missed: a run was due, and nothing reported'],
+        ['a market holiday', 26, '2 records'],
+        ['a Saturday', 21, 'Not scheduled'],
+        ['a Sunday', 22, 'Not scheduled'],
+        ['a weekday before its first run', 13, 'Not scheduled'],
+    ])('says of %s, November %i: %s', (_, d, summary) => {
+        expect(said(RUNS, nov(d))).toBe(summary);
+    });
+
+    it('says a market holiday that lost both runs was missed, rather than naming the holiday', () => {
+        const lost = RUNS.filter((item) => item[FIELD].valueOf() !== nov(26).valueOf());
+
+        expect(said(lost, nov(26))).toBe('Missed: a run was due, and nothing reported');
+    });
+
+    it('waits for today\'s run until the day is over', () => {
+        expect(said(RUNS, new Date(2026, 11, 1))).toBe('Nothing reported yet');
+    });
+
+    it('says every day is not scheduled until it has run', () => {
+        const bars = drawn([]);
+
+        expect(bars).toHaveLength(20);
+        expect(new Set(bars.map(barSummary))).toEqual(new Set(['Not scheduled']));
+    });
+});
+
+describe('EWY\'s daily close, by the hour (#388)', () => {
+    //
+    // Tuesday 2026-11-17's two runs, read at 21:30, in the 24 hours from 22:00 on
+    // Monday: due in the 4 PM and 8 PM hours, and in none between them
+    //
+    const at = (d, h, m = 0) => new Date(2026, 10, d, h, m);
+    const said = (rows, date, now = at(17, 21, 30)) => (
+        barSummary(barAt(streamBars(rows, 'daily-close', 'hour', FIELD, ['close'], now), date))
+    );
+    const FIRST = row('close', at(17, 16), 1);
+    const BACKUP = row('close', at(17, 20), 1);
+
+    it('draws each run in its own hour', () => {
+        expect([15, 16, 17, 19, 20, 21].map((h) => said([FIRST, BACKUP], at(17, h)))).toEqual([
+            'Not scheduled', '1 record', 'Not scheduled', 'Not scheduled', '1 record', 'Not scheduled',
+        ]);
+    });
+
+    it('says a failed first run failed, beside the backup that made up for it', () => {
+        const rows = [row('close', at(17, 16), 0, 1), BACKUP];
+
+        expect(said(rows, at(17, 16))).toBe('Failed: 1 failed, nothing succeeded');
+        expect(said(rows, at(17, 20))).toBe('1 record');
+    });
+
+    it('says a backup that wrote no row was missed, once its hour is over', () => {
+        expect(said([FIRST], at(17, 20), at(17, 20, 30))).toBe('Nothing reported yet');
+        expect(said([FIRST], at(17, 20))).toBe('Missed: a run was due, and nothing reported');
+    });
+
+    it('says the next day\'s first run was missed when it wrote no row', () => {
+        //
+        // read at 17:30 on Wednesday, in a window that Tuesday's backup is still in
+        //
+        expect(said([BACKUP], at(18, 16), at(18, 17, 30))).toBe('Missed: a run was due, and nothing reported');
     });
 });
 

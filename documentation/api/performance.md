@@ -10,7 +10,7 @@ trailing window: one ending now, or one ending at an earlier [`End`](#an-earlier
 
 | Parameter | Values | The application sends |
 |---|---|---|
-| `Stream` | `bls`, `sec`, `stock-market`, `stock-split`, `stock-tickers`, `housing`, `rates`, `us-national-weather` | each stream in turn, one request per row, and one for the SEC's two rows -- see [The sec stream's two feeds](#the-sec-streams-two-feeds) |
+| `Stream` | `bls`, `sec`, `stock-market`, `stock-split`, `stock-tickers`, `daily-close`, `housing`, `rates`, `us-national-weather` | each stream in turn, one request per row, and one for the SEC's two rows -- see [The sec stream's two feeds](#the-sec-streams-two-feeds) |
 | `Group` | `host`, `feed`; `host` when omitted | `feed` for `housing` and `rates`, and nothing for the rest -- see [One series per feed](#one-series-per-feed) |
 | `Interval` | `minute`, `hour`, `day`, `month`; `minute` when omitted | the rate chosen over the rows |
 | `Timezone` | an IANA time zone, such as `America/New_York`; `UTC` when omitted | the reader's own, from the browser |
@@ -20,8 +20,9 @@ trailing window: one ending now, or one ending at an earlier [`End`](#an-earlier
 urls. Three streams went by other names before -- `stockmarket`, `stockmarketstocksplit`
 and `usnationalweather` -- and the api still accepts those for now. It may also still
 name streams by them in its answers, such as the archive listing below; the application
-matches a stream by its id either way. The api names the newest, `stock-tickers`, the
-same way, as `stocktickers`, and takes either.
+matches a stream by its id either way. The api names two more the same way,
+`stock-tickers` as `stocktickers` and `daily-close` as `dailyclose`, and takes either
+name for each.
 
 The window trails from now, and its buckets are laid out on a calendar, so the time
 zone travels with the request rather than being applied to the answer: a trailing 20
@@ -42,6 +43,18 @@ A `stock-tickers` poll writes one row, in one series, `price`: its `total_succes
 the stocks it got a price for, and its `total_fail` the rest. It does not poll on an
 NYSE holiday, and on a day the market closes early, at 13:00, it polls nothing from
 13:00 on.
+
+## EWY's daily close
+
+The `daily-close` stream saves the closing price of EWY, a US-listed fund of Korean
+stocks. It runs twice a day, Monday to Friday, NYSE holidays included: at 16:20 Eastern,
+and again at 20:20 as a backup. `/stream` draws it as a row of its own, EWY Daily Close,
+right after S&P 500 Tickers.
+
+A `daily-close` run writes one row, in one series, `close`, and counts one record, the
+latest closing price: a run that saved it has a `total_success` of 1, and one that
+failed has a `total_fail` of 1. So a good day's bucket counts 2, and a day whose first
+run failed and whose backup worked counts one of each.
 
 ## The sec stream's two feeds
 
@@ -173,7 +186,8 @@ than a `304`, and it counts toward the [rate limit](index.md#what-they-share).
 | `total_success_mean`, `total_success_max` | the mean and the largest of the rows aggregated into the bucket |
 | `total_fail_mean`, `total_fail_max` | the same, for failures |
 
-`report` is `null` when the window holds no rows.
+`report` is `null` when the window holds no rows, such as one before a stream's first
+run: the answer is a `200`, not an error.
 
 A bucket whose runs all worked and found nothing new holds a row of zeros, as the SEC's
 filings do for 2026-12-24, when the SEC was closed. A bucket no run reported in holds no
@@ -220,8 +234,8 @@ served from:
 | `archives[].bytes` | its size |
 | `archives[].modified` | when it was last written |
 
-A stream in `streams` with no entries in `archives` has published nothing, as `housing`
-and `rates` have not yet. A
+A stream in `streams` with no entries in `archives` has published nothing, as `housing`,
+`rates` and `daily-close` have not yet. A
 file's name says which period it is for, not how much of that period it holds;
 `modified` says how recent it is.
 
@@ -257,7 +271,7 @@ what it answers.
 | Status | `report` |
 |---|---|
 | 400 | a message naming what was not accepted, such as a `Stream` it does not recognize, an `End` that names no instant, or a `Group` it does not take (see [One series per feed](#one-series-per-feed)) |
-| 500 | `null`, when no data could be read for the stream |
+| 500 | `null`, when the stream's data could not be read. A window with no rows is not an error (see [Response](#response)) |
 
 ## In the application
 

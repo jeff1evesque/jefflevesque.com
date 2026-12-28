@@ -2,7 +2,7 @@
  * stream-sections.test.jsx: /stream's rows under a heading per section, which
  * folds (#346).
  *
- * The nine streams sit under four headings, in this order: Stock market (3),
+ * The ten streams sit under four headings, in this order: Stock market (4),
  * SEC (2), Economy (3) and Weather (1). Each heading is a button that folds its
  * section away and opens it again, and says how many streams the section
  * holds. A folded section keeps its rows, hidden. Which sections are folded is
@@ -107,7 +107,7 @@ import StreamRows from '../../../import/layout/stream/stream-rows.jsx';
 // the heading states, and its streams in the page's own order
 //
 const SECTIONS = [
-    { id: 'stocks', label: 'Stock market', count: '3 streams', streams: ['stock-market', 'stock-tickers', 'stock-split'] },
+    { id: 'stocks', label: 'Stock market', count: '4 streams', streams: ['stock-market', 'stock-tickers', 'daily-close', 'stock-split'] },
     { id: 'sec', label: 'SEC', count: '2 streams', streams: ['sec', 'sec-companyfacts'] },
     { id: 'economy', label: 'Economy', count: '3 streams', streams: ['bls', 'housing', 'rates'] },
     { id: 'weather', label: 'Weather', count: '1 stream', streams: ['us-national-weather'] },
@@ -126,6 +126,7 @@ const PAGE = SECTIONS.flatMap((each) => each.streams);
 //
 const KEPT = [
     'rates', 'stock-split', 'us-national-weather', 'bls', 'stock-market', 'sec-companyfacts', 'housing', 'stock-tickers', 'sec',
+    'daily-close',
 ];
 
 //
@@ -246,7 +247,7 @@ describe('the headings over the rows', () => {
 
         expect(sectionIds()).toEqual(IDS);
         expect(labels()).toEqual(['Stock market', 'SEC', 'Economy', 'Weather']);
-        expect(counts()).toEqual(['3 streams', '2 streams', '3 streams', '1 stream']);
+        expect(counts()).toEqual(['4 streams', '2 streams', '3 streams', '1 stream']);
 
         SECTIONS.forEach(({ id, streams }) => {
             expect(streamsIn(id)).toEqual(streams);
@@ -260,19 +261,19 @@ describe('the headings over the rows', () => {
         expect([...document.querySelectorAll('.stream-row')].map((drawn) => drawn.dataset.stream)).toEqual(PAGE);
     });
 
-    it('still reads Streams 9 over them, with sections folded as well', () => {
+    it('still reads Streams 10 over them, with sections folded as well', () => {
         setup();
 
         const count = () => document.querySelector('.stream-rows-heading .stream-rows-count').textContent;
 
         expect(document.querySelector('.stream-rows-heading h4')).toHaveTextContent('Streams');
-        expect(count()).toBe('9');
+        expect(count()).toBe('10');
 
         fireEvent.click(heading('SEC'));
         fireEvent.click(heading('Weather'));
 
         expect(expanded()).toEqual(['true', 'false', 'true', 'false']);
-        expect(count()).toBe('9');
+        expect(count()).toBe('10');
     });
 
     it('makes each heading a button that says whether its section is open, and names the box it opens', () => {
@@ -319,7 +320,7 @@ describe('the headings over the rows', () => {
             expect(rowOf(stream)).toBeVisible();
         });
         expect(expanded()).toEqual(['true', 'true', 'false', 'true']);
-        expect(document.querySelectorAll('.stream-row')).toHaveLength(9);
+        expect(document.querySelectorAll('.stream-row')).toHaveLength(10);
 
         fireEvent.click(heading('Economy'));
 
@@ -496,11 +497,11 @@ describe('a sort, inside each section', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Sort by Stream' }));
 
         expect(sectionIds()).toEqual(IDS);
-        expect(namesIn('stocks')).toEqual(['S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits']);
+        expect(namesIn('stocks')).toEqual(['EWY Daily Close', 'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits']);
         expect(namesIn('sec')).toEqual(['SEC Company Facts', 'SEC Filings']);
         expect(namesIn('economy')).toEqual(['Bureau of Labor Statistics', 'Consumer Rates', 'Housing Market']);
         expect(namesIn('weather')).toEqual(['US Weather Alerts']);
-        expect(counts()).toEqual(['3 streams', '2 streams', '3 streams', '1 stream']);
+        expect(counts()).toEqual(['4 streams', '2 streams', '3 streams', '1 stream']);
     });
 
     it('sorts by a figure inside each section too, largest first, and never takes a row out of one', () => {
@@ -510,6 +511,7 @@ describe('a sort, inside each section', () => {
         const TOTALS = {
             'stock-market': '10',
             'stock-tickers': '90',
+            'daily-close': '5',
             'stock-split': '50',
             sec: '20',
             'sec-companyfacts': '80',
@@ -523,7 +525,7 @@ describe('a sort, inside each section', () => {
         render(<StreamRows rows={rows} rate='day' sort={{ key: 'total', dir: 'desc' }} folds={[]} onToggleSection={jest.fn()} />);
 
         expect(sectionIds()).toEqual(IDS);
-        expect(streamsIn('stocks')).toEqual(['stock-tickers', 'stock-split', 'stock-market']);
+        expect(streamsIn('stocks')).toEqual(['stock-tickers', 'stock-split', 'stock-market', 'daily-close']);
         expect(streamsIn('sec')).toEqual(['sec-companyfacts', 'sec']);
         expect(streamsIn('economy')).toEqual(['housing', 'rates', 'bls']);
         expect(streamsIn('weather')).toEqual(['us-national-weather']);
@@ -560,12 +562,12 @@ describe('a row moved, inside its section', () => {
         });
 
         expect(kept()).toEqual([
-            'stock-market', 'stock-tickers', 'stock-split', 'sec', 'sec-companyfacts',
+            'stock-market', 'stock-tickers', 'daily-close', 'stock-split', 'sec', 'sec-companyfacts',
             'rates', 'housing', 'bls',
             'us-national-weather',
         ]);
         expect(namesIn('economy')).toEqual(['Consumer Rates', 'Housing Market', 'Bureau of Labor Statistics']);
-        expect(namesIn('stocks')).toEqual(['S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits']);
+        expect(namesIn('stocks')).toEqual(['S&P 500 Options', 'S&P 500 Tickers', 'EWY Daily Close', 'Stock Splits']);
         expect(namesIn('sec')).toEqual(['SEC Filings', 'SEC Company Facts']);
         expect(sectionIds()).toEqual(IDS);
     });
@@ -578,7 +580,7 @@ describe('a row moved, inside its section', () => {
         expect(namesIn('economy')).toEqual(['Housing Market', 'Bureau of Labor Statistics', 'Consumer Rates']);
         expect(said()).toBe('Housing Market, 1 of 3');
         expect(kept()).toEqual([
-            'stock-market', 'stock-tickers', 'stock-split', 'sec', 'sec-companyfacts',
+            'stock-market', 'stock-tickers', 'daily-close', 'stock-split', 'sec', 'sec-companyfacts',
             'housing', 'bls', 'rates',
             'us-national-weather',
         ]);
@@ -594,7 +596,7 @@ describe('a row moved, inside its section', () => {
         expect(namesIn('sec')).toEqual(['SEC Company Facts', 'SEC Filings']);
         expect(said()).toBe('SEC Filings, 2 of 2');
         expect(kept()).toEqual([
-            'stock-market', 'stock-tickers', 'stock-split',
+            'stock-market', 'stock-tickers', 'daily-close', 'stock-split',
             'sec-companyfacts', 'sec',
             'bls', 'housing', 'rates', 'us-national-weather',
         ]);
@@ -640,7 +642,7 @@ describe('an order kept before the sections', () => {
         setup();
 
         expect(sectionIds()).toEqual(IDS);
-        expect(streamsIn('stocks')).toEqual(['stock-split', 'stock-market', 'stock-tickers']);
+        expect(streamsIn('stocks')).toEqual(['stock-split', 'stock-market', 'stock-tickers', 'daily-close']);
         expect(streamsIn('sec')).toEqual(['sec-companyfacts', 'sec']);
         expect(streamsIn('economy')).toEqual(['rates', 'bls', 'housing']);
         expect(streamsIn('weather')).toEqual(['us-national-weather']);
@@ -659,25 +661,27 @@ describe('an order kept before the sections', () => {
         //
         expect(kept()).toEqual([
             'bls', 'stock-split', 'us-national-weather', 'rates', 'stock-market', 'sec-companyfacts', 'housing', 'stock-tickers', 'sec',
+            'daily-close',
         ]);
     });
 
     it('writes a drag back the same way', () => {
         setup();
 
-        expect(groupOf('stock-market').values).toEqual(['stock-split', 'stock-market', 'stock-tickers']);
+        expect(groupOf('stock-market').values).toEqual(['stock-split', 'stock-market', 'stock-tickers', 'daily-close']);
 
         act(() => {
-            groupOf('stock-market').onReorder(['stock-market', 'stock-tickers', 'stock-split']);
+            groupOf('stock-market').onReorder(['stock-market', 'stock-tickers', 'daily-close', 'stock-split']);
         });
 
-        expect(streamsIn('stocks')).toEqual(['stock-market', 'stock-tickers', 'stock-split']);
+        expect(streamsIn('stocks')).toEqual(['stock-market', 'stock-tickers', 'daily-close', 'stock-split']);
 
         //
-        // the stock market's streams were at 1, 4 and 7, and are still
+        // the stock market's streams were at 1, 4, 7 and 9, and are still
         //
         expect(kept()).toEqual([
-            'rates', 'stock-market', 'us-national-weather', 'bls', 'stock-tickers', 'sec-companyfacts', 'housing', 'stock-split', 'sec',
+            'rates', 'stock-market', 'us-national-weather', 'bls', 'stock-tickers', 'sec-companyfacts', 'housing', 'daily-close', 'sec',
+            'stock-split',
         ]);
     });
 });
@@ -708,7 +712,7 @@ describe('on a phone', () => {
         setup();
 
         expect(labels()).toEqual(['Stock market', 'SEC', 'Economy', 'Weather']);
-        expect(counts()).toEqual(['3 streams', '2 streams', '3 streams', '1 stream']);
+        expect(counts()).toEqual(['4 streams', '2 streams', '3 streams', '1 stream']);
 
         fireEvent.click(heading('SEC'));
 
@@ -732,7 +736,7 @@ describe('on a phone', () => {
         fireEvent.click(screen.getByRole('menuitem', { name: 'Stream, Z to A' }));
 
         expect(sectionIds()).toEqual(IDS);
-        expect(namesIn('stocks')).toEqual(['Stock Splits', 'S&P 500 Tickers', 'S&P 500 Options']);
+        expect(namesIn('stocks')).toEqual(['Stock Splits', 'S&P 500 Tickers', 'S&P 500 Options', 'EWY Daily Close']);
         expect(namesIn('sec')).toEqual(['SEC Filings', 'SEC Company Facts']);
         expect(namesIn('economy')).toEqual(['Housing Market', 'Consumer Rates', 'Bureau of Labor Statistics']);
         expect(namesIn('weather')).toEqual(['US Weather Alerts']);
@@ -750,7 +754,7 @@ describe('a stream in no section', () => {
 
         expect(sectionIds()).toEqual([...IDS, 'other']);
         expect(labels()).toEqual(['Stock market', 'SEC', 'Economy', 'Weather', 'Other']);
-        expect(counts()).toEqual(['3 streams', '2 streams', '3 streams', '1 stream', '1 stream']);
+        expect(counts()).toEqual(['4 streams', '2 streams', '3 streams', '1 stream', '1 stream']);
         expect(streamsIn('other')).toEqual(['tide-gauges']);
         expect(heading('Other')).toHaveAttribute('aria-expanded', 'true');
         expect(document.getElementById(heading('Other').getAttribute('aria-controls'))).toBe(bodyOf('other'));

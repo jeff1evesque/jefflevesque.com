@@ -1255,7 +1255,8 @@ describe('the sections (#346)', () => {
     // the page's order from before the sections, which mixed them
     //
     const BEFORE = [
-        'stock-market', 'stock-tickers', 'stock-split', 'bls', 'sec', 'sec-companyfacts', 'housing', 'rates', 'us-national-weather',
+        'stock-market', 'stock-tickers', 'daily-close', 'stock-split', 'bls', 'sec', 'sec-companyfacts', 'housing', 'rates',
+        'us-national-weather',
     ];
 
     const real = (id, overrides = {}) => stream(streamName(id), { stream: id, ...overrides });
@@ -1288,7 +1289,7 @@ describe('the sections (#346)', () => {
 
         expect(sections().map((section) => section.dataset.section)).toEqual(['stocks', 'sec', 'economy', 'weather']);
         expect(sections().map((section) => section.querySelector('.stream-section-heading').textContent)).toEqual([
-            'Stock market · 3 streams',
+            'Stock market · 4 streams',
             'SEC · 2 streams',
             'Economy · 3 streams',
             'Weather · 1 stream',
@@ -1321,7 +1322,7 @@ describe('the sections (#346)', () => {
     it('puts each row under its own section, keeping the order it was handed', () => {
         setup(ROWS);
 
-        expect(named('stocks')).toEqual(['S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits']);
+        expect(named('stocks')).toEqual(['S&P 500 Options', 'S&P 500 Tickers', 'EWY Daily Close', 'Stock Splits']);
         expect(named('sec')).toEqual(['SEC Filings', 'SEC Company Facts']);
         expect(named('economy')).toEqual(['Bureau of Labor Statistics', 'Housing Market', 'Consumer Rates']);
         expect(named('weather')).toEqual(['US Weather Alerts']);
@@ -1331,13 +1332,13 @@ describe('the sections (#346)', () => {
     it('names each heading by its section and its count, as it reads', () => {
         setup(ROWS);
 
-        const stocks = screen.getByRole('button', { name: 'Stock market 3 streams' });
+        const stocks = screen.getByRole('button', { name: 'Stock market 4 streams' });
 
         expect(stocks).toBe(heading('stocks'));
         expect(screen.getByRole('button', { name: 'Weather 1 stream' })).toBe(heading('weather'));
         expect(stocks.querySelector('.stream-section-label')).toHaveTextContent('Stock market');
         expect(stocks.querySelector('.stream-section-dot')).toHaveAttribute('aria-hidden', 'true');
-        expect(stocks.querySelector('.stream-section-count')).toHaveTextContent('3 streams');
+        expect(stocks.querySelector('.stream-section-count')).toHaveTextContent('4 streams');
         expect(stocks.querySelector('.stream-section-mark')).toHaveAttribute('aria-hidden', 'true');
         expect(stocks).toHaveAttribute('type', 'button');
     });
@@ -1414,7 +1415,7 @@ describe('the sections (#346)', () => {
     it('keeps every row, and every heading, while every section is folded', () => {
         setup(ROWS, { folds: ['stocks', 'sec', 'economy', 'weather'] });
 
-        expect(document.querySelectorAll('.stream-row')).toHaveLength(9);
+        expect(document.querySelectorAll('.stream-row')).toHaveLength(10);
         expect(sections().map((section) => section.querySelector('.stream-section-heading').getAttribute('aria-expanded')))
             .toEqual(['false', 'false', 'false', 'false']);
         expect(sections().every((section) => section.querySelector('.stream-section-body').hidden)).toBe(true);
@@ -1445,7 +1446,7 @@ describe('the sections (#346)', () => {
     it('sorts by name from A to Z inside each section, the sections keeping their order', () => {
         setup([...ROWS].reverse(), { sort: { key: 'name', dir: 'asc' } });
 
-        expect(named('stocks')).toEqual(['S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits']);
+        expect(named('stocks')).toEqual(['EWY Daily Close', 'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits']);
         expect(named('sec')).toEqual(['SEC Company Facts', 'SEC Filings']);
         expect(named('economy')).toEqual(['Bureau of Labor Statistics', 'Consumer Rates', 'Housing Market']);
         expect(named('weather')).toEqual(['US Weather Alerts']);
@@ -1453,12 +1454,14 @@ describe('the sections (#346)', () => {
     });
 
     it('sorts by a figure inside each section', () => {
-        const total = { 'stock-market': '5', 'stock-tickers': '9', 'stock-split': '1', bls: '2', housing: '8', rates: '4' };
+        const total = {
+            'stock-market': '5', 'stock-tickers': '9', 'daily-close': '3', 'stock-split': '1', bls: '2', housing: '8', rates: '4',
+        };
         const rows = ROWS.map((row) => ({ ...row, figures: { ...row.figures, total: total[row.stream] || 'n/a' } }));
 
         setup(rows, { sort: { key: 'total', dir: 'desc' } });
 
-        expect(named('stocks')).toEqual(['S&P 500 Tickers', 'S&P 500 Options', 'Stock Splits']);
+        expect(named('stocks')).toEqual(['S&P 500 Tickers', 'S&P 500 Options', 'EWY Daily Close', 'Stock Splits']);
         expect(named('economy')).toEqual(['Housing Market', 'Consumer Rates', 'Bureau of Labor Statistics']);
         expect(named('sec')).toEqual(['SEC Filings', 'SEC Company Facts']);
     });
@@ -1467,7 +1470,7 @@ describe('the sections (#346)', () => {
         render(<Ordered initial={['bls', 'stock-market', 'stock-split', 'sec', 'sec-companyfacts', 'us-national-weather', 'stock-tickers', 'housing', 'rates']} />);
 
         expect(names()).toEqual([
-            'S&P 500 Options', 'Stock Splits', 'S&P 500 Tickers',
+            'S&P 500 Options', 'Stock Splits', 'S&P 500 Tickers', 'EWY Daily Close',
             'SEC Filings', 'SEC Company Facts',
             'Bureau of Labor Statistics', 'Housing Market', 'Consumer Rates',
             'US Weather Alerts',
@@ -1477,7 +1480,7 @@ describe('the sections (#346)', () => {
     it('draws a grip on every row of a section of more than one, and none in a section of one', () => {
         render(<Ordered />);
 
-        expect(screen.getAllByRole('button', { name: /^Move / })).toHaveLength(8);
+        expect(screen.getAllByRole('button', { name: /^Move / })).toHaveLength(9);
         expect(body('weather').querySelector('.stream-row-grip-button')).toBeNull();
         expect(body('weather').querySelector('.stream-row-grip')).not.toBeNull();
     });
@@ -1497,9 +1500,10 @@ describe('the sections (#346)', () => {
         //
         const kept = [
             'rates', 'stock-split', 'us-national-weather', 'bls', 'stock-market', 'sec-companyfacts', 'housing', 'stock-tickers', 'sec',
+            'daily-close',
         ];
         const KEPT = {
-            stocks: ['stock-split', 'stock-market', 'stock-tickers'],
+            stocks: ['stock-split', 'stock-market', 'stock-tickers', 'daily-close'],
             sec: ['sec-companyfacts', 'sec'],
             economy: ['rates', 'bls', 'housing'],
         };
@@ -1527,7 +1531,7 @@ describe('the sections (#346)', () => {
 
         render(<Ordered initial={kept} />);
 
-        expect(grips()).toHaveLength(8);
+        expect(grips()).toHaveLength(9);
         inKept();
 
         //
@@ -1540,7 +1544,7 @@ describe('the sections (#346)', () => {
         expect(grips()).toHaveLength(0);
         expect(drawn).not.toHaveBeenCalled();
         expect(names()).toEqual([
-            'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits',
+            'EWY Daily Close', 'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits',
             'SEC Company Facts', 'SEC Filings',
             'Bureau of Labor Statistics', 'Consumer Rates', 'Housing Market',
             'US Weather Alerts',
@@ -1553,7 +1557,7 @@ describe('the sections (#346)', () => {
         drawn.mockClear();
         byName();
 
-        expect(grips()).toHaveLength(8);
+        expect(grips()).toHaveLength(9);
         expect(body('weather').querySelector('.stream-row-grip-button')).toBeNull();
         inKept();
 
@@ -1568,7 +1572,8 @@ describe('the sections (#346)', () => {
         fireEvent.keyDown(grip('Housing Market'), { key: 'ArrowDown' });
 
         expect(told).toHaveBeenLastCalledWith([
-            'stock-market', 'stock-tickers', 'stock-split', 'bls', 'sec', 'sec-companyfacts', 'rates', 'housing', 'us-national-weather',
+            'stock-market', 'stock-tickers', 'daily-close', 'stock-split', 'bls', 'sec', 'sec-companyfacts', 'rates', 'housing',
+            'us-national-weather',
         ]);
         expect(named('economy')).toEqual(['Bureau of Labor Statistics', 'Consumer Rates', 'Housing Market']);
         expect(said()).toBe('Housing Market, 3 of 3');
@@ -1584,6 +1589,7 @@ describe('the sections (#346)', () => {
 
         expect(told).toHaveBeenLastCalledWith([
             'housing', 'stock-market', 'stock-split', 'sec', 'sec-companyfacts', 'us-national-weather', 'stock-tickers', 'bls', 'rates',
+            'daily-close',
         ]);
         expect(named('economy')).toEqual(['Housing Market', 'Bureau of Labor Statistics', 'Consumer Rates']);
         expect(said()).toBe('Bureau of Labor Statistics, 2 of 3');

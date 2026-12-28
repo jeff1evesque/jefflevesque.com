@@ -125,8 +125,7 @@ function daysBack(today, back) {
 }
 
 //
-// a fixture's rows, one line per feed's run: [series, day back, time, success,
-// failed]
+// a fixture's rows, one line per run: [series, day back, time, success, failed]
 //
 function feedCsv(runs, today) {
     const lines = runs.map(([series, back, time, success, failed]) => (
@@ -193,6 +192,27 @@ function ratesSample(today) {
     });
 
     return feedCsv(runs, today);
+}
+
+//
+// the daily close's local fixture (#388): on each weekday of the last seven days,
+// a run at 16:20 eastern and a backup at 20:20. Each counts one record, stored or
+// failed. On the third of the five the first run failed, and the backup did not
+//
+function dailyCloseSample(today) {
+    const weekdays = [6, 5, 4, 3, 2, 1, 0].filter((back) => {
+        const weekday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - back).getDay();
+
+        return weekday !== 0 && weekday !== 6;
+    });
+
+    return feedCsv(
+        weekdays.flatMap((back, index) => [
+            ['close', back, '16:20:00', index === 2 ? 0 : 1, index === 2 ? 1 : 0],
+            ['close', back, '20:20:00', 1, 0],
+        ]),
+        today
+    );
 }
 
 function get(type, url, callback, worker, source, stream, on_error) {
@@ -381,6 +401,19 @@ function get(type, url, callback, worker, source, stream, on_error) {
                 price,${yyyy}-${mm}-${dd} 13:33:00,503,0,1.minutes
             ,,,`;
             var promise = papaParseCsv(csv, callback, worker, false, true, source, stream);
+        }
+
+        return promise;
+
+    } else if (type === 'daily-close-ingest') {
+        //
+        // a row per run, two each weekday: the one close it saved, or the one
+        // it failed to (#388)
+        //
+        if (url) {
+            var promise = get_promise(url, callback, source, stream, on_error);
+        } else {
+            var promise = papaParseCsv(dailyCloseSample(today), callback, worker, false, true, source, stream);
         }
 
         return promise;

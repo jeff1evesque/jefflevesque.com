@@ -29,6 +29,19 @@ jest.mock('../../../import/general/account-api.js', () => ({
     streamAlarms: jest.fn(),
 }));
 
+//
+// whether the page is on a phone, as react-device-detect reads it from the user
+// agent: a computer's unless a case says otherwise
+//
+let mockPhone = false;
+
+jest.mock('react-device-detect', () => ({
+    ...jest.requireActual('react-device-detect'),
+    get isMobile() {
+        return mockPhone;
+    },
+}));
+
 import {
     signedIn,
     listSubscriptions,
@@ -129,6 +142,7 @@ beforeEach(() => {
 
 afterEach(() => {
     window.history.pushState({}, '', '/');
+    mockPhone = false;
 });
 
 describe('every stream id the application links to', () => {
@@ -246,6 +260,7 @@ describe('the page body', () => {
     it.each([
         ['stock-market', /between 9:30am through 4:30pm EDT/],
         ['stock-tickers', /every minute from 9:30am through 4pm ET \(M-F\)/],
+        ['daily-close', /daily at 4:20pm and 8:20pm ET \(M-F\)/],
         ['stock-split', /daily at 12am EDT/],
         ['us-national-weather', /every 5 minutes \(everyday\)/],
         ['bls', /every 1 hour \(everyday\)/],
@@ -265,6 +280,24 @@ describe('the page body', () => {
         expect(screen.getByText(/the 503 stocks of the S&P 500/)).toBeInTheDocument();
         expect(screen.getByText(/none from 1pm on a day the market closes early/)).toBeInTheDocument();
         expect(screen.getByText(/one record, counting the stocks it got a price for/)).toBeInTheDocument();
+    });
+
+    it.each([
+        ['a computer', false],
+        ['a phone', true],
+    ])('says on %s what EWY\'s daily close is, and that a run saves one record, under a figure of a window a day', (_, phone) => {
+        mockPhone = phone;
+        renderAlarm('daily-close');
+
+        const text = document.body.textContent.replace(/\s+/g, ' ');
+
+        expect(text).toContain(
+            'The EWY Daily Close ingest stream runs daily at 4:20pm and 8:20pm ET (M-F). '
+            + 'It saves the closing price of EWY, a US-listed fund of Korean stocks. The 8:20pm run is a backup.'
+        );
+        expect(screen.getByText('Each run saves one record, the latest closing price')).toBeInTheDocument();
+        expect(screen.getByText('1day')).toBeInTheDocument();
+        expect(text).not.toContain('null');
     });
 
     it('says what the company facts are, and that a day without a run is the alarm (#214)', () => {
@@ -373,6 +406,7 @@ describe('naming the stream', () => {
     //
     const LABELS = [
         ['stock-market', 'S&P 500 Options'],
+        ['daily-close', 'EWY Daily Close'],
         ['stock-split', 'Stock Splits'],
         ['bls', 'Bureau of Labor Statistics'],
         ['sec', 'SEC Filings'],

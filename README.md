@@ -16,10 +16,11 @@ much each stream ingested and how much of it succeeded, lets you set trigger con
 against a stream, surfaces alarms when one stops behaving, and draws the knowledge graph
 built from what was ingested. Sign-in is backed by Cognito.
 
-The nine streams it reports on are all public feeds: the Bureau of Labor Statistics,
+The ten streams it reports on are all public feeds: the Bureau of Labor Statistics,
 the SEC's filings and its company facts, the S&P 500's option chains every 20 minutes
-and its stocks every minute, stock splits, a housing market's prices and listings,
-consumer rates from five sources, and US National Weather alerts.
+and its stocks every minute, the daily close of a US-listed fund of Korean stocks (EWY),
+stock splits, a housing market's prices and listings, consumer rates from five sources,
+and US National Weather alerts.
 
 The application is a static bundle with no server of its own. Everything it displays
 comes from four public APIs, called from the browser at runtime, and a signed-in
@@ -37,7 +38,7 @@ them.
 | `/stream/:stream` | the stream on its own: replaced with `/stream?item=` and the stream's id, which the alarm emails link to | performance, account |
 | `/stream/:stream/trigger` | trigger conditions for one stream, charted against its history | |
 | `/stream/:stream/alarm` | a stream's ingest alarms, which a signed-in reader switches on and off once they have accepted the terms | account |
-| `/data` | each stream's data as it is stored, eight datasets in all, with its distribution for a chosen month. It reopens on the stream last charted, with the rows in the order the reader dragged them into, in that browser. On a wide screen the chart's group names fold into a green bar under it, which shows them, and it reopens with them shown or folded as the reader left them. A phone opens on the listing, and a dataset's graph icon opens its chart: the same bars of cubes laid on their side, a row per group under titles that sort them, and a tap on a group opens what it holds. On a phone the month sits in the title row: its arrows step a month back or forward, and its menu picks any month. It keeps to one line beside the title, and with a dataset's api icons, on every phone, smaller on one too narrow for them. `?item=` opens it on a dataset, on a phone on its own, `?month=` on a month, and `?group=` with a group open, and the page writes each into the address as the reader clicks | datalake |
+| `/data` | the stored data of the eight streams that have a dataset, each with its distribution for a chosen month. It reopens on the stream last charted, with the rows in the order the reader dragged them into, in that browser. On a wide screen the chart's group names fold into a green bar under it, which shows them, and it reopens with them shown or folded as the reader left them. A phone opens on the listing, and a dataset's graph icon opens its chart: the same bars of cubes laid on their side, a row per group under titles that sort them, and a tap on a group opens what it holds. On a phone the month sits in the title row: its arrows step a month back or forward, and its menu picks any month. It keeps to one line beside the title, and with a dataset's api icons, on every phone, smaller on one too narrow for them. `?item=` opens it on a dataset, on a phone on its own, `?month=` on a month, and `?group=` with a group open, and the page writes each into the address as the reader clicks | datalake |
 | `/graph` | the **Training Graph**: every published knowledge graph build — the graph a graph neural network trains on — with a picker of the days its builds hold, a legend that lights what it names on the graph, and tables of every node and edge type it holds. Its columns fold and narrow, and the graph drags shorter or a little taller, and it opens the way it was last left | knowledge graph |
 | `/graph/:graph` | the same page, opened on one build, so a build can be linked to | knowledge graph |
 | `/graph/retrieval` | the **Retrieval Graph**: the same layout, drawn from one published day of the query tables — the graph an LLM's retrieval step reads — with a picker of days, the run that published each and when it wrote the day's tables, the sources the day holds, the day's node types chosen by what can be found by name and named by the vocabularies its predicates file them under, and tables of their entities, facts and edges. Arranged apart from the Training Graph | knowledge graph tables |

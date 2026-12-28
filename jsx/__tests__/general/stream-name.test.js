@@ -15,6 +15,7 @@ describe('streamName', () => {
     it('labels every stream it knows, by its id', () => {
         expect(streamName('stock-market')).toBe('S&P 500 Options');
         expect(streamName('stock-tickers')).toBe('S&P 500 Tickers');
+        expect(streamName('daily-close')).toBe('EWY Daily Close');
         expect(streamName('stock-split')).toBe('Stock Splits');
         expect(streamName('us-national-weather')).toBe('US Weather Alerts');
         expect(streamName('bls')).toBe('Bureau of Labor Statistics');
@@ -53,6 +54,7 @@ describe('streamName', () => {
         expect(streamName('STOCKMARKET')).toBe('S&P 500 Options');
         expect(streamName('stocktickers')).toBe('S&P 500 Tickers');
         expect(streamName('StockTickers')).toBe('S&P 500 Tickers');
+        expect(streamName('dailyclose')).toBe('EWY Daily Close');
         expect(streamName('StockMarketStockSplit')).toBe('Stock Splits');
         expect(streamName('USNationalWeather')).toBe('US Weather Alerts');
     });
@@ -121,6 +123,11 @@ describe('streamCoverage', () => {
         expect(streamCoverage('sec')).toBeNull();
         expect(streamCoverage('us-national-weather')).toBeNull();
         expect(streamCoverage('unknown')).toBeNull();
+    });
+
+    it('states none for EWY\'s daily close, whose label already names the fund (#388)', () => {
+        expect(streamName('daily-close')).toContain('EWY');
+        expect(streamCoverage('daily-close')).toBeNull();
     });
 
     it('states none for the housing market or consumer rates, whose feeds are a count, not a universe (#344)', () => {
