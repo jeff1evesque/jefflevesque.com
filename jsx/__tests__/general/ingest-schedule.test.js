@@ -145,9 +145,12 @@ describe('intervalExpected', () => {
         it('reads the weekday on eastern time, not the viewer\'s', () => {
             //
             // 2026-03-16T02:00:00Z is already Monday in UTC but still Sunday
-            // 22:00 in New York. A weekday-only stream must read the eastern day.
+            // 22:00 in New York. A weekday-only stream must read the eastern day,
+            // so nothing is due that hour. The day that starts then is due all the
+            // same, since it goes on to hold Monday's runs (#390).
             //
-            expect(intervalExpected('sec', 'day', SUN_2200_EST)).toBe(false);
+            expect(intervalExpected('sec', 'hour', SUN_2200_EST)).toBe(false);
+            expect(intervalExpected('sec', 'day', SUN_2200_EST)).toBe(true);
         });
     });
 
@@ -414,6 +417,84 @@ describe('a federal holiday (#241)', () => {
         expect(intervalHoliday('stock-market', 'day', at(12))).toBeNull();
         expect(intervalHoliday('sec-companyfacts', 'day', at(12))).toBeNull();
         expect(intervalHoliday('no-such-stream', 'day', at(12))).toBeNull();
+    });
+});
+
+describe('a day in the reader\'s own zone (#390)', () => {
+    //
+    // a day runs from the reader's midnight to the next, and the schedules are on
+    // eastern time, so it is due by the runs it holds and not by the weekday it was
+    // in New York when it began. Each day is written as the instant its midnight
+    // falls on, in December 2026: a zone's name there is its winter time
+    //
+    // the S&P 500's streams run by day, Stock Splits just after midnight. The
+    // tickers are due from their first run, here a month before
+    //
+    const FIRST = new Date('2026-11-02T05:00:00Z');
+    const due = (stream, midnight) => intervalExpected(stream, 'day', new Date(midnight), FIRST);
+    const named = (stream, midnight) => intervalHoliday(stream, 'day', new Date(midnight));
+
+    describe.each([
+        ['São Paulo', '03:00'],
+        ['Halifax', '04:00'],
+        ['London', '00:00'],
+    ])('in %s, east of New York', (_, hour) => {
+        it.each(['stock-market', 'stock-tickers', 'stock-split'])('%s is due Monday to Friday, and not at the weekend', (stream) => {
+            const week = [11, 12, 13, 14, 15].map((d) => due(stream, `2026-12-${d}T${hour}:00Z`));
+
+            expect(week).toEqual([true, false, false, true, true]);    // Fri, Sat, Sun, Mon, Tue
+        });
+    });
+
+    it('is the same in Berlin, whose midnight is the day before in UTC', () => {
+        const week = [10, 11, 12, 13].map((d) => due('stock-market', `2026-12-${d}T23:00:00Z`));
+
+        expect(week).toEqual([true, false, false, true]);    // Fri, Sat, Sun, Mon
+    });
+
+    it.each([
+        ['Chicago', '06:00'],
+        ['Denver', '07:00'],
+        ['Los Angeles', '08:00'],
+    ])('puts Monday\'s stock splits on Sunday in %s, west of New York, and none on Friday', (_, hour) => {
+        const week = [10, 11, 12, 13, 14].map((d) => due('stock-split', `2026-12-${d}T${hour}:00Z`));
+
+        expect(week).toEqual([true, false, false, true, true]);    // Thu, Fri, Sat, Sun, Mon
+    });
+
+    it('names a holiday on the day that holds its runs, and not on the one after', () => {
+        //
+        // Christmas Day, Friday 2026-12-25, in London: its Saturday begins while it
+        // is still Christmas in New York
+        //
+        ['stock-market', 'stock-tickers'].forEach((stream) => {
+            expect(due(stream, '2026-12-25T00:00:00Z')).toBe(false);
+            expect(named(stream, '2026-12-25T00:00:00Z')).toBe('Christmas Day');
+            expect(due(stream, '2026-12-26T00:00:00Z')).toBe(false);
+            expect(named(stream, '2026-12-26T00:00:00Z')).toBeNull();
+        });
+    });
+
+    it('is due from the day that holds the first run, and on none before it', () => {
+        //
+        // the tickers' first run, Monday 2026-11-02 at 09:30 eastern, is on London's
+        // Monday too. A first run is handed over as the start of the day it fell in
+        //
+        const first = new Date('2026-11-02T00:00:00Z');
+
+        expect(intervalExpected('stock-tickers', 'day', new Date('2026-10-30T00:00:00Z'), first)).toBe(false);
+        expect(intervalExpected('stock-tickers', 'day', first, first)).toBe(true);
+    });
+
+    it('keeps the extra hour of the day the clocks go back', () => {
+        //
+        // Chicago's Sunday 2026-11-01 has 25 hours, and Monday's stock splits run in
+        // the last of them, 23:15 there and 00:15 in New York. The Sunday the clocks
+        // go forward, 2026-03-08, has 23, and Monday's run in its last too
+        //
+        expect(due('stock-split', '2026-11-01T05:00:00Z')).toBe(true);
+        expect(due('stock-split', '2026-03-08T06:00:00Z')).toBe(true);
+        expect(due('stock-split', '2026-10-31T05:00:00Z')).toBe(false);    // Sat
     });
 });
 
