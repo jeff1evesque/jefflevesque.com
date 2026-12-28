@@ -240,9 +240,9 @@ export async function unsubscribeModel(model, alarm) {
  * same for a signed-out reader as for a signed-in one.
  *
  * Note: none for a stream the api does not know yet, which it answers 404 'no
- *       such stream': the stock tickers' until their alarm is added (#314). So
- *       their page says they have none, and lists the alarm once there is one,
- *       rather than saying the list could not be had.
+ *       such stream', as it does for a new stream until its alarm is added
+ *       (#314). So its page says it has none, and lists the alarm once there is
+ *       one, rather than saying the list could not be had.
  */
 export async function streamAlarms(stream) {
     try {

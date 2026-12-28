@@ -420,8 +420,8 @@ describe('streamAlarms', () => {
 
     it('has none for a stream the api does not know yet, rather than failing (#314)', async () => {
         //
-        // the stock tickers', until their alarm is added: their page says they
-        // have none, and lists the alarm once the api answers it
+        // a new stream's, until its alarm is added: its page says it has none, and
+        // lists the alarm once the api answers it
         //
         answering(404, { error: 'no such stream' });
 
