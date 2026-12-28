@@ -812,19 +812,21 @@ describe('the stock tickers (#314)', () => {
 
 describe('EWY\'s daily close (#388)', () => {
     //
-    // one run at 16:20 eastern every weekday, a market holiday included. Due from
-    // its first run, here Monday 2026-11-02, dated to the start of its interval
-    // at each rate. The fixtures are local times, which jest.config.js pins to
-    // New York
+    // two runs every weekday, at 16:20 eastern and, as a backup, at 20:20, a market
+    // holiday's included. Due from its first run, here Monday 2026-11-02, dated to
+    // the start of its interval at each rate. The fixtures are local times, which
+    // jest.config.js pins to New York
     //
     const at = (month, d, h = 0, m = 0) => new Date(2026, month - 1, d, h, m);
     const FIRST = { minute: at(11, 2, 16, 20), hour: at(11, 2, 16), day: at(11, 2), month: at(11, 1) };
     const due = (rate, date) => intervalExpected('daily-close', rate, date, FIRST[rate]);
 
-    it('runs once a weekday, on no calendar of holidays', () => {
+    it('runs twice a weekday, on no calendar of holidays', () => {
         expect(INGEST_SCHEDULE['daily-close']).toEqual({
-            hours: [16],
+            hours: [16, 20],
+            hours_named: true,
             opens: [16, 20],
+            closes: [20, 20],
             weekdays: true,
             since: FIRST_RUN,
             every: null,
@@ -841,11 +843,16 @@ describe('EWY\'s daily close (#388)', () => {
         expect(due('day', at(11, 8))).toBe(false);    // Sun
     });
 
-    it('is due in the 4 PM hour alone', () => {
-        expect(due('hour', at(11, 3, 15))).toBe(false);
-        expect(due('hour', at(11, 3, 16))).toBe(true);
-        expect(due('hour', at(11, 3, 17))).toBe(false);
-        expect(due('hour', at(11, 7, 16))).toBe(false);
+    it('is due in the 4 PM and 8 PM hours, and in none between them', () => {
+        const hours = (d) => Array.from({ length: 24 }, (_, h) => h).filter((h) => due('hour', at(11, d, h)));
+
+        expect(hours(3)).toEqual([16, 20]);    // Tue
+        expect(hours(7)).toEqual([]);          // Sat
+    });
+
+    it('counts both of a day\'s runs by the hour', () => {
+        expect(expectedIntervals('daily-close', 'hour', at(11, 3, 21, 30), FIRST.hour))
+            .toEqual([at(11, 3, 16), at(11, 3, 20)]);
     });
 
     it('is due on a market holiday and an early close too, where the S&P 500\'s streams are not', () => {
