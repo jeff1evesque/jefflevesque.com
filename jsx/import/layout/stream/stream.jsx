@@ -48,6 +48,7 @@ import RAN_KEY from '../../general/ran-key.js';
 import {
     STOCK_MARKET,
     STOCK_TICKERS,
+    DAILY_CLOSE,
     STOCK_SPLIT,
     SEC_COMPANYFACTS,
     HOUSING,
@@ -660,6 +661,8 @@ class StreamLayout extends Component {
             'chart_data_stock-market': [],
             'chart_data_stock-tickers': [],
             'chart_data_stock-tickers_price': [],
+            'chart_data_daily-close': [],
+            'chart_data_daily-close_close': [],
             'chart_data_stock-split': [],
             chart_data_bls: [],
             chart_data_bls_bls: [],
@@ -673,6 +676,7 @@ class StreamLayout extends Component {
             field_datetime: 'window_start',
             'promise_get_data_stock-market': false,
             'promise_get_data_stock-tickers': false,
+            'promise_get_data_daily-close': false,
             'promise_get_data_stock-split': false,
             promise_get_data_bls: false,
             promise_get_data_sec: false,
@@ -706,6 +710,10 @@ class StreamLayout extends Component {
             // the stock tickers' one series: a row per poll (#314)
             //
             'stream_source_stock-tickers': ['price'],
+            //
+            // the daily close's one series: a row per run, once a weekday (#388)
+            //
+            'stream_source_daily-close': ['close'],
             'stream_source_stock-split': ['alpha', 'beta', 'gamma'],
             stream_source_bls: ['bls'],
             stream_source_sec: ['sec'],
@@ -726,6 +734,7 @@ class StreamLayout extends Component {
             streams: streams,
             'stream_rate_stock-market': rate,
             'stream_rate_stock-tickers': rate,
+            'stream_rate_daily-close': rate,
             'stream_rate_stock-split': rate,
             stream_rate_bls: rate,
             stream_rate_sec: rate,
@@ -738,10 +747,13 @@ class StreamLayout extends Component {
             stream_throughput_sec_sec: 0,
             'stream_throughput_sec-companyfacts_companyfacts': 0,
             'stream_throughput_stock-tickers_price': 0,
+            'stream_throughput_daily-close_close': 0,
             'stream_stock-market_total': 'n/a',
             'stream_stock-market_health': 'n/a',
             'stream_stock-tickers_total': 'n/a',
             'stream_stock-tickers_health': 'n/a',
+            'stream_daily-close_total': 'n/a',
+            'stream_daily-close_health': 'n/a',
             'stream_stock-split_total': 'n/a',
             'stream_stock-split_health': 'n/a',
             stream_bls_total: 'n/a',
@@ -758,6 +770,7 @@ class StreamLayout extends Component {
             stream_rates_health: 'n/a',
             'stream_stock-market_coverage': 'n/a',
             'stream_stock-tickers_coverage': 'n/a',
+            'stream_daily-close_coverage': 'n/a',
             'stream_stock-split_coverage': 'n/a',
             stream_bls_coverage: 'n/a',
             stream_sec_coverage: 'n/a',
@@ -1456,6 +1469,14 @@ class StreamLayout extends Component {
             get_data: 'stock-tickers-ingest',
             source: 'price',
             source_local: 'price'
+        },
+        //
+        // one series too, 'close' (#388)
+        //
+        [DAILY_CLOSE]: {
+            get_data: 'daily-close-ingest',
+            source: 'close',
+            source_local: 'close'
         },
         [STOCK_SPLIT]: {
             get_data: 'stock-split-ingest',
