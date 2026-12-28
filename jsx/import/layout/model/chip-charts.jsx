@@ -90,6 +90,16 @@ const NIGHT_SHORTEST = 2;
 const NIGHT_VALUES_ROOM = 42;
 
 //
+// the values' axis of its bars, and of the Before it started card's (#393) -- see
+// parts.jsx's valueAxis -- whose values on a phone start at the plot's very edge.
+// Set in from it, as the other charts' are, the end of the zero line showed before
+// '0%', which read as '−0%'
+//
+function gainsAxis(phone, colors) {
+    return phone ? { ...valueAxis(phone, colors), tickSize: 0, tickMargin: 1 } : valueAxis(phone, colors);
+}
+
+//
 // how strong the tint of the night picked is (#393): as light as the other
 // charts' while its nights are wide, and stronger from 30 nights on, where a
 // night is a thin strip that a light tint wouldn't show in
@@ -356,7 +366,7 @@ export function ChipTrack({ rows, model, hold, today = newYorkToday() }) {
                                             x1={waiting[0]}
                                             x2={waiting[waiting.length - 1]}
                                             ifOverflow='hidden'
-                                            shape={(props) => <ShadedBand {...props} className='model-not-in' label={props.width < NOT_IN_ROOM ? '' : NOT_IN} color={colors.muted} ink={colors.ink} />}
+                                            shape={(props) => <ShadedBand {...props} className='model-not-in model-chip-not-in' label={props.width < NOT_IN_ROOM ? '' : NOT_IN} color={colors.muted} ink={colors.ink} />}
                                         />
                                     ) : null}
                                 <ReferenceArea
@@ -380,7 +390,7 @@ export function ChipTrack({ rows, model, hold, today = newYorkToday() }) {
                                 <ReferenceLine y={0} stroke={colors.muted} />
                                 {/* after the zero line, so a phone's '0%', inside the chart, stands over it -- see parts.jsx's valueAxis */}
                                 <YAxis
-                                    {...valueAxis(phone, colors)}
+                                    {...gainsAxis(phone, colors)}
                                     domain={axis.domain}
                                     ticks={axis.ticks}
                                     interval={0}
@@ -932,7 +942,7 @@ export function PastYears({ check = null, hold }) {
                                                 <ReferenceLine y={0} stroke={colors.muted} />
                                                 {/* over the zero line, which would otherwise be drawn through a phone's '0%', named inside the plot */}
                                                 <YAxis
-                                                    {...valueAxis(phone, colors)}
+                                                    {...gainsAxis(phone, colors)}
                                                     domain={axis.domain}
                                                     ticks={axis.ticks}
                                                     interval={0}
