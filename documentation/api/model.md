@@ -2,12 +2,12 @@
 
 `GET https://api.jefflevesque.com/v1/public/model`
 
-The models trained every night, and how each one scores. `/model` lists them, and
-`/model/<name>` draws one model's nightly attempts and its track record. It serves
-scores to anyone, and to signed-in readers alone, on a path of their own, an options
-model's nightly picks, a home-values model's predictions for each ZIP code, an
-option-pairs model's nightly pairs, a weather model's predictions for each state and a
-refiner model's nightly calls: see
+The site's models, and how each one scores. `/model` lists them, and `/model/<name>`
+draws one model's track record and, for every model but a chip equipment model, its
+nightly attempts. It serves scores to anyone, and to signed-in readers alone, on a path
+of their own, an options model's nightly picks, a home-values model's predictions for
+each ZIP code, an option-pairs model's nightly pairs, a weather model's predictions for
+each state, and a refiner model's and a chip equipment model's nightly calls: see
 [Signed-in readers: the picks](#signed-in-readers-the-picks). Nothing here says how a
 model is built.
 
@@ -36,11 +36,14 @@ where the others count days. From format 16, a refiner model calls, each night, 
 a pick goes up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20
 trading days later: Valero's stock, and five refiners' stocks averaged. It says only up
 or down, not how far, and it reads new flood alerts in the counties where oil
-refineries are. The api serves how those predictions score, and to a signed-in reader,
-each night's picks of an options model, the options it ranks best, a home-values
-model's newest predictions, an option-pairs model's newest pairs, a weather model's
-newest predictions for each state, and a refiner model's calls for its newest 60
-nights.
+refineries are. From format 20, a chip equipment model says, each night, whether to buy
+four makers of chip equipment at the 9:40 AM ask on the next trading day: Applied
+Materials, KLA, Lam Research and Teradyne. Each call has two results: what the four made
+when sold at the 3:40 PM bid 3 trading days later, and 5. The api serves how those
+predictions score, and to a signed-in reader, each night's picks of an options model,
+the options it ranks best, a home-values model's newest predictions, an option-pairs
+model's newest pairs, a weather model's newest predictions for each state, and a refiner
+model's and a chip equipment model's calls for their newest 60 nights.
 
 Each night the trainer builds a new version of every model, then scores it and the
 live version on the same held-out days. The new version goes live only if its loss is
@@ -61,11 +64,13 @@ and goes live when its loss on its held-out weeks beats its baseline, the better
 simple guesses each week. A refiner model's new version is built from scratch on the
 first night of each month instead, and goes live at once, with no test. Its loss on its
 validation days is reported beside that of a copy of it trained without the floods, but
-it doesn't have to beat anything to go live.
+it doesn't have to beat anything to go live. A chip equipment model is a formula too:
+nothing in it is learned from data. It never trains or gets a new version, and it has no
+go-live check. A change to it would be a new model, with its own name.
 
 A model that keeps doing worse than the baseline has its live version taken down, and
 predicts nothing until a new version beats the baseline. A home-values model is never
-taken down, and neither is a weather model.
+taken down, and neither is a weather model, a refiner model or a chip equipment model.
 
 !!! note "Built after the pages that read it"
 
@@ -80,19 +85,19 @@ One path, four calls:
 |---|---|---|
 | The listing | none | JSON: every task, and every model with its latest scores |
 | A model's summary | `Model=<name>&Report=summary` | JSON: one model's summary |
-| A model's history | `Model=<name>&Report=history` | CSV: one row per nightly attempt, tables-gnn-prices' weekly one, a home-values model's monthly retrain, an option-pairs model's go-live check, a weather model's run each Monday night, or a refiner model's monthly attempt |
+| A model's history | `Model=<name>&Report=history` | CSV: one row per nightly attempt, tables-gnn-prices' weekly one, a home-values model's monthly retrain, an option-pairs model's go-live check, a weather model's run each Monday night, a refiner model's monthly attempt, or a chip equipment model's one version |
 | A model's track record | `Model=<name>&Report=track-record` | CSV: one row per day it predicted, a home-values model's month, or a weather model's scored week |
 
 | Parameter | Values | The application sends |
 |---|---|---|
 | `Model` | a model's `name`, from the listing | the model whose page is open, each model on `/model` for its trend line, and each one compared |
-| `Report` | `summary`, `history`, `track-record` | `summary` for a weather model's row on `/model` and its page, and from format 16 a refiner model's; `history` for a model's page; `track-record` for its page, every other model's trend line, a comparison, and an options model's picks page |
+| `Report` | `summary`, `history`, `track-record` | `summary` for a weather model's row on `/model` and its page, from format 16 a refiner model's, and from format 20 a chip equipment model's; `history` for every model's page but a chip equipment model's; `track-record` for a model's page, every other model's trend line, a comparison, and an options model's picks page |
 
 `Model` and `Report` go together: either one alone is answered with a 400. This path
 answers `Report=picks` with a 403: an options model's picks, and a home-values model's
 predictions, are for signed-in readers, on the path below, and so are an option-pairs
-model's pairs, a weather model's predictions for each state and a refiner model's
-calls.
+model's pairs, a weather model's predictions for each state, and a refiner model's and a
+chip equipment model's calls.
 
 ## The scores
 
@@ -261,6 +266,42 @@ the new version goes live at once. Its loss on its validation days, which it nev
 trained on, is reported beside its no-floods copy's, but there's no test it has to pass
 first.
 
+A chip equipment model's, from format 20, are two. Each night it says whether to buy
+four stocks, and when it says to buy them, that's a buy call. Each score is set beside
+its own baseline, buying the four every night:
+
+| Score | What it measures | Its baseline |
+|---|---|---|
+| `call_gain` | the four's average gain after a buy call, as a share: `0.0098` is +0.98%. Higher is better | their average gain after every night, with a buy call or without one |
+| `call_wins` | the share of its buy calls that made money, the four averaged. Higher is better | the same share of every night, with a buy call or without one |
+
+The four:
+
+| Stock | `id` |
+|---|---|
+| Applied Materials | `AMAT` |
+| KLA | `KLAC` |
+| Lam Research | `LRCX` |
+| Teradyne | `TER` |
+
+There is one chip equipment model, formula-chip-equipment. Each call is scored on two
+holds, each beside its own baseline:
+
+| Hold | From 9:40 AM on the next trading day to | Its result comes in |
+|---|---|---|
+| `3d` | 3:40 PM 3 trading days later | 4 trading days after the night |
+| `5d` | 3:40 PM 5 trading days later | 6 trading days after the night |
+
+Each of the four is bought at the ask and sold at the bid, and their four gains are
+averaged. It's one call, so the buy calls are the same on both holds. The 3-day hold is
+the main one: the listing's own scores are that hold's. A night with no buy call is
+scored too, for the baseline.
+
+Both scores take in every scored night since the model started, not just its latest 20,
+as buy calls can be few and far between. Its first night is Mon, Dec 28, 2026. Its first
+3-day result comes in on Mon, Jan 4, 2027, and its first 5-day result on Wed, Jan 6. It
+has no `loss`, and `/model` compares it only with others of its task.
+
 A stock model's `loss` is not a single log loss. It is three scores added up, each
 lower-is-better:
 
@@ -345,9 +386,11 @@ From format 4 it also has `average_days`: how many of a model's latest scored da
 listing before format 4 has none, and both are 20. A home-values model averages its
 latest 12 scored months instead, whatever `average_days` says, and is New until it has
 12. From format 14, a weather model averages its latest 13 scored weeks instead, and is
-New until it has 13: the 13 is its summary's `average_days`, not the listing's. It also
-has `updated`, when it was written, in UTC with its offset, e.g.
-`2026-10-30T10:58:39+00:00`.
+New until it has 13: the 13 is its summary's `average_days`, not the listing's. From
+format 20, a chip equipment model averages every scored night since it started instead,
+so its summary's `average_days` is `null`. It is New until it has 20 nights with a 3-day
+result. The listing also has `updated`, when it was written, in UTC with its offset,
+e.g. `2026-10-30T10:58:39+00:00`.
 
 From format 13 it also has `types`, the types of model there are, each an `id` and a
 `name`, in the order `/model`'s Model type filter lists them. Each model's `type` is one
@@ -375,13 +418,14 @@ A **task** is what a model predicts, and `/model` draws one list per task, in th
 listing's order: `id`, the name a model gives it; `name`; `description`, one line on
 what is predicted and when it is scored; and from format 3, `scores`, the names of its
 models' scores, in the order `/model` offers them. The listing sorts tasks by `id`, so
-from format 12 Home values, `home-values`, comes first. `/model` lists it after the
-tasks that count days. From format 13, Option pairs, `option-pairs`, comes between Stock
-moves, `next-day-move`, and Option picks, `option-picks`, and `/model` lists it there
-too. From format 14, Weather alerts, `weather-alerts`, comes last, and `/model` lists it
-last too, after Home values. From format 16, Refiner moves, `refiner-moves`, comes
-between Option picks, `option-picks`, and the weather task, `weather-alerts`, and
-`/model` lists it after Option picks, before Home values. Its one score is `acc_up`:
+from format 12 Home values, `home-values`, comes first, or from format 20 second, after
+Chip equipment moves, below. `/model` lists Home values after the tasks that count days.
+From format 13, Option pairs, `option-pairs`, comes between Stock moves,
+`next-day-move`, and Option picks, `option-picks`, and `/model` lists it there too. From
+format 14, Weather alerts, `weather-alerts`, comes last, and `/model` lists it last too,
+after Home values. From format 16, Refiner moves, `refiner-moves`, comes between Option
+picks, `option-picks`, and the weather task, `weather-alerts`, and `/model` lists it
+after Option picks, before Home values. Its one score is `acc_up`:
 
 ```json
 {"id": "refiner-moves", "name": "Refiner moves",
@@ -391,6 +435,15 @@ between Option picks, `option-picks`, and the weather task, `weather-alerts`, an
 
 Also from format 16, the weather task's `name` is "Alert counts". `/model` shows each
 task's `name` as the listing gives it.
+
+From format 20, Chip equipment moves, `chip-moves`, comes first, and `/model` lists it
+after Refiner moves, before Home values. Its scores are `call_gain` and `call_wins`:
+
+```json
+{"id": "chip-moves", "name": "Chip equipment moves",
+ "description": "When to buy four makers of chip equipment, Applied Materials, KLA, Lam Research and Teradyne: at the 9:40 AM ask on the next trading day, to sell at the 3:40 PM bid 3 or 5 trading days later. Called every night, and scored on each hold once its sell day’s prices are in.",
+ "scores": ["call_gain", "call_wins"]}
+```
 
 A **model** has:
 
@@ -406,9 +459,9 @@ A **model** has:
 | `scored_days` | the rows of its track record. Under `average_days`, the model is New |
 | `live` | the version making its predictions: `since`, the day it was built from, not the night it went live, and `kind`, `first` while its first version is still live, or `nightly` or `weekly` for the update or retrain that made it, or from format 12 `monthly`, a home-values model's monthly retrain, as from format 16 a refiner model's monthly version is. For a retired model, or one whose live version was taken down, the last version that predicted. From format 19, `went_live_on`, the date it went live, Eastern time: the morning after `since` on most nights, or days later when the run was late. The versions built from 2026-12-24 went live on 2026-12-27. `null` where it isn't known. From format 4, `days`, what it learned from, or `null` where the trainer has no record of it: `training`, how many days it trained on, `stopping`, how many decided when it stopped, and `first` and `last`, the oldest and newest of all those days. From format 6, a version that trained again with its held-out days counts every day it trained on, held-out days included, and its `stopping` is 0. Also from format 6, `fine_tune`, the trainer's check of that second run, on the 3 days its first run stopped on, which the second run never trained on: `passed`, whether it passed; `by`, the first run's loss on those days less the second run's, above 0 where the second run did better; and `slack`, how much worse it may do and still pass. A second run that fails leaves the first run live. `null` where there was no check, as for a version from before format 6. From format 10, `held_out`, how the version did on the held-out days its go-live was decided on, which it never trained on: `days`, those days; `loss`, its loss on them, as it was tested, before any second run; `replaced_loss`, the loss of the version it replaced on the same days, `null` for a first version; and `baseline_loss`, the know-nothing baseline's. `null` for a version with no row in its history. From format 11, `held_out` also has `reason`, why it went live, as its row of the history says: `ahead_of_baseline`, or for a version that went live before format 11, `ahead_of_live` or `first`. From format 16, a refiner model's is `monthly_refit`, below |
 | `attempts` | the rows of its history: `total`, and `went_live`, those that replaced the live version |
-| `score` | each score averaged over the last `average_days` rows of its track record, or all of them while it has fewer; `null` while it has none. `loss`, `auc_up`, `auc_beats` and `acc_up` are always there, `null` where its task has none of them, and from format 3 `profit_auc`, `top10_gain` and `top10_wins` where it has them, and from format 13 `top10_right`. An options model's are its 1-day hold's, and from format 5 a stock model's too. An option-pairs model's are its 20-day hold's |
-| `baseline` | the baseline's scores averaged over the same days |
-| `holds` | from format 5, the model's scores on each hold: `1d`, `5d` and `20d`, and for a stock model `combined`. Each has `days`, how many scored days it has, and `score` and `baseline`: its task's scores averaged over its own latest `average_days` scored days, or all of them while it has fewer, and `null` before its first. `combined` has no top 10 scores. The model's own `score` and `baseline` are its `1d`'s. tables-gnn-prices has a stock model's four, but predicts the 1-day hold alone, so only its `1d` ever has scores. The 5-minute model's are `5m`, `15m` and `30m` instead, and its own `score` and `baseline` its `5m`'s. From format 12, a home-values model's are `1m`, `3m` and `12m` instead, below, and from format 13 an option-pairs model's `20d` and `30d`, below too. From format 14, a weather model's is `2w` alone, below, and from format 16 a refiner model's is `20d` alone, below too |
+| `score` | each score averaged over the last `average_days` rows of its track record, or all of them while it has fewer; `null` while it has none. `loss`, `auc_up`, `auc_beats` and `acc_up` are always there, `null` where its task has none of them, and from format 3 `profit_auc`, `top10_gain` and `top10_wins` where it has them, and from format 13 `top10_right`. An options model's are its 1-day hold's, and from format 5 a stock model's too. An option-pairs model's are its 20-day hold's. From format 20, a chip equipment model has `call_gain` and `call_wins`, its 3-day hold's, over every scored night since it started, below |
+| `baseline` | the baseline's scores averaged over the same days. A chip equipment model's take in every scored night, with a buy call or without one |
+| `holds` | from format 5, the model's scores on each hold: `1d`, `5d` and `20d`, and for a stock model `combined`. Each has `days`, how many scored days it has, and `score` and `baseline`: its task's scores averaged over its own latest `average_days` scored days, or all of them while it has fewer, and `null` before its first. `combined` has no top 10 scores. The model's own `score` and `baseline` are its `1d`'s. tables-gnn-prices has a stock model's four, but predicts the 1-day hold alone, so only its `1d` ever has scores. The 5-minute model's are `5m`, `15m` and `30m` instead, and its own `score` and `baseline` its `5m`'s. From format 12, a home-values model's are `1m`, `3m` and `12m` instead, below, and from format 13 an option-pairs model's `20d` and `30d`, below too. From format 14, a weather model's is `2w` alone, below, and from format 16 a refiner model's is `20d` alone, below too. From format 20, a chip equipment model's are `3d` and `5d`, over every scored night, below too |
 | `down` | `null` while its live version is live. Otherwise `since`, the night it was taken down, and the check that did it: `days`, 1 for each scored day on its own or 5 or 20 for an average over its latest scored days, and `in_a_row`, how many scored days in a row it was worse. From format 3, `hold`: for an options model, the hold the check ran on, in trading days, and from format 5 for a stock model too, and from format 13 for an option-pairs model, 20 or 30. From format 4, `reason`: `worse`, a check as above; `not_ahead`, its live version went live without beating the baseline; or `track_record`, its track record showed nothing better than the baseline. For the last two, no check did it, and `days` and `in_a_row` are `null`. From format 5, a take-down for `worse` or `track_record` names its `hold`, and one for `not_ahead` none, since an attempt is judged on the 1-day hold |
 | `behind` | one entry per check, as of the newest scored day: `days`; `in_a_row`, how many scored days in a row it has been worse, or `null` until it has enough days; and `limit`, the count that takes the live version down. From format 3, `hold`, as in `down`: an options model has every check for each hold, and from format 5 a stock model too, and from format 13 an option-pairs model, on its 20 and 30-day holds |
 | `rates` | from format 12, a rates model's: the three rates its newest predictions read, below. Left out until the model's live version reads the rates |
@@ -560,6 +613,53 @@ Apr 30, 2027. Its 105 scored nights run from Dec 21, 2026, its `started`, to May
 on the night of Jun 1, 2027 is live: the seventh of its 7 attempts, each of which went
 live.
 
+From format 20, a **chip equipment model**'s entry has only the fields every model's
+has. There is one, formula-chip-equipment, its `type` `formula` and its `category`
+`finance`. What's particular to it:
+
+- `scored_days` counts its nights with a 3-day result.
+- `score` and `baseline` are its `3d` hold's: `call_gain` and `call_wins`, beside
+  `loss`, `auc_up`, `auc_beats` and `acc_up`, which are always `null`. The model's are
+  over every scored night with a buy call since it started, and the baseline's over
+  every scored night.
+- `holds` are `3d` and `5d`. Each has `days`, how many nights have a result on it, and
+  its own `score` and `baseline`, of `call_gain` and `call_wins` alone.
+- Before its first result, a hold is `{"days": 0, "score": null, "baseline": null}`.
+  After that, until a night with a buy call has a result on it, its `score` is
+  `{"call_gain": null, "call_wins": null}` while its `baseline` has numbers.
+- The entry's own `score` and `baseline` go by the 3-day hold: both are `null` before
+  its first result. After that, until a night with a buy call has one, `call_gain` and
+  `call_wins` are `null` in `score` alone.
+- `live.kind` is always `first`, as it never gets a new version. `live.since` is its
+  first night, and `live.went_live_on` the day after. `live.days`, `live.fine_tune` and
+  `live.held_out` are `null` or left out: it never trains, and has no go-live check.
+- `attempts.total` and `attempts.went_live` are both 1.
+- `down` is always `null`, and `behind` is always empty: it is never taken down.
+
+formula-chip-equipment's entry, with made-up values, as it might be on the morning of
+Sat, May 8, 2027:
+
+```json
+{"name": "formula-chip-equipment", "task": "chip-moves", "type": "formula", "category": "finance",
+ "description": "Formula that says each night whether to buy four makers of chip equipment on the next trading day, scored over 3 and 5 trading days",
+ "started": "2026-12-28", "retired": null, "scored_days": 87, "down": null, "behind": [],
+ "live": {"since": "2026-12-28", "went_live_on": "2026-12-29", "kind": "first"},
+ "attempts": {"total": 1, "went_live": 1},
+ "score": {"loss": null, "auc_up": null, "auc_beats": null, "acc_up": null,
+           "call_gain": 0.0098, "call_wins": 0.6667},
+ "baseline": {"loss": null, "auc_up": null, "auc_beats": null, "acc_up": null,
+              "call_gain": 0.0050, "call_wins": 0.6207},
+ "holds": {"3d": {"days": 87, "score": {"call_gain": 0.0098, "call_wins": 0.6667},
+                  "baseline": {"call_gain": 0.0050, "call_wins": 0.6207}},
+           "5d": {"days": 85, "score": {"call_gain": 0.0135, "call_wins": 0.6111},
+                  "baseline": {"call_gain": 0.0073, "call_wins": 0.5647}}}}
+```
+
+Its 87 nights with a 3-day result run from Dec 28, 2026, its `started`, to May 3, 2027,
+and the 85 with a 5-day result to Apr 29. 18 nights had a buy call. Over 3 days the four
+made money after 12 of those 18, 0.6667, and after 54 of all 87 nights, 0.6207. Over 5
+days they did after 11 of the 18, 0.6111, and after 48 of all 85, 0.5647.
+
 **`format_version`** is a whole number: the layout every model report follows. A listing
 without it is format 0.
 
@@ -583,6 +683,7 @@ without it is format 0.
 | 15 | NOAA's week-2 hazards outlook beside a weather model: a track record's `noaa_loss`, and a summary's `averages.noaa`; and a weather model's predictions for each state over its newest 53 predicted weeks, with each state's `alerts`, `noaa` and `noaa_risk` |
 | 16 | the refiner task, `refiner-moves`: its models' entries, with the hold `20d` and `live`'s `held_out` with the `reason` `monthly_refit`, and their summary, with its `picks` and `averages.picks`; a history's `reason` `monthly_refit`, and `fitting_days` and `stopping_days` as counts; a track record's `picks` and each pick's columns, such as `VLO_chance`; and a refiner model's calls, for signed-in readers. Also the type `mlp`, with `types` listing only the types in use, and the weather task's `name`, "Alert counts" |
 | 19 | `live`'s `went_live_on`, the date the live version went live |
+| 20 | the chip equipment task, `chip-moves`: its model's entry, with the scores `call_gain` and `call_wins` and the holds `3d` and `5d`, and its summary, with its `picks`, `averages.holds` and `check`; a history's `kind` `first` and `reason` `fixed_rule`; a track record's `call`, and its `_3d` and `_5d` columns, each stock's among them, such as `KLAC_gain_3d`; and a chip equipment model's calls, for signed-in readers |
 
 It goes up with any change to the reports' keys or columns, or to what a value means,
 added columns included. A listing is published after every model's reports, so its
@@ -591,9 +692,10 @@ added columns included. A listing is published after every model's reports, so i
 ## Response: a summary
 
 `report` is an object: one model's summary. From format 14, `/model` and a weather
-model's page read a weather model's summary, and from format 16, `/model` and a refiner
-model's page read a refiner model's, both below. No page reads any other model's, so
-its fields are not listed here.
+model's page read a weather model's summary, from format 16, `/model` and a refiner
+model's page read a refiner model's, and from format 20, `/model` and a chip equipment
+model's page read a chip equipment model's, all below. No page reads any other model's,
+so its fields are not listed here.
 
 A weather model's summary counts weeks:
 
@@ -697,6 +799,117 @@ Valero was called right on 60 of its 105 nights, 0.571, and went up on 57 of the
 0.543. The floods pushed its call toward up on 39 nights, and it went up on 26 of those,
 0.667, against 31 of the other 66, 0.470. Its 105 nights make 5 separate 20-day windows.
 
+From format 20, a chip equipment model's summary counts nights too. It has the fields of
+the model's entry in the listing, and:
+
+| Field | |
+|---|---|
+| `status` | `new` until it has 20 nights with a 3-day result, then `live`, or `retired` for a retired model |
+| `average_days` | `null`: its averages take in every scored night since it started |
+| `picks` | the four stocks, each an `id` and a `name`: `AMAT`, Applied Materials; `KLAC`, KLA; `LRCX`, Lam Research; and `TER`, Teradyne |
+| `averages` | `days` and `3d_days`, how many nights have a 3-day result, and `5d_days`, how many have a 5-day one; `model`, the model's scores, and `baseline`, the baseline's: `call_gain` and `call_wins`, the 3-day hold's, and each again for both holds, ending `_3d` and `_5d`; and `holds`, each hold's figures, keyed `3d` and `5d`, below |
+| `check` | a test on past years, before it started, below |
+| `trend` | one entry per night with a 3-day result, up to the newest 60: `day`, the night, and `score` and `baseline`, the model's and the baseline's scores, named as in `averages`. Each is averaged from the first scored night to that one |
+
+Each hold in `averages.holds` has:
+
+| Key | What it is |
+|---|---|
+| `days` | how many nights have a result on the hold |
+| `call_nights` | how many of them had a buy call |
+| `trades` | how many separate trades those buy calls make: the next one counts once its buy day is after the last one's sell day |
+| `picks` | each stock's averages, keyed by its `id`: its `name`; `call_gain`, its average gain after a buy call; and `gain`, its average gain after every scored night |
+
+Nights next to each other share most of their days, so `trades` counts the separate
+trades. What is `null`, and when:
+
+- `averages` is there from the first night. Before a hold's first result, its counts are
+  0, and its scores and each stock's gains are `null`.
+- After that, until a night with a buy call has a result on it, `call_nights` and
+  `trades` are 0, and the model's scores and each stock's `call_gain` are `null`. The
+  baseline's scores and each stock's `gain` are numbers.
+- `trend` is empty before the first 3-day result. The numbers in its `score` are `null`
+  until a night with a buy call has a result, and its `_5d` numbers are `null` on a
+  night with no 5-day result yet, as the newest two are.
+
+`check` is a test on past years, not the model's own calls:
+
+| Key | What it is |
+|---|---|
+| `first`, `last` | the first and the last day it covers |
+| `copies` | how many copies of the test were made. A copy is the same test with its dates mixed up, so whatever it makes is luck |
+| `holds` | how the test did on each hold, keyed `3d` and `5d`, below |
+
+Each hold in `check.holds` has:
+
+| Key | What it is |
+|---|---|
+| `trades` | how many separate trades the test made |
+| `gain` | their average gain after costs, as a share |
+| `wins` | the share of them that made money |
+| `baseline_trades`, `baseline_gain`, `baseline_wins` | the same three for buying the four every morning |
+| `copies_as_good` | the share of its copies that made as much: `0.011` is 11 of 1,000. The fewer, the better |
+| `years` | one entry per year: `year`, and that year's `trades`, `gain`, `wins` and `baseline_gain` |
+
+`check` also has `passes` and `recent`, which nothing on the site reads.
+
+formula-chip-equipment's summary, with the same nights as its entry in the listing
+above. Its values are made up, but for `check`'s, which may differ a little from the
+api's. The fields from its entry are left out here, and so are `passes` and `recent`.
+Each `years` is cut to the newest, and `trend`, which has 60 entries, Feb 5 to May 3,
+2027, to the newest three:
+
+```json
+{"status": "live", "average_days": null,
+ "picks": [{"id": "AMAT", "name": "Applied Materials"}, {"id": "KLAC", "name": "KLA"},
+           {"id": "LRCX", "name": "Lam Research"}, {"id": "TER", "name": "Teradyne"}],
+ "averages": {"days": 87, "3d_days": 87, "5d_days": 85,
+              "model": {"call_gain": 0.0098, "call_wins": 0.6667, "call_gain_3d": 0.0098,
+                        "call_wins_3d": 0.6667, "call_gain_5d": 0.0135, "call_wins_5d": 0.6111},
+              "baseline": {"call_gain": 0.0050, "call_wins": 0.6207, "call_gain_3d": 0.0050,
+                           "call_wins_3d": 0.6207, "call_gain_5d": 0.0073, "call_wins_5d": 0.5647},
+              "holds": {"3d": {"days": 87, "call_nights": 18, "trades": 5,
+                               "picks": {"AMAT": {"name": "Applied Materials", "call_gain": 0.0081, "gain": 0.0052},
+                                         "KLAC": {"name": "KLA", "call_gain": 0.0139, "gain": 0.0036},
+                                         "LRCX": {"name": "Lam Research", "call_gain": 0.0094, "gain": 0.0061},
+                                         "TER": {"name": "Teradyne", "call_gain": 0.0078, "gain": 0.0051}}},
+                        "5d": {"days": 85, "call_nights": 18, "trades": 5,
+                               "picks": {"AMAT": {"name": "Applied Materials", "call_gain": 0.0112, "gain": 0.0081},
+                                         "KLAC": {"name": "KLA", "call_gain": 0.0223, "gain": 0.0047},
+                                         "LRCX": {"name": "Lam Research", "call_gain": 0.0096, "gain": 0.0088},
+                                         "TER": {"name": "Teradyne", "call_gain": 0.0109, "gain": 0.0076}}}}},
+ "check": {"first": "2016-01-04", "last": "2026-12-24", "copies": 1000,
+           "holds": {"3d": {"trades": 294, "gain": 0.008834, "wins": 0.598639, "baseline_trades": 2758,
+                            "baseline_gain": 0.003363, "baseline_wins": 0.548949, "copies_as_good": 0.011,
+                            "years": ["...", {"year": 2026, "trades": 22, "gain": 0.024995, "wins": 0.772727,
+                                              "baseline_gain": 0.000746}]},
+                     "5d": {"trades": 203, "gain": 0.011253, "wins": 0.600985, "baseline_trades": 2756,
+                            "baseline_gain": 0.006202, "baseline_wins": 0.578737, "copies_as_good": 0.062,
+                            "years": ["...", {"year": 2026, "trades": 15, "gain": 0.011465, "wins": 0.6,
+                                              "baseline_gain": 0.00276}]}}},
+ "trend": ["...",
+           {"day": "2027-04-29",
+            "score": {"call_gain": 0.0098, "call_wins": 0.6667, "call_gain_3d": 0.0098,
+                      "call_wins_3d": 0.6667, "call_gain_5d": 0.0135, "call_wins_5d": 0.6111},
+            "baseline": {"call_gain": 0.0055, "call_wins": 0.6353, "call_gain_3d": 0.0055,
+                         "call_wins_3d": 0.6353, "call_gain_5d": 0.0073, "call_wins_5d": 0.5647}},
+           {"day": "2027-04-30",
+            "score": {"call_gain": 0.0098, "call_wins": 0.6667, "call_gain_3d": 0.0098,
+                      "call_wins_3d": 0.6667, "call_gain_5d": null, "call_wins_5d": null},
+            "baseline": {"call_gain": 0.0051, "call_wins": 0.6279, "call_gain_3d": 0.0051,
+                         "call_wins_3d": 0.6279, "call_gain_5d": null, "call_wins_5d": null}},
+           {"day": "2027-05-03",
+            "score": {"call_gain": 0.0098, "call_wins": 0.6667, "call_gain_3d": 0.0098,
+                      "call_wins_3d": 0.6667, "call_gain_5d": null, "call_wins_5d": null},
+            "baseline": {"call_gain": 0.0050, "call_wins": 0.6207, "call_gain_3d": 0.0050,
+                         "call_wins_3d": 0.6207, "call_gain_5d": null, "call_wins_5d": null}}]}
+```
+
+Its 18 nights with a buy call make 5 separate trades on each hold. On the 3-day hold,
+KLA made 1.39% on average after a buy call, against 0.36% after every night. The newest
+two nights, Apr 30 and May 3, have no 5-day result yet. In the test on past years, 11 of
+the 1,000 copies made as much on the 3-day hold, and 62 on the 5-day hold.
+
 ## Response: a history
 
 A CSV string with a header row, oldest night first. Each row is one nightly attempt:
@@ -705,7 +918,7 @@ A CSV string with a header row, oldest night first. Each row is one nightly atte
 - `kind`, `nightly` for a nightly update or `weekly` for a weekly retrain, or from
   format 12, `monthly`, a home-values model's monthly retrain, as from format 16 a
   refiner model's monthly attempt is, or from format 13, `check`, a formula's go-live
-  check;
+  check, or from format 20, `first`, a chip equipment model's one version;
 - `went_live`, `true` when it replaced the live version;
 - `attempt`, the attempt's name: its night and the model's, e.g. `20261029_pt-gnn`;
 - `held_out_days`, the days it was tested on, the newest whose results were known,
@@ -783,6 +996,7 @@ back.
 | `same_for_every_stock` | was kept back: it was ahead of the baseline, but gave every stock the same answer |
 | `same_for_every_zip` | from format 12, a home-values model's: was kept back, though it beat the better simple guess, for giving every ZIP code the same prediction for one of its holds |
 | `monthly_refit` | from format 16, a refiner model's: went live on schedule, as each monthly version does, with no test to pass |
+| `fixed_rule` | from format 20, a chip equipment model's: its one version, a formula that never trains, went live with no go-live check |
 
 Rows from before format 11 have a `reason` too, worked out from their losses. Where the
 rule then decided otherwise, they have what it decided: `ahead_of_live`, it went live for
@@ -895,6 +1109,16 @@ its no-floods copy's, 0.6921:
 ```
 day,kind,went_live,reason,attempt,fitting_days,stopping_days,started,training_seconds,total_seconds,attempt_loss,baseline_loss
 2027-06-01,monthly,true,monthly_refit,20270601_mlp-refinery-floods,4612,250,2027-06-02T05:41:12+00:00,231.4,249.0,0.6874,0.6921
+```
+
+From format 20, a chip equipment model's history has one row, its one version's, since
+it never trains. Its `day` is the model's first night, its `kind` `first`, its
+`went_live` `true` and its `reason` `fixed_rule`. Its scores are in the track record. No
+page of the site reads this history. formula-chip-equipment's:
+
+```
+day,kind,went_live,reason,attempt
+2026-12-28,first,true,fixed_rule,20261228_formula-chip-equipment
 ```
 
 ## Response: a track record
@@ -1031,6 +1255,38 @@ day,version,picks,acc_up,baseline_acc_up,VLO_chance,VLO_chance_none,VLO_return,V
 2027-05-21,20270503_mlp-refinery-floods,2,0.5,0.5,0.5612,0.5655,-0.0183,0,0,0,0.5288,0.5301,0.0214,1,1,0
 ```
 
+From format 20, a chip equipment model's track record has a row per night, oldest first,
+with a buy call or without one. A night's row is written by the run on its 3-day sell
+day, 4 trading days after the night, and its `_5d` cells fill in 2 trading days later.
+Its columns:
+
+| Columns | |
+|---|---|
+| `day` | the night the call was made |
+| `version` | the version that made it, as the history names it in `attempt` |
+| `call` | `buy` on a night with a buy call, and empty on one without |
+| `stocks` | how many of the four have a gain. One without is left out of the average |
+| `call_gain`, `call_wins` | what the four made, averaged, as a share, and `1` where that made money, else `0`. Both are empty on a night without a buy call |
+| `baseline_call_gain`, `baseline_call_wins` | the same two, with a buy call or without one |
+| the last five again, each ending `_3d`, and again `_5d` | each hold's own. The plain ones repeat the 3-day hold's |
+| `<stock>_gain_3d`, `<stock>_gain_5d` | what each stock made on each hold: `0.0261` is +2.61%. `<stock>` is `AMAT`, `KLAC`, `LRCX` or `TER`. Empty where it has no gain |
+
+A night's `_5d` cells are empty until its 5-day result is in, as the newest two rows'
+are. A night with no gain for any of the four keeps its row, with no scores, and isn't
+counted. Now and then the model says nothing for a night, which then has no row here or
+in its calls, below. The record has no `down_days` or `down_in_a_row`.
+
+formula-chip-equipment's rows for three nights, with made-up values, as they are after
+the run on Fri, May 7, 2027. Apr 19 has a buy call, and the other two have none. May 3's
+row was written by that run, so it has no 5-day result yet:
+
+```
+day,version,call,stocks,call_gain,call_wins,baseline_call_gain,baseline_call_wins,stocks_3d,call_gain_3d,call_wins_3d,baseline_call_gain_3d,baseline_call_wins_3d,AMAT_gain_3d,KLAC_gain_3d,LRCX_gain_3d,TER_gain_3d,stocks_5d,call_gain_5d,call_wins_5d,baseline_call_gain_5d,baseline_call_wins_5d,AMAT_gain_5d,KLAC_gain_5d,LRCX_gain_5d,TER_gain_5d
+2027-04-19,20261228_formula-chip-equipment,buy,4,0.018,1,0.018,1,4,0.018,1,0.018,1,0.0082,0.0261,0.0174,0.0203,4,0.04635,1,0.04635,1,0.0362,0.0646,0.0279,0.0567
+2027-04-29,20261228_formula-chip-equipment,,4,,,-0.012175,0,4,,,-0.012175,0,-0.0096,-0.0044,-0.0305,-0.0042,4,,,-0.001525,0,0.0069,0.0063,-0.0341,0.0148
+2027-05-03,20261228_formula-chip-equipment,,4,,,-0.0033,0,4,,,-0.0033,0,0.0011,0.0037,-0.0188,0.0008,,,,,,,,,
+```
+
 The pages work out each day's average themselves, over the model's own last
 `average_days` rows, so a day it was not running neither counts nor shortens the window.
 Loss's three parts are averaged over the same rows, so on a model's page they add up to
@@ -1041,7 +1297,10 @@ always empty. A home-values model's are averaged over its latest 12 rows, whatev
 A weather model's are not worked out from its track record: the pages take its averages
 from the listing and its summary, and its trend line from its summary's `trend`. A
 refiner model's are worked out from its track record, over its latest 20 rows, but its
-row's trend line on `/model` is its summary's `trend`.
+row's trend line on `/model` is its summary's `trend`. A chip equipment model's are
+worked out over every row so far, whatever `average_days` says: the model's over those
+with a buy call, the baseline's over them all, and each hold's over those with its
+result in. Its row's trend line is its summary's `trend` too.
 
 An empty cell is a score the day does not have, and is left out of an average rather
 than read as zero.
@@ -1054,12 +1313,13 @@ An options model's picks, from format 12 a home-values model's predictions, from
 format 13 an option-pairs model's pairs, and from format 14 a weather model's
 predictions for each state, are served to signed-in readers alone, on a path of their
 own, as the [Account API](account.md) serves a reader's subscriptions. From format 16,
-so are a refiner model's calls. `/model/<name>/picks` shows the picks,
-`/model/<name>/zips` the predictions, `/model/<name>/pairs` the pairs, a weather
-model's own page, `/model/<name>`, its predictions for each state, and a refiner model's
-own page its calls. Each request carries the reader's
-ID token, as a bearer token. A signed-in reader can copy theirs from Account Settings,
-under API access:
+so are a refiner model's calls. From format 20, so are a chip equipment model's.
+`/model/<name>/picks` shows the picks, `/model/<name>/zips` the predictions,
+`/model/<name>/pairs` the pairs, a weather model's own page, `/model/<name>`, its
+predictions for each state, and a refiner model's own page its calls. A chip equipment
+model's own page shows its newest call. Each request carries the reader's ID token, as a
+bearer token. A signed-in reader can copy theirs from Account Settings, under API
+access:
 
 ```
 Authorization: Bearer <ID token>
@@ -1247,6 +1507,43 @@ day,pick,name,buy_on,sell_on,chance,chance_none,call,lean,return,went_up,right
 
 They are the model's guesses, not trading advice.
 
+### A chip equipment model's calls
+
+From format 20, the same request answers a chip equipment model's calls, with no
+`Ticker`, as for a refiner model: `Model=formula-chip-equipment&Report=picks`. A CSV
+string with a header row, of its newest 60 nights, a row per night, the newest first.
+Now and then the model says nothing for a night, which then has no row here or in the
+track record. Each row is one night's call on the four stocks, the same call for both
+holds:
+
+- `day`, the night the call was made, as in a track record;
+- `buy_on`, the day a buy call buys the four, at the 9:40 AM ask, and `sell_on_3d` and
+  `sell_on_5d`, the days it sells them, at the 3:40 PM bid, on the 3 and the 5-day hold;
+- `call`, `buy` for a buy call, and empty on a night without one;
+- `AMAT_gain_3d`, `KLAC_gain_3d`, `LRCX_gain_3d` and `TER_gain_3d`, what each stock made
+  on the 3-day hold, as a share: `0.0011` is +0.11%;
+- `gain_3d`, the average of those four, and `won_3d`, `true` where that made money, else
+  `false`, where a track record has `1` or `0`;
+- `AMAT_gain_5d`, `KLAC_gain_5d`, `LRCX_gain_5d`, `TER_gain_5d`, `gain_5d` and `won_5d`,
+  the same on the 5-day hold.
+
+A night without a buy call has its days and its gains too. A hold's six columns are
+empty until the night is scored on it, on that hold's sell day, so the newest nights'
+are always empty.
+
+Days are `YYYY-MM-DD`. formula-chip-equipment's calls for three of its 60 nights after
+the run on Fri, May 7, 2027, with made-up values. May 7's is a buy call, not scored yet
+on either hold. May 3's has its 3-day result alone, and Apr 29's has both:
+
+```
+day,buy_on,sell_on_3d,sell_on_5d,call,AMAT_gain_3d,KLAC_gain_3d,LRCX_gain_3d,TER_gain_3d,gain_3d,won_3d,AMAT_gain_5d,KLAC_gain_5d,LRCX_gain_5d,TER_gain_5d,gain_5d,won_5d
+2027-05-07,2027-05-10,2027-05-13,2027-05-17,buy,,,,,,,,,,,,
+2027-05-03,2027-05-04,2027-05-07,2027-05-11,,0.0011,0.0037,-0.0188,0.0008,-0.0033,false,,,,,,
+2027-04-29,2027-04-30,2027-05-05,2027-05-07,,-0.0096,-0.0044,-0.0305,-0.0042,-0.012175,false,0.0069,0.0063,-0.0341,0.0148,-0.001525,false
+```
+
+They are the model's guesses, not trading advice.
+
 ### Answers
 
 The private path answers the picks, the predictions, the pairs and the calls alike:
@@ -1256,7 +1553,7 @@ The private path answers the picks, the predictions, the pairs and the calls ali
 | 200 | the picks, the predictions, the pairs or the calls, as above, with `Cache-Control: private, no-store`: no cache keeps them |
 | 400 | `Report` other than `picks`, a `Ticker` that is not a stock's symbol, or any other parameter |
 | 401 | no valid ID token: none, a malformed one, or one past its hour. Most are refused before they reach the API, with `{"message": "Unauthorized", ...}` |
-| 404 | a model with no picks, as no stock model has, or a stock it has none for; a refiner model before its first calls; a weather model before its first prediction; an option-pairs model before its first pairs; or a home-values model before its first prediction |
+| 404 | a model with no picks, as no stock model has, or a stock it has none for; a chip equipment model before its first call; a refiner model before its first calls; a weather model before its first prediction; an option-pairs model before its first pairs; or a home-values model before its first prediction |
 
 ## Errors
 
@@ -1279,9 +1576,11 @@ for a model the listing names. A 404 means only that no model has that name.
   pages read, rather than sending it. The picks are built by `modelPicksUrl`, beside it,
   which refuses a `Ticker` that is not a stock's symbol. A home-values model's
   predictions, an option-pairs model's pairs, a weather model's predictions for each
-  state and a refiner model's calls are the same request, with no `Ticker`.
+  state and a refiner model's calls are the same request, with no `Ticker`. So are a
+  chip equipment model's calls.
 - Fetched by `loadListing`, `loadSummary`, `loadReport`, `loadOptionPicks`,
-  `loadZipPicks`, `loadPairPicks`, `loadStatePicks` and `loadCallPicks`, in
+  `loadZipPicks`, `loadPairPicks`, `loadStatePicks`, `loadCallPicks` and
+  `loadChipPicks`, in
   [`jsx/import/layout/model/source.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/layout/model/source.js).
   The picks, the predictions, the pairs and the calls are asked as the signed-in
   reader, by `readAsReader` in
@@ -1291,8 +1590,9 @@ for a model the listing names. A 404 means only that no model has that name.
   [`jsx/import/worker/model/report.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/worker/model/report.js),
   which also works out each day's averages, over the listing's `average_days`, or a
   home-values model's over its latest 12 months, and reads a weather model's summary,
-  and from format 16 a refiner model's. It reads the predictions' quoted cells whole,
-  and keeps each ZIP code as text.
+  and from format 16 a refiner model's. From format 20 it reads a chip equipment model's
+  too, and works out its averages over every scored night. It reads the predictions'
+  quoted cells whole, and keeps each ZIP code as text.
 - From format 14, each model's `category` is a badge after its type on its row and its
   page, named as `categories` names it: Finance or Weather. The Category filter, at the
   top of `/model`'s filters, shows or hides each category's models, with how many each
@@ -1321,18 +1621,17 @@ for a model the listing names. A 404 means only that no model has that name.
   weeks" where `weeks` is 3; a line on the chart from the track record's `noaa_loss`;
   NOAA's risk in the table of the states, in NOAA's words, from the predictions'
   `noaa_risk`; and NOAA's count in each state's weeks, from their `noaa`.
-- From format 16, Refiner moves is a list of its own, after the other tasks that count
-  days, Option picks among them, and before Home values, with no hold picker. The list
-  and both refiner models' pages offer three scores: Loss, Up/down AUC and Up/down
-  accuracy. Loss and Up/down AUC show a dash until the listing gives them, from
-  format 17, and the list opens on the first score in the task's `scores`. A refiner
-  model's row and page give the picked score beside its baseline, from the listing:
-  always calling up for `acc_up`, and the same model trained without the floods for
-  `loss` and `auc_up`. Its row reads its summary and its track record: its trend line
-  is the summary's `trend`, and a comparison of two refiner models draws their track
-  records. It is New until it has 20 scored nights, "New · day 5 of 20". Before its
-  first result, its row and page say when that comes in: 21 trading days after its
-  first night, its `started`.
+- From format 16, Refiner moves is a list of its own, after Option picks and before Home
+  values, with no hold picker. The list and both refiner models' pages offer three
+  scores: Loss, Up/down AUC and Up/down accuracy. Loss and Up/down AUC show a dash until
+  the listing gives them, from format 17, and the list opens on the first score in the
+  task's `scores`. A refiner model's row and page give the picked score beside its
+  baseline, from the listing: always calling up for `acc_up`, and the same model trained
+  without the floods for `loss` and `auc_up`. Its row reads its summary and its track
+  record: its trend line is the summary's `trend`, and a comparison of two refiner
+  models draws their track records. It is New until it has 20 scored nights, "New · day
+  5 of 20". Before its first result, its row and page say when that comes in: 21 trading
+  days after its first night, its `started`.
 - Each refiner model's page reads its summary, its history and its track record. Its
   pick picker offers the summary's `picks`, where it has more than one, and its score
   card gives the picked pick's figures from `averages.picks`. Attempts by month gives
@@ -1351,6 +1650,25 @@ for a model the listing names. A 404 means only that no model has that name.
 - Each refiner model has a bell, on its row and its page, as the other trained models do.
   Its alarm can go off only on a go-live whose `live.held_out` gives a `replaced_loss`,
   which format 16 leaves `null`.
+- From format 20, Chip equipment moves is a list of its own, after Refiner moves and
+  before Home values. The list and the page offer both scores, `call_gain` first, and
+  both holds, 3 days first. On the list, 5 days can't be picked until it has a result.
+- A chip equipment model's row and page give the picked score on the picked hold beside
+  its baseline, from the listing's `holds`. Both read its summary and its track record,
+  and neither reads its history. Its trend line is the summary's `trend`, and how many
+  of its nights had a buy call is `call_nights`, in `averages.holds`. Its page also
+  gives each stock's averages, from the same place, the test on past years, from
+  `check`, and what the four made after each night, from the track record.
+- It is New until it has 20 nights with a 3-day result, "New · day 5 of 20". Before a
+  hold's first result, its row and page say when that comes in: 4 trading days after its
+  first night, its `started`, for the 3-day hold, and 6 for the 5-day hold. Until a
+  night with a buy call has a result, they say no buy call is scored yet.
+- Its newest call, on its page, is for signed-in readers. A signed-out reader sees a
+  line asking them to sign in, and no request is made. Its page also names the call's
+  night, its buy day and both sell days, from its `buy_on`, `sell_on_3d` and
+  `sell_on_5d`, or from the calendar of trading days where there are no calls to read.
+- It has no bell, as a formula has none. It can't be compared while no other model has
+  its task.
 
 ## Try it
 
