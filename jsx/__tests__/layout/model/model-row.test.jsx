@@ -3795,8 +3795,13 @@ describe('a Chip equipment moves model\'s row the morning after its first night,
         expect(screen.getByRole('link', { name: 'See tonight’s call ›' })).toHaveAttribute('href', '/model/formula-chip-equipment#calls');
     });
 
-    it('titles its trend line\'s dash by its summary where that could not be had, as any row does', () => {
-        expect(drawChips({ nights: 0, summary: null }).container.querySelector('.model-trend-none')).toHaveAttribute('title', 'Could not be loaded');
+    it('titles its trend line\'s dash by what is scored so far where its summary could not be had, and by its summary once a buy call is', () => {
+        const titleAt = (nights) => drawChips({ nights: nights, summary: null }).container.querySelector('.model-trend-none').getAttribute('title');
+
+        expect(titleAt(0)).toBe('No night scored yet');
+        expect(titleAt(2)).toBe('No buy call scored yet');
+        expect(titleAt(12)).toBe('No buy call scored yet');
+        expect(titleAt(87)).toBe('Could not be loaded');
     });
 });
 
