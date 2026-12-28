@@ -47,12 +47,14 @@ NYSE holiday, and on a day the market closes early, at 13:00, it polls nothing f
 ## EWY's daily close
 
 The `daily-close` stream saves the closing price of EWY, a US-listed fund of Korean
-stocks. It runs once a day at 16:20 Eastern, Monday to Friday, NYSE holidays included.
-`/stream` draws it as a row of its own, EWY Daily Close, right after S&P 500 Tickers.
+stocks. It runs twice a day, Monday to Friday, NYSE holidays included: at 16:20 Eastern,
+and again at 20:20 as a backup. `/stream` draws it as a row of its own, EWY Daily Close,
+right after S&P 500 Tickers.
 
 A `daily-close` run writes one row, in one series, `close`, and counts one record, the
 latest closing price: a run that saved it has a `total_success` of 1, and one that
-failed has a `total_fail` of 1.
+failed has a `total_fail` of 1. So a good day's bucket counts 2, and a day whose first
+run failed and whose backup worked counts one of each.
 
 ## The sec stream's two feeds
 
@@ -184,8 +186,8 @@ than a `304`, and it counts toward the [rate limit](index.md#what-they-share).
 | `total_success_mean`, `total_success_max` | the mean and the largest of the rows aggregated into the bucket |
 | `total_fail_mean`, `total_fail_max` | the same, for failures |
 
-`report` is `null` when the window holds no rows. That includes a window with no files
-yet, such as one before a stream's first run: the answer is a `200`, not an error.
+`report` is `null` when the window holds no rows, such as one before a stream's first
+run: the answer is a `200`, not an error.
 
 A bucket whose runs all worked and found nothing new holds a row of zeros, as the SEC's
 filings do for 2026-12-24, when the SEC was closed. A bucket no run reported in holds no
@@ -269,7 +271,7 @@ what it answers.
 | Status | `report` |
 |---|---|
 | 400 | a message naming what was not accepted, such as a `Stream` it does not recognize, an `End` that names no instant, or a `Group` it does not take (see [One series per feed](#one-series-per-feed)) |
-| 500 | `null`, when the stream's data could not be read. A window with no files yet is not an error (see [Response](#response)) |
+| 500 | `null`, when the stream's data could not be read. A window with no rows is not an error (see [Response](#response)) |
 
 ## In the application
 
