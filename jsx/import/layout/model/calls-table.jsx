@@ -28,6 +28,24 @@
  *       model's state card does. The browser looks for it only as a page
  *       loads, before the card is there, and not at all when the site moves to
  *       the page itself.
+ *
+ * From format 20 a Chip equipment moves model's newest call is drawn here too
+ * (#393). Its page asks for its calls once -- see source.js's loadChipPicks --
+ * and hands them to two cards of its own, which stand apart on the page and load
+ * nothing themselves:
+ *
+ *     Tonight's call   whether to buy its four stocks on the next trading day,
+ *                      and the day to sell them on each of its two holds, for
+ *                      signed-in readers -- see ChipCall. What stands in its
+ *                      place is what the calls' card says, in the same words,
+ *                      and a link to '#calls' lands on it as on that card
+ *     When             the night of the call, the day a buy call buys, and the
+ *                      day each hold is sold and scored, for everyone, from the
+ *                      calendar as the other When card is -- see ChipWhen
+ *
+ * Note: now and then the model says nothing for a night, which then has no row,
+ *       so its newest call may be of an older night than the newest trading day.
+ *       Both cards then show that call, with its own days.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -37,7 +55,7 @@ import { signedIn } from '../../general/account-api.js';
 import { PendingLines, STAGGER } from './pending.jsx';
 import { PendingBar } from '../graph/pending.jsx';
 import { PICKS_FAILED, PICKS_SIGNED_OUT, loadCallPicks } from './source.js';
-import { buyDay, newestNight, sellDay, weekDay } from './scores.js';
+import { CHIP_HOLDS, buyDay, columnOf, holdName, newestNight, sellDay, weekDay } from './scores.js';
 import { chanceWords } from './pairs-page.jsx';
 
 //
@@ -460,6 +478,270 @@ RefinerCalls.propTypes = {
     //
     // the day the model retired, as the listing gives it, 'YYYY-MM-DD', or null
     // for a model still running: the When card's night is none after it
+    //
+    retired: PropTypes.string,
+};
+
+//
+// the newest of a Chip equipment moves model's calls (#393): the row of its
+// newest night, as it has one a night -- see newestCalls -- or undefined where
+// there is none: calls on their way, none yet, or what source.js answers in
+// their place
+//
+function newestChip(calls) {
+    return Array.isArray(calls) ? newestCalls(calls)[0] : undefined;
+}
+
+//
+// the days of a Chip equipment moves call (#393): the day its four stocks are
+// bought, `buy`, and for each of its holds the day they are sold, `sells`, 3 days
+// first. Each is the day the file gives, or where it gives none, the trading day
+// it falls on after the call's night -- see scores.js's buyDay and sellDay
+//
+function chipDays(row) {
+    return {
+        buy: row.buy_on || buyDay(row.day),
+        sells: CHIP_HOLDS.map((hold) => ({
+            hold: hold,
+            day: row[columnOf('sell_on', hold.days)] || sellDay(row.day, hold.days),
+        })),
+    };
+}
+
+//
+// words that stay on one line (#393), a day, a time or a hold, so a narrow card
+// breaks its lines between them and never inside one
+//
+function Kept({ children }) {
+    return <span className='model-chip-kept'>{children}</span>;
+}
+
+Kept.propTypes = {
+    children: PropTypes.node.isRequired,
+};
+
+//
+// a Chip equipment moves call in words (#393), as its card's figure: when to buy
+// the four and when to sell them on either hold, in two sentences that each start
+// a line of their own where the card is too narrow for both, or that there is
+// nothing to buy on the day a buy call would have bought
+//
+function CallWords({ row }) {
+    const { buy, sells } = chipDays(row);
+
+    if (row.call !== 'buy') {
+        return <p className='model-chip-call'>No buy call for <Kept>{weekDay(buy)}</Kept>.</p>;
+    }
+
+    const [first, second] = sells.map((sell) => `${weekDay(sell.day)} (${sell.hold.label})`);
+
+    return (
+        <p className='model-chip-call'>
+            <span className='model-chip-sentence'>
+                Buy the four on <Kept>{weekDay(buy)}</Kept> at <Kept>9:40 AM</Kept>.
+            </span>
+            {' '}
+            <span className='model-chip-sentence'>
+                Sell them at <Kept>3:40 PM</Kept> on <Kept>{first}</Kept> or <Kept>{second}</Kept>.
+            </span>
+        </p>
+    );
+}
+
+//
+// a row of a Chip equipment moves model's calls, as the worker reads it (#393) --
+// see worker/model/report.js's chip-picks -- each day 'YYYY-MM-DD' or null, and
+// `call` 'buy' or null
+//
+const CHIP_ROW = PropTypes.shape({
+    day: PropTypes.string.isRequired,
+    buy_on: PropTypes.string,
+    sell_on_3d: PropTypes.string,
+    sell_on_5d: PropTypes.string,
+    call: PropTypes.string,
+});
+
+CallWords.propTypes = {
+    row: CHIP_ROW.isRequired,
+};
+
+//
+// the call before it is in (#393): a bar as wide as the words of a night with no
+// buy call, which most nights have, at their size, so the card stays as tall as
+// it is when they land. Hidden from a screen reader, which is told the calls are
+// on their way
+//
+function PendingCall() {
+    return (
+        <>
+            <p className='visually-hidden' role='status'>Loading the calls&hellip;</p>
+            <p className='model-chip-call' aria-hidden='true'>
+                <PendingLines widths={['20rem']} />
+            </p>
+        </>
+    );
+}
+
+/**
+ * a Chip equipment moves model's newest call, on its page (#393), under 'Tonight's
+ * call': 'Buy the four on Mon, May 10 at 9:40 AM. Sell them at 3:40 PM on Thu, May
+ * 13 (3 days) or Mon, May 17 (5 days).', or 'No buy call for Tue, Dec 29.', by the
+ * `call` of its newest night. It is one call, so it reads the same whichever hold
+ * the page is on.
+ *
+ * It loads nothing: the page hands it whether a reader is signed in, and the
+ * calls. A reader signed out, or one whose session the api no longer takes, is
+ * shown the ways to sign in and up, and where a signed-in reader has none, the
+ * card says why as RefinerCalls does: none yet, or that they could not be read.
+ * A bar stands in its place while the session is looked at and the calls are on
+ * their way.
+ *
+ * Once the card is what it will stay, a link to '#calls' lands on it -- see the
+ * file's notes.
+ */
+export function ChipCall({ name, reader = null, calls }) {
+    //
+    // the card, which a link to '#calls' lands on
+    //
+    const card = useRef(null);
+
+    //
+    // the card is what it will stay once a reader is signed out, or a signed-in
+    // reader's calls, or what stands in their place, are in
+    //
+    const out = reader === false || calls === PICKS_SIGNED_OUT;
+    const drawn = out || (reader === true && calls !== undefined);
+
+    //
+    // Note: scrollIntoView is guarded, since jsdom has none
+    //
+    useEffect(() => {
+        const node = card.current;
+
+        if (drawn && window.location.hash === `#${CALLS_ID}` && typeof node.scrollIntoView === 'function') {
+            node.scrollIntoView({ block: 'start' });
+        }
+    }, [drawn]);
+
+    const newest = newestChip(calls);
+    let body;
+
+    if (!drawn) {
+        body = <PendingCall />;
+    } else if (out) {
+        body = (
+            <Message title='Sign in to see tonight’s call'>
+                Its newest call is for signed-in readers.
+                {' '}
+                <Link to='/login'>Sign in</Link>
+                {' or '}
+                <Link to='/register'>Sign up</Link>
+                .
+            </Message>
+        );
+    } else if (calls === PICKS_FAILED) {
+        body = <p className='model-status model-status-empty'>The calls could not be read. Try again in a few minutes.</p>;
+    } else if (!newest) {
+        //
+        // none yet: NO_PICKS, or a file with no rows
+        //
+        body = (
+            <Message title='No calls yet'>
+                {`${name} hasn’t published any calls yet.`}
+            </Message>
+        );
+    } else {
+        body = <CallWords row={newest} />;
+    }
+
+    return (
+        <section id={CALLS_ID} ref={card} className='model-card model-calls-card' aria-labelledby='model-calls-title'>
+            <div className='model-card-head'>
+                <h5 id='model-calls-title'>Tonight’s call</h5>
+            </div>
+            {body}
+        </section>
+    );
+}
+
+//
+// what either card is handed for the calls (#393): undefined while they are on
+// their way, their rows -- the newest 60 nights -- or what source.js says in
+// their place -- see loadChipPicks
+//
+const CHIP_CALLS = PropTypes.oneOfType([PropTypes.string, PropTypes.arrayOf(CHIP_ROW)]);
+
+ChipCall.propTypes = {
+    //
+    // the model's name, as the listing gives it
+    //
+    name: PropTypes.string.isRequired,
+    //
+    // whether a reader is signed in: null while the session is looked at
+    //
+    reader: PropTypes.bool,
+    //
+    // the calls, or what stands in their place
+    //
+    calls: CHIP_CALLS,
+};
+
+/**
+ * the When card of a Chip equipment moves model (#393), for every reader: the
+ * night its newest call was made, the day a buy call buys on, and the day each of
+ * its holds is sold on, and scored that night -- each named with its weekday, as
+ * trading days are.
+ *
+ * They are the newest night's of a signed-in reader's `calls` once those are in,
+ * as the call on the page is, however long ago that night was, and until then,
+ * and where there are none, those of the newest trading day before `today`, or
+ * for a model `retired` before then, of the last trading day before the day it
+ * retired -- see whenOf.
+ */
+export function ChipWhen({ calls, today, retired = null }) {
+    const row = newestChip(calls) || { day: whenOf([], today, retired).night };
+    const { buy, sells } = chipDays(row);
+    const lines = [
+        { key: 'call', name: 'Call', day: row.day, time: 'made that night' },
+        { key: 'buy', name: 'Buy day', day: buy, time: <>a buy call buys at the <Kept>9:40 AM ask</Kept></> },
+    ].concat(sells.map((sell) => ({
+        key: `sell-${sell.hold.days}`,
+        name: <>Sell day, <Kept>{holdName(sell.hold.days)}</Kept></>,
+        day: sell.day,
+        time: <>sold at the <Kept>3:40 PM bid</Kept>, and scored that night</>,
+    })));
+
+    return (
+        <div className='model-stat model-picks-when model-chip-when'>
+            <div className='model-stat-head'>
+                <span className='model-stat-label'>When</span>
+                <div className='model-picks-when-rows'>
+                    {lines.map((line) => (
+                        <div key={line.key} className='model-picks-when-row'>
+                            <span className='model-picks-when-name'>{line.name}</span>
+                            <span className='model-picks-when-day'>{weekDay(line.day)}</span>
+                            <span className='model-picks-when-time'>{line.time}</span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+ChipWhen.propTypes = {
+    //
+    // the calls, or what stands in their place, whose newest night the days are
+    // of once they are in
+    //
+    calls: CHIP_CALLS,
+    //
+    // today in New York, 'YYYY-MM-DD' -- see scores.js's newYorkToday
+    //
+    today: PropTypes.string.isRequired,
+    //
+    // the day the model retired, as the listing gives it, 'YYYY-MM-DD', or null
+    // for a model still running
     //
     retired: PropTypes.string,
 };
