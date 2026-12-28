@@ -81,6 +81,19 @@
  * Its figures are its one hold's, or the model's own for a score the hold gives
  * none of -- see refinerOn -- and its trend line is its summary's on the score.
  *
+ * From format 20 a Chip equipment moves model's row (#393) is on its 3 or 5-day
+ * hold, as an option-pairs model's is on its 20 or 30: the four's average gain
+ * after its buy calls, or the share of them that made money, set beside the same
+ * over every night, '▲ 0.48 pts better than every night, +0.50%'; in the days'
+ * place, how many of its scored nights had a buy call, '18 buy calls in 87
+ * nights', from its summary as well as the listing; under its description, a
+ * link to tonight's call on its page; and the trend line of its summary on the
+ * hold, each night's average since it started. Before a hold's first result, the
+ * days' place says when that comes, 'First result on Mon, Jan 4', and until a buy
+ * call has one, 'No buy call scored yet, in 12 nights' -- see scores.js's
+ * chipStage. It's a formula with no go-live checks to count, so its foot says
+ * that it never trains, and it has no bell.
+ *
  * Note: the trend line is drawn on the axis the list hands every row: the last
  *       60 days any model was scored on. A model that started a fortnight ago
  *       draws a fortnight at the right of it, and one retired before them draws
@@ -107,24 +120,30 @@ import {
     BASELINE_DASH,
     COMPARE_COLORS,
     DEFAULT_SCORE,
+    EVERY_NIGHT,
     HOUSING_CREDIT,
     MONTHS,
     NAMED_HOLDS,
+    NEVER_TRAINS,
     TREND_DAYS,
     TREND_MONTHS,
     TREND_WEEKS,
     WINDOW,
     averageDays,
     betterBy,
+    buyCallsLine,
     chartColors,
     checkWords,
+    chipStage,
     columnOf,
     firstCallResult,
     firstNight,
     firstResultDay,
     firstResultLine,
     formatScore,
+    holdKey,
     holdsOf,
+    inChips,
     inMonths,
     inPairs,
     inRefiners,
@@ -138,6 +157,7 @@ import {
     namedHold,
     newYorkToday,
     nightName,
+    noCallLine,
     noaaWords,
     noteOf,
     onlyWords,
@@ -148,6 +168,7 @@ import {
     scoreIn,
     scoreOf,
     scoresAt,
+    scoresOn,
     shortDay,
     shortMonth,
     showsParts,
@@ -166,7 +187,8 @@ import {
 // a hold a list can be on: 1, 5 or 20 days, or Combined (#300), or from format
 // 12 a home-values model's months, '1m', '3m' or '12m' (#350), or the minutes of
 // 5-minute moves, '5m', '15m' or '30m' (#361), or from format 14 a weather
-// model's one, next week, '2w' (#370)
+// model's one, next week, '2w' (#370), or from format 20 a Chip equipment moves
+// model's 3 or 5 days (#393)
 //
 const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)]);
 
@@ -180,6 +202,11 @@ const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)
 // of its 20-night up/down accuracy beside always calling up's, a point a scored
 // night, oldest first -- and from format 17 its loss and Up/down AUC beside the
 // same model's without the floods -- see scores.js's refinerTrend
+//
+// From format 20 a Chip equipment moves model's too (#393): how many of its scored
+// nights had a buy call on each of its two holds, in `averages.holds`, and the
+// trend of its two scores on each, averaged since it started, beside the same
+// over every night, a point a scored night, oldest first
 //
 const SUMMARY = PropTypes.shape({
     average_days: PropTypes.number,
@@ -197,6 +224,14 @@ const SUMMARY = PropTypes.shape({
         baseline_loss: PropTypes.number,
         baseline_auc_up: PropTypes.number,
         baseline_acc_up: PropTypes.number,
+        call_gain_3d: PropTypes.number,
+        call_wins_3d: PropTypes.number,
+        call_gain_5d: PropTypes.number,
+        call_wins_5d: PropTypes.number,
+        baseline_call_gain_3d: PropTypes.number,
+        baseline_call_wins_3d: PropTypes.number,
+        baseline_call_gain_5d: PropTypes.number,
+        baseline_call_wins_5d: PropTypes.number,
     })),
 });
 
@@ -328,15 +363,27 @@ export function weeklySpan(days, weeks) {
 }
 
 //
+// what a Chip equipment moves model's trend line spans (#393), whatever the days
+// on the axis: each of its points averages every night scored up to it, not the
+// last 20
+//
+const SINCE_STARTED = 'Average since it started';
+
+//
 // what a row's trend line spans, as its title says it over the line: a day's
 // average and the days of the axis, or a home-values model's months (#350), or
 // a weather model's weeks of its own trend, `rows`, rather than of the axis
-// (#370). `source` is the model's task, or the model itself, and `days` how
-// many days, or weeks, each point's average takes in
+// (#370), or SINCE_STARTED for a Chip equipment moves model (#393). `source` is
+// the model's task, or the model itself, and `days` how many days, or weeks,
+// each point's average takes in
 //
 function spanOf(axis, source, days, rows) {
     if (inWeeks(source)) {
         return weeklySpan(Array.isArray(rows) ? rows.map((row) => row.day) : [], days);
+    }
+
+    if (inChips(source)) {
+        return SINCE_STARTED;
     }
 
     return inMonths(source) ? monthSpan(axis) : trendSpan(axis, days);
@@ -400,15 +447,22 @@ function monthDomain(data) {
 // no week scored yet, or none on the axis of weeks. A refiner model's (#376),
 // its summary could not be had, no night scored yet, nights scored but no
 // figures on the score -- as on Loss before format 17 gives it -- or none on
+// the axis of days. A Chip equipment moves model's (#393), its summary could not
+// be had, no night scored on the hold yet, nights scored but none with a buy
+// call, by the `stage` it is in there -- see scores.js's chipStage -- or none on
 // the axis of days. `task` is the model's task, or the model itself
 //
-function noTrendWhy(rows, task, scored) {
+function noTrendWhy(rows, task, scored, stage) {
     if (!rows) {
         return 'Could not be loaded';
     }
 
     if (inRefiners(task) && !scored) {
         return rows.length ? 'No figures for this score yet' : 'No night scored yet';
+    }
+
+    if (inChips(task) && !scored) {
+        return stage === 'waiting' ? 'No night scored yet' : 'No buy call scored yet';
     }
 
     if (inWeeks(task)) {
@@ -454,12 +508,20 @@ function noTrendWhy(rows, task, scored) {
  * names as the row's gap line does -- see scores.js's refinerBaseline: 'Always
  * up' on Up/down accuracy, and 'Without the floods' on Loss and Up/down AUC.
  *
+ * A Chip equipment moves model's line (#393) is of nights too, on the hold its
+ * list is on: each night's average since it started, beside the same over every
+ * night, dashed, which its box names 'Every night'. It starts at the first night
+ * with a buy call scored, where the dashed line starts at the first scored, so
+ * the nights between have a dash for the score in their box; and it ends at the
+ * newest night with a result on the hold, before those still waiting for one.
+ *
  * `rows` is the model's track record: undefined while it is on its way, null
  * where it could not be had -- or a weather model's summary's trend, as
  * weekRows makes it rows, as a track record's (#370), or a refiner model's, as
- * scores.js's refinerTrend makes it rows (#376).
+ * scores.js's refinerTrend makes it rows (#376), or a Chip equipment moves
+ * model's, made rows the same way, of its score's column on the hold (#393).
  */
-export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null, task = undefined }) {
+export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null, task = undefined, stage = null }) {
     const { theme } = useContext(ThemeModeContext);
     const colors = chartColors(theme);
     const [box, width] = useTrendWidth();
@@ -467,6 +529,14 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
     const phone = usePhone();
     const months = inMonths(task);
     const weeks = inWeeks(task);
+    const chips = inChips(task);
+
+    //
+    // whether the rows are of a summary's trend that gives each night's averages
+    // and no scores of its own: a refiner model's (#376), or a Chip equipment
+    // moves model's (#393)
+    //
+    const averaged = inRefiners(task) || chips;
 
     //
     // a line of months, or of weeks (#370), has a dot on each point, and keeps
@@ -480,9 +550,11 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
 
     //
     // the hold the line is on: the list's, where the record has its columns,
-    // and the score's own otherwise, as one before format 5 has (#300)
+    // and the score's own otherwise, as one before format 5 has (#300) -- and
+    // always the list's for a Chip equipment moves model, whose rows are made
+    // for it (#393)
     //
-    const on = hold && holdsOf(rows).some((each) => each.days === hold) ? hold : null;
+    const on = hold && (chips || holdsOf(rows).some((each) => each.days === hold)) ? hold : null;
     const column = columnOf(score, on);
     const byDay = {};
 
@@ -492,7 +564,7 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
 
     const data = axis.map((day) => {
         const row = byDay[day];
-        const held = Boolean(row) && (!on || scoreIn(row.score, column) !== null);
+        const held = Boolean(row) && (!on || averaged || scoreIn(row.score, column) !== null);
 
         return {
             day: day,
@@ -505,13 +577,15 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
         //
         // whether any row was scored on the line's score and hold: a refiner
         // model's on its score alone, whose rows carry their averages and nothing
-        // else, and before format 17 Up/down accuracy alone of them (#376)
+        // else, and before format 17 Up/down accuracy alone of them (#376) -- and
+        // a Chip equipment moves model's, whose rows do too, none until a buy
+        // call has a result on the hold (#393)
         //
-        const scoredOn = (row) => (inRefiners(task) ? scoreIn(row.average, column) !== null : !on || scoreIn(row.score, column) !== null);
+        const scoredOn = (row) => (averaged ? scoreIn(row.average, column) !== null : !on || scoreIn(row.score, column) !== null);
         const scored = Array.isArray(rows) && rows.some(scoredOn);
 
         return (
-            <span className='model-trend-none' title={noTrendWhy(rows, task, scored)}>
+            <span className='model-trend-none' title={noTrendWhy(rows, task, scored, stage)}>
                 {'–'}
             </span>
         );
@@ -528,11 +602,18 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
     const lone = dotted && data.filter((point) => point.baseline !== null).length === 1;
 
     //
+    // a Chip equipment moves model's line on its first night with a buy call
+    // scored (#393): one point, at the end of every night's dashed line, so it
+    // has a dot, where a line of one point draws nothing
+    //
+    const begun = chips && data.filter((point) => point.value !== null).length === 1;
+
+    //
     // what the box over the line names a point by, and the dashed line: a day
     // and the baseline, a month and the better simple guess (#350), a week,
     // Monday to Sunday, and the baseline (#370), or a night and the refiner
     // baseline of its score, always calling up or the same model without the
-    // floods (#376)
+    // floods (#376), or a night and buying the four every night (#393)
     //
     let pointName = shortDay;
     let besideName = 'Baseline';
@@ -542,11 +623,18 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
         besideName = 'Better simple guess';
     } else if (weeks) {
         pointName = weekSpan;
-    } else if (inRefiners(task)) {
-        const baseline = refinerBaseline(score);
+    } else if (averaged) {
+        const baseline = chips ? EVERY_NIGHT : refinerBaseline(score);
 
         besideName = `${baseline.charAt(0).toUpperCase()}${baseline.slice(1)}`;
     }
+
+    //
+    // whether a day has a box: one with a score -- or a Chip equipment moves
+    // model's before its first buy call with a result (#393), which has every
+    // night's average on the dashed line, and a dash for the score
+    //
+    const told = (point) => Boolean(point) && (point.value !== null || (chips && point.baseline !== null));
 
     //
     // the box of the day under the pointer, or tapped, as the model page's
@@ -555,7 +643,7 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
     const tip = ({ active, label: pointed }) => {
         const point = active ? data.find((each) => each.day === (isMobile ? tapped : pointed)) : null;
 
-        if (!point || point.value === null) {
+        if (!told(point)) {
             return null;
         }
 
@@ -581,13 +669,14 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
     //
     // what the line is, to a screen reader: its score and the span its title
     // says -- a weather model's of its own trend's weeks, and its score alone
-    // where its summary gives no number of weeks to say (#370)
+    // where its summary gives no number of weeks to say (#370) -- after a comma,
+    // so with no capital, as a Chip equipment moves model's title has (#393)
     //
     const span = spanOf(axis, task, days, rows);
-    const said = span ? `${label}, ${span}` : label;
+    const said = span ? `${label}, ${span.charAt(0).toLowerCase()}${span.slice(1)}` : label;
 
     //
-    // a tap on a phone: the day tapped, where it has a score, and none for a
+    // a tap on a phone: the day tapped, where it has a box, and none for a
     // second tap on the same day. Recharts keeps its own day under the last
     // tap, so the dots and the box are shown only while one is tapped here
     //
@@ -595,10 +684,18 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
         const day = state && state.activeLabel;
         const point = data.find((each) => each.day === day);
 
-        setTapped(point && point.value !== null && day !== tapped ? day : null);
+        setTapped(told(point) && day !== tapped ? day : null);
     };
 
     const showing = !isMobile || Boolean(tapped);
+
+    //
+    // on a computer the box stands beside the pointer, past the line's right end
+    // (#318). It stays over the line on a phone, and on a Chip equipment moves
+    // model's row (#393), where the numbers after its longest name, 'Buy calls
+    // that made money, 5-day hold', would stand past the card's edge
+    //
+    const beside = !isMobile && !chips;
 
     const chart = (
         <span
@@ -620,7 +717,7 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
                     content={tip}
                     cursor={false}
                     isAnimationActive={false}
-                    allowEscapeViewBox={{ x: !isMobile, y: true }}
+                    allowEscapeViewBox={{ x: beside, y: true }}
                     position={{ y: TIP_ABOVE }}
                     wrapperStyle={{ zIndex: 10, pointerEvents: 'none' }}
                     {...(isMobile ? { trigger: 'click', active: showing } : {})}
@@ -640,7 +737,7 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
                     stroke={colors.better}
                     strokeWidth={2}
                     connectNulls
-                    dot={dotted ? { r: MONTH_DOT, fill: colors.better, stroke: 'none' } : false}
+                    dot={dotted || begun ? { r: MONTH_DOT, fill: colors.better, stroke: 'none' } : false}
                     activeDot={showing ? { r: 3, fill: colors.better, stroke: 'none' } : false}
                     isAnimationActive={false}
                 />
@@ -677,12 +774,19 @@ TrendLine.propTypes = {
     // the task the model predicts, or the model itself, which draws a
     // home-values model's line by month (#350) -- see scores.js's inMonths --
     // and a weather model's by week (#370) -- see inWeeks -- and names a
-    // refiner model's dashed line always up (#376) -- see inRefiners
+    // refiner model's dashed line always up (#376) -- see inRefiners -- and a
+    // Chip equipment moves model's every night (#393) -- see inChips
     //
     task: PropTypes.shape({
         id: PropTypes.string,
         task: PropTypes.string,
     }),
+    //
+    // how far a Chip equipment moves model has come on the hold (#393), for the
+    // title of the dash it has until there is a line to draw -- see scores.js's
+    // chipStage. None for any other model
+    //
+    stage: PropTypes.oneOf(['waiting', 'no-call', 'scored']),
 };
 
 //
@@ -690,10 +794,11 @@ TrendLine.propTypes = {
 // scored night: the sell day of its first night -- see scores.js's
 // firstCallResult -- until today in New York is past it, as an option-pairs
 // model's first result is said (#365). Null once the day has gone by, and for
-// a model with no first night
+// a model with no first night. A Chip equipment moves model's on `hold`, as each
+// of its two holds has a sell day of its own (#393)
 //
-function firstCall(model) {
-    const day = firstCallResult(model);
+function firstCall(model, hold = null) {
+    const day = firstCallResult(model, hold);
 
     return day && day >= newYorkToday() ? day : null;
 }
@@ -795,12 +900,19 @@ function daysLabel(model, hold, rows) {
 // the trainer ran more than a day late.
 //
 // A formula makes no attempts (#365): it is checked, not trained, so its line
-// counts the go-live checks it passed, '1 of 1 go-live checks passed'
+// counts the go-live checks it passed, '1 of 1 go-live checks passed'. A Chip
+// equipment moves formula has no such checks (#393): its line says that it never
+// trains, and it has one version, so when it went live names no kind of it
 //
 function sinceOf(model, status) {
-    const went = isFormula(model)
-        ? `${model.attempts.went_live} of ${model.attempts.total} go-live checks passed`
-        : `${model.attempts.went_live} of ${model.attempts.total} attempts went live`;
+    const alone = inChips(model) && isFormula(model);
+    let went = `${model.attempts.went_live} of ${model.attempts.total} attempts went live`;
+
+    if (alone) {
+        went = NEVER_TRAINS;
+    } else if (isFormula(model)) {
+        went = `${model.attempts.went_live} of ${model.attempts.total} go-live checks passed`;
+    }
 
     if (status === 'retired') {
         return { since: `Retired ${shortDay(model.retired)}`, went: went };
@@ -812,7 +924,7 @@ function sinceOf(model, status) {
         return { since: takenDown(model.down.since), went: went, why: `${why.charAt(0).toUpperCase()}${why.slice(1)}.` };
     }
 
-    const kind = liveKind(model.live.kind);
+    const kind = alone ? '' : liveKind(model.live.kind);
     const on = wentLiveOn(model);
 
     return {
@@ -1041,7 +1153,9 @@ MonthScore.propTypes = {
 // missing. A weather model's row has the same line (#370), and a refiner
 // model's names its baseline by what it is on its score, `name`, always calling
 // up or the same model without the floods (#376): '▲ 2.5 pts better than always
-// up, 65.0%', '▲ 0.004 better than without the floods, 0.692'
+// up, 65.0%', '▲ 0.004 better than without the floods, 0.692'. A Chip equipment
+// moves model's is buying the four every night (#393): '▲ 0.48 pts better than
+// every night, +0.50%'
 //
 function gapLine(gap, baseline, score, name = 'baseline') {
     return (
@@ -1181,6 +1295,87 @@ WeekScore.propTypes = {
     hold: HOLD,
 };
 
+//
+// how many of a Chip equipment moves model's nights scored on `hold` had a buy
+// call (#393), from its summary, or null where it could not be had
+//
+function callNights(summary, hold) {
+    const holds = summary && summary.averages ? summary.averages.holds : null;
+    const on = holds ? holds[holdKey(hold)] : null;
+
+    return on ? on.call_nights : null;
+}
+
+//
+// what a Chip equipment moves model's row says in the days' place (#393), by how
+// far the model has come on `hold` -- see scores.js's chipStage. Before its first
+// result, when that comes in, 'First result on Mon, Jan 4', until today in New
+// York is past the day, and then that it has no scored nights. Until a buy call
+// has a result, how many nights had none, 'No buy call scored yet, in 12 nights'.
+// And from then on, how many of its scored nights had one, '18 buy calls in 87
+// nights': the nights are the listing's and the 18 its summary's, so a bar holds
+// their place while that is on its way, and where it could not be had the line
+// is of the nights alone, '87 nights so far'
+//
+function nightsLabel(model, hold, summary) {
+    const { days } = scoresOn(model, hold);
+    const stage = chipStage(model, hold);
+
+    if (stage === 'waiting') {
+        const first = firstCall(model, hold);
+
+        return first ? firstResultLine(first) : 'no scored nights yet';
+    }
+
+    if (stage === 'no-call') {
+        return noCallLine(days);
+    }
+
+    return summary === undefined ? <PendingBar width='10rem' /> : buyCallsLine(callNights(summary, hold), days);
+}
+
+/**
+ * a Chip equipment moves model's score, in a score's place (#393): the
+ * listing's, on the hold the list is on, how it stands against buying the four
+ * every night, on the line every row has, '▲ 0.48 pts better than every night,
+ * +0.50%', and how many buy calls it averages -- see nightsLabel -- which
+ * carries the note on what the score is.
+ *
+ * Until a buy call has a result on the hold it has no score, so a dash, and no
+ * line against every night, whose own average has numbers from the first scored
+ * night on.
+ */
+function ChipScore({ model, score, summary, hold }) {
+    const on = scoresOn(model, hold);
+    const value = scoreIn(on.score, score);
+    const baseline = scoreIn(on.baseline, score);
+
+    return (
+        <div className='model-cell model-cell-score'>
+            <span className='visually-hidden'>{`${scoreOf(score).label}${namedHold(on.hold, true)}: `}</span>
+            <span className='model-score-value'>{formatScore(value, score)}</span>
+            <InfoNote note={noteOf(score, model, on.hold)} className='model-score-days model-noted'>
+                {nightsLabel(model, hold, summary)}
+            </InfoNote>
+            {gapLine(betterBy(value, baseline, score), baseline, score, EVERY_NIGHT)}
+        </div>
+    );
+}
+
+ChipScore.propTypes = {
+    model: PropTypes.shape({
+        started: PropTypes.string,
+        scored_days: PropTypes.number.isRequired,
+        holds: PropTypes.object,
+    }).isRequired,
+    score: PropTypes.string.isRequired,
+    //
+    // undefined while it is on its way, and null where it could not be had
+    //
+    summary: SUMMARY,
+    hold: HOLD,
+};
+
 function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = false, task = undefined, parts = false, hold = null, type = null, category = null, summary = undefined }) {
     const weeks = inWeeks(model);
 
@@ -1194,6 +1389,7 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     const status = statusOf(listed);
     const since = sinceOf(model, status);
     const refiner = inRefiners(model);
+    const chips = inChips(model);
 
     //
     // its scores on the hold the list is on -- a refiner model's its hold's, or
@@ -1210,9 +1406,11 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     //
     // what its trend line draws: its track record -- or a weather model's
     // summary's trend, as it has none (#370), or a refiner model's on its
-    // score, whose record the comparison draws (#376) -- and what it spans,
-    // over it: the days or months of the axis its list's rows share, while it
-    // has any, or a weather model's weeks of its own trend
+    // score, whose record the comparison draws (#376), or a Chip equipment
+    // moves model's on its score and the hold the list is on (#393) -- and what
+    // it spans, over it: the days or months of the axis its list's rows share,
+    // while it has any, or a weather model's weeks of its own trend, or every
+    // night since a Chip equipment moves model started
     //
     let line = rows;
 
@@ -1220,9 +1418,11 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
         line = weekRows(summary);
     } else if (refiner) {
         line = refinerTrend(summary, score);
+    } else if (chips) {
+        line = refinerTrend(summary, columnOf(score, hold));
     }
 
-    const span = weeks || axis.length ? spanOf(axis, model, averageDays(listed), line) : '';
+    const span = weeks || chips || axis.length ? spanOf(axis, model, averageDays(listed), line) : '';
 
     //
     // loss's parts, where the list shows them -- but never on an option-pairs
@@ -1263,7 +1463,9 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     // score's, and NOAA's outlook's where its summary has it (#370). A refiner
     // model's is any score's, beside its baseline on the score -- always calling
     // up, or the same model without the floods -- which its line names and its
-    // note explains, with when its first result comes in before then (#376)
+    // note explains, with when its first result comes in before then (#376). A
+    // Chip equipment moves model's is of its buy calls, beside buying the four
+    // every night, and says how many there have been (#393)
     //
     let figures;
 
@@ -1271,6 +1473,8 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
         figures = <WeekScore model={listed} score={score} summary={summary} hold={hold} />;
     } else if (months) {
         figures = <MonthScore model={model} score={score} rows={rows} hold={hold} />;
+    } else if (chips) {
+        figures = <ChipScore model={model} score={score} summary={summary} hold={hold} />;
     } else if (split) {
         figures = <PartCells model={model} rows={rows} task={task} hold={hold} />;
     } else {
@@ -1299,7 +1503,8 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     // A weather model still trained, and not taken down, has a link to the table
     // of each state's predictions on its page (#370), as an options model's has
     // to its picks, and for the same reasons -- and a refiner model to its calls
-    // there (#376), which a signed-out reader is asked to sign in to see
+    // there (#376), which a signed-out reader is asked to sign in to see, and a
+    // Chip equipment moves model to tonight's (#393), as is asked there too
     //
     return (
         <div className={`model-row${status === 'retired' ? ' model-row-retired' : ''}${centered ? ' model-row-centered' : ''}`} role='listitem'>
@@ -1330,13 +1535,25 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
                 {refiner && status !== 'retired' && status !== 'down'
                     ? <Link className='model-picks-link' to={`${address}#calls`}>See its calls &rsaquo;</Link>
                     : null}
+                {chips && status !== 'retired' && status !== 'down'
+                    ? <Link className='model-picks-link' to={`${address}#calls`}>See tonight’s call &rsaquo;</Link>
+                    : null}
                 {months ? <MonthLines model={model} rows={rows} hold={hold} /> : null}
                 {weeks ? <WeekLines model={model} summary={summary} hold={hold} /> : null}
             </div>
             {figures}
             <div className='model-cell model-cell-trend'>
                 {span ? <span className='model-trend-span'>{span}</span> : null}
-                <TrendLine name={model.name} rows={line} axis={axis} score={score} days={averageDays(listed)} hold={hold} task={task || model} />
+                <TrendLine
+                    name={model.name}
+                    rows={line}
+                    axis={axis}
+                    score={score}
+                    days={averageDays(listed)}
+                    hold={hold}
+                    task={task || model}
+                    stage={chips ? chipStage(model, hold) : null}
+                />
             </div>
             <div className='model-cell model-cell-since'>
                 <span className='model-since'>{since.since}</span>
@@ -1382,7 +1599,9 @@ ModelRow.propTypes = {
         }),
         //
         // what type of model it is, from format 13 (#365): a formula, as
-        // tables-pairs is, counts go-live checks at its foot, and has no bell
+        // tables-pairs is, counts go-live checks at its foot, and has no bell --
+        // and one of the Chip equipment moves says there that it never trains
+        // (#393)
         //
         type: PropTypes.string,
     }).isRequired,
@@ -1445,8 +1664,10 @@ ModelRow.propTypes = {
     //
     // a weather model's summary (#370), for the weeks its scores average,
     // NOAA's outlook beside them and its trend line, or a refiner model's, for
-    // its trend line (#376): undefined while it is on its way, and null where it
-    // could not be had. None for any other model
+    // its trend line (#376), or a Chip equipment moves model's, for its trend
+    // line and how many of its nights had a buy call (#393): undefined while it
+    // is on its way, and null where it could not be had. None for any other
+    // model
     //
     summary: SUMMARY,
 };
