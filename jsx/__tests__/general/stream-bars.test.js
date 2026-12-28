@@ -464,6 +464,7 @@ describe('how often a stream runs', () => {
     it.each([
         ['stock-market', 'weekdays, every 20 min'],
         ['stock-tickers', 'weekdays, every minute'],
+        ['daily-close', 'weekdays, once a day'],
         ['stock-split', 'weekdays, once a day'],
         ['bls', 'once a day'],
         ['sec', 'weekdays, every 5 min'],
@@ -515,6 +516,51 @@ describe('a stream due from its first run (#314)', () => {
 
         expect(bars.length).toBeGreaterThan(0);
         expect(bars.every((bar) => bar.kind === 'off')).toBe(true);
+    });
+});
+
+describe('EWY\'s daily close, by the day (#388)', () => {
+    //
+    // one run each weekday at 16:20, each counting one record, stored or failed.
+    // Read at noon on Tuesday 2026-12-01, in a window from Thursday 2026-11-12:
+    // its first run here is Monday the 16th, the 18th's failed, the 20th's never
+    // ran, and Thanksgiving, the 26th, had one like any weekday
+    //
+    const nov = (d) => new Date(2026, 10, d);
+    const RUNS = [
+        ...[16, 17, 19, 23, 24, 25, 26, 27, 30].map((d) => row('close', nov(d), 1)),
+        row('close', nov(18), 0, 1),
+    ];
+    const drawn = (rows) => streamBars(rows, 'daily-close', 'day', FIELD, ['close'], new Date(2026, 11, 1, 12));
+    const said = (rows, date) => barSummary(barAt(drawn(rows), date));
+
+    it.each([
+        ['a good run', 17, '1 record'],
+        ['a failed run', 18, 'Failed: 1 failed, nothing succeeded'],
+        ['a weekday with no run', 20, 'Missed: a run was due, and nothing reported'],
+        ['a market holiday', 26, '1 record'],
+        ['a Saturday', 21, 'Not scheduled'],
+        ['a Sunday', 22, 'Not scheduled'],
+        ['a weekday before its first run', 13, 'Not scheduled'],
+    ])('says of %s, November %i: %s', (_, d, summary) => {
+        expect(said(RUNS, nov(d))).toBe(summary);
+    });
+
+    it('says a run lost on a market holiday was missed, rather than naming the holiday', () => {
+        const lost = RUNS.filter((item) => item[FIELD].valueOf() !== nov(26).valueOf());
+
+        expect(said(lost, nov(26))).toBe('Missed: a run was due, and nothing reported');
+    });
+
+    it('waits for today\'s run until the day is over', () => {
+        expect(said(RUNS, new Date(2026, 11, 1))).toBe('Nothing reported yet');
+    });
+
+    it('says every day is not scheduled until it has run', () => {
+        const bars = drawn([]);
+
+        expect(bars).toHaveLength(20);
+        expect(new Set(bars.map(barSummary))).toEqual(new Set(['Not scheduled']));
     });
 });
 
