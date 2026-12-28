@@ -31,6 +31,7 @@ import { ROLLING_WINDOW, windowStart, stepInterval } from './rolling-window.js';
 import {
     STOCK_MARKET,
     STOCK_TICKERS,
+    DAILY_CLOSE,
     STOCK_SPLIT,
     BLS,
     SEC,
@@ -191,6 +192,16 @@ const SCHEDULE_TIMEZONE = 'America/New_York';
           of the window, which then goes uncounted: a date, once known, can
           take FIRST_RUN's place
 
+    Note: 'daily-close' is one run each weekday, at 16:20 eastern (#388). It
+          names no 'holidays', though it saves a market price: it runs on a
+          market holiday too, and counts one record as on any weekday, so a run
+          lost that day is a miss. With 'market' it would read as not scheduled
+
+    Note: 'opens' records its minute, though no rate reads it here, as for the
+          prime rate below: the hour and the day are graded, and the minute is
+          not. Its first run was not known when it was written down either, so
+          it is due from FIRST_RUN
+
     Note: 'housing' and 'rates' (#344) each merge feeds that run on schedules
           of their own -- see FEED_SCHEDULE below -- and, like 'bls', the
           stream's entry is their union. Every housing feed runs at 18:00
@@ -236,6 +247,15 @@ export const INGEST_SCHEDULE = {
         every: 1,
         minutes_named: true,
         partition: 'day'
+    },
+    [DAILY_CLOSE]: {
+        hours: [16],
+        opens: [16, 20],
+        weekdays: true,
+        since: FIRST_RUN,
+        every: null,
+        minutes_named: false,
+        partition: 'year'
     },
     [STOCK_SPLIT]: { hours: [0, 0], weekdays: true, every: null, minutes_named: false, partition: 'year' },
     [BLS]: { hours: [15], weekdays: false, every: null, minutes_named: false, partition: 'year' },
