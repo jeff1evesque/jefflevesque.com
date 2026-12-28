@@ -671,6 +671,20 @@ export function ChipCall({ name, reader = null, calls }) {
 //
 const CHIP_CALLS = PropTypes.oneOfType([PropTypes.string, PropTypes.arrayOf(CHIP_ROW)]);
 
+//
+// a day of the When card (#393), 'Thu, May 13', its date kept whole: on a phone,
+// where four stand side by side, it takes the line under its weekday
+//
+function WhenDay({ day }) {
+    const [weekday, date] = weekDay(day).split(', ');
+
+    return date ? <>{`${weekday}, `}<Kept>{date}</Kept></> : weekday;
+}
+
+WhenDay.propTypes = {
+    day: PropTypes.string.isRequired,
+};
+
 ChipCall.propTypes = {
     //
     // the model's name, as the listing gives it
@@ -719,7 +733,7 @@ export function ChipWhen({ calls, today, retired = null }) {
                     {lines.map((line) => (
                         <div key={line.key} className='model-picks-when-row'>
                             <span className='model-picks-when-name'>{line.name}</span>
-                            <span className='model-picks-when-day'>{weekDay(line.day)}</span>
+                            <span className='model-picks-when-day'><WhenDay day={line.day} /></span>
                             <span className='model-picks-when-time'>{line.time}</span>
                         </div>
                     ))}
