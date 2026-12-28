@@ -5,9 +5,10 @@
  * home-values model's predictions for every ZIP code, asked the same way (#350),
  * a pairs model's pairs for every stock, asked as those are (#365), a weather
  * model's summary, asked as a report is, and its predictions for every state,
- * asked as the pairs are (#370), and a refiner model's summary, asked as a
+ * asked as the pairs are (#370), a refiner model's summary, asked as a
  * weather model's is, and its calls, asked as the weather model's predictions
- * are (#376).
+ * are (#376), and a chip equipment model's summary, track record and calls,
+ * asked as a refiner model's are (#393).
  *
  * fetch is replaced, so each case says what the api answers. The worker is the
  * real one, run in this process: WorkerBuilder is replaced by a stand-in that
@@ -68,6 +69,7 @@ import {
     PICKS_FAILED,
     PICKS_SIGNED_OUT,
     loadCallPicks,
+    loadChipPicks,
     loadListing,
     loadOptionPicks,
     loadPairPicks,
@@ -79,7 +81,17 @@ import {
 } from '../../../import/layout/model/source.js';
 import { ENDPOINTS, MODEL_PICKS } from '../../../import/general/api-url.js';
 import amplifyCurrentUser from '../../../import/general/currentUser.js';
-import { MODEL_CATEGORIES, WEATHER_TASK, listingOf, weatherSummaryOf, weatherSummaryReport } from '../../../test-support/model-fixtures.js';
+import {
+    CHIP_MODEL,
+    MODEL_CATEGORIES,
+    WEATHER_TASK,
+    chipSummaryOf,
+    chipSummaryReport,
+    chipTrackCsv,
+    listingOf,
+    weatherSummaryOf,
+    weatherSummaryReport,
+} from '../../../test-support/model-fixtures.js';
 
 const TOKEN = 'header.payload.signature';
 
@@ -355,6 +367,20 @@ describe('a refiner model\'s summary (#376)', () => {
     });
 });
 
+describe('a chip equipment model\'s summary (#393)', () => {
+    it('is asked for by its model, as a refiner model\'s is, and resolves to it as the worker reads it, with its averages on each of its two holds', async () => {
+        answers({ report: chipSummaryReport() });
+
+        const summary = await loadSummary(CHIP_MODEL);
+
+        expect(summary).toEqual(chipSummaryOf());
+        expect(Object.keys(summary.averages.holds)).toEqual(['3d', '5d']);
+        expect(summary.averages.holds['3d']).toMatchObject({ days: 87, call_nights: 18, score: { call_gain: 0.0098, call_wins: 0.6667 } });
+        expect(summary.averages.holds['5d']).toMatchObject({ days: 85, call_nights: 18, score: { call_gain: 0.0135, call_wins: 0.6111 } });
+        expect(asked()).toEqual([`${MODEL}?Model=formula-chip-equipment&Report=summary`]);
+    });
+});
+
 describe('a report', () => {
     it('is asked for by its model and its kind', async () => {
         answers({ report: 'day,loss\n2026-10-12,1.6' });
@@ -409,6 +435,19 @@ describe('a report', () => {
 
         expect(rows[2].average_counts.loss).toBe(3);
         expect(rows[2].average.loss).toBeCloseTo(1.7);
+    });
+
+    it('averages a chip equipment model\'s track record over every night with a result on each hold, whatever days it is asked for with (#393)', async () => {
+        answers({ report: chipTrackCsv() });
+
+        const rows = await loadReport(CHIP_MODEL, 'track-record', 20);
+        const { average, baseline_average: every } = rows[rows.length - 1];
+
+        expect(rows).toHaveLength(87);
+        expect([average.call_gain_3d, every.call_gain_3d].map((gain) => gain.toFixed(4))).toEqual(['0.0098', '0.0050']);
+        expect([average.call_gain_5d, every.call_gain_5d].map((gain) => gain.toFixed(4))).toEqual(['0.0135', '0.0073']);
+        expect(await loadReport(CHIP_MODEL, 'track-record', 2)).toEqual(rows);
+        expect(asked()).toEqual(Array(2).fill(`${MODEL}?Model=formula-chip-equipment&Report=track-record`));
     });
 
     it('can be asked of another base', async () => {
@@ -928,6 +967,107 @@ describe('a refiner model\'s calls, for a signed-in reader (#376)', () => {
         await loadCallPicks('mlp-refinery-floods', 'https://example.test/model');
 
         expect(asked()).toEqual(['https://example.test/model?Model=mlp-refinery-floods&Report=picks']);
+    });
+});
+
+describe('a chip equipment model\'s calls, for a signed-in reader (#393)', () => {
+    //
+    // the issue's file, in an order of its own: the night of May 3, 2027, with its
+    // 3-day result in and not its 5-day one, May 7's, a buy call with neither in
+    // yet, and April 29's, with both
+    //
+    const CSV = [
+        'day,buy_on,sell_on_3d,sell_on_5d,call,AMAT_gain_3d,KLAC_gain_3d,LRCX_gain_3d,TER_gain_3d,gain_3d,won_3d,AMAT_gain_5d,KLAC_gain_5d,LRCX_gain_5d,TER_gain_5d,gain_5d,won_5d',
+        '2027-05-03,2027-05-04,2027-05-07,2027-05-11,,0.0011,0.0037,-0.0188,0.0008,-0.0033,false,,,,,,',
+        '2027-05-07,2027-05-10,2027-05-13,2027-05-17,buy,,,,,,,,,,,,',
+        '2027-04-29,2027-04-30,2027-05-05,2027-05-07,,-0.0096,-0.0044,-0.0305,-0.0042,-0.012175,false,0.0069,0.0063,-0.0341,0.0148,-0.001525,false',
+    ].join('\n');
+
+    it('are asked of the model api\'s private path by the model\'s name, with no Ticker, as a refiner model\'s are', async () => {
+        answers({ report: CSV });
+
+        await loadChipPicks('formula-chip-equipment');
+
+        expect(asked()).toEqual([`${MODEL_PICKS}?Model=formula-chip-equipment&Report=picks`]);
+        expect(global.fetch.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    });
+
+    it('resolve to their rows, read as chip-picks: the newest night first, with the days a buy call buys and sells on, and what the four made on each hold once it is in', async () => {
+        answers({ report: CSV });
+
+        const rows = await loadChipPicks('formula-chip-equipment');
+
+        expect(rows.map((row) => row.day)).toEqual(['2027-05-07', '2027-05-03', '2027-04-29']);
+        expect(rows[0]).toEqual({
+            day: '2027-05-07',
+            buy_on: '2027-05-10',
+            sell_on_3d: '2027-05-13',
+            sell_on_5d: '2027-05-17',
+            call: 'buy',
+            gain_3d: null,
+            won_3d: null,
+            gain_5d: null,
+            won_5d: null,
+        });
+        expect(rows[1]).toMatchObject({ call: null, gain_3d: -0.0033, won_3d: false, gain_5d: null, won_5d: null });
+        expect(rows[2]).toMatchObject({ call: null, gain_3d: -0.012175, won_3d: false, gain_5d: -0.001525, won_5d: false });
+    });
+
+    it('are not asked for at all signed out, and are signed out where the api no longer takes the session', async () => {
+        amplifyCurrentUser.mockResolvedValue(null);
+        answers({ report: CSV });
+
+        expect(await loadChipPicks('formula-chip-equipment')).toBe(PICKS_SIGNED_OUT);
+        expect(global.fetch).not.toHaveBeenCalled();
+
+        amplifyCurrentUser.mockResolvedValue(TOKEN);
+        answers({ message: 'Unauthorized' }, false, 401);
+
+        expect(await loadChipPicks('formula-chip-equipment')).toBe(PICKS_SIGNED_OUT);
+    });
+
+    it('are none, and say why, while the api answers a 404, as it does until the model\'s first calls', async () => {
+        answers({ report: { error: 'No calls for formula-chip-equipment yet.' } }, false, 404);
+
+        expect(await loadChipPicks('formula-chip-equipment')).toBe(NO_PICKS);
+        expect(logged).toHaveBeenCalledWith(`Error: ${MODEL_PICKS} Model=formula-chip-equipment Report=picks returned status 404`);
+    });
+
+    it('are none where the answer holds none, or no row with a night', async () => {
+        answers({ report: null });
+        expect(await loadChipPicks('formula-chip-equipment')).toBe(NO_PICKS);
+
+        answers({ report: 'day,buy_on,call\n,2027-05-10,buy' });
+        expect(await loadChipPicks('formula-chip-equipment')).toBe(NO_PICKS);
+    });
+
+    it('failed where the request never lands, the api fails, or the worker cannot read what it answered', async () => {
+        global.fetch = jest.fn(() => Promise.reject(new TypeError('offline')));
+        expect(await loadChipPicks('formula-chip-equipment')).toBe(PICKS_FAILED);
+
+        answers({ report: { error: 'The calls of formula-chip-equipment could not be read.' } }, false, 502);
+        expect(await loadChipPicks('formula-chip-equipment')).toBe(PICKS_FAILED);
+
+        answers({ report: CSV });
+        global.__model_worker_fails = true;
+        expect(await loadChipPicks('formula-chip-equipment')).toBe(PICKS_FAILED);
+        expect(logged).toHaveBeenCalledWith(`Error: ${MODEL_PICKS} Model=formula-chip-equipment Report=picks returned what the worker could not read`);
+    });
+
+    it('failed, and nothing is asked, for no model at all, which the url refuses', async () => {
+        answers({ report: CSV });
+
+        expect(await loadChipPicks('')).toBe(PICKS_FAILED);
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(logged.mock.calls[0][0]).toMatch(/Report=picks returned Error: modelPicksUrl/);
+    });
+
+    it('can be asked of another base', async () => {
+        answers({ report: CSV });
+
+        await loadChipPicks('formula-chip-equipment', 'https://example.test/model');
+
+        expect(asked()).toEqual(['https://example.test/model?Model=formula-chip-equipment&Report=picks']);
     });
 });
 
