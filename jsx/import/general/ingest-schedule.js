@@ -11,8 +11,9 @@
  *       than read, because the page has no access to that infrastructure -- so
  *       this table is a COPY, and a cron changed there has to be changed here
  *       too. every entry below was confirmed against the live performance
- *       report before being written down, which is the check to repeat if a
- *       stream starts reporting a coverage it should not
+ *       report before being written down, but for a stream that had not run yet
+ *       (see FIRST_RUN). that is the check to repeat if a stream starts
+ *       reporting a coverage it should not
  *
  * Note: the hours are eastern for every stream. the cron expressions mostly
  *       name no timezone, and the scheduler reads a bare one as utc, so the
@@ -63,6 +64,8 @@ const SCHEDULE_TIMEZONE = 'America/New_York';
     one entry per stream, keyed by the stream's id -- see stream-id.js.
 
       - 'hours'    the eastern hours a run falls in, or null for every hour
+      - 'hours_named' true when 'hours' names two hours, a run in each, and not
+                   the range between them -- see hourExpected. optional
       - 'weekdays' true when the scraper only runs monday to friday
       - 'days'     the eastern weekdays a run falls on, for a scraper that runs
                    on neither every day nor monday to friday alone. optional
@@ -192,15 +195,16 @@ const SCHEDULE_TIMEZONE = 'America/New_York';
           of the window, which then goes uncounted: a date, once known, can
           take FIRST_RUN's place
 
-    Note: 'daily-close' is one run each weekday, at 16:20 eastern (#388). It
-          names no 'holidays', though it saves a market price: it runs on a
-          market holiday too, and counts one record as on any weekday, so a run
-          lost that day is a miss. With 'market' it would read as not scheduled
+    Note: 'daily-close' runs twice each weekday, at 16:20 eastern and, as a
+          backup, at 20:20 (#388). Each run counts one record, so a good day
+          holds two. It names no 'holidays', though it saves a market price: it
+          runs on a market holiday too, so a run lost that day is a miss. With
+          'market' it would read as not scheduled
 
-    Note: 'opens' records its minute, though no rate reads it here, as for the
-          prime rate below: the hour and the day are graded, and the minute is
-          not. Its first run was not known when it was written down either, so
-          it is due from FIRST_RUN
+    Note: its 'opens' and 'closes' record the two minutes, and change nothing it
+          is graded on, as for the prime rate below: the hour and the day are
+          graded, and the minute is not. Its first run was not known when it was
+          written down either, so it is due from FIRST_RUN
 
     Note: 'housing' and 'rates' (#344) each merge feeds that run on schedules
           of their own -- see FEED_SCHEDULE below -- and, like 'bls', the
@@ -216,7 +220,8 @@ const SCHEDULE_TIMEZONE = 'America/New_York';
           did run is still drawn as reported, since a reported bar is never
           asked whether it was due, and a prime rate run that went missing is
           its own sub-row's to show. Note too that 'hours: [17, 18]' would not
-          name two hours but the RANGE between them -- see hourExpected
+          name two hours but the RANGE between them, without 'hours_named' --
+          see hourExpected
 
     Note: their first runs were not known when they were written down, so both
           streams, and each of their feeds, are due from FIRST_RUN
@@ -249,8 +254,10 @@ export const INGEST_SCHEDULE = {
         partition: 'day'
     },
     [DAILY_CLOSE]: {
-        hours: [16],
+        hours: [16, 20],
+        hours_named: true,
         opens: [16, 20],
+        closes: [20, 20],
         weekdays: true,
         since: FIRST_RUN,
         every: null,
@@ -418,11 +425,13 @@ function hourExpected(schedule, hour) {
 
         a two element entry names a RANGE ('sec' runs every hour from 6 to 22),
         any other names the hours themselves ('bls' runs at 15 alone, and once
-        ran at 8, 10, 12 and 14 and at no hour between them)
+        ran at 8, 10, 12 and 14 and at no hour between them). So does a two
+        element entry that says so, by 'hours_named': 'daily-close' runs at 16
+        and at 20, and at no hour between them (#388)
 
     */}
 
-    return schedule.hours.length === 2
+    return schedule.hours.length === 2 && !schedule.hours_named
         ? hour >= schedule.hours[0] && hour <= schedule.hours[1]
         : schedule.hours.includes(hour);
 }
