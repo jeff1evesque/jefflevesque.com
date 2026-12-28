@@ -16,10 +16,11 @@ much each stream ingested and how much of it succeeded, lets you set trigger con
 against a stream, surfaces alarms when one stops behaving, and draws the knowledge graph
 built from what was ingested. Sign-in is backed by Cognito.
 
-The nine streams it reports on are all public feeds: the Bureau of Labor Statistics,
+The ten streams it reports on are all public feeds: the Bureau of Labor Statistics,
 the SEC's filings and its company facts, the S&P 500's option chains every 20 minutes
-and its stocks every minute, stock splits, a housing market's prices and listings,
-consumer rates from five sources, and US National Weather alerts.
+and its stocks every minute, the daily close of a US-listed fund of Korean stocks (EWY),
+stock splits, a housing market's prices and listings, consumer rates from five sources,
+and US National Weather alerts.
 
 The application is a static bundle with no server of its own. Everything it displays
 comes from four public APIs, called from the browser at runtime, and a signed-in
