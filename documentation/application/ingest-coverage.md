@@ -51,7 +51,8 @@ Three kinds of interval are not misses, and are drawn apart from them:
 - an interval no run was due in -- a weekend on a weekday-only stream, a federal
   holiday for the SEC filings, a market holiday or the afternoon of an early close for
   the S&P 500 Tickers and Options, an hour outside its hours, a minute between its runs
-  -- is a thin hatched strip;
+  -- is a thin hatched strip. EWY Daily Close runs on market holidays too, so for it a
+  market holiday with no run is a miss;
 - an interval older than the first row the report returned, or the one still filling,
   is left empty: neither can be called a miss yet. The first is a miss after all when
   the stream was already running then: its schedule began earlier, or the report holds
@@ -102,3 +103,5 @@ hundreds missed.
   market holiday is due, nor any from an early close on.
 - [#382](https://github.com/jeff1evesque/jefflevesque.com/issues/382): an interval whose
   runs worked and found nothing new is covered, rather than missed.
+- [#388](https://github.com/jeff1evesque/jefflevesque.com/issues/388): EWY Daily Close,
+  graded once a weekday from its first run on, market holidays included.
