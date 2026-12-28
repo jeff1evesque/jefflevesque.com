@@ -1086,12 +1086,14 @@ describe('the styles of a Chip equipment moves model’s two cards', () => {
         expect(scss).toMatch(/\.model-chip-kept \{\s*white-space: nowrap;\s*\}/);
     });
 
-    it('stand When’s four days side by side, each at the top of its part and with rows of its own, which Safari needs, and two by two on a phone', () => {
+    it('stand When’s four days side by side, each at the top of its part and with rows of its own, which Safari needs, on a phone too but for the narrowest', () => {
         const wide = scss.search(/\.model-chip-when \.model-picks-when-rows \{[^}]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
-        const phone = scss.search(/@media \(max-width: 767\.98px\) \{\s*\.model-page > \.model-chip-when \{[^}]*\}\s*\.model-chip-when \.model-picks-when-rows \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);\s*\}\s*\}/);
+        const phone = scss.search(/@media \(max-width: 767\.98px\) \{\s*\.model-page > \.model-chip-when \{[^}]*\}\s*\.model-chip-when \.model-picks-when-rows \{\s*column-gap: 8px;\s*\}/);
+        const narrowest = scss.search(/@media \(max-width: 359\.98px\) \{\s*\.model-chip-when \.model-picks-when-rows \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
 
         expect(wide).toBeGreaterThan(-1);
         expect(phone).toBeGreaterThan(wide);
+        expect(narrowest).toBeGreaterThan(phone);
         expect(scss).toMatch(/\.model-chip-when \.model-picks-when-row \{\s*align-content: start;\s*grid-template-columns: minmax\(0, 1fr\);\s*row-gap: 1px;\s*\}/);
     });
 });
