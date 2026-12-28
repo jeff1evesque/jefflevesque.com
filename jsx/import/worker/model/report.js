@@ -2,7 +2,8 @@
  * report.js: web-worker for the model api's answers (#243): the listing of models,
  * a model's two reports, an options model's picks (#279), a home-values model's
  * predictions (#350), a pairs model's pairs (#365), a weather model's
- * predictions for each state (#370), and a refiner model's calls (#376).
+ * predictions for each state (#370), a refiner model's calls (#376), and a chip
+ * equipment model's (#393).
  *
  *     list            the listing, as the api's json: every task, every model
  *                     with its latest scores, and which layout every model report
@@ -22,7 +23,8 @@
  *                     scores on its one hold, of 2 weeks (#370). From format
  *                     16, a refiner model's on its one hold, of 20 trading
  *                     days, and how its live version did on its validation
- *                     days (#376)
+ *                     days (#376). From format 20, a chip equipment model's
+ *                     on its holds of 3 and 5 trading days (#393)
  *     summary         a weather model's summary (#370): whether it is new or
  *                     live, how many scored weeks its averages take in, its
  *                     averages beside the baseline's, its two simple guesses'
@@ -32,7 +34,11 @@
  *                     accuracy beside always calling up's, each pick's over
  *                     every scored night, and its trend, an average for each
  *                     scored night. From format 17, its loss and its up/down
- *                     AUC too, beside its no-floods copy's
+ *                     AUC too, beside its no-floods copy's. From format 20, a
+ *                     chip equipment model's (#393): the four stocks it calls,
+ *                     its two scores on each of its holds beside buying every
+ *                     night's, each stock's average gain, how a test of it on
+ *                     past years did, and its trend
  *     history         a model's csv, one row per nightly training attempt: the
  *                     attempt's scores, the live version's and the know-nothing
  *                     baseline's, on the same held-out days, and from 2026-10-15
@@ -67,7 +73,11 @@
  *                     format 16, a refiner model's, one row per night, with
  *                     its call on each pick and how the pick did (#376), and
  *                     from format 17 its loss and its up/down AUC, the AUC
- *                     already pooled over the nights an average takes in
+ *                     already pooled over the nights an average takes in. From
+ *                     format 20, a chip equipment model's, one row per night,
+ *                     with whether it said to buy and what the four stocks
+ *                     made after it on each hold, its averages over every
+ *                     scored night so far (#393)
  *
  *     option-picks    an options model's csv of its nightly picks (#279): each
  *                     hold's top 10, or one stock's options best first, up to
@@ -86,6 +96,10 @@
  *                     night and pick, the newest 60 nights, each the model's
  *                     chance the pick goes up beside its copy's that reads no
  *                     floods, and once the night is scored, how the pick did
+ *     chip-picks      a chip equipment model's csv of its calls (#393): a row per
+ *                     night, the newest 60, each whether to buy the four stocks,
+ *                     the day they are bought and sold on each hold, and once
+ *                     the night is scored on a hold, what they made on it
  *
  * It is handed { kind, report, name, average_days } -- `report` as the api's
  * envelope held it, and `average_days` the listing's, for a track record --
@@ -181,6 +195,21 @@
  * picks of the nights an average takes in, and is never averaged again -- see
  * pooledAuc.
  *
+ * From format 20 a chip equipment model says, each night, whether to buy four
+ * makers of chip equipment at the 9:40 AM ask on the next trading day (#393) --
+ * see CHIPS. Each call has two results, what the four made when sold at the
+ * 3:40 PM bid 3 trading days later, and 5, so its holds are `3d` and `5d`: the
+ * listing's own scores, and a track record's plain columns, are the 3-day
+ * hold's. Its scores are call_gain, the four's average gain after a buy call,
+ * and call_wins, the share of its buy calls that made money, each null until a
+ * buy call has a result, and its baseline's are the same two over every night,
+ * with a buy call or without one. Buy calls can be few and far between, so its
+ * averages take in every scored night since it started, whatever the listing's
+ * `average_days`, which still says when it is no longer New. Its summary also
+ * has each stock's averages and how a test of it on past years did, each on
+ * both holds -- see chipSummary. Now and then it says nothing for a night, which
+ * then has no row in its track record or its calls.
+ *
  * Note: everything this needs is written inside the exported function. A worker
  *       is built from the function's TEXT -- see web-worker.js -- so a helper
  *       outside it, or one the build adds, is not there when it runs. That rules
@@ -218,10 +247,11 @@ export default () => {
 
     //
     // the endings of a hold's columns (#279): its picks held 1, 5 or 20 trading
-    // days, or from format 13 a pairs model's held 30 (#365), and from format 5
-    // a stock model's three holds averaged (#300)
+    // days, or from format 13 a pairs model's held 30 (#365), or from format 20
+    // a chip equipment model's held 3 (#393), and from format 5 a stock model's
+    // three holds averaged (#300)
     //
-    const HOLDS = ['_1d', '_5d', '_20d', '_30d'];
+    const HOLDS = ['_1d', '_3d', '_5d', '_20d', '_30d'];
     const COMBINED = '_combined';
 
     //
@@ -262,7 +292,12 @@ export default () => {
     // gives every one of its scores again for its 20 and 30-day holds, as
     // `<score>_20d` and `_30d` (#365)
     //
-    const TRADES = ['profit_auc', 'top10_gain', 'top10_wins', 'top10_right'];
+    // From format 20 a chip equipment model gives two of its own: the average
+    // gain of its buy calls, `call_gain`, a share, and the share of them that
+    // made money, `call_wins`, and each again for its 3 and 5-day holds, as
+    // `<score>_3d` and `_5d` (#393) -- see CHIPS
+    //
+    const TRADES = ['profit_auc', 'top10_gain', 'top10_wins', 'top10_right', 'call_gain', 'call_wins'];
     const MORE = TRADES.slice();
 
     //
@@ -355,6 +390,25 @@ export default () => {
     // share of its calls that were right. Format 16 gives acc_up alone
     //
     const REFINER_SCORES = ['loss', 'auc_up', 'acc_up'];
+
+    //
+    // the task of the models that say, each night, whether to buy four makers
+    // of chip equipment at the 9:40 AM ask on the next trading day, from format
+    // 20 (#393), and the keys the listing gives their holds under: `3d` and
+    // `5d`, the one call sold at the 3:40 PM bid 3 trading days later, and 5.
+    // Their plain scores are the 3-day hold's. The keys are read for that task
+    // alone, as PAIR_KEYS are for pairs: a `3d` on any other task's model is
+    // none of its holds, and a `1d` on one of these none of its
+    //
+    const CHIPS = 'chip-moves';
+    const CHIP_KEYS = ['3d', '5d'];
+
+    //
+    // the scores a chip equipment model has (#393), in the order its task names
+    // them: the four's average gain after a buy call, and the share of its buy
+    // calls that made money
+    //
+    const CHIP_SCORES = ['call_gain', 'call_wins'];
 
     //
     // the sets of scores a report gives beside the model's and the baseline's,
@@ -850,7 +904,8 @@ export default () => {
     // the keys a task's models have their holds under: days and Combined, or a
     // home-values model's months (#350), the minutes of 5-minute moves (#361),
     // a pairs model's 20 and 30 days (#365), a weather model's one hold of 2
-    // weeks (#370), or a refiner model's one hold of 20 trading days (#376)
+    // weeks (#370), a refiner model's one hold of 20 trading days (#376), or a
+    // chip equipment model's 3 and 5 days (#393)
     //
     function keysOf(task) {
         if (task === HOME_VALUES) {
@@ -867,6 +922,10 @@ export default () => {
 
         if (task === REFINERS) {
             return REFINER_KEYS;
+        }
+
+        if (task === CHIPS) {
+            return CHIP_KEYS;
         }
 
         return task === MINUTE_MOVES ? MINUTE_KEYS : HOLD_KEYS;
@@ -1347,7 +1406,10 @@ export default () => {
     //
     // From format 16 a summary whose `picks` is a list is a refiner model's
     // (#376), and is read as one -- see refinerSummary. One with no list of
-    // picks, a weather model's, reads as it did
+    // picks, a weather model's, reads as it did.
+    //
+    // From format 20 a chip equipment model's is told by its `task` (#393), as
+    // its `picks` is a list too -- see chipSummary
     //
     function summary(report) {
         if (!isRecord(report)) {
@@ -1356,6 +1418,10 @@ export default () => {
 
         const averages = isRecord(report.averages) ? report.averages : {};
         const trend = (Array.isArray(report.trend) ? report.trend : []).filter(isRecord);
+
+        if (textOf(report.task) === CHIPS) {
+            return chipSummary(report, averages, trend);
+        }
 
         if (Array.isArray(report.picks)) {
             return refinerSummary(report, averages, trend);
@@ -1397,7 +1463,7 @@ export default () => {
     //                     whole number of 0 or more, given as `days`, or as
     //                     `20d_days`, its one hold's; the model's scores and
     //                     the baseline's over those nights, `model` and
-    //                     `baseline` -- see refinerAverageOf -- and none of a
+    //                     `baseline` -- see summaryAverageOf -- and none of a
     //                     weather model's guesses, nor NOAA's; and `picks`,
     //                     each pick's averages over every scored night, by its
     //                     id -- see pickAveragesOf
@@ -1406,7 +1472,7 @@ export default () => {
     //                     the nights up to it, `loss`, `auc_up` and `acc_up`,
     //                     and `baseline_loss`, `baseline_auc_up` and
     //                     `baseline_acc_up`, each a number or null -- see
-    //                     refinerScoresOf -- its entries read as a weather
+    //                     summaryTrendOf -- its entries read as a weather
     //                     model's are -- see byDay. Format 16 gives each the
     //                     acc_up pair alone, so the rest are null
     //
@@ -1419,28 +1485,14 @@ export default () => {
             picks: summaryPicksOf(report.picks),
             averages: {
                 days: days === null ? wholeOf(averages['20d_days'], 0) : days,
-                model: refinerAverageOf(averages.model),
-                baseline: refinerAverageOf(averages.baseline),
+                model: summaryAverageOf(averages.model, REFINER_SCORES),
+                baseline: summaryAverageOf(averages.baseline, REFINER_SCORES),
                 usual: null,
                 last_week: null,
                 noaa: null,
                 picks: pickAveragesOf(averages.picks),
             },
-            trend: byDay(trend, function (entry, day) {
-                const score = refinerScoresOf(entry.score);
-                const baseline = refinerScoresOf(entry.baseline);
-                const point = { day: day };
-
-                REFINER_SCORES.forEach(function (name) {
-                    point[name] = score[name];
-                });
-
-                REFINER_SCORES.forEach(function (name) {
-                    point['baseline_' + name] = baseline[name];
-                });
-
-                return point;
-            }, 'day'),
+            trend: summaryTrendOf(trend, REFINER_SCORES),
         };
     }
 
@@ -1468,39 +1520,68 @@ export default () => {
     }
 
     //
-    // a set of a refiner model's scores in its summary (#376), the model's or
-    // the baseline's: { loss, auc_up, acc_up } -- see REFINER_SCORES -- each a
-    // number or null, and each null for a set that is not an object. acc_up is
-    // the share of its calls that were right, or for the baseline, the share of
-    // its picks that went up, always calling up's score. From format 17, loss
-    // is its log loss over its picks, and auc_up how well its chances ranked
-    // the picks that went up above those that went down, the baseline's of
-    // each its copy's that reads no floods. Any other score the set gives is
-    // passed over, as format 16's acc_up alone was read
+    // a set of scores in a refiner model's summary (#376), or a chip equipment
+    // model's (#393), the model's or the baseline's: each of `names`, a number
+    // or null, and each null for a set that is not an object. Any other score
+    // the set gives is passed over, as format 16's acc_up alone was read.
     //
-    function refinerScoresOf(set) {
+    // A refiner model's are { loss, auc_up, acc_up } -- see REFINER_SCORES.
+    // acc_up is the share of its calls that were right, or for the baseline,
+    // the share of its picks that went up, always calling up's score. From
+    // format 17, loss is its log loss over its picks, and auc_up how well its
+    // chances ranked the picks that went up above those that went down, the
+    // baseline's of each its copy's that reads no floods.
+    //
+    // A chip equipment model's are { call_gain, call_wins } -- see CHIP_SCORES
+    // -- on one hold, read off the names ending `end`, `_3d` or `_5d`
+    //
+    function summaryScoresOf(set, names, end = '') {
         const scores = {};
 
-        REFINER_SCORES.forEach(function (name) {
-            scores[name] = isRecord(set) ? finiteOf(set[name]) : null;
+        names.forEach(function (name) {
+            scores[name] = isRecord(set) ? finiteOf(set[name + end]) : null;
         });
 
         return scores;
     }
 
     //
-    // one of a refiner model's averages, the model's or the baseline's (#376):
-    // its scores -- see refinerScoresOf -- or null where none of them is a
-    // number, as before its first scored night, and for a set that is not an
-    // object
+    // one of the averages in a refiner model's summary (#376), or a chip
+    // equipment model's (#393), the model's or the baseline's: its scores -- see
+    // summaryScoresOf -- or null where none of them is a number, as before its
+    // first scored night, and for a set that is not an object
     //
-    function refinerAverageOf(set) {
-        const scores = refinerScoresOf(set);
-        const scored = REFINER_SCORES.some(function (name) {
+    function summaryAverageOf(set, names, end) {
+        const scores = summaryScoresOf(set, names, end);
+        const scored = names.some(function (name) {
             return scores[name] !== null;
         });
 
         return scored ? scores : null;
+    }
+
+    //
+    // the trend in a refiner model's summary (#376), or a chip equipment
+    // model's (#393): an entry for each scored night, oldest first -- see byDay
+    // -- its `day`, each of `names` for the model, and each for the baseline,
+    // as `baseline_<score>`, each a number or null
+    //
+    function summaryTrendOf(trend, names) {
+        return byDay(trend, function (entry, day) {
+            const score = summaryScoresOf(entry.score, names);
+            const baseline = summaryScoresOf(entry.baseline, names);
+            const point = { day: day };
+
+            names.forEach(function (name) {
+                point[name] = score[name];
+            });
+
+            names.forEach(function (name) {
+                point['baseline_' + name] = baseline[name];
+            });
+
+            return point;
+        }, 'day');
     }
 
     //
@@ -1542,6 +1623,181 @@ export default () => {
         });
 
         return picks;
+    }
+
+    //
+    // a chip equipment model's summary, from format 20 (#393) -- see summary --
+    // its `averages` and its `trend` as summary hands them on. Its status and
+    // its average_days are read as a weather model's are, and:
+    //
+    //     picks           the four stocks it calls, in the summary's order, each
+    //                     { id, name } -- see summaryPicksOf
+    //     averages        `days`, how many scored nights they take in so far, a
+    //                     whole number of 0 or more, or null; and `holds`, what
+    //                     they are on each hold, by its key, `3d` and `5d`, both
+    //                     there whatever the summary has -- see chipHoldOf
+    //     check           how a test of it on past years did, before it started,
+    //                     or null where the summary has none -- see checkOf
+    //     trend           an entry for each scored night, oldest first: its
+    //                     `day`, and the model's and the baseline's scores from
+    //                     the first scored night to it, plain and for each hold,
+    //                     `call_gain`, `call_gain_3d`, `baseline_call_gain_5d`
+    //                     and so on, each a number or null -- see
+    //                     summaryTrendOf. The `_5d` ones are null on a night
+    //                     with no 5-day result yet, as the newest are
+    //
+    function chipSummary(report, averages, trend) {
+        const names = CHIP_SCORES.slice();
+        const holds = {};
+
+        CHIP_KEYS.forEach(function (key) {
+            holds[key] = chipHoldOf(averages, key);
+
+            CHIP_SCORES.forEach(function (score) {
+                names.push(score + '_' + key);
+            });
+        });
+
+        return {
+            status: nameOf(report.status),
+            average_days: wholeOf(report.average_days, 1),
+            picks: summaryPicksOf(Array.isArray(report.picks) ? report.picks : []),
+            averages: { days: wholeOf(averages.days, 0), holds: holds },
+            check: checkOf(report.check),
+            trend: summaryTrendOf(trend, names),
+        };
+    }
+
+    //
+    // a chip equipment model's averages on the hold `key` names (#393): how many
+    // nights have a result on it, `days`, how many of those had a buy call,
+    // `call_nights`, and how many separate trades those calls make, `trades`,
+    // each a whole number of 0 or more, or null; the model's scores on it and
+    // the baseline's, buying every night, `score` and `baseline` -- see
+    // summaryAverageOf -- so `score` is null until a buy call has a result on
+    // it; and each stock's averages on it, `picks` -- see stockAveragesOf
+    //
+    function chipHoldOf(averages, key) {
+        const given = isRecord(averages.holds) ? averages.holds[key] : null;
+        const hold = isRecord(given) ? given : {};
+
+        return {
+            days: wholeOf(hold.days, 0),
+            call_nights: wholeOf(hold.call_nights, 0),
+            trades: wholeOf(hold.trades, 0),
+            score: summaryAverageOf(averages.model, CHIP_SCORES, '_' + key),
+            baseline: summaryAverageOf(averages.baseline, CHIP_SCORES, '_' + key),
+            picks: stockAveragesOf(hold.picks),
+        };
+    }
+
+    //
+    // each stock's averages on one hold in a chip equipment model's summary
+    // (#393), keyed by its id: its `name`, the text or null, and its average
+    // gain on the nights with a buy call, `call_gain`, and on every night,
+    // `gain`, each a share or null. An entry that is not an object is passed
+    // over, and averages that are not an object give none
+    //
+    function stockAveragesOf(value) {
+        const stocks = {};
+
+        Object.keys(isRecord(value) ? value : {}).forEach(function (id) {
+            const stock = value[id];
+
+            if (isRecord(stock)) {
+                stocks[id] = {
+                    name: nameOf(stock.name),
+                    call_gain: finiteOf(stock.call_gain),
+                    gain: finiteOf(stock.gain),
+                };
+            }
+        });
+
+        return stocks;
+    }
+
+    //
+    // how a test of a chip equipment model on past years did, before the model
+    // started (#393): the `first` and the `last` day of the test, each a day on
+    // the calendar or null; how many copies of it had their dates mixed up,
+    // `copies`, a whole number of 0 or more, or null; and how it did on each
+    // hold, `holds`, by its key, both there -- see checkHoldOf. None for a
+    // summary that gives none
+    //
+    function checkOf(value) {
+        if (!isRecord(value)) {
+            return null;
+        }
+
+        const holds = {};
+
+        CHIP_KEYS.forEach(function (key) {
+            holds[key] = checkHoldOf(isRecord(value.holds) ? value.holds[key] : null);
+        });
+
+        return {
+            first: calendarDayOf(value.first),
+            last: calendarDayOf(value.last),
+            copies: wholeOf(value.copies, 0),
+            holds: holds,
+        };
+    }
+
+    //
+    // how that test did on one hold (#393): its separate trades, `trades`, a
+    // whole number of 0 or more, their average gain after costs, `gain`, and the
+    // share of them that made money, `wins`; the same three of buying every
+    // morning, `baseline_trades`, `baseline_gain` and `baseline_wins`; the share
+    // of its copies that made as much, `copies_as_good`; and each year's,
+    // `years` -- see yearsOf. Each is null where the summary gives no such
+    // number, and the hold itself where it gives nothing of it
+    //
+    function checkHoldOf(value) {
+        if (!isRecord(value)) {
+            return null;
+        }
+
+        return {
+            trades: wholeOf(value.trades, 0),
+            gain: finiteOf(value.gain),
+            wins: finiteOf(value.wins),
+            baseline_trades: wholeOf(value.baseline_trades, 0),
+            baseline_gain: finiteOf(value.baseline_gain),
+            baseline_wins: finiteOf(value.baseline_wins),
+            copies_as_good: finiteOf(value.copies_as_good),
+            years: yearsOf(value.years),
+        };
+    }
+
+    //
+    // each year of that test (#393), oldest first, whatever order the summary has
+    // them in: the `year`, its separate trades, `trades`, their average gain,
+    // `gain`, and the share of them that made money, `wins`, and buying every
+    // morning's average gain that year, `baseline_gain`. A year with no trades
+    // has 0 of them, and no gain or share, so null. An entry that names no year
+    // is passed over, and a year given twice keeps the later entry, as a day
+    // does -- see byDay
+    //
+    function yearsOf(value) {
+        const years = {};
+
+        (Array.isArray(value) ? value : []).forEach(function (entry) {
+            const year = isRecord(entry) ? wholeOf(entry.year, 1) : null;
+
+            if (year !== null) {
+                years[year] = {
+                    year: year,
+                    trades: wholeOf(entry.trades, 0),
+                    gain: finiteOf(entry.gain),
+                    wins: finiteOf(entry.wins),
+                    baseline_gain: finiteOf(entry.baseline_gain),
+                };
+            }
+        });
+
+        return Object.keys(years)
+            .map(function (year) { return years[year]; })
+            .sort(function (a, b) { return a.year - b.year; });
     }
 
     //
@@ -1841,9 +2097,18 @@ export default () => {
     }
 
     //
-    // whether a day has a hold's result in yet: a number in any of its columns
+    // whether a day has a hold's result in yet: a number in any of its columns.
+    //
+    // A chip equipment model's own scores are empty on a night with no buy call
+    // (#393), so its night has one where the baseline's gain has, which is what
+    // the four made after that night, with a buy call or without one. No other
+    // record has that column
     //
     function hasHold(row, end) {
+        if (has(row.baseline, 'call_gain' + end)) {
+            return row.baseline['call_gain' + end] !== null;
+        }
+
         return Object.keys(row.score).some(function (name) {
             return endsWith(name, end) && row.score[name] !== null;
         });
@@ -1946,6 +2211,23 @@ export default () => {
     }
 
     //
+    // whether a track record is a chip equipment model's, from format 20 (#393):
+    // its header names a `baseline_call_gain`, which no other record's does
+    //
+    function ofBuyCalls(rows) {
+        return rows.length > 0 && has(rows[0], 'baseline_call_gain');
+    }
+
+    //
+    // what a chip equipment model says on a night, in its track record and its
+    // calls (#393): `buy`, in capitals or not, or null where there is no buy
+    // call, whose cell is empty, and for anything else
+    //
+    function buyCallOf(value) {
+        return textOf(value).toLowerCase() === 'buy' ? 'buy' : null;
+    }
+
+    //
     // the track record: every scored day, with the averages ending at it, the
     // model's and the baseline's, over `averageDays` days -- the listing's
     // `average_days` (#293). A hold's columns are averaged over its own latest
@@ -2010,12 +2292,28 @@ export default () => {
     // too, and the baseline's, its no-floods copy's, each read as any score is.
     // Its loss is averaged as its acc_up is, but its AUC already pools the
     // nights an average takes in, so its average is the row's own -- see
-    // pooledAuc
+    // pooledAuc.
+    //
+    // From format 20 a chip equipment model's has a row per night (#393) -- see
+    // ofBuyCalls -- written on the night of its 3-day sell day, its `_5d` cells
+    // empty until they are filled in 2 trading days later. It says whether there
+    // was a buy call, `call` -- see buyCallOf -- and how many of the four stocks
+    // have a gain, `stocks`, and on each hold, `stocks_3d` and `stocks_5d`, each
+    // a whole number, 0 where none of them has one, or null where the result is
+    // not in yet. `call_gain` and `call_wins` are null on a night with no buy
+    // call, and the baseline's are what the four made after the night either
+    // way. Buy calls can be few and far between, so an average is over every row
+    // up to its own with a result, however many days `averageDays` says, and a
+    // hold's over the rows with a result on that hold -- see hasHold. A night the
+    // model said nothing for has no row, so a record may skip a trading day, and
+    // no average counts it
     //
     function trackRecord(csv, averageDays) {
         const written = rowsOf(csv);
         const key = keyOf(written);
-        const averageOver = key === 'month' ? MONTHS : averageDays;
+        const buyCalls = ofBuyCalls(written);
+        const newest = key === 'month' ? MONTHS : averageDays;
+        const averageOver = buyCalls ? written.length : newest;
         const picks = pickIdsIn(written);
         const rows = byDay(written, function (row, day) {
             const scored = {
@@ -2044,6 +2342,13 @@ export default () => {
             if (picks.length) {
                 scored.pick_count = countCellOf(row.picks);
                 scored.by_pick = byPickOf(row, picks);
+            }
+
+            if (buyCalls) {
+                scored.call = buyCallOf(row.call);
+                scored.stocks = countCellOf(row.stocks);
+                scored.stocks_3d = countCellOf(row.stocks_3d);
+                scored.stocks_5d = countCellOf(row.stocks_5d);
             }
 
             if (key === 'week') {
@@ -2366,6 +2671,38 @@ export default () => {
         return rows.length ? rows : null;
     }
 
+    //
+    // a chip equipment model's calls (#393): a row per night, the newest first.
+    // The file has the newest 60 nights, and no row for a night the model said
+    // nothing for, so its newest may be older than the newest trading day. A row
+    // names the night, `day`; one without a day on the calendar is passed over,
+    // and a night written twice keeps the later row -- see byDay. It also names
+    // the day a buy call buys the four at the 9:40 AM ask, `buy_on`, and the days
+    // they are sold at the 3:40 PM bid on each hold, `sell_on_3d` and
+    // `sell_on_5d`, each a day on the calendar or null, and whether there is a
+    // buy call, `call` -- see buyCallOf. Once the night is scored on a hold, what
+    // the four made on it, averaged, `gain_3d` or `gain_5d`, a share, and whether
+    // that was money made, `won_3d` or `won_5d` -- see flagOf. Until then their
+    // cells are empty, and each is null
+    //
+    function chipPicks(csv) {
+        const rows = byDay(rowsOf(csv), function (row, day) {
+            return {
+                day: day,
+                buy_on: calendarDayOf(row.buy_on),
+                sell_on_3d: calendarDayOf(row.sell_on_3d),
+                sell_on_5d: calendarDayOf(row.sell_on_5d),
+                call: buyCallOf(row.call),
+                gain_3d: numberOf(row.gain_3d),
+                won_3d: flagOf(row.won_3d),
+                gain_5d: numberOf(row.gain_5d),
+                won_5d: flagOf(row.won_5d),
+            };
+        }, 'day').reverse();
+
+        return rows.length ? rows : null;
+    }
+
     self.onmessage = (event) => {
         const asked = isRecord(event.data) ? event.data : {};
         const answer = { kind: asked.kind, name: asked.name || null };
@@ -2401,6 +2738,8 @@ export default () => {
             answer.rows = typeof csv === 'string' ? statePicks(csv) : null;
         } else if (asked.kind === 'call-picks') {
             answer.rows = typeof csv === 'string' ? callPicks(csv) : null;
+        } else if (asked.kind === 'chip-picks') {
+            answer.rows = typeof csv === 'string' ? chipPicks(csv) : null;
         } else {
             answer.rows = null;
         }
