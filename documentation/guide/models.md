@@ -13,8 +13,8 @@ linear regression, a formula or an MLP, a plain neural network. Most are graph n
 networks. On /model, the Model type filter shows or hides each type's models.
 
 Each model also has a category, Finance or Weather, shown in a badge after its type.
-linear-flood-alerts is the one Weather model. The Category filter, at the top of /model's
-filters, shows or hides each category's models.
+linear-flood-alerts is the one Weather model. On /model, the Category filter shows or
+hides each category's models.
 
 ## The stock models
 
