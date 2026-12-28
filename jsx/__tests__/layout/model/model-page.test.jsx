@@ -20,6 +20,12 @@
  * refiner model's has a tag naming its task. From format 19, the date a live
  * version went live is the one the listing gives, but on a weather model's page,
  * which names a Monday (#384).
+ *
+ * From format 20, the Chip equipment moves model's page (#393): its ten parts, in
+ * order, before each of its two holds has a result, before one with a buy call
+ * and after, and tonight's call for a signed-in reader -- its own charts are in
+ * chip-charts.test.jsx and its calls' card in calls-table.test.jsx. And every
+ * other model's page as format 16's listing drew it.
  */
 
 jest.mock('recharts', () => require('../../../test-support/model-fixtures.js').sizedRecharts());
@@ -28,7 +34,8 @@ jest.mock('recharts', () => require('../../../test-support/model-fixtures.js').s
 // the model api, and from #370 a weather model's summary, and its newest
 // prediction for each state, which a signed-in reader is shown, with what
 // source.js says in its place, as zips-page.test.jsx has them -- and from #376
-// a refiner model's calls, which a signed-in reader is shown
+// a refiner model's calls, and from #393 the chip equipment model's, each of
+// which a signed-in reader is shown
 //
 jest.mock('../../../import/layout/model/source.js', () => ({
     loadListing: jest.fn(),
@@ -37,6 +44,7 @@ jest.mock('../../../import/layout/model/source.js', () => ({
     loadOptionPicks: jest.fn(),
     loadStatePicks: jest.fn(),
     loadCallPicks: jest.fn(),
+    loadChipPicks: jest.fn(),
     PICKS_SIGNED_OUT: 'signed-out',
     NO_PICKS: 'none',
     PICKS_FAILED: 'failed',
@@ -70,7 +78,9 @@ jest.mock('../../../import/layout/model/scores.js', () => ({
 import React from 'react';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Provider } from 'react-redux';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { combineReducers, createStore } from 'redux';
 
 import ModelPageRoute, {
     ATTEMPTS_LINE,
@@ -136,8 +146,11 @@ import ModelPageRoute, {
 } from '../../../import/layout/model/model-page.jsx';
 import { TITLE as ATTEMPTS_TITLE, WEEKLY_TITLE } from '../../../import/layout/model/attempts-chart.jsx';
 import { MONTH_TITLE } from '../../../import/layout/model/night-panel.jsx';
-import { loadCallPicks, loadListing, loadOptionPicks, loadReport, loadStatePicks, loadSummary } from '../../../import/layout/model/source.js';
+import { loadCallPicks, loadChipPicks, loadListing, loadOptionPicks, loadReport, loadStatePicks, loadSummary } from '../../../import/layout/model/source.js';
 import { listSubscriptions, signedIn } from '../../../import/general/account-api.js';
+import { setModelHold } from '../../../import/redux/action/model.jsx';
+import { ModelPageState } from '../../../import/redux/container/model.jsx';
+import modelReducer from '../../../import/redux/reducer/model.jsx';
 import {
     HOME_LOSS_NOTE,
     NOAA_NOTE,
@@ -166,6 +179,12 @@ import {
     WEATHER_TASK,
     behindOf,
     callPicksOf,
+    chipHistoryOf,
+    chipModelOf,
+    chipPicksOf,
+    chipSummaryOf,
+    chipToday,
+    chipTrackOf,
     downModelOf,
     format12ListingOf,
     format12Of,
@@ -173,6 +192,7 @@ import {
     format13Of,
     format14ListingOf,
     format16ListingOf,
+    format20ListingOf,
     historyOf,
     housingHistoryOf,
     housingModelOf,
@@ -323,6 +343,10 @@ beforeEach(() => {
     // signed out, unless a case says otherwise
     loadCallPicks.mockReset();
     loadCallPicks.mockResolvedValue('signed-out');
+    // the chip equipment model's calls (#393), which no other page asks for
+    // either, the same way
+    loadChipPicks.mockReset();
+    loadChipPicks.mockResolvedValue('signed-out');
     listSubscriptions.mockReset();
     listSubscriptions.mockResolvedValue(null);
     signedIn.mockReset();
@@ -8512,5 +8536,966 @@ describe('a Refiner moves model\'s page, piece by piece (#376)', () => {
             expect(REFINER_FOOT).toBe('The model’s guesses, not trading advice.');
             expect(REFINER_ATTEMPTS_LINE).toBe('one attempt on the first night of each month, and each one goes live');
         });
+    });
+});
+
+describe('the Chip equipment moves model\'s page (#393)', () => {
+    const NAME = 'formula-chip-equipment';
+
+    //
+    // its ten parts, each by its heading: its header by the model's name, its two
+    // pickers by theirs, its cards by their region's, and its foot by its words
+    //
+    const CALL = 'Tonight’s call';
+    const TRACK = 'Track record';
+    const EACH = 'Each stock';
+    const PAST = 'Before it started';
+    const GRADED = 'How it’s graded';
+    const FOOT = 'The model’s guesses, not trading advice.';
+    const PARTS = [NAME, 'Score, Hold', CALL, 'Summary', TRACK, EACH, PAST, 'When', GRADED, FOOT];
+
+    //
+    // the page's eight views, each how many nights have a 3-day result, the hold
+    // picked and how far that hold has come: waiting for its first result, with
+    // results and none of them a buy call's, or with one of a buy call's
+    //
+    const VIEWS = [
+        [0, 3, 'waiting'],
+        [0, 5, 'waiting'],
+        [2, 3, 'no buy call'],
+        [2, 5, 'waiting'],
+        [12, 3, 'no buy call'],
+        [12, 5, 'no buy call'],
+        [87, 3, 'scored'],
+        [87, 5, 'scored'],
+    ];
+    const viewsOf = (stage) => VIEWS.filter((view) => view[2] === stage);
+
+    //
+    // the words of its parts, by the hold they are of
+    //
+    const HOLD_LINES = {
+        3: '3-day hold: Applied Materials, KLA, Lam Research and Teradyne are each bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 3 trading days later, and their four gains averaged.',
+        5: '5-day hold: Applied Materials, KLA, Lam Research and Teradyne are each bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 5 trading days later, and their four gains averaged.',
+    };
+    const FIRST_RESULTS = {
+        3: 'Its first result comes in on Mon, Jan 4, once the first night’s 3 trading days are over.',
+        5: 'Its first result comes in on Wed, Jan 6, once the first night’s 5 trading days are over.',
+    };
+    const TRACK_LINES = {
+        3: 'What the four made over 3 days, bought the morning after each night, with a buy call or without one. Pick a night to see its numbers.',
+        5: 'What the four made over 5 days, bought the morning after each night, with a buy call or without one. Pick a night to see its numbers.',
+    };
+    const NEWEST_NIGHTS = {
+        3: 'Night of Mon, May 3: no buy call. The four lost 0.3% over 3 days.',
+        5: 'Night of Thu, Apr 29: no buy call. The four lost 0.2% over 5 days.',
+    };
+    const EACH_LINES = {
+        3: 'Average gain over 3 days, on the buy calls and on every night.',
+        5: 'Average gain over 5 days, on the buy calls and on every night.',
+    };
+    const PAST_LINES = {
+        3: '2016 to 2026: 294 separate trades, +0.88% each after costs, 60% made money. Buying every morning: +0.34%, 55%.',
+        5: '2016 to 2026: 203 separate trades, +1.13% each after costs, 60% made money. Buying every morning: +0.62%, 58%.',
+    };
+    const BUY_CALLS = {
+        3: ['Buy calls', '18 of 87 nights', '5 separate trades'],
+        5: ['Buy calls', '18 of 85 nights', '5 separate trades'],
+    };
+    const TRADES_NOTES = {
+        3: 'Nights next to each other share most of their 3 days. A trade counts as separate when it’s bought after the last one counted was sold.',
+        5: 'Nights next to each other share most of their 5 days. A trade counts as separate when it’s bought after the last one counted was sold.',
+    };
+
+    //
+    // what each score's name says of it, and the lines of its cards that are the
+    // same on either hold
+    //
+    const SCORE_NOTES = {
+        call_gain: 'The four’s average gain on the nights with a buy call, over every scored night since it started. Higher is better. It’s set beside buying the four every night.',
+        call_wins: 'The share of the nights with a buy call on which the four, averaged, made money, over every scored night since it started. Higher is better. It’s set beside buying the four every night.',
+    };
+    const NO_CALL = 'No buy call scored yet';
+    const FORMULA = 'a formula: it never trains';
+
+    //
+    // how it's graded, each paragraph after its words in bold
+    //
+    const LEADS = ['What counts.', 'Why two holds.', 'Why it never trains.'];
+    const GRADED_LINES = [
+        'What counts. Every night is scored on both sell days, with a buy call or without one: the four’s average gain on the nights with a call, and how many of those made money, each beside every night’s. Both count every night since it started, because buy calls can be few and far between. Nights next to each other share most of their days, so it also counts the separate trades.',
+        'Why two holds. A call says when to buy, and each one is scored both ways: sold 3 trading days later, and 5. In the test on past years 3 days held up better, so it comes first.',
+        'Why it never trains. It’s a formula: nothing in it is learned from data. A change to it would be a new model with its own name.',
+    ];
+
+    //
+    // tonight's call as a signed-in reader reads it, by how many nights have a
+    // 3-day result; what one signed out reads in its place, a title and the line
+    // under it; and the days its When card has then: the night of the call, the
+    // day it's bought, and the day it's sold on each hold
+    //
+    const CALLS = {
+        0: 'No buy call for Tue, Dec 29.',
+        2: 'No buy call for Wed, Jan 6.',
+        12: 'No buy call for Thu, Jan 21.',
+        87: 'Buy the four on Mon, May 10 at 9:40 AM. Sell them at 3:40 PM on Thu, May 13 (3 days) or Mon, May 17 (5 days).',
+    };
+    const SIGN_IN = ['Sign in to see tonight’s call', 'Its newest call is for signed-in readers. Sign in or Sign up.'].join('');
+    const DAYS = {
+        0: ['Mon, Dec 28', 'Tue, Dec 29', 'Mon, Jan 4', 'Wed, Jan 6'],
+        2: ['Tue, Jan 5', 'Wed, Jan 6', 'Mon, Jan 11', 'Wed, Jan 13'],
+        12: ['Wed, Jan 20', 'Thu, Jan 21', 'Tue, Jan 26', 'Thu, Jan 28'],
+        87: ['Fri, May 7', 'Mon, May 10', 'Thu, May 13', 'Mon, May 17'],
+    };
+    //
+    // the calls up to the night of Mon, May 3, for a model that has said nothing on
+    // the four nights since, and what the page says of the newest of them, that
+    // night's, which is no buy call
+    //
+    const olderCalls = () => chipPicksOf().filter((row) => row.day <= '2027-05-03');
+    const OLDER_CALL = 'No buy call for Tue, May 4.';
+    const OLDER_DAYS = ['Mon, May 3', 'Tue, May 4', 'Fri, May 7', 'Tue, May 11'];
+
+    //
+    // what the page is given with 0, 2, 12 or 87 `nights` of 3-day results: New
+    // York's today, format 20's listing, its track record and its summary, and a
+    // reader signed out, or with `reader` signed in, for whom the api has its calls
+    // -- or what a case gives in their place, any of them a promise it holds back
+    //
+    function chips({ nights = 87, listing, track, summary, reader = false, calls } = {}) {
+        const given = (value, usual) => Promise.resolve(value === undefined ? usual({ nights: nights }) : value);
+
+        mockToday = chipToday(nights);
+        loadListing.mockImplementation(() => given(listing, format20ListingOf));
+        loadReport.mockImplementation((name, kind) => (kind === 'history' ? Promise.resolve(chipHistoryOf()) : given(track, chipTrackOf)));
+        loadSummary.mockImplementation(() => given(summary, chipSummaryOf));
+        signedIn.mockImplementation(() => Promise.resolve(reader));
+        loadChipPicks.mockImplementation(() => given(calls, chipPicksOf));
+    }
+
+    //
+    // `holds`, a model's or its summary's by their keys, each with what `held` has
+    // for it in place of its own
+    //
+    const heldAs = (holds, held) => Object.fromEntries(Object.entries(holds).map(([key, on]) => [key, { ...on, ...held[key] }]));
+
+    //
+    // format 20's listing with the model as `overrides` make it, and each of its
+    // holds as `held` does
+    //
+    function listingWith({ held = {}, ...overrides }) {
+        const listing = format20ListingOf();
+
+        return {
+            ...listing,
+            models: listing.models.map((model) => (model.name === NAME ? { ...model, holds: heldAs(model.holds, held), ...overrides } : model)),
+        };
+    }
+
+    //
+    // its summary with the averages of each hold as `held` makes them
+    //
+    function summaryWith(held) {
+        const summary = chipSummaryOf();
+
+        return { ...summary, averages: { ...summary.averages, holds: heldAs(summary.averages.holds, held) } };
+    }
+
+    //
+    // the page at its own address with the site's store behind it, which keeps the
+    // score picked for each task and the hold -- see redux/container/model.jsx --
+    // so picking either on the page switches it. The store starts on `hold`, as
+    // another model's page left it, or cold
+    //
+    async function openWithStore({ hold } = {}) {
+        const store = createStore(combineReducers({ model: modelReducer }));
+
+        if (hold) {
+            store.dispatch(setModelHold(hold));
+        }
+
+        await act(async () => {
+            render(
+                <Provider store={store}>
+                    <MemoryRouter initialEntries={[`/model/${NAME}`]}>
+                        <Routes>
+                            <Route path='/model/:model' element={<ModelPageState />} />
+                        </Routes>
+                    </MemoryRouter>
+                </Provider>
+            );
+        });
+
+        return store;
+    }
+
+    async function choose(picker, label) {
+        await userEvent.click(within(screen.getByRole('group', { name: picker })).getByRole('button', { name: label }));
+    }
+
+    //
+    // the page's parts from the top down, but for the way back over them, the
+    // hold's line, which is its pickers', and what only a screen reader is told;
+    // what each is headed; and the one with a heading
+    //
+    const page = () => document.querySelector('.model-page');
+    const own = () => [...page().children].filter((part) => !part.matches('.model-back, .model-hold-line, .visually-hidden'));
+    const headingOf = (part) => {
+        if (part.matches('.model-controls')) {
+            return within(part).getAllByRole('group').map((group) => group.getAttribute('aria-label')).join(', ');
+        }
+
+        return part.matches('.model-summary') ? part.getAttribute('aria-label') : (part.querySelector('h4, h5, .model-stat-label') || part).textContent;
+    };
+    const parts = () => own().map(headingOf);
+    const partOf = (heading) => own().find((part) => headingOf(part) === heading);
+
+    const holdLine = () => document.querySelector('.model-page > .model-hold-line').textContent;
+    const underTitle = (heading) => textsOf('.model-card-sub', partOf(heading));
+    const legendOf = (heading) => textsOf('.model-legend li:not(.model-legend-note)', partOf(heading));
+    const nightLine = () => within(partOf(TRACK)).getByText(/^Night of /).textContent;
+    const labels = () => textsOf('.model-summary-cards .model-stat-label');
+    const lines = (label) => textsOf('.model-stat-head > *', cardOf(label));
+    const boxes = () => [...document.querySelectorAll('.model-summary-boxes .stream-focus-figure')];
+    const nameIn = (box) => box.querySelector('.stream-focus-figure-label');
+    const valueIn = (box) => box.querySelector('.stream-focus-figure-value');
+    const callText = () => partOf(CALL).textContent;
+    const whenText = () => partOf('When').textContent;
+
+    //
+    // its When card's words with `days` in them, as they are read: each day's name,
+    // the day, and what happens on it
+    //
+    const whenOn = ([made, buy, three, five]) => [
+        'When',
+        'Call', made, 'made that night',
+        'Buy day', buy, 'a buy call buys at the 9:40 AM ask',
+        'Sell day, 3-day hold', three, 'sold at the 3:40 PM bid, and scored that night',
+        'Sell day, 5-day hold', five, 'sold at the 3:40 PM bid, and scored that night',
+    ].join('');
+
+    describe('its ten parts', () => {
+        it.each(VIEWS.flatMap((view) => [[...view, 'out'], [...view, 'in']]))(
+            'are in order after %i nights on the %i-day hold (%s), signed %s, with Each stock left out while the hold waits for its first result',
+            async (nights, hold, stage, signed) => {
+                chips({ nights: nights, reader: signed === 'in' });
+                await open(NAME, { hold: hold });
+
+                expect(parts()).toEqual(PARTS.filter((part) => part !== EACH || stage !== 'waiting'));
+            },
+        );
+
+        it.each(viewsOf('waiting'))('say when the first result comes in, in place of the track record\'s chart and numbers, after %i nights on the %i-day hold, over the test on past years', async (nights, hold) => {
+            chips({ nights: nights });
+            await open(NAME, { hold: hold });
+
+            expect(partOf(TRACK).textContent).toBe(`${TRACK}${FIRST_RESULTS[hold]}`);
+            expect(within(partOf(TRACK)).queryByRole('img')).toBeNull();
+            expect(partOf(EACH)).toBeUndefined();
+            expect(partOf(PAST)).toHaveTextContent(PAST_LINES[hold]);
+        });
+
+        it.each(viewsOf('no buy call'))('have every night to show and no buy call yet after %i nights on the %i-day hold', async (nights, hold) => {
+            chips({ nights: nights });
+            await open(NAME, { hold: hold });
+
+            expect(underTitle(TRACK)).toEqual([TRACK_LINES[hold]]);
+            expect(within(partOf(TRACK)).getByRole('img')).toBeInTheDocument();
+            expect(legendOf(TRACK)).toEqual(['No buy call', 'Not in yet']);
+            expect(nightLine()).toMatch(new RegExp(`: no buy call\\. The four (made|lost) \\S+% over ${hold} days\\.$`));
+            expect(underTitle(EACH)).toEqual([`Average gain over ${hold} days, on every night.`]);
+            expect(legendOf(EACH)).toEqual(['On every night']);
+            expect(partOf(PAST)).toHaveTextContent(PAST_LINES[hold]);
+        });
+
+        it.each(viewsOf('scored'))('are of the hold picked once a buy call has a result, after %i nights on the %i-day hold', async (nights, hold) => {
+            chips({ nights: nights });
+            await open(NAME, { hold: hold });
+
+            expect(underTitle(TRACK)).toEqual([TRACK_LINES[hold]]);
+            expect(legendOf(TRACK)).toEqual(['Buy call', 'No buy call', 'Not in yet']);
+            expect(nightLine()).toBe(NEWEST_NIGHTS[hold]);
+            expect(underTitle(EACH)).toEqual([EACH_LINES[hold]]);
+            expect(legendOf(EACH)).toEqual(['On the buy calls', 'On every night']);
+            expect(partOf(PAST)).toHaveTextContent(PAST_LINES[hold]);
+        });
+
+        it('are at each hold\'s own stage, as when a buy call has its 3-day result and not yet its 5-day one', async () => {
+            const none = { call_gain: null, call_wins: null };
+
+            chips({
+                listing: listingWith({ held: { '5d': { score: none } } }),
+                summary: summaryWith({ '5d': { call_nights: 0, trades: 0, score: none } }),
+            });
+            await openWithStore();
+
+            expect(lines('Gain per buy call, 3-day hold')[1]).toBe('+0.98%');
+            expect(lines('Buy calls')).toEqual(BUY_CALLS[3]);
+            expect(underTitle(EACH)).toEqual([EACH_LINES[3]]);
+
+            await choose('Hold', '5 days');
+
+            expect(lines('Gain per buy call, 5-day hold')).toEqual(['Gain per buy call, 5-day hold', '–', NO_CALL, SCORED_LINE]);
+            expect(lines('Buy calls')).toEqual(['Buy calls', '0 of 85 nights']);
+            expect(underTitle(EACH)).toEqual(['Average gain over 5 days, on every night.']);
+        });
+
+        it.each([
+            [3, '2027-01-04', '2027-01-05'],
+            [5, '2027-01-06', '2027-01-07'],
+        ])('name the day of the first result on the %i-day hold through that day, %s, and none once it has gone by with nothing in', async (hold, due, late) => {
+            chips({ nights: 0 });
+            mockToday = due;
+
+            const view = await open(NAME, { hold: hold });
+
+            expect(partOf(TRACK).textContent).toBe(`${TRACK}${FIRST_RESULTS[hold]}`);
+            expect(labels()[0]).toBe('Gain per buy call, no scored nights yet');
+            expect(lines(labels()[0])).toHaveLength(4);
+
+            view.unmount();
+            mockToday = late;
+            await open(NAME, { hold: hold });
+
+            expect(partOf(TRACK).textContent).toBe(`${TRACK}No nights scored yet.`);
+            expect(lines(labels()[0])).toEqual(['Gain per buy call, no scored nights yet', '–', SCORED_LINE]);
+            expect(textsOf('.model-summary-details > *')).toEqual([SCORED_LINE, expect.stringContaining(FORMULA)]);
+            expect(page()).not.toHaveTextContent(/comes in on/);
+        });
+
+        it('close with how it\'s graded, in three paragraphs that each start in bold, and its foot', async () => {
+            chips();
+            await open(NAME);
+
+            expect(textsOf('.model-how-text', partOf(GRADED))).toEqual(GRADED_LINES);
+            expect(textsOf('.model-how-text strong', partOf(GRADED))).toEqual(LEADS);
+            expect(page().lastElementChild.textContent).toBe(FOOT);
+            expect(REFINER_FOOT).toBe(FOOT);
+        });
+
+        it.each([[87, 3], [0, 5]])('fold where they are the track record, each stock, the test on past years or how it\'s graded, each on its own, after %i nights on the %i-day hold', async (nights, hold) => {
+            chips({ nights: nights, reader: true });
+            await open(NAME, { hold: hold });
+
+            const before = parts();
+            const folding = [TRACK, EACH, PAST, GRADED].filter((heading) => before.includes(heading));
+            const headed = (selector) => own().filter((part) => part.querySelector(selector)).map(headingOf);
+
+            expect(headed('.model-fold')).toEqual(folding);
+
+            for (const heading of folding) {
+                expect(partOf(heading).textContent).not.toBe(heading);
+
+                await userEvent.click(within(partOf(heading)).getByRole('button', { name: heading }));
+
+                expect(partOf(heading).textContent).toBe(heading);
+                expect(headed('.model-fold[aria-expanded="false"]')).toEqual(folding.slice(0, folding.indexOf(heading) + 1));
+            }
+
+            expect(parts()).toEqual(before);
+        });
+    });
+
+    describe('its header', () => {
+        it.each([
+            [0, 'New'],
+            [2, 'New · day 2 of 20'],
+            [12, 'New · day 12 of 20'],
+            [87, 'Live'],
+        ])('has its name, how far it has come by its 3-day results, its type and category, its description and no bell, after %i nights: %s', async (nights, status) => {
+            chips({ nights: nights, reader: true });
+            await open(NAME, { hold: 5 });
+
+            expect(textsOf('.model-heading > *')).toEqual([NAME, status, 'Formula', 'Finance']);
+            expect(textsOf('.model-intro > :not(.model-heading)')).toEqual([chipModelOf({ nights: nights }).description]);
+            expect(page().querySelector('a[href$="/alarm"]')).toBeNull();
+        });
+    });
+
+    describe('its pickers', () => {
+        it('offer its two scores and its two holds, the first of each picked, with a note on what a hold is', async () => {
+            chips();
+            await open(NAME);
+
+            expect(choices('Score')).toEqual(['Gain per buy call', 'Buy calls that made money']);
+            expect(picked('Score')).toEqual(['Gain per buy call']);
+            expect(choices('Hold')).toEqual(['3 days', '5 days']);
+            expect(picked('Hold')).toEqual(['3 days']);
+            expect(holdLine()).toBe(HOLD_LINES[3]);
+            expect(document.querySelector('.model-holds > .model-control-label')).toHaveAccessibleDescription('How long the four are held before they’re sold.');
+        });
+
+        it.each([0, 2, 12, 87])('gray out neither hold and neither score after %i nights', async (nights) => {
+            chips({ nights: nights });
+            await open(NAME, { hold: 5 });
+
+            expect(grayed('Hold')).toEqual([]);
+            expect(grayed('Score')).toEqual([]);
+            expect(picked('Hold')).toEqual(['5 days']);
+            expect(holdLine()).toBe(HOLD_LINES[5]);
+        });
+
+        it('open on 5 days where another model\'s page was left on it, and on 3 for every hold it doesn\'t have', async () => {
+            chips();
+
+            for (const [hold, opened] of [[5, 5], [3, 3], [1, 3], [20, 3], [30, 3], ['combined', 3], ['3m', 3], ['15m', 3]]) {
+                const view = await open(NAME, { hold: hold });
+
+                expect([hold, picked('Hold'), holdLine()]).toEqual([hold, [`${opened} days`], HOLD_LINES[opened]]);
+                view.unmount();
+            }
+        });
+
+        it('share the hold with the site\'s other pages: 5 days as a stock model\'s left it, then 3 once it is picked here', async () => {
+            chips();
+
+            const store = await openWithStore({ hold: 5 });
+
+            expect(picked('Hold')).toEqual(['5 days']);
+
+            await choose('Hold', '3 days');
+
+            expect(picked('Hold')).toEqual(['3 days']);
+            expect(store.getState().model.hold).toBe(3);
+
+            await act(async () => store.dispatch(setModelHold(20)));
+
+            expect(picked('Hold')).toEqual(['3 days']);
+            expect(holdLine()).toBe(HOLD_LINES[3]);
+        });
+
+        it('open on the score kept for its task, and on its first where that is neither of its own', async () => {
+            chips();
+
+            for (const [kept, opened] of [['call_wins', 'Buy calls that made money'], ['call_gain', 'Gain per buy call'], ['loss', 'Gain per buy call'], ['top10_gain', 'Gain per buy call']]) {
+                const view = await open(NAME, { scores: { 'chip-moves': kept } });
+
+                expect([kept, picked('Score'), labels()[0]]).toEqual([kept, [opened], `${opened}, 3-day hold`]);
+                view.unmount();
+            }
+        });
+
+        it('hand up a score by its task\'s id, and a hold in trading days', async () => {
+            const onScore = jest.fn();
+            const onHold = jest.fn();
+
+            chips();
+
+            const view = await open(NAME, { onScore: onScore, onHold: onHold });
+
+            await choose('Score', 'Buy calls that made money');
+            await choose('Hold', '5 days');
+
+            view.unmount();
+            await open(NAME, { hold: 5, onScore: onScore, onHold: onHold });
+            await choose('Hold', '3 days');
+
+            expect(onScore.mock.calls).toEqual([['chip-moves', 'call_wins']]);
+            expect(onHold.mock.calls).toEqual([[5], [3]]);
+        });
+
+        it('are the same where the listing doesn\'t name its task', async () => {
+            const listing = format20ListingOf();
+
+            chips({ listing: { ...listing, tasks: listing.tasks.filter((task) => task.id !== 'chip-moves') } });
+            await open(NAME);
+
+            expect(choices('Score')).toEqual(['Gain per buy call', 'Buy calls that made money']);
+            expect(choices('Hold')).toEqual(['3 days', '5 days']);
+            expect(holdLine()).toBe(HOLD_LINES[3]);
+            expect(document.querySelector('.model-holds > .model-control-label')).toHaveAccessibleDescription('How long the four are held before they’re sold.');
+            expect(parts()).toEqual(PARTS);
+        });
+
+        it('switch every part of the hold to the one picked, and leave tonight\'s call and when it\'s bought and sold as they are', async () => {
+            chips({ reader: true });
+            await openWithStore();
+
+            for (const hold of [3, 5, 3]) {
+                await choose('Hold', `${hold} days`);
+
+                expect(picked('Hold')).toEqual([`${hold} days`]);
+                expect(holdLine()).toBe(HOLD_LINES[hold]);
+                expect(labels()).toEqual([`Gain per buy call, ${hold}-day hold`, 'Live version', 'Buy calls']);
+                expect(lines('Buy calls')).toEqual(BUY_CALLS[hold]);
+                expect(underTitle(TRACK)).toEqual([TRACK_LINES[hold]]);
+                expect(nightLine()).toBe(NEWEST_NIGHTS[hold]);
+                expect(underTitle(EACH)).toEqual([EACH_LINES[hold]]);
+                expect(partOf(PAST)).toHaveTextContent(PAST_LINES[hold]);
+                expect(callText()).toBe(`${CALL}${CALLS[87]}`);
+                expect(whenText()).toBe(whenOn(DAYS[87]));
+                expect(parts()).toEqual(PARTS);
+            }
+        });
+
+        it('switch the score\'s card to the score picked, and no other part', async () => {
+            chips();
+            await openWithStore();
+
+            const others = () => own().filter((part) => !part.matches('.model-controls, .model-summary')).map((part) => part.textContent);
+            const before = others();
+
+            await choose('Score', 'Buy calls that made money');
+
+            expect(picked('Score')).toEqual(['Buy calls that made money']);
+            expect(labels()).toEqual(['Buy calls that made money, 3-day hold', 'Live version', 'Buy calls']);
+            expect(lines('Buy calls')).toEqual(BUY_CALLS[3]);
+            expect(others()).toEqual(before);
+        });
+
+        it('keep the night a reader picked in the track record as the hold changes', async () => {
+            chips();
+            await openWithStore();
+            await userEvent.click(within(partOf(TRACK)).getByRole('button', { name: '‹ Night before' }));
+
+            expect(nightLine()).toMatch(/^Night of Fri, Apr 30: no buy call\. The four lost \S+% over 3 days\.$/);
+
+            await choose('Hold', '5 days');
+
+            expect(nightLine()).toBe('Night of Fri, Apr 30: no buy call. Its 5 days end on Mon, May 10, and it’s scored that night.');
+        });
+    });
+
+    describe('its three cards', () => {
+        it.each([
+            ['call_gain', 0, 3, 'Gain per buy call, no scored nights yet', '–', 'Its first result comes in on Mon, Jan 4.'],
+            ['call_gain', 0, 5, 'Gain per buy call, no scored nights yet', '–', 'Its first result comes in on Wed, Jan 6.'],
+            ['call_gain', 2, 3, 'Gain per buy call, 3-day hold', '–', NO_CALL],
+            ['call_gain', 2, 5, 'Gain per buy call, no scored nights yet', '–', 'Its first result comes in on Wed, Jan 6.'],
+            ['call_gain', 12, 3, 'Gain per buy call, 3-day hold', '–', NO_CALL],
+            ['call_gain', 12, 5, 'Gain per buy call, 5-day hold', '–', NO_CALL],
+            ['call_gain', 87, 3, 'Gain per buy call, 3-day hold', '+0.98%', '▲ 0.48 pts better than every night, +0.50%'],
+            ['call_gain', 87, 5, 'Gain per buy call, 5-day hold', '+1.35%', '▲ 0.62 pts better than every night, +0.73%'],
+            ['call_wins', 0, 3, 'Buy calls that made money, no scored nights yet', '–', 'Its first result comes in on Mon, Jan 4.'],
+            ['call_wins', 0, 5, 'Buy calls that made money, no scored nights yet', '–', 'Its first result comes in on Wed, Jan 6.'],
+            ['call_wins', 2, 3, 'Buy calls that made money, 3-day hold', '–', NO_CALL],
+            ['call_wins', 2, 5, 'Buy calls that made money, no scored nights yet', '–', 'Its first result comes in on Wed, Jan 6.'],
+            ['call_wins', 12, 3, 'Buy calls that made money, 3-day hold', '–', NO_CALL],
+            ['call_wins', 12, 5, 'Buy calls that made money, 5-day hold', '–', NO_CALL],
+            ['call_wins', 87, 3, 'Buy calls that made money, 3-day hold', '66.7%', '▲ 4.6 pts better than every night, 62.1%'],
+            ['call_wins', 87, 5, 'Buy calls that made money, 5-day hold', '61.1%', '▲ 4.6 pts better than every night, 56.5%'],
+        ])('start with its score, %s, after %i nights on the %i-day hold: %s, %s, %s', async (score, nights, hold, label, figure, line) => {
+            chips({ nights: nights });
+            await open(NAME, { hold: hold, scores: { 'chip-moves': score } });
+
+            expect(labels()).toEqual([label, 'Live version', 'Buy calls']);
+            expect(lines(label)).toEqual([label, figure, line, SCORED_LINE]);
+            expect(within(cardOf(label)).getByText(label)).toHaveAccessibleDescription(SCORE_NOTES[score]);
+        });
+
+        it.each([
+            [0, 3, ['–']],
+            [0, 5, ['–']],
+            [2, 3, ['0 of 2 nights']],
+            [2, 5, ['–']],
+            [12, 3, ['0 of 12 nights']],
+            [12, 5, ['0 of 10 nights']],
+            [87, 3, ['18 of 87 nights', '5 separate trades']],
+            [87, 5, ['18 of 85 nights', '5 separate trades']],
+        ])('go on to the day it went live, not its first night, and its buy calls, after %i nights on the %i-day hold: %j', async (nights, hold, counted) => {
+            chips({ nights: nights });
+            await open(NAME, { hold: hold });
+
+            expect(lines('Live version')).toEqual(['Live version', 'Dec 29', FORMULA]);
+            expect(lines('Buy calls')).toEqual(['Buy calls', ...counted]);
+        });
+
+        it.each([3, 5])('say which trades are separate on the %i-day hold, from the count\'s name, or on a phone from its box\'s', async (hold) => {
+            chips();
+            await open(NAME, { hold: hold });
+
+            expect(within(cardOf('Buy calls')).getByText('5 separate trades')).toHaveAccessibleDescription(TRADES_NOTES[hold]);
+            expect(nameIn(boxes()[2])).toHaveAccessibleDescription(TRADES_NOTES[hold]);
+        });
+
+        it('say one night and one separate trade', async () => {
+            chips({ summary: summaryWith({ '3d': { days: 1, call_nights: 1, trades: 1 } }) });
+            await open(NAME);
+
+            expect(lines('Buy calls')).toEqual(['Buy calls', '1 of 1 night', '1 separate trade']);
+        });
+
+        it.each([
+            ['call_gain', 0.0027, '+0.27%', '▼ 0.23 pts worse than every night, +0.50%', 'worse', 'bad'],
+            ['call_gain', -0.0031, '−0.31%', '▼ 0.81 pts worse than every night, +0.50%', 'worse', 'bad'],
+            ['call_wins', 0.5, '50.0%', '▼ 12.1 pts worse than every night, 62.1%', 'worse', 'bad'],
+            ['call_gain', 0.0098, '+0.98%', '▲ 0.48 pts better than every night, +0.50%', 'better', 'good'],
+        ])('color its score by how it stands against every night: %s of %d, %s, %s', async (key, value, figure, line, stands, tone) => {
+            const score = { call_gain: 0.0098, call_wins: 0.6667, [key]: value };
+
+            chips({ listing: listingWith({ score: score, held: { '3d': { score: score } } }) });
+            await open(NAME, { scores: { 'chip-moves': key } });
+
+            expect(lines(labels()[0])).toEqual([labels()[0], figure, line, SCORED_LINE]);
+            expect(cardOf(labels()[0]).querySelector('.model-stat-detail')).toHaveClass(`model-gap-${stands}`);
+            expect(valueIn(boxes()[0])).toHaveClass(`stream-focus-figure-${tone}`);
+        });
+
+        it('say its score is level with every night, in neither color', async () => {
+            const score = { call_gain: 0.005, call_wins: 0.6207 };
+
+            chips({ listing: listingWith({ score: score, held: { '3d': { score: score } } }) });
+            await open(NAME);
+
+            const [label] = labels();
+
+            expect(lines(label)).toEqual([label, '+0.50%', 'level with every night, +0.50%', SCORED_LINE]);
+            expect(cardOf(label).querySelector('.model-stat-detail')).toHaveClass('model-gap-level');
+            expect(boxes()[0].querySelector('.stream-focus-figure-good, .stream-focus-figure-bad')).toBeNull();
+        });
+
+        it('say its score alone where the listing has nothing to set it beside', async () => {
+            chips({ listing: listingWith({ baseline: null, held: { '3d': { baseline: null } } }) });
+            await open(NAME);
+
+            const [label] = labels();
+
+            expect(lines(label)).toEqual([label, '+0.98%', SCORED_LINE]);
+            expect(document.querySelector('.model-summary')).not.toHaveTextContent(/every night/);
+            expect(textsOf('.model-summary-details > *')[0]).toContain('+0.98%');
+        });
+
+        it.each([
+            [0, 3, '–', '–', 'Its first result comes in on Mon, Jan 4.', []],
+            [0, 5, '–', '–', 'Its first result comes in on Wed, Jan 6.', []],
+            [2, 3, '–', '0 of 2', NO_CALL, []],
+            [2, 5, '–', '–', 'Its first result comes in on Wed, Jan 6.', []],
+            [12, 3, '–', '0 of 12', NO_CALL, []],
+            [12, 5, '–', '0 of 10', NO_CALL, []],
+            [87, 3, '+0.98%', '18 of 87', '▲ 0.48 pts better than every night, +0.50%', ['5 separate trades']],
+            [87, 5, '+1.35%', '18 of 85', '▲ 0.62 pts better than every night, +0.73%', ['5 separate trades']],
+        ])('are three boxes over their other lines on a phone, after %i nights on the %i-day hold: %s and %s', async (nights, hold, figure, counted, line, trades) => {
+            chips({ nights: nights });
+            await open(NAME, { hold: hold });
+
+            expect(phoneBoxes()).toEqual([
+                [expect.stringMatching(/^Gain per buy call/), figure],
+                ['Live version', 'Dec 29'],
+                ['Buy calls', counted],
+            ]);
+            expect(nameIn(boxes()[0])).toHaveAccessibleDescription(SCORE_NOTES.call_gain);
+            expect(textsOf('.model-summary-details > *')).toEqual([line, SCORED_LINE, FORMULA, ...trades].map((words) => expect.stringContaining(words)));
+        });
+
+        it('hold a bar for the count of its buy calls while the summary is on its way, and a dash where it could not be had', async () => {
+            chips({ summary: new Promise(() => {}) });
+
+            const view = await open(NAME);
+
+            expect(lines('Gain per buy call, 3-day hold')).toEqual(['Gain per buy call, 3-day hold', '+0.98%', '▲ 0.48 pts better than every night, +0.50%', SCORED_LINE]);
+            expect(lines('Buy calls')).toEqual(['Buy calls', '']);
+            expect(cardOf('Buy calls').querySelectorAll('.model-stat-value .graph-pending-bar')).toHaveLength(1);
+            expect(valueIn(boxes()[2]).querySelectorAll('.graph-pending-bar')).toHaveLength(1);
+
+            view.unmount();
+            chips({ summary: null });
+            await open(NAME);
+
+            expect(lines('Buy calls')).toEqual(['Buy calls', '–']);
+            expect(phoneBoxes()[2]).toEqual(['Buy calls', '–']);
+            expect(document.querySelector('.model-summary .graph-pending-bar')).toBeNull();
+        });
+    });
+
+    describe('tonight\'s call, and when it\'s bought and sold', () => {
+        it.each(VIEWS)('are the newest night\'s for a reader signed in, the same on either hold, after %i nights on the %i-day one', async (nights, hold) => {
+            chips({ nights: nights, reader: true });
+            await open(NAME, { hold: hold });
+
+            expect(callText()).toBe(`${CALL}${CALLS[nights]}`);
+            expect(whenText()).toBe(whenOn(DAYS[nights]));
+        });
+
+        it.each(VIEWS)('are the ways to sign in, and the same days, for a reader signed out, with nothing private asked for, after %i nights on the %i-day hold', async (nights, hold) => {
+            chips({ nights: nights });
+            await open(NAME, { hold: hold });
+
+            expect(callText()).toBe(`${CALL}${SIGN_IN}`);
+            expect([...partOf(CALL).querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['Sign in', '/login'], ['Sign up', '/register']]);
+            expect(whenText()).toBe(whenOn(DAYS[nights]));
+            expect(loadChipPicks).not.toHaveBeenCalled();
+        });
+
+        it('are an older night\'s, on both holds, where the model has said nothing since', async () => {
+            chips({ reader: true, calls: olderCalls() });
+            await openWithStore();
+
+            for (const hold of [3, 5]) {
+                await choose('Hold', `${hold} days`);
+
+                expect(callText()).toBe(`${CALL}${OLDER_CALL}`);
+                expect(whenText()).toBe(whenOn(OLDER_DAYS));
+            }
+        });
+
+        it('wait for the calls, with the newest trading day\'s days until they are in, and are both the calls\' from then on', async () => {
+            const calls = deferred();
+
+            chips({ reader: true, calls: calls.promise });
+            await open(NAME);
+
+            expect(within(partOf(CALL)).getByRole('status').textContent).toBe('Loading the calls…');
+            expect(partOf(CALL)).not.toHaveTextContent(/sign in|no calls yet/i);
+            expect(whenText()).toBe(whenOn(DAYS[87]));
+
+            await act(async () => calls.resolve(olderCalls()));
+
+            expect(callText()).toBe(`${CALL}${OLDER_CALL}`);
+            expect(whenText()).toBe(whenOn(OLDER_DAYS));
+        });
+
+        it('wait while the reader\'s session is looked at, and ask for nothing until it is known', async () => {
+            const session = deferred();
+
+            chips();
+            signedIn.mockReturnValue(session.promise);
+            await open(NAME);
+
+            expect(within(partOf(CALL)).getByRole('status')).toBeInTheDocument();
+            expect(partOf(CALL)).not.toHaveTextContent(/sign in/i);
+            expect(whenText()).toBe(whenOn(DAYS[87]));
+            expect(loadChipPicks).not.toHaveBeenCalled();
+
+            await act(async () => session.resolve(true));
+
+            expect(callText()).toBe(`${CALL}${CALLS[87]}`);
+            expect(loadChipPicks).toHaveBeenCalledTimes(1);
+        });
+
+        it.each([
+            ['the ways to sign in where the api no longer takes the reader\'s session', 'signed-out', SIGN_IN],
+            ['that there are none yet where the api has none', 'none', `No calls yet${NAME} hasn’t published any calls yet.`],
+            ['that they could not be read where they could not', 'failed', 'The calls could not be read. Try again in a few minutes.'],
+        ])('say %s, with the newest trading day\'s days', async (which, calls, said) => {
+            chips({ reader: true, calls: calls });
+            await open(NAME);
+
+            expect(callText()).toBe(`${CALL}${said}`);
+            expect(whenText()).toBe(whenOn(DAYS[87]));
+            expect(parts()).toEqual(PARTS);
+        });
+
+        it('are asked for once, whatever is picked after', async () => {
+            chips({ reader: true });
+            await openWithStore();
+            await choose('Hold', '5 days');
+            await choose('Score', 'Buy calls that made money');
+            await choose('Hold', '3 days');
+
+            expect(loadChipPicks.mock.calls.map((call) => call[0])).toEqual([NAME]);
+        });
+
+        it('have the days of the last night before it retired, for a model that has', async () => {
+            chips({ listing: listingWith({ retired: '2027-03-01' }) });
+            await open(NAME);
+
+            expect(whenText()).toBe(whenOn(['Fri, Feb 26', 'Mon, Mar 1', 'Thu, Mar 4', 'Mon, Mar 8']));
+        });
+
+        it.each([['in', true], ['out', false]])('are named tonight\'s for no model that has retired, for a reader signed %s', async (signed, reader) => {
+            chips({ reader: reader, listing: listingWith({ retired: '2027-03-01' }) });
+            await open(NAME);
+
+            expect(screen.queryByRole('heading', { name: 'Tonight’s call' })).toBeNull();
+            expect(screen.queryByText('Sign in to see tonight’s call')).toBeNull();
+        });
+
+        it.each([['in', true], ['out', false]])('are where a link to them lands, once, for a reader signed %s', async (signed, reader) => {
+            const scrolled = [];
+
+            Element.prototype.scrollIntoView = function scrollIntoView(options) {
+                scrolled.push([this.id, options]);
+            };
+            window.history.replaceState(null, '', `/model/${NAME}#calls`);
+
+            try {
+                chips({ reader: reader });
+                await openWithStore();
+                await choose('Hold', '5 days');
+
+                expect(partOf(CALL).id).toBe('calls');
+                expect(scrolled).toEqual([['calls', { block: 'start' }]]);
+            } finally {
+                delete Element.prototype.scrollIntoView;
+                window.history.replaceState(null, '', '/');
+            }
+        });
+    });
+
+    describe('what it asks for', () => {
+        it.each([['in', true], ['out', false]])('is its track record and its summary, each once, and never its history, for a reader signed %s', async (signed, reader) => {
+            chips({ reader: reader });
+            await openWithStore();
+            await choose('Hold', '5 days');
+
+            expect(loadReport.mock.calls.map((call) => call.slice(0, 2))).toEqual([[NAME, 'track-record']]);
+            expect(loadSummary.mock.calls).toEqual([[NAME]]);
+            expect(loadCallPicks).not.toHaveBeenCalled();
+            expect(loadOptionPicks).not.toHaveBeenCalled();
+            expect(loadStatePicks).not.toHaveBeenCalled();
+        });
+
+        it('is a second model\'s own where the page is of one, the same ten parts under its name', async () => {
+            const second = `${NAME}-2`;
+            const listing = format20ListingOf();
+
+            chips({ reader: true, listing: { ...listing, models: listing.models.concat([{ ...chipModelOf(), name: second }]) } });
+            await open(second);
+
+            expect(parts()).toEqual([second, ...PARTS.slice(1)]);
+            expect(loadReport.mock.calls.map((call) => call.slice(0, 2))).toEqual([[second, 'track-record']]);
+            expect(loadSummary.mock.calls).toEqual([[second]]);
+            expect(loadChipPicks.mock.calls.map((call) => call[0])).toEqual([second]);
+        });
+
+        it('has a placeholder in its place while it is on its way', async () => {
+            chips({ track: new Promise(() => {}), summary: new Promise(() => {}) });
+            await open(NAME);
+
+            expect(parts()).toEqual(PARTS);
+            expect(screen.getAllByRole('status').map((line) => line.textContent)).toContain('Loading the track record…');
+            expect([TRACK, EACH, PAST].map((heading) => partOf(heading).getAttribute('aria-hidden'))).toEqual(['true', 'true', 'true']);
+        });
+
+        it('has no placeholder for Each stock while the hold waits for its first result, as there will be none', async () => {
+            chips({ nights: 2, summary: new Promise(() => {}) });
+            await open(NAME, { hold: 5 });
+
+            expect(parts()).toEqual(PARTS.filter((part) => part !== EACH));
+        });
+
+        it.each(VIEWS)('is said once to be missing where its summary could not be had, in place of the cards drawn from it, after %i nights on the %i-day hold', async (nights, hold) => {
+            chips({ nights: nights, summary: null });
+            await open(NAME, { hold: hold });
+
+            const missing = textsOf('.model-status-empty', page());
+
+            expect(missing).toEqual([expect.stringMatching(/ could not be loaded\.$/)]);
+            expect(parts()).toEqual([NAME, 'Score, Hold', CALL, 'Summary', TRACK, missing[0], 'When', GRADED, FOOT]);
+        });
+
+        it('is said to be missing where its track record could not be had, over the rest of the page', async () => {
+            chips({ track: null });
+            await open(NAME);
+
+            expect(parts()).toEqual(PARTS.map((part) => (part === TRACK ? 'The track record could not be loaded.' : part)));
+        });
+
+        it('leaves out the test on past years where its summary has none', async () => {
+            chips({ summary: { ...chipSummaryOf(), check: null } });
+            await open(NAME);
+
+            expect(parts()).toEqual(PARTS.filter((part) => part !== PAST));
+        });
+
+        it('is let go once the page has gone, and a session known only then has no calls asked for', async () => {
+            const session = deferred();
+            const [track, summary, calls] = [deferred(), deferred(), deferred()];
+
+            chips({ track: track.promise, summary: summary.promise });
+            signedIn.mockReturnValue(session.promise);
+
+            const early = await open(NAME);
+
+            early.unmount();
+
+            await act(async () => session.resolve(true));
+
+            expect(loadChipPicks).not.toHaveBeenCalled();
+
+            chips({ reader: true, track: track.promise, summary: summary.promise, calls: calls.promise });
+
+            const { unmount } = await open(NAME);
+
+            unmount();
+
+            await act(async () => {
+                track.resolve(chipTrackOf());
+                summary.resolve(chipSummaryOf());
+                calls.resolve(chipPicksOf());
+            });
+
+            expect(loadChipPicks).toHaveBeenCalledTimes(1);
+            expect(page()).toBeNull();
+        });
+    });
+});
+
+describe('every other model\'s page beside the Chip equipment moves model, from format 20 (#393)', () => {
+    //
+    // a page of each kind, by its model's name: New York's today on it, and the
+    // model's history, its track record, and its summary where the page asks for one
+    //
+    const PAGES = [
+        ['tables-gnn', { today: '2027-02-22', history: () => historyOf(), track: () => twinTrackOf() }],
+        ['tables-housing', { today: '2027-02-22', history: () => housingHistoryOf(), track: () => housingTrackOf() }],
+        ['tables-pairs', { today: '2027-02-22', history: (name) => pairsHistoryOf(name), track: (name) => pairsTrackOf(name, 24) }],
+        ['tables-pairs-lstm', { today: '2027-02-22', history: (name) => pairsHistoryOf(name), track: (name) => pairsTrackOf(name, 24) }],
+        ['linear-flood-alerts', { today: '2027-02-22', history: () => weatherHistoryOf(), track: () => weatherTrackOf(), summary: () => weatherSummaryOf() }],
+        ['mlp-refinery-floods', { today: '2027-06-24', history: (name) => refinerHistoryOf(name), track: (name) => refinerTrackOf(name), summary: (name) => refinerSummaryOf(name) }],
+        ['gnn-refinery-floods', { today: '2027-06-24', history: (name) => refinerHistoryOf(name), track: (name) => refinerTrackOf(name), summary: (name) => refinerSummaryOf(name) }],
+    ];
+    const reportsOf = (name) => PAGES.find((each) => each[0] === name)[1];
+
+    //
+    // what the page of `name` reads over `listing`, for a reader signed in: its
+    // text, the tag and classes of each of its parts, its cards' titles, and what
+    // it asked for
+    //
+    async function drawnOver(listing, name) {
+        const { today, history, track, summary = () => null } = reportsOf(name);
+
+        [loadReport, loadSummary, loadCallPicks, loadStatePicks].forEach((load) => load.mockClear());
+        mockToday = today;
+        signedIn.mockResolvedValue(true);
+        loadListing.mockResolvedValue(listing);
+        loadReport.mockImplementation((asked, kind) => Promise.resolve(kind === 'history' ? history(asked) : track(asked)));
+        loadSummary.mockImplementation((asked) => Promise.resolve(summary(asked)));
+        loadCallPicks.mockImplementation((asked) => Promise.resolve(callPicksOf(asked)));
+        loadStatePicks.mockResolvedValue(statePicksOf());
+
+        const view = await open(name);
+        const page = document.querySelector('.model-page');
+        const drawn = {
+            text: page.textContent,
+            shape: [...page.querySelectorAll('*')].map((each) => `${each.tagName}.${each.getAttribute('class') || ''}`),
+            cards: textsOf('.model-card h5', page),
+            reports: loadReport.mock.calls.slice(),
+            summaries: loadSummary.mock.calls.slice(),
+            calls: loadCallPicks.mock.calls.concat(loadStatePicks.mock.calls).map((call) => call[0]),
+        };
+
+        view.unmount();
+
+        return drawn;
+    }
+
+    it.each(PAGES.map(([name]) => name))('draws %s\'s page as format 16\'s listing does, asks for the same, and never for the chip equipment calls', async (name) => {
+        const before = await drawnOver(format16ListingOf(), name);
+        const after = await drawnOver(format20ListingOf(), name);
+
+        expect(after).toEqual(before);
+        expect(loadChipPicks).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['mlp-refinery-floods', ['mlp-refinery-floods'], ['mlp-refinery-floods']],
+        ['tables-gnn', [], []],
+        ['tables-pairs', [], []],
+    ])('asks for %s\'s history and track record, a refiner model\'s summary and calls with them, and nothing else', async (name, summaries, calls) => {
+        const drawn = await drawnOver(format20ListingOf(), name);
+
+        expect(drawn.reports.filter((call) => call[0] === name)).toEqual([[name, 'history', 20], [name, 'track-record', 20]]);
+        expect(drawn.summaries).toEqual(summaries.map((asked) => [asked]));
+        expect(drawn.calls).toEqual(calls);
+        expect(loadChipPicks).not.toHaveBeenCalled();
+        expect(loadOptionPicks).not.toHaveBeenCalled();
+    });
+
+    it.each(PAGES.map(([name]) => name).filter((name) => name !== 'tables-gnn'))('closes %s\'s page with How it works, as before', async (name) => {
+        const { cards } = await drawnOver(format20ListingOf(), name);
+
+        expect(cards[cards.length - 1]).toBe('How it works');
+        expect(cards).not.toContain('How it’s graded');
     });
 });

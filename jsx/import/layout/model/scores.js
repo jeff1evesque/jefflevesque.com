@@ -51,6 +51,17 @@
  * of its picks -- see pickRows -- and each night's call is scored once its sell
  * day's prices are in, counted in the NYSE's trading days -- see sellDay.
  *
+ * From format 20 the Chip equipment moves are a task of their own (#393): each
+ * night, whether to buy four makers of chip equipment at the 9:40 AM ask on the
+ * next trading day. Each call has two results, what the four made when sold at
+ * the 3:40 PM bid 3 trading days later, and 5 -- see CHIP_HOLDS. Its two
+ * scores, CHIP_SCORES, are the four's average gain on the nights with a buy
+ * call, and the share of those nights that made money, each set beside buying
+ * the four every night, EVERY_NIGHT, over every scored night since the model
+ * started. Buy calls can be few and far between, so a hold can have nights
+ * scored and no score yet -- see chipStage -- and a night with no buy call is
+ * scored too -- see rowScored.
+ *
  * The api scores the stock models four ways, which a listing before format 3
  * gives every task:
  *
@@ -80,17 +91,19 @@
  *       says how a model is built. The api serves scores, and an options model's
  *       picks, and so do the pages.
  *
- * Note: five tasks are named here, by their ids: home values (#350), whose models
+ * Note: six tasks are named here, by their ids: home values (#350), whose models
  *       count months -- see inMonths -- 5-minute moves (#361), whose model counts
  *       minutes -- see inMinutes -- the option pairs (#365), whose models hold
  *       a call and a put together -- see inPairs -- weather alerts (#370),
- *       whose models count weeks -- see inWeeks -- and the Refiner moves (#376),
- *       whose models call their picks up or down -- see inRefiners. The scores
- *       home values, 5-minute moves, weather alerts and the Refiner moves name
- *       could be a stock task's, so they cannot tell it apart, and the pairs'
- *       Top 10 right could one day be another task's. A task that trades
- *       options is told apart by the scores it names -- see tradesOptions -- so
- *       a new task of days is drawn from the listing alone.
+ *       whose models count weeks -- see inWeeks -- the Refiner moves (#376),
+ *       whose models call their picks up or down -- see inRefiners -- and the
+ *       Chip equipment moves (#393), whose model says when to buy four stocks --
+ *       see inChips. The scores home values, 5-minute moves, weather alerts and
+ *       the Refiner moves name could be a stock task's, so they cannot tell it
+ *       apart, and the pairs' Top 10 right and the Chip equipment moves' two
+ *       could one day be another task's. A task that trades options is told
+ *       apart by the scores it names -- see tradesOptions -- so a new task of
+ *       days is drawn from the listing alone.
  *
  * Note: and one model is, in PREDICTS_ONLY, as the listing cannot say what a model
  *       predicts: a hold that will never come looks there like one on its way.
@@ -268,6 +281,13 @@ const TOP_MINUTES = 'the 10 stocks the model is surest will go up at each 5-minu
 const AT_RANDOM = 'Higher is better, and the baseline is the average of everything it could have picked: what a random pick got.';
 
 //
+// how the notes on the Chip equipment moves' two scores end (#393): over which
+// nights each is, every one scored and not the last 20, which way is better, and
+// what it is set beside
+//
+const SINCE_START = 'over every scored night since it started. Higher is better. It’s set beside buying the four every night.';
+
+//
 // the scores a format 3 listing adds (#279), of what a model's picks would have
 // made:
 //
@@ -283,12 +303,19 @@ const AT_RANDOM = 'Higher is better, and the baseline is the average of everythi
 //                  10 where a coin flip gets 5. Only their task names it, so its
 //                  note is theirs, and no other task's picks can be compared on
 //                  it
+//     call_gain    the Chip equipment moves' (#393), from format 20: the average
+//                  gain of their four stocks on the nights with a buy call, a
+//                  share, to two places of a percent and with its sign, `plus`
+//     call_wins    theirs too: the share of those nights on which the four,
+//                  averaged, made money
 //
 // The top 10's two are every task's, each of its own picks, so models of tasks
 // that both name one can be compared on it, `across` -- see compareBlocked --
 // but for the option pairs', whose 10 are pairs: a pairs model is compared with
 // no other task's (#365), see sharedScores. A stock's on its 5 and 20-day holds
-// is bought and sold on other days, which its `heldNote` says (#300)
+// is bought and sold on other days, which its `heldNote` says (#300). Neither of
+// the Chip equipment moves' is `across` (#393): each is over every night since
+// its model started, not the last 20, so it is compared with no other task's
 //
 export const TRADE_SCORES = [
     {
@@ -329,6 +356,22 @@ export const TRADE_SCORES = [
         lower: false,
         count: true,
         note: 'How many of each night’s 10 best pairs did better than the middle one of its 100 pairs. Higher is better, and a coin flip gets 5.',
+    },
+    {
+        key: 'call_gain',
+        label: 'Gain per buy call',
+        lower: false,
+        share: true,
+        places: 2,
+        plus: true,
+        note: `The four’s average gain on the nights with a buy call, ${SINCE_START}`,
+    },
+    {
+        key: 'call_wins',
+        label: 'Buy calls that made money',
+        lower: false,
+        share: true,
+        note: `The share of the nights with a buy call on which the four, averaged, made money, ${SINCE_START}`,
     },
 ];
 
@@ -500,6 +543,36 @@ export const WITHOUT_FLOODS = 'without the floods';
 const REFINER_HOLD = 20;
 
 //
+// the task of the Chip equipment moves models (#393): each night, whether to buy
+// four makers of chip equipment, Applied Materials, KLA, Lam Research and
+// Teradyne, at the 9:40 AM ask on the next trading day, with two results to each
+// call -- see CHIP_HOLDS. It is known by its id too -- see inChips -- and its
+// nights are trading days, so it counts days -- see periodOf
+//
+export const CHIP_MOVES = 'chip-moves';
+
+//
+// the Chip equipment moves' scores, as the listing names them (#393): the four's
+// average gain on the nights with a buy call, which their list and pages open on
+// as the first of a task with no loss -- see chosenScore -- and the share of
+// those nights that made money -- see TRADE_SCORES
+//
+export const CHIP_SCORES = ['call_gain', 'call_wins'];
+
+//
+// the Chip equipment moves' baseline on both scores (#393), as the gap after the
+// score names it: buying the four every night, with a buy call or without one --
+// '▲ 0.48 pts better than every night, +0.50%'
+//
+export const EVERY_NIGHT = 'every night';
+
+//
+// what the pages say under the day a Chip equipment moves model went live (#393),
+// where others say how many go-live checks they passed: a formula has none
+//
+export const NEVER_TRAINS = 'a formula: it never trains';
+
+//
 // the period each task that doesn't count days counts in, by its id (#370): home
 // values' months (#350) and weather alerts' weeks. Every other task counts days,
 // 5-minute moves among them, whose minutes are of a day -- see periodOf
@@ -639,6 +712,18 @@ const FIVE_MINUTES = MINUTE_HOLDS[0].days;
 export const PAIR_HOLDS = HOLDS.filter((hold) => hold.days === 20).concat([{ days: 30, label: '30 days' }]);
 
 //
+// the Chip equipment moves' holds (#393): the two results each call has, the
+// four bought at the 9:40 AM ask on the next trading day and sold at the 3:40
+// PM bid 3 or 5 trading days later, with no Combined. The 3-day hold is the
+// first, and its scores are the listing's and a track record's plain ones, as
+// the option pairs' 20-day hold's are. It is no other task's, its columns
+// ending `_3d`, and the 5-day hold is the stock models' own
+//
+export const CHIP_HOLDS = [{ days: 3, label: '3 days' }].concat(HOLDS.filter((hold) => hold.days === 5));
+
+const THREE_DAYS = CHIP_HOLDS[0].days;
+
+//
 // the weather task's one hold (#370): next week, the Monday-to-Sunday week that
 // starts the Monday after each Monday night's run, which each run's prediction is
 // of. The listing gives a weather model's scores on it in its `holds`, as any
@@ -662,21 +747,25 @@ const WEEKS_AHEAD = 1;
 
 //
 // the hold each kind of task opens on, whose scores are the listing's own: 1 day,
-// 1 month (#350), 5 minutes (#361) or next week (#370). The option pairs open on
-// 20 days (#365), whose scores are their listing's own too, but a stock model's
-// 20 days are not, so a hold of 20 days is always named
+// 1 month (#350), 5 minutes (#361), next week (#370) or the Chip equipment moves'
+// 3 days (#393). The option pairs open on 20 days (#365), whose scores are their
+// listing's own too, but a stock model's 20 days are not, so a hold of 20 days is
+// always named
 //
-const FIRST_HOLDS = [DEFAULT_HOLD, ONE_MONTH, FIVE_MINUTES, NEXT_WEEK];
+const FIRST_HOLDS = [DEFAULT_HOLD, ONE_MONTH, FIVE_MINUTES, NEXT_WEEK, THREE_DAYS];
 
 //
 // every hold a stock task's picker can offer, in its order -- never a month hold
-// (#350), a minute hold (#361), the option pairs' 30 days (#365) or next week
-// (#370) -- and every hold the pages know, the pairs' 30 days after 20, and next
-// week last
+// (#350), a minute hold (#361), the option pairs' 30 days (#365), next week
+// (#370) or the Chip equipment moves' 3 days (#393) -- and every hold the pages
+// know: the holds of days by their length, 3 between 1 and 5 and the pairs' 30
+// after 20, and next week last
 //
 const DAY_HOLDS = HOLDS.concat([COMBINED_HOLD]);
 const PAIRS_OWN = PAIR_HOLDS.filter((hold) => !HOLDS.includes(hold));
-const ALL_HOLDS = HOLDS.concat(PAIRS_OWN, [COMBINED_HOLD], MONTH_HOLDS, MINUTE_HOLDS, WEEK_HOLDS);
+const CHIPS_OWN = CHIP_HOLDS.filter((hold) => !HOLDS.includes(hold));
+const ALL_HOLDS = HOLDS.concat(CHIPS_OWN, PAIRS_OWN).sort((a, b) => a.days - b.days)
+    .concat([COMBINED_HOLD], MONTH_HOLDS, MINUTE_HOLDS, WEEK_HOLDS);
 
 //
 // the holds kept by a name rather than a number of days (#361): Combined, the
@@ -935,7 +1024,8 @@ export function categoryOf(model, listing) {
 /**
  * whether a value is a hold the pages know: 1, 5 or 20 days, Combined, a
  * home-values model's 1, 3 or 12 months, '3m' (#350), 5, 15 or 30 minutes,
- * '15m' (#361), the option pairs' 30 days (#365), or next week, '2w' (#370).
+ * '15m' (#361), the option pairs' 30 days (#365), next week, '2w' (#370), or the
+ * Chip equipment moves' 3 days, the number 3 (#393).
  */
 export function isHold(hold) {
     return ALL_HOLDS.some((each) => each.days === hold);
@@ -982,6 +1072,15 @@ export function inPairs(source) {
  */
 export function inRefiners(source) {
     return Boolean(source) && (source.id === REFINERS || source.task === REFINERS);
+}
+
+/**
+ * whether a task, or a model by its task, is of the Chip equipment moves (#393):
+ * `{ id: 'chip-moves' }`, and its models, `{ task: 'chip-moves' }`, as
+ * inRefiners reads the Refiner moves. False for nothing.
+ */
+export function inChips(source) {
+    return Boolean(source) && (source.id === CHIP_MOVES || source.task === CHIP_MOVES);
 }
 
 /**
@@ -1094,6 +1193,10 @@ export function columnOf(key, hold = null) {
  * and again ending `_20d`, and is told by the columns of its 30-day hold, which
  * no other record has: its holds are the pairs' it has columns for, never a stock
  * model's 1 or 5 days or Combined.
+ *
+ * A Chip equipment moves model's record (#393) has its 3-day hold in its own
+ * columns and again ending `_3d`, and is told by those, which no other record
+ * has: its holds are 3 and 5 days, never a stock model's 1 or 20 or Combined.
  */
 export function holdsOf(rows) {
     const first = Array.isArray(rows) && rows.length ? rows[0] : null;
@@ -1110,6 +1213,10 @@ export function holdsOf(rows) {
         return minutes;
     }
 
+    if (CHIPS_OWN.some(has)) {
+        return CHIP_HOLDS.filter(has);
+    }
+
     return (PAIRS_OWN.some(has) ? PAIR_HOLDS : DAY_HOLDS).filter(has);
 }
 
@@ -1117,9 +1224,10 @@ export function holdsOf(rows) {
  * the holds the listing gives a model's scores on, from format 5 on (#300) --
  * see worker/model/report.js -- or none for a listing before it. A home-values
  * model's are its months, '1m', '3m' and '12m' (#350), and those of 5-minute
- * moves its minutes, '5m', '15m' and '30m' (#361). Only the holds the model
- * predicts: the listing gives tables-gnn-prices the holds of its task, and all
- * but the first will never have a score -- see PREDICTS_ONLY.
+ * moves its minutes, '5m', '15m' and '30m' (#361), and a Chip equipment moves
+ * model's 3 and 5 days, '3d' and '5d' (#393). Only the holds the model predicts:
+ * the listing gives tables-gnn-prices the holds of its task, and all but the
+ * first will never have a score -- see PREDICTS_ONLY.
  */
 export function listedHolds(model) {
     return model && model.holds ? holdsPredicted(model, ALL_HOLDS).filter((hold) => model.holds[holdKey(hold.days)]) : [];
@@ -1142,7 +1250,8 @@ export function holdsAmong(models) {
  * minutes (#361), which no task of days is offered. The option pairs' are their
  * 20 and 30 days (#365), with no Combined: they trade no options, and are no
  * stocks either. Weather alerts' is next week alone (#370), which its list
- * offers no picker for.
+ * offers no picker for. The Chip equipment moves' are their 3 and 5 days (#393),
+ * with no Combined either.
  */
 export function holdsFor(task) {
     if (inMonths(task)) {
@@ -1159,6 +1268,10 @@ export function holdsFor(task) {
 
     if (inPairs(task)) {
         return PAIR_HOLDS;
+    }
+
+    if (inChips(task)) {
+        return CHIP_HOLDS;
     }
 
     return tradesOptions(task) ? HOLDS : DAY_HOLDS;
@@ -1206,7 +1319,8 @@ export function holdLabel(hold) {
  * another hold is picked; a model's page names it, beside its picker. A
  * home-values model's 1-month hold is left unnamed as the 1-day hold is (#350),
  * and so is the 5-minute hold (#361): its scores are the listing's own. So are a
- * weather model's on next week, its one hold (#370).
+ * weather model's on next week, its one hold (#370), and a Chip equipment moves
+ * model's on 3 days, its first (#393).
  */
 export function namedHold(hold, quiet = false) {
     return hold && !(quiet && FIRST_HOLDS.includes(hold)) ? `, ${holdName(hold)}` : '';
@@ -1239,7 +1353,9 @@ export function scoreOnHold(score, hold) {
  * months after its prediction, 1, 3 or 12 -- see monthResultDay for the day.
  * Those of 5-minute moves are all in the same day, once its minutes are: 0 (#361).
  * A weather model's come in by week (#370): 2 weeks after its prediction, on the
- * Monday night after the week it predicts -- see weekScored for the day.
+ * Monday night after the week it predicts -- see weekScored for the day. A Chip
+ * equipment moves model's come in on its sell day (#393), 4 trading days after
+ * its call on the 3-day hold and 6 on the 5-day -- see sellDay.
  */
 export function resultDays(task, hold) {
     if (hold === COMBINED) {
@@ -1412,7 +1528,9 @@ export const REFINER_LINE = '20-day hold: each pick is bought at the 9:40 AM ask
  * see pairLine (#365). The weather task's one hold says when each prediction is
  * made, which week it is of, and when it's scored, WEEK_LINE (#370), for no hold
  * too, as its page draws no picker. The Refiner moves' says when every pick is
- * bought and sold, REFINER_LINE (#376), on any hold or none.
+ * bought and sold, REFINER_LINE (#376), on any hold or none. One of the Chip
+ * equipment moves' says when the four are bought and sold -- see chipLine
+ * (#393).
  */
 export function holdLine(task, hold) {
     if (inRefiners(task)) {
@@ -1425,6 +1543,10 @@ export function holdLine(task, hold) {
 
     if (inPairs(task)) {
         return pairLine(hold);
+    }
+
+    if (inChips(task)) {
+        return chipLine(hold);
     }
 
     if (isMinuteHold(hold)) {
@@ -1473,6 +1595,17 @@ function pairLine(hold) {
     return `${holdName(hold)}: the call and the put are bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid ${hold} trading days later.`;
 }
 
+//
+// what a Chip equipment moves model's hold is (#393), as the line under its
+// pickers says it on the model's page and on /model's list alike: '3-day hold:
+// Applied Materials, KLA, Lam Research and Teradyne are each bought at the 9:40
+// AM ask on the next trading day and sold at the 3:40 PM bid 3 trading days
+// later, and their four gains averaged.'
+//
+function chipLine(hold) {
+    return `${holdName(hold)}: Applied Materials, KLA, Lam Research and Teradyne are each bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid ${hold} trading days later, and their four gains averaged.`;
+}
+
 /**
  * what the hold a list of /model is on is, as the line under its pickers says
  * it (#300): a task of stocks' and a task of options' in their own words,
@@ -1480,9 +1613,10 @@ function pairLine(hold) {
  * values' month holds in theirs (#350): '3-month hold: from a month’s home
  * values to those 3 months later. Each result comes in once that month’s values
  * are in, about the 20th of the month after it.' And the minute holds of 5-minute
- * moves as their model's page does (#361), as are the option pairs' (#365) and
- * the weather task's next week, WEEK_LINE (#370). The Refiner moves' list says
- * REFINER_LINE (#376), on its 20-day hold or none.
+ * moves as their model's page does (#361), as are the option pairs' (#365), the
+ * Chip equipment moves' (#393) and the weather task's next week, WEEK_LINE
+ * (#370). The Refiner moves' list says REFINER_LINE (#376), on its 20-day hold
+ * or none.
  */
 export function listLine(task, hold) {
     if (inRefiners(task)) {
@@ -1495,6 +1629,10 @@ export function listLine(task, hold) {
 
     if (inPairs(task)) {
         return pairLine(hold);
+    }
+
+    if (inChips(task)) {
+        return chipLine(hold);
     }
 
     if (isMinuteHold(hold)) {
@@ -1530,8 +1668,9 @@ export function listLine(task, hold) {
  * see emptyHolds. A task of stocks' says what Combined is too. Home values'
  * says how far ahead each prediction looks, and has no Combined (#350), as
  * 5-minute moves' does (#361). The option pairs' says how long each pair is
- * held, and has no Combined either (#365). Null for weather alerts (#370), whose
- * one hold no picker offers.
+ * held, and has no Combined either (#365), and the Chip equipment moves' how
+ * long their four stocks are, with none (#393). Null for weather alerts (#370),
+ * whose one hold no picker offers.
  */
 export function holdNote(task, grayed = false) {
     if (inWeeks(task)) {
@@ -1542,6 +1681,7 @@ export function holdNote(task, grayed = false) {
     const months = inMonths(task);
     const minutes = inMinutes(task);
     const pairs = inPairs(task);
+    const chips = inChips(task);
     let held = `How long each ${options ? 'option' : 'stock'} is held before it’s sold.`;
 
     if (months) {
@@ -1550,12 +1690,14 @@ export function holdNote(task, grayed = false) {
         held = 'How far ahead each prediction looks.';
     } else if (pairs) {
         held = 'How long each pair is held before it’s sold.';
+    } else if (chips) {
+        held = 'How long the four are held before they’re sold.';
     }
 
     return [
         held,
         grayed ? 'A hold is grayed out until its first results come in.' : '',
-        options || months || minutes || pairs ? '' : 'Combined is the average of the three.',
+        options || months || minutes || pairs || chips ? '' : 'Combined is the average of the three.',
     ].filter(Boolean).join(' ');
 }
 
@@ -1795,6 +1937,67 @@ export function scoresOn(model, hold = null) {
     return held
         ? { score: held.score, baseline: held.baseline, days: held.days, hold: hold }
         : { score: model.score, baseline: model.baseline, days: model.scored_days, hold: null };
+}
+
+/**
+ * which stage a Chip equipment moves model is in on a hold (#393), 3 or 5 days,
+ * each of which is in its own -- see scoresOn. Every page and row that reads
+ * differently by stage asks it:
+ *
+ *     'waiting'    no night is scored on the hold yet: its `score` and its
+ *                  `baseline` are null
+ *     'no-call'    nights are scored, none of them with a buy call: the scores in
+ *                  `score` are null, and the baseline's are numbers
+ *     'scored'     at least one buy call has a result on the hold
+ *
+ * For no hold, the stage of the listing's own scores, which are the 3-day hold's.
+ */
+export function chipStage(model, hold = null) {
+    const { score, days } = scoresOn(model, hold);
+
+    if (CHIP_SCORES.some((key) => scoreIn(score, key) !== null)) {
+        return 'scored';
+    }
+
+    return days ? 'no-call' : 'waiting';
+}
+
+//
+// a count with its noun, as countOf has it, but with its thousands set apart
+// (#393), '1,004 nights': a Chip equipment moves model's scores take in every
+// night since it started. A dash for a value that is no count
+//
+function groupedOf(count, one, many) {
+    return whole(count) ? `${count.toLocaleString('en-US')} ${count === 1 ? one : many}` : '–';
+}
+
+/**
+ * a count of nights as a Chip equipment moves model's lines say it (#393): '87
+ * nights', '1 night', '1,004 nights', and a dash where there is no count.
+ */
+export function nightsWords(count) {
+    return groupedOf(count, 'night', 'nights');
+}
+
+/**
+ * how many of a Chip equipment moves model's scored nights had a buy call
+ * (#393), as the line under its score says it: '18 buy calls in 87 nights', '1
+ * buy call in 13 nights'. The listing counts the nights, and only the model's
+ * summary the calls, so where it gives no count, as where it could not be had,
+ * the line says the nights alone, '87 nights so far'.
+ */
+export function buyCallsLine(calls, nights) {
+    return whole(calls)
+        ? `${groupedOf(calls, 'buy call', 'buy calls')} in ${nightsWords(nights)}`
+        : `${nightsWords(nights)} so far`;
+}
+
+/**
+ * what a Chip equipment moves model's row says while nights are scored and no
+ * buy call is (#393): 'No buy call scored yet, in 12 nights' -- see chipStage.
+ */
+export function noCallLine(nights) {
+    return `No buy call scored yet, in ${nightsWords(nights)}`;
 }
 
 /**
@@ -2296,16 +2499,21 @@ export function tradesOptions(task) {
 //
 // the order /model lists the tasks of each period in (#370): days first, then
 // months (#350), then weeks -- see periodOf. The Refiner moves (#376) count days,
-// and come after every other task of days, by their id
+// and come after every other task of days, by their id, and the Chip equipment
+// moves (#393) after them, by theirs
 //
-const LIST_ORDER = ['day', REFINERS, 'month', 'week'];
+const LIST_ORDER = ['day', REFINERS, CHIP_MOVES, 'month', 'week'];
 
 //
-// where a task stands in LIST_ORDER: the Refiner moves by their id (#376), and
-// every other task by its period
+// where a task stands in LIST_ORDER: the Refiner moves by their id (#376), the
+// Chip equipment moves by theirs (#393), and every other task by its period
 //
 function placeOf(task) {
-    return inRefiners(task) ? REFINERS : periodOf(task);
+    if (inRefiners(task)) {
+        return REFINERS;
+    }
+
+    return inChips(task) ? CHIP_MOVES : periodOf(task);
 }
 
 /**
@@ -2313,8 +2521,8 @@ function placeOf(task) {
  * the listing's order, then Home values, which the listing, sorting its tasks
  * by id, puts first -- and then Weather alerts (#370), after Home values, each
  * period's tasks in the listing's order. The Refiner moves come after every other
- * task of days, Option picks among them, and before Home values (#376). None for
- * a listing with none.
+ * task of days, Option picks among them, and before Home values (#376), with the
+ * Chip equipment moves between the two (#393). None for a listing with none.
  */
 export function orderTasks(tasks) {
     const all = Array.isArray(tasks) ? tasks : [];
@@ -2333,7 +2541,8 @@ export function orderTasks(tasks) {
  * partly the baseline's says so. A weather task's loss, or its model's, has a
  * note of its own too (#370) -- see WEATHER_LOSS_NOTE -- and so has each of the
  * Refiner moves' three scores, of calls over their picks (#376): REFINER_NOTE,
- * REFINER_LOSS_NOTE and REFINER_AUC_NOTE.
+ * REFINER_LOSS_NOTE and REFINER_AUC_NOTE. The Chip equipment moves' two are no
+ * other task's, so each has one note, the same on either hold (#393).
  */
 export function noteOf(key, task, hold = null, model = null) {
     const score = scoreOf(key);
@@ -2391,6 +2600,9 @@ export function noteOf(key, task, hold = null, model = null) {
  * listing names of their three, REFINER_SCORES (#376), and on Up/down accuracy
  * where it names none of them: a format 16 listing names it alone, and a format
  * 17 one opens on Loss.
+ *
+ * A task with no loss opens on the first score it names, as the Chip equipment
+ * moves' list and their model's page do on Gain per buy call (#393).
  */
 export function chosenScore(scores, task, model = null) {
     const only = predictsOnly(model);
@@ -2459,13 +2671,15 @@ export function scoreIn(scores, key) {
 // 0.0042 is off by about 0.42% of a home's value, and at three places its
 // months, and it and the simple guesses, would print alike. A weather task's
 // or model's loss is near 1, so it prints to three, as the stock models' does
-// (#370): 0.912 beside its baseline's 1.016
+// (#370): 0.912 beside its baseline's 1.016. `plus` is whether a figure above
+// zero has a plus sign, which a gain per buy call has and no other score does
+// (#393)
 //
 function printOf(key, task) {
     const score = scoreOf(key);
 
     if (score.share) {
-        return { scale: 100, places: score.places || 1, unit: '%', gap: ' pts' };
+        return { scale: 100, places: score.places || 1, unit: '%', gap: ' pts', plus: score.plus };
     }
 
     if (score.key === DEFAULT_SCORE && inMonths(task)) {
@@ -2483,19 +2697,30 @@ function signed(text) {
     return Number(text) === 0 ? text.replace('-', '') : text.replace('-', '−');
 }
 
+//
+// a printed number with its sign (#393): a plus on one above zero, a minus on
+// one below it, and neither on one that prints as zero
+//
+function plussed(text) {
+    return Number(text) > 0 ? `+${text}` : signed(text);
+}
+
 /**
  * a value as the pages print it: three places, a share as a percentage to one
  * -- the top 10's gain to two -- or a count to one, and a dash where there is
  * none. A home-values task's or model's loss, `task`, to four (#350): '0.0042'.
+ * A gain per buy call to two, with its sign (#393): '+0.98%', '−0.33%', and
+ * '0.00%' for one that prints as zero.
  */
 export function formatScore(value, key, task = null) {
     if (!finite(value)) {
         return '–';
     }
 
-    const { scale, places, unit } = printOf(key, task);
+    const { scale, places, unit, plus } = printOf(key, task);
+    const text = (value * scale).toFixed(places);
 
-    return `${signed((value * scale).toFixed(places))}${unit}`;
+    return `${plus ? plussed(text) : signed(text)}${unit}`;
 }
 
 /**
@@ -2512,6 +2737,25 @@ export function formatGap(value, key, task = null) {
     return `${(Math.abs(value) * scale).toFixed(places)}${gap}`;
 }
 
+/**
+ * a gain as a Chip equipment moves model's page prints it wherever it is not a
+ * score's (#393): the share as a percent with its sign, to two places or as many
+ * as `places` says -- '+0.98%' for 0.0098, '−1.2%' to one for -0.012175 -- and
+ * with no sign where it prints as zero, '0.00%'. A dash where there is none.
+ */
+export function formatGain(value, places = 2) {
+    return finite(value) ? `${plussed((value * 100).toFixed(places))}%` : '–';
+}
+
+/**
+ * a share as a Chip equipment moves model's page prints how it did in its test
+ * on past years (#393): to a whole percent, '60%' for 0.598639, where a score's
+ * is to a tenth -- see formatScore. A dash where there is none.
+ */
+export function formatShare(value) {
+    return finite(value) ? `${(value * 100).toFixed(0)}%` : '–';
+}
+
 //
 // whether a score is drawn on an axis of round steps (#361) -- see roundAxis
 //
@@ -2523,7 +2767,8 @@ function onRoundAxis(key) {
  * a value on an axis: as few places as it needs, up to three, or a share's
  * percentage to one -- or up to four for a home-values `task`'s loss (#350), and
  * for the size of the move on its own (#361), whose axis can step by half of its
- * third place: 0.26, 0.2605, 0.261.
+ * third place: 0.26, 0.2605, 0.261. Never with a plus sign, a gain per buy
+ * call's among them (#393): '1%', '0%', '−1%'.
  */
 export function formatTick(value, key, task = null) {
     if (!finite(value)) {
@@ -2760,20 +3005,39 @@ export function averageOver(rows, score, days) {
 }
 
 /**
+ * whether a day of a model's track record, `row`, has a result for a score on
+ * `hold`, or in its plain columns for no hold (#393): whether its `score` has the
+ * score's column -- see columnOf. A Chip equipment moves model has its two scores
+ * only on a night with a buy call, and every night is scored, so on either of
+ * them it is whether the row's `baseline` has it: what the four made after the
+ * night, whichever way it called. False for no row.
+ */
+export function rowScored(row, score, hold = null) {
+    if (!row) {
+        return false;
+    }
+
+    return scoreIn(CHIP_SCORES.includes(score) ? row.baseline : row.score, columnOf(score, hold)) !== null;
+}
+
+/**
  * the days of a model's track record, `rows`, whose result for a score is still on
- * its way on `hold` (#363): those after the last day that has one, or every day
+ * its way on `hold` (#363): those after the last day that has one -- see
+ * rowScored, by which a night with no buy call has one too (#393) -- or every day
  * while none does. An earlier day without one will never have it: the model was
- * not predicting that far ahead yet, or the score was added since. None for no
- * hold, for one of 5-minute moves', whose results all come in with the day (#361),
- * and for a record not in.
+ * not predicting that far ahead yet, or the score was added since. Nor will a
+ * Chip equipment moves night on which none of its stocks has a gain, `stocks_5d`
+ * a 0 (#393): it came in with no result, where a night on its way has no count.
+ * None for no hold, for one of 5-minute moves', whose results all come in with the
+ * day (#361), and for a record not in.
  */
 export function daysWaiting(rows, score, hold) {
     if (!hold || isMinuteHold(hold) || !Array.isArray(rows)) {
         return [];
     }
 
-    const column = columnOf(score, hold);
-    const last = rows.map((row) => scoreIn(row.score, column) !== null).lastIndexOf(true);
+    const cameIn = (row) => rowScored(row, score, hold) || (CHIP_SCORES.includes(score) && row[columnOf('stocks', hold)] === 0);
+    const last = rows.map(cameIn).lastIndexOf(true);
 
     return rows.slice(last + 1).map((row) => row.day);
 }
@@ -2844,6 +3108,11 @@ export function withSummary(model, summary) {
  * without the floods: the trend's `loss` and `baseline_loss`, or `auc_up` and
  * `baseline_auc_up`, which the api gives from format 17. Before it they are none
  * on every night, so the line draws nothing.
+ *
+ * It reads a Chip equipment moves model's trend as it is (#393), `score` being
+ * the score's column on the hold picked -- see columnOf -- as 'call_gain_3d',
+ * beside 'baseline_call_gain_3d': each night's average over every scored night
+ * up to it.
  */
 export function refinerTrend(summary, score = REFINER_SCORE) {
     if (!summary) {
@@ -3612,9 +3881,9 @@ function tradingDayFrom(day) {
 }
 
 /**
- * the day a Refiner moves call made on `night` is bought on (#376), 'YYYY-MM-DD':
- * at the 9:40 AM ask on the next trading day -- see tradingDaysAfter. Nothing for
- * no night.
+ * the day a Refiner moves call made on `night` is bought on (#376), and a Chip
+ * equipment moves one (#393), 'YYYY-MM-DD': at the 9:40 AM ask on the next
+ * trading day -- see tradingDaysAfter. Nothing for no night.
  */
 export function buyDay(night) {
     return tradingDaysAfter(night, 1);
@@ -3626,16 +3895,21 @@ export function buyDay(night) {
  * RESULT_NIGHTS after the night -- a call of Mon, Dec 21, 2026 is sold on Fri,
  * Jan 22, 2027, with Christmas, New Year's Day and Martin Luther King, Jr. Day
  * passed over. Nothing for no night.
+ *
+ * Or on a `hold` of another length, in trading days, as a Chip equipment moves
+ * call has two (#393): one of Mon, Dec 28, 2026 is sold on Mon, Jan 4, 2027 on 3
+ * days, and on Wed, Jan 6 on 5.
  */
-export function sellDay(night) {
-    return tradingDaysAfter(night, RESULT_NIGHTS);
+export function sellDay(night, hold = REFINER_HOLD) {
+    return tradingDaysAfter(night, hold + 1);
 }
 
 /**
- * the first night a Refiner moves model made a call on (#376), 'YYYY-MM-DD': the
- * first trading day on or after the listing's `started` -- Mon, Dec 21 for a start
- * of Sat, Dec 19 -- or where it gives none, on or after its live version's
- * `since`. Null where it gives neither, as for no model.
+ * the first night a Refiner moves model made a call on (#376), and a Chip
+ * equipment moves one (#393), 'YYYY-MM-DD': the first trading day on or after
+ * the listing's `started` -- Mon, Dec 21 for a start of Sat, Dec 19 -- or where
+ * it gives none, on or after its live version's `since`. Null where it gives
+ * neither, as for no model.
  */
 export function firstNight(model) {
     const since = model && model.live ? model.live.since : null;
@@ -3648,18 +3922,27 @@ export function firstNight(model) {
  * the day a Refiner moves model's first result comes in (#376), 'YYYY-MM-DD': the
  * sell day of its first night's call -- see firstNight and sellDay -- Fri, Jan 22,
  * 2027 for a first night of Mon, Dec 21, 2026. Null where it has no first night.
+ *
+ * A Chip equipment moves model has one on each `hold` (#393): Mon, Jan 4, 2027
+ * on 3 days, and for no hold, and Wed, Jan 6 on 5, for a first night of Mon,
+ * Dec 28, 2026. A Refiner moves model's is the same whatever the `hold`: it has
+ * the one.
  */
-export function firstCallResult(model) {
+export function firstCallResult(model, hold = null) {
     const night = firstNight(model);
 
-    return night ? sellDay(night) : null;
+    if (!night) {
+        return null;
+    }
+
+    return inChips(model) ? sellDay(night, hold || THREE_DAYS) : sellDay(night);
 }
 
 /**
- * the newest night a Refiner moves model has made its calls on, by `today`, New
- * York's 'YYYY-MM-DD' (#376): the newest trading day before it -- a Monday's
- * Friday, and a weekend's too, and Thu, Dec 24 for Mon, Dec 28, after Christmas.
- * Nothing for no day.
+ * the newest night a Refiner moves model has made its calls on (#376), and a
+ * Chip equipment moves one (#393), by `today`, New York's 'YYYY-MM-DD': the
+ * newest trading day before it -- a Monday's Friday, and a weekend's too, and
+ * Thu, Dec 24 for Mon, Dec 28, after Christmas. Nothing for no day.
  */
 export function newestNight(today) {
     if (!isDay(today)) {
@@ -3682,6 +3965,10 @@ export function newestNight(today) {
  * 'YYYY-MM-DD' -- see newestNight. A night not in has no row, and no public file
  * lists them, so they are counted from the calendar. None where there are no
  * such nights, and where there is no night scored to count on from.
+ *
+ * For a Chip equipment moves model, `lastScored` is the newest night with a
+ * result on the hold (#393). On 5 days that is not its record's last row: the
+ * newest rows have a 3-day result alone.
  */
 export function nightsWaiting(lastScored, today) {
     const newest = newestNight(today);
@@ -3868,6 +4155,16 @@ export function sortModels(models, sort, key, hold = null, records = null) {
     return models.slice().sort((a, b) => compare(a, b) || byName(a, b));
 }
 
+//
+// what a model that has no other to be compared with predicts, by its task's
+// id, for a listing that names the task none (#393) -- see compareBlocked
+//
+const ALONE = {
+    [HOME_VALUES]: 'home values',
+    [WEATHER_ALERTS]: 'weather alerts',
+    [CHIP_MOVES]: 'chip equipment moves',
+};
+
 /**
  * why `model` cannot be ticked beside those `picked`, or null where it can: it
  * predicts something else, or three are ticked already. One already ticked can
@@ -3883,17 +4180,23 @@ export function sortModels(models, sort, key, hold = null, records = null) {
  * Nor is a weather model (#370), for the same reasons, its weeks on no other
  * model's axis: 'weather alerts' where the listing names its task none.
  *
+ * Nor is a Chip equipment moves model, while no other of `models`, the
+ * listing's, is of its task (#393), as where a caller gives none: its two holds
+ * are two results of the same calls, not two models. Once there is another, the
+ * two are ticked as any task's are, and still never beside another task's.
+ *
  * A ticked model can be left out of the comparison (#361), while its list is on a
  * score or a hold it doesn't have: `compared` are those that are in it, every one
  * `picked` unless it says otherwise. One left out still counts toward the three,
  * and says nothing of what the others can be compared on. And a model without the
  * score compared on can't be ticked across tasks, where its task's others can.
  */
-export function compareBlocked(model, picked, score = DEFAULT_SCORE, tasks = [], compared = picked) {
-    if (inMonths(model) || inWeeks(model)) {
+export function compareBlocked(model, picked, score = DEFAULT_SCORE, tasks = [], compared = picked, models = []) {
+    const alone = inChips(model) && !models.some((each) => inChips(each) && each.name !== model.name);
+
+    if (inMonths(model) || inWeeks(model) || alone) {
         const task = tasks.find((each) => each.id === model.task);
-        const own = inWeeks(model) ? 'weather alerts' : 'home values';
-        const name = task && task.name ? `${task.name.charAt(0).toLowerCase()}${task.name.slice(1)}` : own;
+        const name = task && task.name ? `${task.name.charAt(0).toLowerCase()}${task.name.slice(1)}` : ALONE[model.task];
 
         return `No other model predicts ${name}, so there’s nothing to compare it with.`;
     }

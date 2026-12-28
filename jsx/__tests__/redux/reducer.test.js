@@ -369,7 +369,7 @@ describe('model (#243)', () => {
     it('turns down a hold of months or minutes not written as the pages write it (#350, #361)', () => {
         const state = { scores: {}, hold: '3m', holds: { 'home-values': '3m' } };
 
-        ['3', 3, '1M', '15', 15, '15M', '60m'].forEach((hold) => {
+        ['3', 12, '1M', '15', 15, '15M', '60m'].forEach((hold) => {
             expect(model(state, { type: 'SET-MODEL-HOLD', hold: hold })).toBe(state);
             expect(model(state, { type: 'SET-MODEL-LIST-HOLD', task: 'home-values', hold: hold })).toBe(state);
         });

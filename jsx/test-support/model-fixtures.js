@@ -29,6 +29,14 @@
  *       reports and predictions for each state are the real worker's reading
  *       of the api's, as the pairs models' are, each with or without NOAA's
  *       parts, which the api does not serve yet.
+ *
+ * Note: from format 20, the chip equipment model (#393) says once a night whether
+ *       to buy four stocks on the next trading day, and each call has two
+ *       results, what they made sold 3 trading days later, and 5. Its listing
+ *       entry, summary, reports and calls are the real worker's reading of the
+ *       api's, as the refiner models' are, all from one made-up story, at four
+ *       moments of it: before any night has a result, once 2 have a 3-day one,
+ *       once 12 do with no buy call among them, and once 87 do.
  */
 
 import { marketHoliday } from '../import/general/market-calendar.js';
@@ -4853,4 +4861,782 @@ export function callPicksOf(name = REFINER_MODELS[0], { results = true } = {}) {
  */
 export function callPicksCsv(name = REFINER_MODELS[0], { results = true } = {}) {
     return csvOf(CALL_PICKS_COLUMNS, callPickCells(name, results));
+}
+
+/**
+ * the task of chip equipment moves as format 20's listing names it (#393): each
+ * night, whether to buy four makers of chip equipment, on two scores of its own
+ * and two holds, 3 and 5 trading days. Its description, and its model's, are
+ * written as the trainer writes them. The listing sorts its tasks by id, so it
+ * comes first -- see format20ListingReport.
+ *
+ * Its one model's reports are the real worker's reading of the api's, as the
+ * refiner models' are, at one of four moments, by `nights`, how many nights
+ * have a 3-day result, 87 by default:
+ *
+ *     nights   today               3-day results        5-day results
+ *     0        Tue Dec 29, 2026    none                 none
+ *     2        Wed Jan 6, 2027     Dec 28 and Dec 29    none
+ *     12       Thu Jan 21, 2027    Dec 28 to Jan 13     10, Dec 28 to Jan 11
+ *     87       Sat May 8, 2027     Dec 28 to May 3      85, Dec 28 to Apr 29
+ *
+ * Each is the morning after a night's run, and all four are one story, so a
+ * night's call and its results are the same at each. Nights, buy days and sell
+ * days are counted on the market's calendar.
+ */
+export const CHIP_TASK = {
+    id: 'chip-moves',
+    name: 'Chip equipment moves',
+    description: 'When to buy four makers of chip equipment, Applied Materials, KLA, Lam Research and Teradyne: at the 9:40 AM ask on the next trading day, to sell at the 3:40 PM bid 3 or 5 trading days later. Called every night, and scored on each hold once its sell day’s prices are in.',
+    scores: ['call_gain', 'call_wins'],
+};
+
+/**
+ * the one model of chip equipment moves (#393), a formula, which never trains.
+ */
+export const CHIP_MODEL = 'formula-chip-equipment';
+
+//
+// its first night, Mon Dec 28, 2026 (#393); how many scored nights a model
+// needs before it is no longer New, as the listing says; how many of the newest
+// scored nights its summary's trend has; and how many of the newest nights its
+// signed-in calls hold
+//
+const CHIPS_FIRST = '2026-12-28';
+const CHIP_AVERAGE = 20;
+const CHIP_TREND = 60;
+const CHIP_CALL_NIGHTS = 60;
+
+//
+// the four stocks it says whether to buy (#393), in the order of their tickers,
+// as its reports' columns and its summary's picks have them
+//
+const CHIP_STOCKS = [
+    { id: 'AMAT', name: 'Applied Materials' },
+    { id: 'KLAC', name: 'KLA' },
+    { id: 'LRCX', name: 'Lam Research' },
+    { id: 'TER', name: 'Teradyne' },
+];
+
+//
+// its two holds (#393), by the names its reports give them, 3 trading days
+// first, and how many trading days after a night each one's sell day is: the
+// four are bought on the next trading day, and sold 3 or 5 after that
+//
+const CHIP_SOLD = { '3d': 4, '5d': 6 };
+
+//
+// its 91 nights, Mon Dec 28, 2026 to Fri May 7, 2027 (#393), each [the night,
+// its call, what each of CHIP_STOCKS made over the 3-day hold, and over the
+// 5-day hold]. The call is 'buy', or null for no buy call. Each gain is a
+// share, 0.0082 for +0.82%, or null where the sell day is after May 7, as it is
+// for the newest 4 nights on the 3-day hold and the newest 6 on the 5-day hold.
+//
+// They are made up, but for the gains the issue gives, and were worked out
+// together, from one made-up set of daily moves, so that all of this holds at
+// once:
+//
+//     3 days    87 nights average 0.0050, 54 of them gains, and the 18 with a
+//               buy call 0.0098, 12 of them gains. The 85 to Apr 29 average
+//               0.0055, 54 of them gains, so Apr 30 and May 3 are both losses.
+//               KLA averages 0.0139 on the buy calls and 0.0036 on every night
+//     5 days    85 nights average 0.0073, 48 of them gains, and the same 18 with
+//               a buy call 0.0135, 11 of them gains. KLA averages 0.0223 on the
+//               buy calls and 0.0047 on every night
+//
+// The 18 make 5 separate trades on both holds. A 19th buy call, May 7's, isn't
+// in yet
+//
+const CHIP_NIGHTS = [
+    ['2026-12-28', null, [-0.0185, -0.0002, 0.0033, -0.0122], [0.0164, 0.026, 0.0541, -0.0047]],
+    ['2026-12-29', null, [0.0055, 0.0234, 0.042, -0.0189], [0.0129, 0.0017, 0.0542, -0.0041]],
+    ['2026-12-30', null, [0.0472, 0.0518, 0.0798, 0.0443], [0.0495, 0.0321, 0.0547, 0.0492]],
+    ['2026-12-31', null, [0.0173, 0.0078, 0.0527, 0.0121], [0.0612, 0.0016, 0.0413, 0.0176]],
+    ['2027-01-04', null, [0.0357, -0.0056, 0.0082, 0.0178], [0.0586, -0.0091, 0.024, 0.0181]],
+    ['2027-01-05', null, [0.0342, -0.0369, -0.0168, 0.0142], [0.0841, -0.0055, 0.0263, 0.0412]],
+    ['2027-01-06', null, [0.0265, -0.019, 0.0033, 0.0013], [0.0357, -0.056, -0.0134, -0.0005]],
+    ['2027-01-07', null, [0.0828, 0.0166, 0.0296, 0.0143], [0.0426, -0.0562, -0.0131, -0.0115]],
+    ['2027-01-08', null, [0.0341, -0.0335, 0.0013, 0.0047], [0.0375, -0.0657, -0.0137, 0.0088]],
+    ['2027-01-11', null, [0.0025, -0.0508, -0.0126, -0.0041], [0.0085, -0.077, -0.0383, -0.0046]],
+    ['2027-01-12', null, [0.007, -0.0726, -0.0291, -0.0043], [0.0403, -0.0717, -0.0058, 0.0332]],
+    ['2027-01-13', null, [-0.0278, -0.0753, -0.0494, -0.0223], [0.0151, -0.073, 0.0002, 0.0184]],
+    ['2027-01-14', null, [0.0385, -0.0205, 0.0099, 0.0513], [0.0447, -0.017, 0.0098, 0.0654]],
+    ['2027-01-15', null, [0.0348, -0.0193, 0.0221, 0.0321], [0.0328, 0.0064, 0.0291, 0.056]],
+    ['2027-01-19', null, [0.0307, -0.0028, 0.0101, 0.0481], [0.0062, -0.0218, 0.0282, 0.0492]],
+    ['2027-01-20', null, [0.027, 0.0314, 0.0457, 0.0547], [0.0445, 0.0199, 0.0806, 0.0816]],
+    ['2027-01-21', null, [-0.031, -0.0129, 0.0099, 0.0077], [0.0002, -0.0043, 0.0405, 0.0284]],
+    ['2027-01-22', null, [0.0287, 0.0129, 0.0551, 0.0449], [0.0094, -0.0118, 0.0511, 0.0219]],
+    ['2027-01-25', null, [0.0241, -0.0051, 0.0627, 0.0282], [0.0223, 0.0103, 0.0843, 0.0138]],
+    ['2027-01-26', null, [0.0098, -0.0197, 0.0394, 0.0151], [0.0052, -0.0162, 0.0484, 0.0032]],
+    ['2027-01-27', 'buy', [0.0146, 0.0122, 0.048, 0.0017], [0.0398, 0.0412, 0.0883, 0.0224]],
+    ['2027-01-28', 'buy', [-0.0119, -0.0082, 0.0196, -0.0266], [0.0134, 0.0324, 0.0842, 0.0052]],
+    ['2027-01-29', 'buy', [0.0255, 0.0475, 0.0623, 0.0145], [0.0085, 0.0428, 0.0771, 0.0375]],
+    ['2027-02-01', 'buy', [0.0161, 0.0275, 0.058, 0.0189], [0.0141, 0.0665, 0.0706, 0.0594]],
+    ['2027-02-02', null, [0.0073, 0.0237, 0.0543, 0.045], [-0.0099, 0.0373, 0.0612, 0.0363]],
+    ['2027-02-03', null, [0.0059, 0.0524, 0.0422, 0.0539], [-0.0373, 0.0311, 0.0134, 0.0259]],
+    ['2027-02-04', null, [-0.0339, 0.0045, 0.0238, 0.0103], [-0.0637, 0.0002, -0.023, 0.0002]],
+    ['2027-02-05', null, [-0.0443, 0.0252, -0.0086, 0.0118], [-0.0651, 0.0008, -0.0408, -0.0122]],
+    ['2027-02-08', null, [-0.0464, 0.0037, -0.042, -0.0254], [-0.0853, -0.0709, -0.0696, -0.0457]],
+    ['2027-02-09', null, [-0.0617, -0.0361, -0.057, -0.0424], [-0.0917, -0.0773, -0.0643, -0.0399]],
+    ['2027-02-10', null, [-0.0646, -0.0747, -0.0663, -0.0194], [-0.0735, -0.0717, -0.05, 0.006]],
+    ['2027-02-11', null, [-0.0469, -0.0691, -0.0363, -0.0261], [-0.0376, -0.0685, -0.0164, 0.0164]],
+    ['2027-02-12', null, [-0.038, -0.062, 0.0044, 0.0172], [-0.0281, -0.0545, -0.0102, 0.044]],
+    ['2027-02-16', 'buy', [-0.0167, -0.0282, 0.0017, 0.03], [-0.0058, -0.0205, -0.0378, 0.0372]],
+    ['2027-02-17', 'buy', [-0.0071, 0.0068, -0.0102, 0.0368], [0.0252, 0.0437, -0.0356, 0.0562]],
+    ['2027-02-18', 'buy', [0.0267, 0.0172, -0.0177, 0.0474], [0.0741, 0.0498, -0.0222, 0.0589]],
+    ['2027-02-19', 'buy', [0.0478, 0.0529, -0.0434, 0.0409], [0.0749, 0.0706, -0.0351, 0.0413]],
+    ['2027-02-22', null, [0.0657, 0.0472, -0.0226, 0.031], [0.0819, 0.0837, -0.0202, 0.0439]],
+    ['2027-02-23', null, [0.0754, 0.0757, 0.0108, 0.0307], [0.0805, 0.0804, -0.0002, 0.0239]],
+    ['2027-02-24', null, [0.0523, 0.0639, 0.0152, 0.0295], [0.0339, 0.0458, 0.0195, -0.0028]],
+    ['2027-02-25', null, [0.0326, 0.0259, 0.0047, 0.0011], [0.0101, 0.0293, 0.0248, -0.0136]],
+    ['2027-02-26', null, [0.0126, 0.027, 0.0121, -0.0079], [0.0195, 0.0654, 0.0253, 0.0103]],
+    ['2027-03-01', null, [-0.0296, -0.007, 0.002, -0.0389], [0.0007, 0.0436, 0.013, 0.0009]],
+    ['2027-03-02', null, [-0.0117, 0.0273, 0.0255, -0.0102], [0.0336, 0.0837, 0.0735, 0.0362]],
+    ['2027-03-03', null, [0.0178, 0.0652, 0.0344, 0.034], [0.0317, 0.0969, 0.0618, 0.0387]],
+    ['2027-03-04', null, [0.0599, 0.0961, 0.0672, 0.0723], [0.0223, 0.0818, 0.0407, 0.0288]],
+    ['2027-03-05', null, [0.0322, 0.0679, 0.0427, 0.0262], [0.0228, 0.0569, 0.0386, 0.0094]],
+    ['2027-03-08', null, [0.005, 0.029, 0.021, -0.0048], [0.0038, 0.004, -0.0065, -0.018]],
+    ['2027-03-09', 'buy', [-0.0116, 0.0012, 0.0015, -0.0256], [-0.0428, -0.035, -0.0352, -0.0672]],
+    ['2027-03-10', 'buy', [-0.0176, -0.0196, -0.0427, -0.0446], [-0.0874, -0.0592, -0.0508, -0.0929]],
+    ['2027-03-11', 'buy', [-0.0372, -0.0476, -0.031, -0.0395], [-0.061, -0.0484, -0.0145, -0.0309]],
+    ['2027-03-12', null, [-0.0738, -0.0598, -0.0208, -0.0549], [-0.0378, -0.0336, 0.002, -0.0015]],
+    ['2027-03-15', null, [-0.0469, -0.0286, -0.0047, -0.0297], [-0.0547, -0.0584, -0.0057, -0.0178]],
+    ['2027-03-16', null, [-0.0233, -0.0034, 0.0206, 0.0204], [-0.0402, -0.0542, 0.0227, 0.0145]],
+    ['2027-03-17', null, [-0.01, -0.0148, 0.0202, 0.0415], [-0.0306, -0.044, -0.0029, 0.0158]],
+    ['2027-03-18', null, [0.0219, -0.0313, 0.0197, 0.0359], [-0.0067, -0.0346, -0.0242, 0.0074]],
+    ['2027-03-19', null, [-0.0353, -0.062, -0.0157, -0.0057], [-0.0395, -0.0634, -0.0646, -0.0203]],
+    ['2027-03-22', null, [-0.0294, -0.0311, -0.0347, -0.0275], [-0.0392, -0.0559, -0.0686, -0.0448]],
+    ['2027-03-23', null, [-0.0271, -0.0259, -0.0693, -0.0298], [-0.0299, -0.0268, -0.057, -0.0431]],
+    ['2027-03-24', null, [-0.0156, -0.0134, -0.0612, -0.0302], [-0.0318, -0.0133, -0.0461, -0.0645]],
+    ['2027-03-25', null, [-0.0025, 0.004, -0.0314, -0.0271], [0.0155, 0.0247, -0.0187, -0.0353]],
+    ['2027-03-29', null, [-0.0263, -0.0164, -0.0122, -0.0514], [-0.0063, 0.0019, -0.0184, -0.0483]],
+    ['2027-03-30', 'buy', [0.0081, 0.0194, 0.0169, -0.0292], [-0.0222, -0.0175, -0.018, -0.0572]],
+    ['2027-03-31', 'buy', [0.0008, 0.0091, 0.0183, -0.0242], [-0.0004, 0.0046, -0.0009, -0.0394]],
+    ['2027-04-01', 'buy', [-0.0113, -0.0085, -0.0297, -0.0221], [-0.0213, -0.0017, -0.0346, -0.0205]],
+    ['2027-04-02', null, [0.0221, 0.0148, -0.0153, -0.0026], [0.0127, 0.0244, 0.0104, 0.0241]],
+    ['2027-04-05', null, [-0.0339, -0.0217, -0.026, -0.0149], [-0.0289, -0.0025, 0.0206, -0.0018]],
+    ['2027-04-06', null, [-0.0103, 0.008, 0.0013, 0.005], [-0.0106, 0.0159, 0.0306, -0.0149]],
+    ['2027-04-07', null, [-0.0028, 0.0217, 0.0497, 0.0166], [0.0302, 0.0784, 0.0973, 0.0002]],
+    ['2027-04-08', null, [-0.0049, 0.024, 0.0398, 0.0129], [0.0429, 0.0808, 0.0683, 0.0337]],
+    ['2027-04-09', null, [0.027, 0.0648, 0.0794, -0.025], [0.0361, 0.0558, 0.0774, -0.0119]],
+    ['2027-04-12', null, [0.0299, 0.0591, 0.0389, -0.0125], [0.0322, 0.0366, 0.04, -0.0414]],
+    ['2027-04-13', null, [0.051, 0.0519, 0.0455, 0.0087], [0.0731, 0.0587, 0.0596, 0.0192]],
+    ['2027-04-14', null, [0.0336, 0.0102, -0.0028, -0.0157], [0.0428, 0.0341, 0.0175, 0.0219]],
+    ['2027-04-15', null, [0.0223, 0.0008, 0.0181, 0.0267], [0.0185, 0.0206, 0.026, 0.0377]],
+    ['2027-04-16', 'buy', [0.0296, 0.0148, 0.0256, 0.0334], [0.0769, 0.0731, 0.0655, 0.0693]],
+    ['2027-04-19', 'buy', [0.0082, 0.0261, 0.0174, 0.0203], [0.0362, 0.0646, 0.0279, 0.0567]],
+    ['2027-04-20', 'buy', [0.0577, 0.077, 0.0547, 0.0639], [0.0315, 0.0534, 0.0212, 0.0364]],
+    ['2027-04-21', 'buy', [0.0241, 0.0506, 0.0199, 0.0444], [0.0479, 0.041, 0.0227, 0.0238]],
+    ['2027-04-22', null, [0.0138, 0.024, -0.0056, -0.0049], [0.0342, 0.0163, -0.0078, -0.0081]],
+    ['2027-04-23', null, [0.0253, -0.0019, -0.0124, -0.0005], [0.0128, -0.0169, -0.0426, -0.0131]],
+    ['2027-04-26', null, [-0.0082, -0.0256, -0.0256, -0.0231], [0.0157, -0.0009, -0.0202, 0.0094]],
+    ['2027-04-27', null, [0.006, -0.0317, -0.0309, -0.0307], [0.0007, -0.0333, -0.0445, -0.0336]],
+    ['2027-04-28', null, [0.0367, 0.0141, 0.0031, 0.029], [-0.0075, -0.0293, -0.0549, -0.0178]],
+    ['2027-04-29', null, [-0.0096, -0.0044, -0.0305, -0.0042], [0.0069, 0.0063, -0.0341, 0.0148]],
+    ['2027-04-30', null, [-0.0229, -0.0216, -0.0516, -0.0207], null],
+    ['2027-05-03', null, [0.0011, 0.0037, -0.0188, 0.0008], null],
+    ['2027-05-04', null, null, null],
+    ['2027-05-05', null, null, null],
+    ['2027-05-06', null, null, null],
+    ['2027-05-07', 'buy', null, null],
+];
+
+//
+// how its test on past years did in each, 2016 to 2026, by hold (#393), each
+// [the year, its separate trades, their average gain after costs, how many of
+// them made money, and buying every morning's average gain]. 2026's are the
+// issue's, and the rest are made up to add up to the issue's totals: 294 trades
+// over 3 days, 176 of them gains, averaging 0.008834, and 203 over 5 days, 122
+// of them gains, averaging 0.011253. Buying every morning's come to its totals
+// too, each year counted by its trading days. 2022 is the one year with a loss
+//
+const CHIP_YEARS = {
+    '3d': [
+        [2016, 27, 0.009902, 16, 0.004378],
+        [2017, 31, 0.009064, 20, 0.00434],
+        [2018, 25, 0.003029, 14, 0.000405],
+        [2019, 29, 0.012194, 18, 0.00607],
+        [2020, 28, 0.014456, 17, 0.006732],
+        [2021, 30, 0.008721, 18, 0.004897],
+        [2022, 24, -0.007314, 10, -0.003138],
+        [2023, 26, 0.011448, 16, 0.006324],
+        [2024, 25, 0.003813, 14, 0.001889],
+        [2025, 27, 0.006878, 16, 0.004254],
+        [2026, 22, 0.024995, 17, 0.000746],
+    ],
+    '5d': [
+        [2016, 19, 0.012678, 12, 0.007783],
+        [2017, 21, 0.01354, 13, 0.007345],
+        [2018, 17, 0.004805, 10, 0.00111],
+        [2019, 20, 0.01857, 13, 0.010775],
+        [2020, 19, 0.021232, 12, 0.011737],
+        [2021, 21, 0.011797, 12, 0.008602],
+        [2022, 17, -0.011738, 7, -0.004933],
+        [2023, 18, 0.017324, 12, 0.011229],
+        [2024, 17, 0.006989, 10, 0.003594],
+        [2025, 19, 0.013254, 12, 0.008059],
+        [2026, 15, 0.011465, 9, 0.00276],
+    ],
+};
+
+//
+// that test's totals by hold (#393), the issue's: its separate trades, their
+// average gain after costs and the share of them that made money; the same for
+// buying every morning; and the share of its copies, the same test with its
+// dates mixed up, that made as much
+//
+const CHIP_CHECKS = {
+    '3d': {
+        trades: 294,
+        gain: 0.008834,
+        wins: 0.598639,
+        baseline_trades: 2758,
+        baseline_gain: 0.003363,
+        baseline_wins: 0.548949,
+        copies_as_good: 0.011,
+    },
+    '5d': {
+        trades: 203,
+        gain: 0.011253,
+        wins: 0.600985,
+        baseline_trades: 2756,
+        baseline_gain: 0.006202,
+        baseline_wins: 0.578737,
+        copies_as_good: 0.062,
+    },
+};
+
+//
+// a number to 6 places (#393), as the api writes what the four made after a
+// night, averaged, and its test's shares
+//
+function sixPlaces(value) {
+    return Number(value.toFixed(6));
+}
+
+//
+// `value`, a report as json, with the keys of every object in it in
+// alphabetical order, as the api's files have them (#393)
+//
+function inKeyOrder(value) {
+    if (Array.isArray(value)) {
+        return value.map((each) => inKeyOrder(each));
+    }
+
+    return value !== null && typeof value === 'object'
+        ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, inKeyOrder(value[key])]))
+        : value;
+}
+
+//
+// every night made by the moment `nights` of them have a 3-day result (#393),
+// oldest first -- those, and the 4 after them, not in yet; or, before any has
+// one, the first night alone. Each has its `day`, its `call`, 'buy' or null,
+// its `buy_on`, the next trading day, and on each hold, in `holds`, its
+// `sell_on`; what each of CHIP_STOCKS made, `gains`; and what the four made,
+// averaged, `gain` -- both null until the night of its sell day
+//
+function chipNights(nights) {
+    const made = CHIP_NIGHTS.slice(0, nights ? nights + CHIP_SOLD['3d'] : 1);
+    const newest = made[made.length - 1][0];
+
+    return made.map(([day, call, three, five]) => {
+        const holds = {};
+
+        [['3d', three], ['5d', five]].forEach(([hold, gains]) => {
+            const sellOn = tradingDayAfter(day, CHIP_SOLD[hold]);
+            const isIn = sellOn <= newest;
+
+            holds[hold] = {
+                sell_on: sellOn,
+                gains: isIn ? gains : null,
+                gain: isIn ? sixPlaces(gains.reduce((sum, gain) => sum + gain, 0) / gains.length) : null,
+            };
+        });
+
+        return { day: day, call: call, buy_on: tradingDayAfter(day, 1), holds: holds };
+    });
+}
+
+//
+// its two scores over `some` nights on `hold` (#393), each to 4 places: what
+// the four made after them, averaged, and the share of them it was above 0 for,
+// or null over no nights. Over the nights with a buy call they are the model's,
+// and over every night the baseline's
+//
+function chipScoresOf(some, hold) {
+    const gains = some.map((night) => night.holds[hold].gain);
+
+    return { call_gain: averageIn(gains), call_wins: averageIn(gains.map((gain) => Number(gain > 0))) };
+}
+
+//
+// how many separate trades `calls`, nights with a buy call, oldest first, make
+// on `hold` (#393): the next one counts once its buy day is after the last
+// counted one's sell day
+//
+function separateTrades(calls, hold) {
+    let sold = '';
+
+    return calls.filter((night) => {
+        const counts = night.buy_on > sold;
+
+        sold = counts ? night.holds[hold].sell_on : sold;
+
+        return counts;
+    }).length;
+}
+
+//
+// its figures over those of `made` with a result on `hold` (#393): how many
+// nights, `days`, how many of them have a buy call, `call_nights`, and how many
+// separate trades those make, `trades`; its scores over the buy calls, `score`,
+// and over every night, `baseline` -- see chipScoresOf -- and each stock's
+// average gain on the buy calls and on every night, `picks`, to 4 places, or
+// null over no nights
+//
+function chipFigures(made, hold) {
+    const scored = made.filter((night) => night.holds[hold].gain !== null);
+    const calls = scored.filter((night) => night.call === 'buy');
+    const picks = {};
+
+    CHIP_STOCKS.forEach(({ id, name }, at) => {
+        const averageOver = (some) => averageIn(some.map((night) => night.holds[hold].gains[at]));
+
+        picks[id] = { name: name, call_gain: averageOver(calls), gain: averageOver(scored) };
+    });
+
+    return {
+        days: scored.length,
+        call_nights: calls.length,
+        trades: separateTrades(calls, hold),
+        score: chipScoresOf(calls, hold),
+        baseline: chipScoresOf(scored, hold),
+        picks: picks,
+    };
+}
+
+//
+// its scores as its summary and its trend write a set of them (#393), `set`
+// 'score' or 'baseline', from both holds' figures, `held`: the 3-day hold's
+// under their plain names, and each hold's again, ending `_3d` and `_5d`
+//
+function chipSet(held, set) {
+    const scores = { ...held['3d'][set] };
+
+    Object.keys(CHIP_SOLD).forEach((hold) => {
+        CHIP_TASK.scores.forEach((score) => {
+            scores[`${score}_${hold}`] = held[hold][set][score];
+        });
+    });
+
+    return scores;
+}
+
+//
+// its figures over `made` on each of its holds, by hold (#393) -- see
+// chipFigures
+//
+function chipHeld(made) {
+    return { '3d': chipFigures(made, '3d'), '5d': chipFigures(made, '5d') };
+}
+
+/**
+ * today in New York at the moment `nights` have a 3-day result (#393), the
+ * morning after its newest night: '2026-12-29' with 0, '2027-01-06' with 2,
+ * '2027-01-21' with 12, and '2027-05-08' with 87.
+ */
+export function chipToday(nights = 87) {
+    return dayAfter(chipNights(nights).pop().day);
+}
+
+/**
+ * formula-chip-equipment's entry in the api's listing, before the worker reads
+ * it (#393), as the issue gives it: a formula, in the finance category. Its one
+ * version, kind 'first', was made on the night of Mon Dec 28, 2026, and went
+ * live the next morning, `went_live_on`. A formula never trains, so it has no
+ * training days and no validation days: 1 of 1 attempts, never down, and no
+ * take-down checks.
+ *
+ * Its scores are `call_gain`, what the four made on average after a buy call,
+ * and `call_wins`, the share of its buy calls that made money, each beside the
+ * same over every scored night, the baseline's, on its two holds, `3d` and
+ * `5d`. The 3-day hold's are its own `score` and `baseline` too, and its nights
+ * its `scored_days`; those two also have `loss`, `auc_up`, `auc_beats` and
+ * `acc_up`, always null. By `nights`:
+ *
+ *     87    over 3 days, 0.0098 and 0.6667 against 0.0050 and 0.6207, over 87
+ *           nights; over 5, 0.0135 and 0.6111 against 0.0073 and 0.5647, over
+ *           85
+ *     12    no buy call yet, so the model's two are null on both holds; the
+ *           baseline's are 0.0044 and 0.5833 over 3 days, over 12 nights, and
+ *           0.0121 and 0.6 over 5, over 10
+ *     2     the same over 3 days, the baseline's 0.003 and 0.5; with no 5-day
+ *           result, that hold's `score` and `baseline` are null themselves
+ *     0     every `score` and `baseline` is null
+ *
+ * See chipModelOf for what the worker makes of it.
+ */
+export function chipEntry({ nights = 87 } = {}) {
+    const held = chipHeld(chipNights(nights));
+    const listed = (set) => (held['3d'].days ? { loss: null, auc_up: null, auc_beats: null, acc_up: null, ...held['3d'][set] } : null);
+    const holds = {};
+
+    Object.keys(CHIP_SOLD).forEach((hold) => {
+        const { days, score, baseline } = held[hold];
+
+        holds[hold] = { days: days, score: days ? score : null, baseline: days ? baseline : null };
+    });
+
+    return {
+        name: CHIP_MODEL,
+        task: CHIP_TASK.id,
+        type: 'formula',
+        category: 'finance',
+        description: 'Formula that says each night whether to buy four makers of chip equipment on the next trading day, scored over 3 and 5 trading days',
+        started: CHIPS_FIRST,
+        retired: null,
+        scored_days: held['3d'].days,
+        down: null,
+        behind: [],
+        live: {
+            since: CHIPS_FIRST,
+            went_live_on: dayAfter(CHIPS_FIRST),
+            version: attemptName(CHIPS_FIRST, CHIP_MODEL),
+            kind: 'first',
+            fine_tune: null,
+            days: null,
+            held_out: null,
+        },
+        attempts: { total: 1, went_live: 1 },
+        score: listed('score'),
+        baseline: listed('baseline'),
+        holds: holds,
+    };
+}
+
+/**
+ * a format 20 listing as the api answers it, before the worker reads it (#393):
+ * format16ListingReport's tasks and models, with the task of chip equipment
+ * moves, which comes first, the listing's tasks being in the order of their
+ * ids, and its model's entry, chipEntry's with `nights`, which comes last.
+ */
+export function format20ListingReport({ nights = 87 } = {}) {
+    const sixteen = format16ListingReport();
+
+    return {
+        ...sixteen,
+        format_version: 20,
+        tasks: sixteen.tasks.concat([{ ...CHIP_TASK, scores: CHIP_TASK.scores.slice() }]).sort((a, b) => (a.id < b.id ? -1 : 1)),
+        models: sixteen.models.concat([chipEntry({ nights: nights })]),
+    };
+}
+
+/**
+ * formula-chip-equipment as format 20's listing holds it, after the worker
+ * (#393): the real worker's reading of chipEntry's, with `nights`, its holds
+ * read as `3d` and `5d`. It carries the listing's `average_days`, 20, how many
+ * scored nights it needs before it is no longer New, though its scores average
+ * every one. `overrides` take the place of any field.
+ */
+export function chipModelOf({ nights = 87, ...overrides } = {}) {
+    const read = workerAnswer({
+        kind: 'list',
+        report: {
+            format_version: 20,
+            average_days: CHIP_AVERAGE,
+            types: MODEL_TYPES.concat([MLP_TYPE]),
+            categories: MODEL_CATEGORIES,
+            tasks: [CHIP_TASK],
+            models: [chipEntry({ nights: nights })],
+        },
+    });
+
+    return { ...read.models[0], ...overrides };
+}
+
+/**
+ * a format 20 listing as the worker hands it (#393), the real worker's reading
+ * of format20ListingReport's, with `nights`: format16ListingOf's tasks and
+ * models, and with them the task of chip equipment moves, first, and its model
+ * as chipModelOf gives it, last.
+ */
+export function format20ListingOf({ nights = 87 } = {}) {
+    const read = workerAnswer({ kind: 'list', report: format20ListingReport({ nights: nights }) });
+
+    return {
+        tasks: read.tasks,
+        models: read.models,
+        average_days: read.average_days,
+        format_version: read.format_version,
+        types: read.types,
+        categories: read.categories,
+    };
+}
+
+/**
+ * formula-chip-equipment's summary as the api answers it, before the worker
+ * reads it (#393), with `nights`: the listing's fields, chipEntry's, and
+ *
+ *     picks           the four stocks, each { id, name }, in the order of their
+ *                     tickers: AMAT, KLAC, LRCX and TER
+ *     status          'new' until 20 nights have a 3-day result, then 'live'
+ *     average_days    null, as its averages take in every scored night
+ *     averages        `days`, how many nights have a 3-day result, and again as
+ *                     `3d_days`; `5d_days`, how many have a 5-day one; its two
+ *                     scores and the baseline's, `model` and `baseline`, each
+ *                     plain and again ending `_3d` and `_5d`; and by hold, in
+ *                     `holds`, its `days`, how many of them have a buy call,
+ *                     `call_nights`, how many separate trades those make,
+ *                     `trades`, and each stock's average gain on them and on
+ *                     every night, `picks`. With 87, 18 buy calls and 5 trades
+ *                     on both holds. Over no nights, a count is 0, and a gain
+ *                     or a share null
+ *     check           its test on past years, Mon Jan 4, 2016 to Thu Dec 24,
+ *                     2026, the same at every moment: how many copies it has,
+ *                     and by hold, in `holds`, its totals and its years -- see
+ *                     CHIP_CHECKS and CHIP_YEARS. Its `passes` and `recent`,
+ *                     which no page draws, are made up
+ *     trend           an entry for each of the newest 60 nights with a 3-day
+ *                     result, oldest first: its `day`, and its two scores and
+ *                     the baseline's over every scored night up to it, `score`
+ *                     and `baseline`, each named as `model` and `baseline` name
+ *                     theirs. The `_5d` ones are null on a night with no 5-day
+ *                     result yet, as the newest two are. With 87, Fri Feb 5 to
+ *                     Mon May 3, 2027
+ *
+ * The keys of every object are in alphabetical order, as the api's file has
+ * them.
+ */
+export function chipSummaryReport({ nights = 87 } = {}) {
+    const made = chipNights(nights);
+    const held = chipHeld(made);
+    const scored = made.slice(0, held['3d'].days);
+    const holds = {};
+    const checks = {};
+
+    Object.keys(CHIP_SOLD).forEach((hold) => {
+        const { days, call_nights: callNights, trades, picks } = held[hold];
+
+        holds[hold] = { days: days, call_nights: callNights, trades: trades, picks: picks };
+        checks[hold] = {
+            ...CHIP_CHECKS[hold],
+            years: CHIP_YEARS[hold].map(([year, count, gain, won, baseline]) => {
+                return { year: year, trades: count, gain: gain, wins: sixPlaces(won / count), baseline_gain: baseline };
+            }),
+        };
+    });
+
+    return inKeyOrder({
+        ...chipEntry({ nights: nights }),
+        picks: CHIP_STOCKS.map((stock) => ({ ...stock })),
+        status: held['3d'].days < CHIP_AVERAGE ? 'new' : 'live',
+        average_days: null,
+        averages: {
+            days: held['3d'].days,
+            '3d_days': held['3d'].days,
+            '5d_days': held['5d'].days,
+            model: chipSet(held, 'score'),
+            baseline: chipSet(held, 'baseline'),
+            holds: holds,
+        },
+        check: { first: '2016-01-04', last: '2026-12-24', copies: 1000, passes: 3, recent: 0.0107, holds: checks },
+        trend: scored.map((night, at) => {
+            const upTo = chipHeld(scored.slice(0, at + 1));
+
+            if (night.holds['5d'].gain === null) {
+                upTo['5d'] = chipFigures([], '5d');
+            }
+
+            return { day: night.day, score: chipSet(upTo, 'score'), baseline: chipSet(upTo, 'baseline') };
+        }).slice(-CHIP_TREND),
+    });
+}
+
+/**
+ * formula-chip-equipment's summary (#393), as the page gets it: the real
+ * worker's reading of chipSummaryReport's, with `nights`. Each hold's averages
+ * carry its scores, `score` and `baseline`, each null where neither of its two
+ * is a number, and each trend entry has every score by its name, the baseline's
+ * starting `baseline_`. The listing's fields, and the test's `passes` and
+ * `recent`, are passed over.
+ */
+export function chipSummaryOf({ nights = 87 } = {}) {
+    return workerAnswer({ kind: 'summary', report: chipSummaryReport({ nights: nights }), name: CHIP_MODEL }).summary;
+}
+
+//
+// its track record's columns (#393), as the issue gives them: the night, the
+// version that made its call, and the call; how many of the four have a gain,
+// and its scores and the baseline's; and then each hold's own, ending `_3d` and
+// `_5d`, with each stock's gain
+//
+const CHIP_SCORED_COLUMNS = ['stocks', 'call_gain', 'call_wins', 'baseline_call_gain', 'baseline_call_wins'];
+const CHIP_GAIN_COLUMNS = CHIP_STOCKS.map(({ id }) => `${id}_gain`);
+const CHIP_TRACK_COLUMNS = ['day', 'version', 'call'].concat(
+    CHIP_SCORED_COLUMNS,
+    Object.keys(CHIP_SOLD).flatMap((hold) => CHIP_SCORED_COLUMNS.concat(CHIP_GAIN_COLUMNS).map((column) => `${column}_${hold}`)),
+);
+
+//
+// a night's cells on one hold in its track record (#393), by their columns
+// without the hold's ending: how many of the four have a gain, all of them;
+// what they made, averaged, and whether that is a gain, 1 or 0, as its scores
+// only with a buy call, and as the baseline's either way; and each stock's
+// gain. Every one is empty until the hold's result is in
+//
+function chipScoredCells(night, hold) {
+    const { gain, gains } = night.holds[hold];
+    const cells = {};
+
+    CHIP_SCORED_COLUMNS.concat(CHIP_GAIN_COLUMNS).forEach((column) => {
+        cells[column] = '';
+    });
+
+    if (gain === null) {
+        return cells;
+    }
+
+    CHIP_GAIN_COLUMNS.forEach((column, at) => {
+        cells[column] = textIn(gains[at]);
+    });
+
+    (night.call ? ['', 'baseline_'] : ['baseline_']).forEach((prefix) => {
+        cells[`${prefix}call_gain`] = textIn(gain);
+        cells[`${prefix}call_wins`] = String(Number(gain > 0));
+    });
+
+    return { ...cells, stocks: String(gains.length) };
+}
+
+/**
+ * the csv formula-chip-equipment's track record is read from (#393), as the api
+ * answers it, with `nights`: a row for each night with a 3-day result, oldest
+ * first, or with none, its header alone. A row is written on the night of its
+ * 3-day sell day, and its `_5d` columns are filled in 2 trading days later, so
+ * the newest two rows' are empty. The columns with no ending are the 3-day
+ * hold's again. The lines the issue gives are as it writes them, Apr 29's
+ * `2027-04-29,20261228_formula-chip-equipment,,4,,,-0.012175,0,4,,,-0.012175,0,-0.0096,-0.0044,-0.0305,-0.0042,4,,,-0.001525,0,0.0069,0.0063,-0.0341,0.0148`.
+ */
+export function chipTrackCsv({ nights = 87 } = {}) {
+    const rows = chipNights(nights).filter((night) => night.holds['3d'].gain !== null).map((night) => {
+        const cells = {
+            day: night.day,
+            version: attemptName(CHIPS_FIRST, CHIP_MODEL),
+            call: textIn(night.call),
+            ...chipScoredCells(night, '3d'),
+        };
+
+        Object.keys(CHIP_SOLD).forEach((hold) => {
+            const scored = chipScoredCells(night, hold);
+
+            Object.keys(scored).forEach((column) => {
+                cells[`${column}_${hold}`] = scored[column];
+            });
+        });
+
+        return cells;
+    });
+
+    return csvOf(CHIP_TRACK_COLUMNS, rows);
+}
+
+/**
+ * formula-chip-equipment's track record (#393), as the page gets it: the real
+ * worker's reading of chipTrackCsv's, with `nights`. By default 87 nights, Mon
+ * Dec 28, 2026 to Mon May 3, 2027, 18 of them a buy call, all by its one
+ * version, '20261228_formula-chip-equipment'.
+ *
+ * Each row's `baseline` has what the four made after that night, on each hold,
+ * and its `score` the same on a night with a buy call and null on any other.
+ * Mon Apr 19's, a buy call, made 0.018 over 3 days and 0.04635 over 5; Thu Apr
+ * 29's, with none, lost 0.012175 and 0.001525; and Mon May 3's, with none, lost
+ * 0.0033 over 3, and has no 5-day result yet, nor has Fri Apr 30's. Each row's
+ * averages take in every night up to it with a result on the hold, so May 3's
+ * are the listing's: 0.0098 against 0.0050 over 3 days, and 0.0135 against
+ * 0.0073 over 5.
+ */
+export function chipTrackOf({ nights = 87 } = {}) {
+    return workerAnswer({ kind: 'track-record', report: chipTrackCsv({ nights: nights }), name: CHIP_MODEL, average_days: CHIP_AVERAGE }).rows;
+}
+
+/**
+ * the csv formula-chip-equipment's history is read from (#393), as the api
+ * answers it: the five columns every model's history has, with none of the ones
+ * others add, and one row, its one version's, made on the night of Mon Dec 28,
+ * 2026, which went live for the reason `fixed_rule`:
+ * `2026-12-28,first,true,fixed_rule,20261228_formula-chip-equipment`.
+ */
+export function chipHistoryCsv() {
+    const cells = {
+        day: CHIPS_FIRST,
+        kind: 'first',
+        went_live: 'true',
+        reason: 'fixed_rule',
+        attempt: attemptName(CHIPS_FIRST, CHIP_MODEL),
+    };
+
+    return csvOf(Object.keys(cells), [cells]);
+}
+
+/**
+ * formula-chip-equipment's history (#393), as a page would get it: the real
+ * worker's reading of chipHistoryCsv's one row. No page asks for it.
+ */
+export function chipHistoryOf() {
+    return workerAnswer({ kind: 'history', report: chipHistoryCsv(), name: CHIP_MODEL }).rows;
+}
+
+//
+// its signed-in calls' columns (#393), as the issue gives them: the night, its
+// buy day, its sell day on each hold, and the call; and then on each hold, each
+// stock's gain, the four's average, and whether that made money
+//
+const CHIP_PICKS_COLUMNS = ['day', 'buy_on', 'sell_on_3d', 'sell_on_5d', 'call'].concat(
+    Object.keys(CHIP_SOLD).flatMap((hold) => CHIP_GAIN_COLUMNS.concat(['gain', 'won']).map((column) => `${column}_${hold}`)),
+);
+
+/**
+ * the csv formula-chip-equipment's calls are read from (#393), as the api
+ * answers a signed-in reader, with `nights`: its newest 60 nights, newest
+ * first, or all it has made while there are fewer, 1 with 0, 6 with 2, and 16
+ * with 12. Each has its buy day, the next trading day, and its sell days, 3 and
+ * 5 trading days after that. A hold's gains, their average and `won` are empty
+ * until its sell day's prices are in. The lines the issue gives are as it
+ * writes them, May 7's
+ * `2027-05-07,2027-05-10,2027-05-13,2027-05-17,buy,,,,,,,,,,,,`.
+ */
+export function chipPicksCsv({ nights = 87 } = {}) {
+    const rows = chipNights(nights).slice(-CHIP_CALL_NIGHTS).reverse().map((night) => {
+        const cells = { day: night.day, buy_on: night.buy_on, call: textIn(night.call) };
+
+        Object.keys(CHIP_SOLD).forEach((hold) => {
+            const { sell_on: sellOn, gain, gains } = night.holds[hold];
+
+            cells[`sell_on_${hold}`] = sellOn;
+            cells[`gain_${hold}`] = textIn(gain);
+            cells[`won_${hold}`] = gain === null ? '' : String(gain > 0);
+            CHIP_GAIN_COLUMNS.forEach((column, at) => {
+                cells[`${column}_${hold}`] = gains ? textIn(gains[at]) : '';
+            });
+        });
+
+        return cells;
+    });
+
+    return csvOf(CHIP_PICKS_COLUMNS, rows);
+}
+
+/**
+ * formula-chip-equipment's calls for signed-in readers (#393), as the page gets
+ * them: the real worker's reading of chipPicksCsv's, with `nights`. The newest
+ * is tonight's call. With 87, the 60 nights from Thu Feb 11 to Fri May 7, 2027,
+ * and May 7's a buy call: bought on Mon May 10, and sold on Thu May 13 or Mon
+ * May 17. With 12 the newest is Wed Jan 20's, with 2 Tue Jan 5's, and with 0
+ * Mon Dec 28's, whose buy day is Tue Dec 29, none of the three a buy call. Each
+ * night with a result has the four's average and whether it made money as its
+ * track record has them; until then they are null.
+ */
+export function chipPicksOf({ nights = 87 } = {}) {
+    return workerAnswer({ kind: 'chip-picks', report: chipPicksCsv({ nights: nights }), name: CHIP_MODEL }).rows;
 }

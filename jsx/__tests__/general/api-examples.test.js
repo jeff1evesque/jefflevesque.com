@@ -827,4 +827,110 @@ describe('model, as /model and /model/:model read it (#243)', () => {
             }));
         });
     });
+
+    //
+    // format 20 (#393): the chip equipment model, each of whose calls has two
+    // results, 3 and 5 trading days on. Its buy calls can be few and far between,
+    // so its scores are over every scored night, not the last 20. Each example is
+    // read as the pages read it, but for its history, which none of them reads
+    //
+    describe('format 20: the chip equipment model, each call scored over 3 and 5 days (#393)', () => {
+        const NAME = 'formula-chip-equipment';
+        const CALL_SCORES = ['call_gain', 'call_wins'];
+        const HOLDS = ['3d', '5d'];
+        const listed = read('list', media.examples['list-format-20'].value);
+        const [model] = listed.models;
+        const summaryOf = (example) => read('summary', media.examples[example].value, NAME).summary;
+        const track = (averageDays) => read('track-record', media.examples['chip-track-record'].value, NAME, averageDays).rows;
+
+        it('reads the listing: one model, Live, with its two scores on each of its two holds, its own the 3-day hold\'s', () => {
+            expect(listed.format_version).toBe(20);
+            expect(listed.tasks.map((task) => scoresFor(task))).toEqual([CALL_SCORES]);
+            expect(listed.models.map((each) => each.name)).toEqual([NAME]);
+            expect([model.scored_days, model.average_days, statusOf(model)]).toEqual([87, 20, 'live']);
+            expect(Object.keys(model.holds)).toEqual(HOLDS);
+            expect([model.holds['3d'].score, model.holds['3d'].baseline]).toEqual([model.score, model.baseline]);
+            HOLDS.forEach((hold) => CALL_SCORES.forEach((key) => {
+                expect(Number.isFinite(model.holds[hold].score[key])).toBe(true);
+                expect(Number.isFinite(model.holds[hold].baseline[key])).toBe(true);
+            }));
+        });
+
+        it('reads its summary: the listing\'s scores on each hold, its four stocks, its test on past years, and a trend whose newest two nights have no 5-day result', () => {
+            const { status, average_days: averageDays, picks, averages, check, trend } = summaryOf('chip-summary');
+            const stocks = picks.map((pick) => pick.id);
+
+            expect([status, averageDays, averages.days]).toEqual([statusOf(model), null, model.scored_days]);
+            expect(stocks).toEqual(['AMAT', 'KLAC', 'LRCX', 'TER']);
+            HOLDS.forEach((hold) => {
+                const { days, call_nights: calls, trades, score, baseline, picks: gains } = averages.holds[hold];
+
+                expect([days, calls, trades]).toEqual([model.holds[hold].days, 18, 5]);
+                expect(model.holds[hold]).toMatchObject({ score: score, baseline: baseline });
+                expect(Object.keys(gains)).toEqual(stocks);
+                expect(check.holds[hold].years.map((each) => each.year)).toEqual([2026]);
+            });
+            expect(check).toMatchObject({ first: '2016-01-04', last: '2026-12-24', copies: 1000 });
+            expect(trend).toHaveLength(60);
+            expect(trend.filter((night) => night.baseline_call_gain_5d === null).map((night) => night.day)).toEqual(['2027-04-30', '2027-05-03']);
+        });
+
+        it('reads its summary while it was New: two nights with no buy call, so only its baseline has scores over 3 days, and nothing has any over 5', () => {
+            const { status, averages, trend } = summaryOf('chip-summary-new');
+
+            expect([status, statusOf({ ...model, scored_days: averages.days })]).toEqual(['new', 'new']);
+            expect(averages.holds['3d']).toMatchObject({ days: 2, call_nights: 0, trades: 0, score: null, baseline: { call_gain: 0.003, call_wins: 0.5 } });
+            expect(averages.holds['5d']).toMatchObject({ days: 0, call_nights: 0, trades: 0, score: null, baseline: null });
+            expect(trend.map((night) => night.day)).toEqual(['2026-12-28', '2026-12-29']);
+        });
+
+        it('reads its track record: its own scores on the nights with a buy call alone, its baseline\'s on every night, and its plain columns the 3-day hold\'s', () => {
+            const rows = track(20);
+
+            expect(rows).toHaveLength(model.scored_days);
+            expect(rows.filter((row) => row.call === 'buy')).toHaveLength(18);
+            expect(holdsOf(rows).map((hold) => hold.days)).toEqual([3, 5]);
+            rows.forEach((row) => CALL_SCORES.forEach((key) => {
+                expect([row.score[key], row.baseline[key]]).toEqual([row.score[`${key}_3d`], row.baseline[`${key}_3d`]]);
+                expect(Number.isFinite(row.baseline[key])).toBe(true);
+                HOLDS.forEach((hold) => {
+                    expect(row.score[`${key}_${hold}`]).toBe(row.call === 'buy' ? row.baseline[`${key}_${hold}`] : null);
+                });
+            }));
+            expect(rows.filter((row) => row.stocks_5d === null).map((row) => row.day)).toEqual(['2027-04-30', '2027-05-03']);
+        });
+
+        it('averages its track record over every scored night, whatever average_days was sent: to the listing\'s scores on each hold, and to its summary\'s trend', () => {
+            const { trend } = summaryOf('chip-summary');
+
+            [20, 3].forEach((averageDays) => {
+                const rows = track(averageDays);
+                const newest = rows[rows.length - 1];
+
+                HOLDS.forEach((hold) => CALL_SCORES.forEach((key) => {
+                    expect(newest.average[`${key}_${hold}`]).toBeCloseTo(model.holds[hold].score[key], 4);
+                    expect(newest.baseline_average[`${key}_${hold}`]).toBeCloseTo(model.holds[hold].baseline[key], 4);
+                }));
+                trend.forEach((night) => {
+                    const row = rows.find((each) => each.day === night.day);
+
+                    CALL_SCORES.forEach((key) => {
+                        expect(row.average[key]).toBeCloseTo(night[key], 4);
+                        expect(row.baseline_average[key]).toBeCloseTo(night[`baseline_${key}`], 4);
+                    });
+                });
+            });
+        });
+
+        it('reads the calls the Model API page shows, the newest first: a buy call not scored yet, a night with its 3-day result alone, and one with both', () => {
+            const page = fs.readFileSync(path.join(OPENAPI, '..', 'model.md'), 'utf8');
+            const [, csv] = /```\n(day,buy_on,sell_on_3d,[^`]*)```/.exec(page);
+
+            expect(read('chip-picks', { report: csv }, NAME).rows).toEqual([
+                { day: '2027-05-07', buy_on: '2027-05-10', sell_on_3d: '2027-05-13', sell_on_5d: '2027-05-17', call: 'buy', gain_3d: null, won_3d: null, gain_5d: null, won_5d: null },
+                { day: '2027-05-03', buy_on: '2027-05-04', sell_on_3d: '2027-05-07', sell_on_5d: '2027-05-11', call: null, gain_3d: -0.0033, won_3d: false, gain_5d: null, won_5d: null },
+                { day: '2027-04-29', buy_on: '2027-04-30', sell_on_3d: '2027-05-05', sell_on_5d: '2027-05-07', call: null, gain_3d: -0.012175, won_3d: false, gain_5d: -0.001525, won_5d: false },
+            ]);
+        });
+    });
 });

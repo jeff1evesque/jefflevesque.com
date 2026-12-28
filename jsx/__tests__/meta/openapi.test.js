@@ -819,10 +819,11 @@ describe('model.json, formats 11 and 12 (#350)', () => {
 
         //
         // a fourth shape since the option-pairs models' (#365), 20 and 30 days,
-        // a fifth since the weather model's (#370), 2 weeks, and a sixth since
-        // the refiner models' (#376), 20 trading days
+        // a fifth since the weather model's (#370), 2 weeks, a sixth since the
+        // refiner models' (#376), 20 trading days, and a seventh since the chip
+        // equipment model's (#393), 3 and 5 trading days
         //
-        expect(holds.anyOf).toHaveLength(6);
+        expect(holds.anyOf).toHaveLength(7);
         expect(months.required).toEqual(['1m', '3m', '12m']);
         expect(Object.keys(months.properties)).toEqual(['1m', '3m', '12m']);
         Object.values(months.properties).forEach((each) => expect(each.required).toEqual(['days', 'score', 'baseline']));
@@ -1420,9 +1421,10 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
     const said = operation.responses['200'].description;
     //
     // from format 16 a refiner model's summary comes between the weather
-    // model's and any other model's (#376)
+    // model's and any other model's (#376), and from format 20 the chip
+    // equipment model's after it (#393)
     //
-    const [listing, summary, , anySummary] = media.schema.properties.report.anyOf;
+    const [listing, summary, , , anySummary] = media.schema.properties.report.anyOf;
     const model = listing.properties.models.items;
     const report = media.examples['list-format-14'].value.report;
     const weather = report.models.find((each) => each.name === 'linear-flood-alerts');
@@ -1575,7 +1577,10 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         expect(listing.properties).not.toHaveProperty('average_weeks');
         expect(report).not.toHaveProperty('average_weeks');
         expect([report.average_days, summarized.average_days]).toEqual([20, 13]);
-        expect(listing.properties.average_days.description).toMatch(/From format 14, a weather model averages its latest 13 scored weeks instead, and needs 13 before it is no longer New: its summary's average_days, not this\.$/);
+        //
+        // followed by the chip equipment model's, from format 20 (#393)
+        //
+        expect(listing.properties.average_days.description).toMatch(/From format 14, a weather model averages its latest 13 scored weeks instead, and needs 13 before it is no longer New: its summary's average_days, not this\. /);
         expect(listing.description).toMatch(/from format 13, types, and from format 14, categories\.$/);
         expect(page).toContain('From format 14, a weather model averages its latest 13 scored weeks instead, and is New until it has 13: the 13 is its summary\'s `average_days`, not the listing\'s.');
     });
@@ -1584,7 +1589,10 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         const live = model.properties.live.properties;
 
         expect(model.properties).not.toHaveProperty('noaa');
-        expect(model.properties.scored_days.description).toMatch(/From format 14, a weather model's are weeks: its scored weeks\.$/);
+        //
+        // followed by the chip equipment model's, from format 20 (#393)
+        //
+        expect(model.properties.scored_days.description).toMatch(/From format 14, a weather model's are weeks: its scored weeks\. /);
         //
         // each followed by a refiner model's, from format 16 (#376)
         //
@@ -1601,7 +1609,7 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         expect(page).toContain('`live.held_out.days` are the weeks the version was tested on, each its Monday.');
         expect(page).toContain('- `holds` has its one hold, `2w`, whose `days` counts its scored weeks.');
         expect(page).toContain('- `down` is always `null`, and `behind` is always empty: it is never taken down.');
-        expect(page).toContain('From format 14, a weather model\'s is `2w` alone, below, and from format 16 a refiner model\'s is `20d` alone, below too |');
+        expect(page).toContain('From format 14, a weather model\'s is `2w` alone, below, and from format 16 a refiner model\'s is `20d` alone, below too. From format 20, a chip equipment model\'s are `3d` and `5d`, over every scored night, below too |');
     });
 
     it('documents the 2w hold, a fifth shape of holds, and refuses one without its scores or under another name', () => {
@@ -1611,9 +1619,10 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         const hold = { days: 4, score: null, baseline: null };
 
         //
-        // and a sixth since the refiner models' (#376)
+        // and a sixth since the refiner models' (#376), and a seventh since
+        // the chip equipment model's (#393)
         //
-        expect(holds.anyOf).toHaveLength(6);
+        expect(holds.anyOf).toHaveLength(7);
         expect(weekly.title).toBe('A weather model\'s hold, from format 14');
         expect(weekly.required).toEqual(['2w']);
         expect(Object.keys(weekly.properties)).toEqual(['2w']);
@@ -1711,8 +1720,8 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         expect(validate({ ...summarized, averages: { ...summarized.averages, model: { loss: 0.912, loss_2w: 0.912 } } })).toBe(false);
         expect(validate({ ...summarized, trend: [{ day: '2026-11-16', score: { loss: 0.981 } }] })).toBe(false);
         expect(anySummary).toEqual({ type: 'object', description: 'Asked with Model and Report=summary, of any other model: its summary. No page reads it, so its fields are not listed here.' });
-        expect(page).toContain('`report` is an object: one model\'s summary. From format 14, `/model` and a weather model\'s page read a weather model\'s summary, and from format 16, `/model` and a refiner model\'s page read a refiner model\'s, both below. No page reads any other model\'s, so its fields are not listed here.');
-        expect(page).toContain('| `Report` | `summary`, `history`, `track-record` | `summary` for a weather model\'s row on `/model` and its page, and from format 16 a refiner model\'s;');
+        expect(page).toContain('`report` is an object: one model\'s summary. From format 14, `/model` and a weather model\'s page read a weather model\'s summary, from format 16, `/model` and a refiner model\'s page read a refiner model\'s, and from format 20, `/model` and a chip equipment model\'s page read a chip equipment model\'s, all below. No page reads any other model\'s, so its fields are not listed here.');
+        expect(page).toContain('| `Report` | `summary`, `history`, `track-record` | `summary` for a weather model\'s row on `/model` and its page, from format 16 a refiner model\'s, and from format 20 a chip equipment model\'s;');
     });
 
     it('shows linear-flood-alerts\' format 14 summary, held to its schema: New, with none of NOAA\'s fields, as the page shows it', () => {
@@ -1908,7 +1917,7 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         const application = flat(text.slice(text.indexOf('## In the application'), text.indexOf('## Try it')));
 
         expect(application).toContain('which refuses `Model` without `summary`, `history` or `track-record`, the reports the pages read');
-        expect(application).toContain('Fetched by `loadListing`, `loadSummary`, `loadReport`, `loadOptionPicks`, `loadZipPicks`, `loadPairPicks`, `loadStatePicks` and `loadCallPicks`');
+        expect(application).toContain('Fetched by `loadListing`, `loadSummary`, `loadReport`, `loadOptionPicks`, `loadZipPicks`, `loadPairPicks`, `loadStatePicks`, `loadCallPicks` and `loadChipPicks`');
         expect(application).toContain('"New \u00b7 week 4 of 13", the 13 read from its summary\'s `average_days`.');
         expect(application).toContain('Its row\'s trend line is its summary\'s `trend`.');
         expect(application).toContain('Its page\'s table of the states, from the predictions, is for signed-in readers, and shows the newest week\'s rows alone. A signed-out reader sees a line asking them to sign in, and no request is made.');
@@ -2203,7 +2212,7 @@ describe('model.md, format 16: the refiner listing and summary (#376)', () => {
         expect(page).toContain('Each refiner model also trains a copy of itself with every flood number set to 0: its no-floods copy.');
         expect(page).toContain('A refiner model\'s new version is built from scratch on the first night of each month instead, and goes live at once, with no test.');
         expect(page).toContain('Its loss on its validation days, which it never trained on, is reported beside its no-floods copy\'s, but there\'s no test it has to pass first.');
-        expect(page).toContain('a weather model\'s predictions for each state and a refiner model\'s nightly calls: see');
+        expect(page).toContain('a weather model\'s predictions for each state, and a refiner model\'s and a chip equipment model\'s nightly calls: see');
     });
 
     it('documents the refiner task, sorted by id between option-picks and weather-alerts, the type mlp last among the types in use, and the weather task named Alert counts', () => {
@@ -2299,7 +2308,11 @@ describe('model.json, format 16: the Refiner moves models (#376)', () => {
     const operation = document.paths['/model'].get;
     const media = operation.responses['200'].content['application/json'];
     const said = operation.responses['200'].description;
-    const [listing, , refiner, anySummary, csv] = media.schema.properties.report.anyOf;
+    //
+    // from format 20 the chip equipment model's summary comes between a refiner
+    // model's and any other model's (#393)
+    //
+    const [listing, , refiner, , anySummary, csv] = media.schema.properties.report.anyOf;
     const model = listing.properties.models.items;
     const live = model.properties.live.properties;
     const holds = model.properties.holds;
@@ -2387,26 +2400,33 @@ describe('model.json, format 16: the Refiner moves models (#376)', () => {
         expect(types.items.properties.id.description).toMatch(/; or from format 16, mlp, a multilayer perceptron\.$/);
         expect(types.items.properties.name.description).toMatch(/Formula or, from format 16, MLP\.$/);
         expect(types.description).toContain('It lists only the types its models use, in this order: gnn, rnn, linear, formula and, from format 16, mlp. Left out before format 13.');
-        expect(tasks.description).toMatch(/From format 16, Refiner moves, refiner-moves, comes between Option picks and weather-alerts, which the listing names Alert counts from format 16\. \/model lists Refiner moves after the other tasks that count days, before Home values\.$/);
+        //
+        // followed by Chip equipment moves' place, from format 20 (#393)
+        //
+        expect(tasks.description).toMatch(/From format 16, Refiner moves, refiner-moves, comes between Option picks and weather-alerts, which the listing names Alert counts from format 16\. \/model lists Refiner moves after the other tasks that count days, before Home values\. /);
         expect(['weather-alerts', 'refiner-moves', 'option-picks'].sort()).toEqual(['option-picks', 'refiner-moves', 'weather-alerts']);
     });
 
     it('documents a refiner model\'s entry: acc_up alone against always calling up, a monthly version live on schedule, and its validation days beside its no-floods copy\'s', () => {
         const heldOut = live.held_out;
 
-        expect(model.properties.score.description).toMatch(/From format 16, a refiner model's are its 20d hold's: acc_up alone, the other three null, each night's share of its picks called right, averaged over its latest 20 scored nights\.$/);
-        expect(model.properties.baseline.description).toMatch(/A refiner model's is always calling up: its acc_up is each night's share of its picks that went up\.$/);
+        //
+        // each followed by the chip equipment model's, from format 20 (#393),
+        // but for its held-out days, which that model has none of
+        //
+        expect(model.properties.score.description).toMatch(/From format 16, a refiner model's are its 20d hold's: acc_up alone, the other three null, each night's share of its picks called right, averaged over its latest 20 scored nights\. /);
+        expect(model.properties.baseline.description).toMatch(/A refiner model's is always calling up: its acc_up is each night's share of its picks that went up\. /);
         expect(live.kind.enum).toContain('monthly');
-        expect(live.kind.description).toMatch(/From format 16, a refiner model's is first, then monthly, for the version made on the first night of a month\.$/);
+        expect(live.kind.description).toMatch(/From format 16, a refiner model's is first, then monthly, for the version made on the first night of a month\. /);
         expect(live.version).toMatchObject({ type: 'string' });
         expect(model.properties.live.required).not.toContain('version');
         expect(heldOut.description).toMatch(/From format 16, a refiner model's days are its validation days, those its live\.days counts as stopping, which decide nothing: it goes live on schedule\. Its baseline_loss is its no-floods copy's, the same model trained with every flood number set to 0, and its replaced_loss is null\.$/);
         expect(heldOut.properties.reason.enum.slice(-1)).toEqual(['monthly_refit']);
         expect(heldOut.properties.reason.description).toContain('From format 16, monthly_refit: a refiner model\'s monthly version, which goes live on schedule, whatever its scores. Left out before format 11.');
         expect(model.properties.attempts.description).toContain('A refiner model\'s went_live always equals its total: each of its monthly attempts goes live.');
-        expect(model.properties.down.description).toMatch(/From format 16, always null for a refiner model too\.$/);
-        expect(model.properties.behind.description).toMatch(/From format 16, always empty for a refiner model too\.$/);
-        expect(holds.description).toMatch(/From format 16, a refiner model has 20d alone, held 20 trading days; its own score and baseline are its 20d's, acc_up alone\. Left out before format 5\.$/);
+        expect(model.properties.down.description).toMatch(/From format 16, always null for a refiner model too\. /);
+        expect(model.properties.behind.description).toMatch(/From format 16, always empty for a refiner model too\. /);
+        expect(holds.description).toMatch(/From format 16, a refiner model has 20d alone, held 20 trading days; its own score and baseline are its 20d's, acc_up alone\. .*Left out before format 5\.$/);
     });
 
     it('documents the 20d hold, a sixth shape of holds, with acc_up alone, and refuses one without its scores', () => {
@@ -2616,7 +2636,7 @@ describe('model.json, format 16: the Refiner moves models (#376)', () => {
         expect(parameter.schema.enum).toEqual(['summary', 'history', 'track-record']);
         expect(parameter.description).toContain('or a refiner model\'s monthly attempt; or track-record, one row per day it predicted, a home-values model\'s month, a weather model\'s scored week, or a refiner model\'s night.');
         expect(operation.description).toContain('A refiner model\'s history has a row per monthly attempt, and its track record a row per night, once its 20 trading days are over.');
-        expect(operation.description).toMatch(/From format 14, so is a weather model's prediction for each state\. From format 16, so are a refiner model's calls\.$/);
+        expect(operation.description).toMatch(/From format 14, so is a weather model's prediction for each state\. From format 16, so are a refiner model's calls\. /);
         expect(document.info.description).toContain('From format 16, a refiner model calls each night whether Valero, and five refiners averaged, go up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading days later');
         expect(document.info.description).toContain('and from format 15 its newest 53 predicted weeks. From format 16, so are a refiner model\'s calls.');
     });
@@ -2634,6 +2654,456 @@ describe('model.json, format 16: the Refiner moves models (#376)', () => {
         expect(names.indexOf('refiner-summary')).toBe(names.indexOf('refiner-summary-new') + 1);
         expect(names.indexOf('refiner-history')).toBe(names.indexOf('weather-history') + 1);
         expect(names.indexOf('refiner-track-record')).toBe(names.indexOf('weather-track-record-noaa') + 1);
+    });
+});
+
+//
+// the chip equipment model, which says each night whether to buy four makers of
+// chip equipment, each call scored on two holds, 3 and 5 trading days (#393).
+// Its examples are the issue's numbers, completed: the listing and its summary
+// on the morning of Sat May 8, 2027, with 87 scored nights, Dec 28, 2026 to May
+// 3, 2027, and its summary while it was New, on the morning of Wed Jan 6, with
+// the first two of them. They are made up, but for its test on past years,
+// whose numbers are real, so its years are cut to 2026, the one the issue gives
+//
+describe('model.json, format 20: the Chip equipment moves model (#393)', () => {
+    const document = documentOf('model');
+    const operation = document.paths['/model'].get;
+    const media = operation.responses['200'].content['application/json'];
+    const said = operation.responses['200'].description;
+    const [listing, , , chip, anySummary] = media.schema.properties.report.anyOf;
+    const model = listing.properties.models.items;
+    const live = model.properties.live.properties;
+    const holds = model.properties.holds;
+    const report = media.examples['list-format-20'].value.report;
+    const [listed] = report.models;
+    const summarized = media.examples['chip-summary'].value.report;
+    const summarizedNew = media.examples['chip-summary-new'].value.report;
+    const track = media.examples['chip-track-record'].value.report;
+    const rows = csvRowsOf(track);
+    const HOLDS = ['3d', '5d'];
+    const SCORES = ['call_gain', 'call_wins'];
+    const STOCKS = ['AMAT', 'KLAC', 'LRCX', 'TER'];
+    const SCORED = ['stocks', 'call_gain', 'call_wins', 'baseline_call_gain', 'baseline_call_wins'];
+    const TRACK = ['day', 'version', 'call', ...SCORED].concat(
+        HOLDS.flatMap((hold) => [...SCORED, ...STOCKS.map((stock) => `${stock}_gain`)].map((column) => `${column}_${hold}`))
+    );
+
+    //
+    // the six averages a summary gives a set of: the 3-day hold's under their
+    // plain names, then each hold's own
+    //
+    const AVERAGED = ['', '_3d', '_5d'].flatMap((end) => SCORES.map((score) => `${score}${end}`));
+
+    //
+    // how many trading days after a night each hold's sell day is, the buy day
+    // being the first of them, and the market holidays those days pass over:
+    // New Year's Day, Martin Luther King Jr. Day, Washington's Birthday and Good
+    // Friday
+    //
+    const SOLD = { '3d': 4, '5d': 6 };
+    const HOLIDAYS = ['2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26'];
+
+    //
+    // the issue's two scores on each hold, the model's and every night's
+    //
+    const ISSUE_HOLDS = {
+        '3d': { days: 87, score: { call_gain: 0.0098, call_wins: 0.6667 }, baseline: { call_gain: 0.005, call_wins: 0.6207 } },
+        '5d': { days: 85, score: { call_gain: 0.0135, call_wins: 0.6111 }, baseline: { call_gain: 0.0073, call_wins: 0.5647 } },
+    };
+
+    //
+    // the issue's test on past years, with the one year it gives
+    //
+    const ISSUE_CHECK = {
+        first: '2016-01-04', last: '2026-12-24', copies: 1000,
+        holds: {
+            '3d': {
+                trades: 294, gain: 0.008834, wins: 0.598639, baseline_trades: 2758, baseline_gain: 0.003363, baseline_wins: 0.548949,
+                copies_as_good: 0.011, years: [{ year: 2026, trades: 22, gain: 0.024995, wins: 0.772727, baseline_gain: 0.000746 }],
+            },
+            '5d': {
+                trades: 203, gain: 0.011253, wins: 0.600985, baseline_trades: 2756, baseline_gain: 0.006202, baseline_wins: 0.578737,
+                copies_as_good: 0.062, years: [{ year: 2026, trades: 15, gain: 0.011465, wins: 0.6, baseline_gain: 0.00276 }],
+            },
+        },
+    };
+
+    //
+    // the issue's track record: its header, a buy call scored on both holds, a
+    // night without one, and a night with no 5-day result yet
+    //
+    const ISSUE_ROWS = [
+        'day,version,call,stocks,call_gain,call_wins,baseline_call_gain,baseline_call_wins,stocks_3d,call_gain_3d,call_wins_3d,baseline_call_gain_3d,baseline_call_wins_3d,AMAT_gain_3d,KLAC_gain_3d,LRCX_gain_3d,TER_gain_3d,stocks_5d,call_gain_5d,call_wins_5d,baseline_call_gain_5d,baseline_call_wins_5d,AMAT_gain_5d,KLAC_gain_5d,LRCX_gain_5d,TER_gain_5d',
+        '2027-04-19,20261228_formula-chip-equipment,buy,4,0.018,1,0.018,1,4,0.018,1,0.018,1,0.0082,0.0261,0.0174,0.0203,4,0.04635,1,0.04635,1,0.0362,0.0646,0.0279,0.0567',
+        '2027-04-29,20261228_formula-chip-equipment,,4,,,-0.012175,0,4,,,-0.012175,0,-0.0096,-0.0044,-0.0305,-0.0042,4,,,-0.001525,0,0.0069,0.0063,-0.0341,0.0148',
+        '2027-05-03,20261228_formula-chip-equipment,,4,,,-0.0033,0,4,,,-0.0033,0,0.0011,0.0037,-0.0188,0.0008,,,,,,,,,',
+    ];
+
+    //
+    // the day `count` trading days after the night `night`, both 'YYYY-MM-DD'
+    //
+    function tradingDaysAfter(night, count) {
+        const at = new Date(`${night}T12:00:00Z`);
+
+        for (let left = count; left > 0;) {
+            at.setUTCDate(at.getUTCDate() + 1);
+
+            if (at.getUTCDay() % 6 !== 0 && !HOLIDAYS.includes(at.toISOString().slice(0, 10))) {
+                left -= 1;
+            }
+        }
+
+        return at.toISOString().slice(0, 10);
+    }
+
+    //
+    // the track record's nights with a result on `hold` once the night
+    // `newest` has run
+    //
+    function scoredBy(newest, hold) {
+        return rows.filter((row) => tradingDaysAfter(row.day, SOLD[hold]) <= newest);
+    }
+
+    //
+    // whether `value`, to 4 places, is the average of `cells`, a column's own,
+    // or null where there are none
+    //
+    function isAverage(value, cells) {
+        return cells.length
+            ? value !== null && Math.abs(value - cells.reduce((total, cell) => total + Number(cell), 0) / cells.length) < 0.000051
+            : value === null;
+    }
+
+    //
+    // how many separate trades `calls`, nights with a buy call, make on `hold`:
+    // the next counts once its buy day is after the last one's sell day
+    //
+    function separateTrades(calls, hold) {
+        let last = '';
+
+        return calls.filter((row) => {
+            const counts = tradingDaysAfter(row.day, 1) > last;
+
+            last = counts ? tradingDaysAfter(row.day, SOLD[hold]) : last;
+
+            return counts;
+        }).length;
+    }
+
+    it('names format 20, and what it added', () => {
+        expect(listing.properties.format_version.description).toContain(' 20: the chip equipment task, chip-moves: its model\'s listing entry, with the holds 3d and 5d and the scores call_gain and call_wins; its summary, with its picks, each hold\'s averages and check, a test on past years; its history, one row, with the reason fixed_rule; its track record, with call, stocks and each stock\'s gain, and _3d and _5d columns; and its calls, for signed-in readers. It goes up with any change');
+    });
+
+    it('documents Chip equipment moves\' place among the tasks: first by id in the listing, and after Refiner moves on /model', () => {
+        expect(listing.properties.tasks.description).toMatch(/From format 20, Chip equipment moves, chip-moves, comes first, before Home values\. \/model lists it after Refiner moves, before Home values\.$/);
+        expect(['home-values', 'chip-moves'].sort()).toEqual(['chip-moves', 'home-values']);
+    });
+
+    it('documents a chip equipment model\'s entry: its two scores over every scored night, null until a buy call is scored, its one version, and never taken down', () => {
+        ['score', 'baseline'].forEach((side) => {
+            const { properties, required } = model.properties[side];
+
+            expect({ side, last: Object.keys(properties).slice(-2) }).toEqual({ side, last: SCORES });
+            SCORES.forEach((score) => {
+                expect({ side, score, type: properties[score].type, required: required.includes(score) }).toEqual({ side, score, type: ['number', 'null'], required: false });
+                expect(properties[score].description).toMatch(/^From format 20, for a chip equipment model: /);
+            });
+        });
+        SCORES.forEach((score) => expect(model.properties.score.properties[score].description).toMatch(/Null until its first scored buy call\.$/));
+        expect(model.properties.score.description).toMatch(/From format 20, a chip equipment model's are its 3d hold's: call_gain and call_wins, the four stock scores null, over every scored night since it started, not its latest average_days\. Both are null too until its first scored buy call, while its baseline already has numbers\.$/);
+        expect(model.properties.baseline.description).toMatch(/A chip equipment model's is its own two scores over every scored night, with a buy call or without one\.$/);
+        expect(listing.properties.average_days.description).toMatch(/From format 20, a chip equipment model averages every scored night since it started instead, so its summary's average_days is null\. It still needs this many, 20 nights with a 3-day result, before it is no longer New\.$/);
+        expect(model.properties.scored_days.description).toMatch(/From format 20, a chip equipment model's are its nights with a 3-day result, with a buy call or without one\. A night when none of its four stocks has a result keeps its row, but isn't counted\.$/);
+        expect(live.kind.description).toMatch(/From format 20, a chip equipment model's is always first: it never trains, so its first version is its only one\.$/);
+        expect(live.days.description).toContain('null for tables-pairs, a formula, which learns from nothing, and from format 20, null or left out for formula-chip-equipment, a formula too.');
+        expect(live.held_out.description).toContain('null for a version with no row in its history, and from format 20, null or left out for a chip equipment model, which has no go-live check.');
+        expect(model.properties.attempts.description).toMatch(/A chip equipment model's are both 1: it never trains, so no attempt follows its first\.$/);
+        expect(model.properties.down.description).toMatch(/From format 20, always null for a chip equipment model too\.$/);
+        expect(model.properties.behind.description).toMatch(/From format 20, always empty for a chip equipment model too\.$/);
+    });
+
+    it('documents its 3 and 5-day holds, a seventh shape of holds, put last, and refuses a set that is not whole, or a hold without both its scores', () => {
+        const shape = holds.anyOf[holds.anyOf.length - 1];
+        const valid = ajv().compile(holds);
+        const none = { days: 0, score: null, baseline: null };
+        const [three, five] = HOLDS.map((hold) => ISSUE_HOLDS[hold]);
+
+        expect(holds.anyOf.indexOf(shape)).toBe(6);
+        expect(shape.title).toBe('A chip equipment model\'s holds, from format 20');
+        expect(shape.required).toEqual(HOLDS);
+        expect(Object.keys(shape.properties)).toEqual(HOLDS);
+        Object.values(shape.properties).forEach((hold) => {
+            expect(hold.required).toEqual(['days', 'score', 'baseline']);
+            ['score', 'baseline'].forEach((side) => {
+                expect({ side, type: hold.properties[side].type, required: hold.properties[side].required }).toEqual({ side, type: ['object', 'null'], required: SCORES });
+                expect(hold.properties[side].description).toMatch(/Null before its first scored night\.$/);
+            });
+        });
+        expect(shape.properties['3d'].description).toMatch(/whose scores are the model's own score and baseline\. A night's result comes in on the night of its sell day, 4 trading days after it, so a model's first comes in 4 trading days after its started: Jan 4, 2027 for one that started on Dec 28, 2026\.$/);
+        expect(shape.properties['5d'].description).toMatch(/A night's result comes in 6 trading days after it, 2 after its 3-day result, so a model's first comes in 6 trading days after its started: Jan 6, 2027 for one that started on Dec 28, 2026\.$/);
+        expect(HOLDS.map((hold) => tradingDaysAfter('2026-12-28', SOLD[hold]))).toEqual(['2027-01-04', '2027-01-06']);
+        expect(holds.description).toMatch(/From format 20, a chip equipment model has 3d and 5d instead, held 3 and 5 trading days; its own score and baseline are its 3d's, call_gain and call_wins alone\. Left out before format 5\.$/);
+
+        //
+        // before any result, before the first on the 5-day hold, with none of
+        // either hold's a buy call, and as the issue gives them
+        //
+        expect(valid({ '3d': none, '5d': none })).toBe(true);
+        expect(valid(summarizedNew.holds)).toBe(true);
+        expect(valid(ISSUE_HOLDS)).toBe(true);
+        expect(valid({ '3d': three })).toBe(false);
+        expect(valid({ '3d': three, '20d': five })).toBe(false);
+        expect(valid({ '3d': three, '5d': { ...five, score: { call_gain: 0.0135 } } })).toBe(false);
+        expect(valid({ '3d': three, '5d': { days: 85, score: five.score } })).toBe(false);
+    });
+
+    it('shows a format 20 listing, held to the listing\'s own schema: the Chip equipment moves task, and its one model as the issue gives it', () => {
+        const validate = ajv().compile(listing);
+        const valid = validate(report);
+        const none = { loss: null, auc_up: null, auc_beats: null, acc_up: null };
+
+        expect({ errors: valid ? null : validate.errors }).toEqual({ errors: null });
+        expect(validate({ ...report, models: [{ ...listed, holds: { '3d': listed.holds['3d'] } }] })).toBe(false);
+        expect(validate({ ...report, models: [{ ...listed, score: { ...listed.score, call_gain: '+0.98%' } }] })).toBe(false);
+        expect([report.format_version, report.average_days]).toEqual([20, 20]);
+        expect(report.tasks).toHaveLength(1);
+        expect(report.tasks[0]).toMatchObject({ id: 'chip-moves', name: 'Chip equipment moves', scores: SCORES });
+        expect(report.types).toEqual([{ id: 'formula', name: 'Formula' }]);
+        expect(report.categories).toEqual([{ id: 'finance', name: 'Finance' }]);
+        expect(report.models).toHaveLength(1);
+        expect(listed).toEqual({
+            name: 'formula-chip-equipment', task: 'chip-moves', type: 'formula', category: 'finance',
+            description: 'Formula that says each night whether to buy four makers of chip equipment on the next trading day, scored over 3 and 5 trading days',
+            started: '2026-12-28', retired: null, scored_days: 87, down: null, behind: [],
+            live: { since: '2026-12-28', went_live_on: '2026-12-29', kind: 'first' },
+            attempts: { total: 1, went_live: 1 },
+            score: { ...none, ...ISSUE_HOLDS['3d'].score },
+            baseline: { ...none, ...ISSUE_HOLDS['3d'].baseline },
+            holds: ISSUE_HOLDS,
+        });
+    });
+
+    it('documents a chip equipment model\'s summary, which /model and its page read: its averages on each hold, its test on past years and its trend, and still any other model\'s', () => {
+        const { averages, check, trend } = chip.properties;
+        const validate = ajv().compile(chip);
+
+        expect(chip.description).toMatch(/^Asked with Model and Report=summary, from format 20, of a chip equipment model: its summary, which \/model reads for the model's row, and the model's page reads too\. It has the model's fields from the listing/);
+        expect(chip.required).toEqual(['picks', 'status', 'average_days', 'averages', 'check', 'trend']);
+        expect(chip.properties.picks.items.properties.id.enum).toEqual(STOCKS);
+        expect(chip.properties.status.enum).toEqual(['new', 'live', 'retired']);
+        expect(chip.properties.average_days).toMatchObject({ type: ['integer', 'null'], description: expect.stringMatching(/^Null: its averages take in every scored night since it started/) });
+        expect(averages.required).toEqual(['days', '3d_days', '5d_days', 'model', 'baseline', 'holds']);
+        [averages.properties.model, averages.properties.baseline, trend.items.properties.score, trend.items.properties.baseline].forEach((set) => {
+            expect(set.required).toEqual(AVERAGED);
+            AVERAGED.forEach((name) => expect({ name, type: set.properties[name].type }).toEqual({ name, type: ['number', 'null'] }));
+        });
+        HOLDS.forEach((hold) => {
+            const figures = averages.properties.holds.properties[hold];
+            const tested = check.properties.holds.properties[hold];
+
+            expect(figures.required).toEqual(['days', 'call_nights', 'trades', 'picks']);
+            expect(figures.properties.picks.additionalProperties.required).toEqual(['name', 'call_gain', 'gain']);
+            expect(tested.required).toEqual(['trades', 'gain', 'wins', 'baseline_trades', 'baseline_gain', 'baseline_wins', 'copies_as_good', 'years']);
+            expect(tested.properties.years.items.required).toEqual(['year', 'trades', 'gain', 'wins', 'baseline_gain']);
+        });
+        expect(check.description).toMatch(/^A test on past years, before the model started, not its own calls: /);
+        expect(check.description).toMatch(/It has passes and recent too, which no page reads, so they are not listed here\.$/);
+        expect(trend).toMatchObject({ type: 'array', maxItems: 60 });
+        expect(validate(media.examples['refiner-summary'].value.report)).toBe(false);
+        expect(validate({ ...summarized, status: 'down' })).toBe(false);
+        expect(validate({ ...summarized, picks: [{ id: 'VLO', name: 'Valero' }] })).toBe(false);
+        expect(validate({ ...summarized, averages: { ...summarized.averages, model: ISSUE_HOLDS['3d'].score } })).toBe(false);
+        expect(validate({ ...summarized, check: { ...ISSUE_CHECK, holds: { '3d': ISSUE_CHECK.holds['3d'] } } })).toBe(false);
+        expect(anySummary.description).toMatch(/of any other model: its summary\. No page reads it/);
+    });
+
+    it('shows its summary while it was New, first, as the status list opens on new: two nights without a buy call, so its own scores are null, and nothing yet on the 5-day hold', () => {
+        const validate = ajv().compile(chip);
+        const valid = validate(summarizedNew);
+        const { averages } = summarizedNew;
+
+        expect({ errors: valid ? null : validate.errors }).toEqual({ errors: null });
+        expect(summarizedNew.status).toBe(chip.properties.status.enum[0]);
+        expect(summarizedNew).toMatchObject({ name: 'formula-chip-equipment', scored_days: 2, average_days: null, live: listed.live, attempts: listed.attempts });
+        expect(summarizedNew.score).toMatchObject({ call_gain: null, call_wins: null });
+        expect(summarizedNew.holds).toEqual({
+            '3d': { days: 2, score: { call_gain: null, call_wins: null }, baseline: { call_gain: averages.baseline.call_gain, call_wins: 0.5 } },
+            '5d': { days: 0, score: null, baseline: null },
+        });
+        expect(AVERAGED.map((name) => averages.model[name])).toEqual([null, null, null, null, null, null]);
+        expect([averages.baseline.call_gain_5d, averages.baseline.call_wins_5d]).toEqual([null, null]);
+        HOLDS.forEach((hold) => expect(averages.holds[hold]).toMatchObject({ call_nights: 0, trades: 0 }));
+        expect(summarizedNew.trend.map((entry) => entry.day)).toEqual(['2026-12-28', '2026-12-29']);
+        expect(summarizedNew.check).toEqual(ISSUE_CHECK);
+    });
+
+    it('shows its summary with 87 scored nights, held to its schema: the listing\'s fields, its four stocks, and the issue\'s averages, test on past years and entry for Apr 29', () => {
+        const validate = ajv().compile(chip);
+        const valid = validate(summarized);
+        const { averages } = summarized;
+        const setOf = (side) => Object.fromEntries(['3d', '3d', '5d'].flatMap((hold, at) => SCORES.map((score) => [`${score}${['', '_3d', '_5d'][at]}`, ISSUE_HOLDS[hold][side][score]])));
+
+        expect({ errors: valid ? null : validate.errors }).toEqual({ errors: null });
+        Object.entries(listed).forEach(([key, value]) => expect({ key, value: summarized[key] }).toEqual({ key, value }));
+        expect(summarized.picks).toEqual([{ id: 'AMAT', name: 'Applied Materials' }, { id: 'KLAC', name: 'KLA' }, { id: 'LRCX', name: 'Lam Research' }, { id: 'TER', name: 'Teradyne' }]);
+        expect([summarized.status, summarized.average_days]).toEqual(['live', null]);
+        expect([averages.days, averages['3d_days'], averages['5d_days']]).toEqual([87, 87, 85]);
+        expect(averages.model).toEqual(setOf('score'));
+        expect(averages.baseline).toEqual(setOf('baseline'));
+        HOLDS.forEach((hold) => {
+            expect(averages.holds[hold]).toMatchObject({ days: ISSUE_HOLDS[hold].days, call_nights: 18, trades: 5 });
+            expect(Object.entries(averages.holds[hold].picks).map(([id, { name }]) => ({ id: id, name: name }))).toEqual(summarized.picks);
+        });
+        expect(averages.holds['3d'].picks.KLAC).toEqual({ name: 'KLA', call_gain: 0.0139, gain: 0.0036 });
+        expect(averages.holds['5d'].picks.KLAC).toEqual({ name: 'KLA', call_gain: 0.0223, gain: 0.0047 });
+        expect(summarized.check).toEqual(ISSUE_CHECK);
+        expect(summarized.trend).toHaveLength(60);
+        expect(summarized.trend.find((entry) => entry.day === '2027-04-29')).toEqual({
+            day: '2027-04-29',
+            score: setOf('score'),
+            baseline: { ...setOf('baseline'), call_gain: 0.0055, call_wins: 0.6353, call_gain_3d: 0.0055, call_wins_3d: 0.6353 },
+        });
+
+        //
+        // each share of the test's is of a whole number: 176 of 294 trades and
+        // 17 of 2026's 22 on the 3-day hold, and 11 of the 1,000 copies
+        //
+        HOLDS.forEach((hold) => {
+            const tested = ISSUE_CHECK.holds[hold];
+            const [year] = tested.years;
+
+            [[tested.wins, tested.trades], [tested.baseline_wins, tested.baseline_trades], [tested.copies_as_good, ISSUE_CHECK.copies], [year.wins, year.trades]].forEach(([share, of]) => {
+                expect({ hold, share, whole: Math.abs(share * of - Math.round(share * of)) < 0.002 }).toEqual({ hold, share, whole: true });
+            });
+        });
+    });
+
+    it('averages the track record\'s nights to each summary\'s averages, counts, stocks and trend: every night since it started, on each hold', () => {
+        [[summarized, '2027-05-07'], [summarizedNew, '2027-01-05']].forEach(([{ averages, trend }, newest]) => {
+            const [three, five] = HOLDS.map((hold) => scoredBy(newest, hold));
+
+            [['3d', three], ['5d', five]].forEach(([hold, nights]) => {
+                const calls = nights.filter((row) => row.call === 'buy');
+                const figures = averages.holds[hold];
+
+                expect({ newest, hold, days: averages[`${hold}_days`], figures: [figures.days, figures.call_nights, figures.trades] })
+                    .toEqual({ newest, hold, days: nights.length, figures: [nights.length, calls.length, separateTrades(calls, hold)] });
+                SCORES.forEach((score) => {
+                    const cellsOf = (some) => some.map((row) => row[`baseline_${score}_${hold}`]);
+
+                    expect({ newest, hold, score, own: isAverage(averages.model[`${score}_${hold}`], cellsOf(calls)), every: isAverage(averages.baseline[`${score}_${hold}`], cellsOf(nights)) })
+                        .toEqual({ newest, hold, score, own: true, every: true });
+                });
+                STOCKS.forEach((stock) => {
+                    const cellsOf = (some) => some.map((row) => row[`${stock}_gain_${hold}`]);
+
+                    expect({ newest, hold, stock, own: isAverage(figures.picks[stock].call_gain, cellsOf(calls)), every: isAverage(figures.picks[stock].gain, cellsOf(nights)) })
+                        .toEqual({ newest, hold, stock, own: true, every: true });
+                });
+
+                //
+                // each entry's averages end with its own night, and are null on
+                // a hold that night has no result on yet
+                //
+                trend.forEach((entry) => {
+                    const upTo = nights.some((row) => row.day === entry.day) ? nights.filter((row) => row.day <= entry.day) : [];
+
+                    SCORES.forEach((score) => {
+                        const cellsOf = (some) => some.map((row) => row[`baseline_${score}_${hold}`]);
+
+                        expect({ day: entry.day, hold, score, own: isAverage(entry.score[`${score}_${hold}`], cellsOf(upTo.filter((row) => row.call === 'buy'))), every: isAverage(entry.baseline[`${score}_${hold}`], cellsOf(upTo)) })
+                            .toEqual({ day: entry.day, hold, score, own: true, every: true });
+                    });
+                });
+            });
+            expect(trend.map((entry) => entry.day)).toEqual(three.slice(-60).map((row) => row.day));
+            [averages.model, averages.baseline, ...trend.flatMap((entry) => [entry.score, entry.baseline])].forEach((set) => {
+                expect(SCORES.map((score) => set[score])).toEqual(SCORES.map((score) => set[`${score}_3d`]));
+            });
+        });
+    });
+
+    it('shows its track record: a row per night, with a buy call or without one, the plain columns the 3-day hold\'s, the 5-day hold\'s empty for the newest two, and the issue\'s three rows', () => {
+        expect(track.split('\n')[0].split(',')).toEqual(TRACK);
+        ISSUE_ROWS.forEach((line) => expect({ line, shown: track.split('\n').includes(line) }).toEqual({ line, shown: true }));
+        expect(rows).toHaveLength(listed.scored_days);
+        expect([rows[0].day, rows[rows.length - 1].day]).toEqual([listed.started, '2027-05-03']);
+        expect(rows.filter((row) => row.call === 'buy')).toHaveLength(18);
+        expect(tradingDaysAfter('2027-05-04', SOLD['3d']) > '2027-05-07').toBe(true);
+        rows.forEach((row, at) => {
+            expect({ day: row.day, next: at === 0 || row.day === tradingDaysAfter(rows[at - 1].day, 1) }).toEqual({ day: row.day, next: true });
+            expect(row).toMatchObject({ version: '20261228_formula-chip-equipment', call: expect.stringMatching(/^(buy)?$/) });
+            SCORED.forEach((column) => expect({ day: row.day, column, cell: row[column] }).toEqual({ day: row.day, column, cell: row[`${column}_3d`] }));
+            HOLDS.forEach((hold) => {
+                const isIn = tradingDaysAfter(row.day, SOLD[hold]) <= '2027-05-07';
+                const cells = TRACK.filter((column) => column.endsWith(`_${hold}`)).map((column) => row[column]);
+                const gain = row[`baseline_call_gain_${hold}`];
+
+                if (!isIn) {
+                    expect({ day: row.day, hold, cells: cells.join('') }).toEqual({ day: row.day, hold, cells: '' });
+                    return;
+                }
+
+                expect({ day: row.day, hold, stocks: row[`stocks_${hold}`], won: row[`baseline_call_wins_${hold}`] }).toEqual({ day: row.day, hold, stocks: '4', won: Number(gain) > 0 ? '1' : '0' });
+                expect(Number(gain)).toBeCloseTo(STOCKS.reduce((total, stock) => total + Number(row[`${stock}_gain_${hold}`]), 0) / 4, 6);
+                SCORES.forEach((score) => {
+                    expect({ day: row.day, hold, score, cell: row[`${score}_${hold}`] }).toEqual({ day: row.day, hold, score, cell: row.call === 'buy' ? row[`baseline_${score}_${hold}`] : '' });
+                });
+            });
+        });
+    });
+
+    it('documents its track record: when a row is written and its 5-day columns filled in, the nights without a buy call, and the nights with no row', () => {
+        expect(said).toContain('From format 20, a chip equipment model\'s track record has a row per night, with a buy call or without one, written once its 3-day hold is over, by the run on its sell day, 4 trading days after the night.');
+        expect(said).toContain('both empty on a night with no buy call; and baseline_call_gain and baseline_call_wins, the same two after any night, with a buy call or without one.');
+        expect(said).toContain('The _3d columns repeat the plain ones. A night\'s _5d columns are empty until its 5-day hold is over, 2 trading days after its row is written.');
+        expect(said).toContain('A night when none of the four has one keeps its row, with no scores, and isn\'t counted. A night not in yet has no row. Now and then the model says nothing for a night, which then has none either.');
+    });
+
+    it('shows its history: one row, for its one version, with the reason fixed_rule and only the columns every history has', () => {
+        const history = media.examples['chip-history'].value.report;
+        const [row, ...more] = csvRowsOf(history);
+
+        expect(history).toBe('day,kind,went_live,reason,attempt\n2026-12-28,first,true,fixed_rule,20261228_formula-chip-equipment\n');
+        expect(more).toHaveLength(listed.attempts.total - 1);
+        expect(row).toMatchObject({ day: listed.live.since, kind: listed.live.kind, attempt: rows[0].version });
+        expect(media.examples['chip-history'].summary).toMatch(/with only the columns every history has$/);
+        ['pairs-history', 'weather-history', 'refiner-history'].forEach((name) => {
+            expect(media.examples[name].value.report.split('\n')[0].split(',')).toEqual(expect.arrayContaining(Object.keys(row)));
+        });
+        expect(said).toContain('From format 20, fixed_rule: a chip equipment model\'s one version, a formula, which never trains and has no go-live check to pass.');
+        expect(said).toContain('From format 20, a chip equipment model\'s history has one row, for its one version: it\'s a formula, so it never trains, and no attempt follows the first. day is its first night, kind is first, went_live is true and reason is fixed_rule');
+    });
+
+    it('says what a chip equipment model calls and how it is scored, and that its calls are served to signed-in readers alone', () => {
+        const parameter = operation.parameters.find((each) => each.name === 'Report');
+
+        expect(said).toContain('From format 20, a chip equipment model, of the task chip-moves, says each night whether to buy the stocks of four makers of chip equipment at the 9:40 AM ask on the next trading day: Applied Materials (AMAT), KLA (KLAC), Lam Research (LRCX) and Teradyne (TER).');
+        expect(said).toContain('It has two holds, 3d and 5d, the four sold at the 3:40 PM bid 3 or 5 trading days later, each scored on its own. It makes one call a night, so its buy calls are the same on both.');
+        expect(said).toContain('All of them count every scored night since the model started, not its latest 20, as buy calls can be few and far between. Once a night is scored its baseline has numbers, but its own two are null until its first scored buy call.');
+        expect(parameter.schema.enum).toEqual(['summary', 'history', 'track-record']);
+        expect(parameter.description).toContain('From format 20, a chip equipment model\'s history has one row, and its track record a row per night.');
+        expect(operation.description).toContain('A chip equipment model\'s history has one row, and its track record a row per night, once its 3-day hold is over.');
+        expect(operation.description).toMatch(/From format 20, so are a chip equipment model's calls\.$/);
+        expect(document.info.description).toContain('From format 20, a chip equipment model, a formula, says each night whether to buy the stocks of four makers of chip equipment at the 9:40 AM ask on the next trading day');
+        expect(document.info.description).toContain('From format 20, so are a chip equipment model\'s calls.');
+    });
+
+    it('starts each of its examples\' summaries with what sets it apart, the listing and the two summaries right after the refiner models\' own, the New one first, and each report right after theirs', () => {
+        const names = Object.keys(media.examples);
+
+        expect(media.examples['list-format-20'].summary).toMatch(/^Format 20 listing: /);
+        expect(media.examples['chip-summary-new'].summary).toMatch(/^Format 20 summary, New: formula-chip-equipment /);
+        expect(media.examples['chip-summary'].summary).toMatch(/^formula-chip-equipment summary: Live /);
+        expect(media.examples['chip-history'].summary).toMatch(/^formula-chip-equipment history: /);
+        expect(media.examples['chip-track-record'].summary).toMatch(/^formula-chip-equipment track record: /);
+        ['chip-summary-new', 'chip-summary'].forEach((name) => expect(media.examples[name].summary).toMatch(/its test on past years,? cut to 2026$/));
+        expect(names.indexOf('list-format-20')).toBe(names.indexOf('refiner-summary') + 1);
+        expect(names.indexOf('chip-summary-new')).toBe(names.indexOf('list-format-20') + 1);
+        expect(names.indexOf('chip-summary')).toBe(names.indexOf('chip-summary-new') + 1);
+        expect(names.indexOf('chip-history')).toBe(names.indexOf('refiner-history') + 1);
+        expect(names.indexOf('chip-track-record')).toBe(names.indexOf('refiner-track-record') + 1);
     });
 });
 
@@ -2848,7 +3318,7 @@ describe('model.md, format 16: the refiner history, track record and calls (#376
         expect(application).toContain('The picks, the predictions, the pairs and the calls are asked as the signed-in reader');
         expect(application).toContain('reads a weather model\'s summary, and from format 16 a refiner model\'s.');
         expect(application).toContain('Weather alerts, which the listing names Alert counts from format 16, is a list of its own, after Home values, with no hold picker.');
-        expect(application).toContain('From format 16, Refiner moves is a list of its own, after the other tasks that count days, Option picks among them, and before Home values, with no hold picker.');
+        expect(application).toContain('From format 16, Refiner moves is a list of its own, after Option picks and before Home values, with no hold picker.');
         expect(application).toContain('Its row reads its summary and its track record: its trend line is the summary\'s `trend`, and a comparison of two refiner models draws their track records.');
         expect(application).toContain('It is New until it has 20 scored nights, "New \u00b7 day 5 of 20".');
         expect(application).toContain('Each refiner model\'s page reads its summary, its history and its track record.');
@@ -3234,5 +3704,464 @@ describe('the guard itself', () => {
     it('finds both kinds of example', () => {
         expect(examplesOf({ example: 1, examples: { a: { value: 2 } } })).toEqual([['example', 1], ['a', 2]]);
         expect(examplesOf({})).toEqual([]);
+    });
+});
+
+//
+// the guide's chip equipment model (#393): what it calls and when, each call's
+// two results, what its scores are set beside, that it never trains, and what
+// "Before it started" is, in words a visitor who has never traded reads on their
+// own. Then the guide's lines on every model, which have to hold for it too
+//
+describe('guide/models.md: the chip equipment model, and the lines on every model (#393)', () => {
+    const guide = fs.readFileSync(path.join(OPENAPI, '..', '..', 'guide', 'models.md'), 'utf8');
+    const page = guide.replace(/\s+/g, ' ');
+    const words = guide.slice(guide.indexOf('## The chip equipment model'), guide.indexOf('## The home values model')).replace(/\s+/g, ' ');
+
+    it('comes right after the refiner models, and before the home values model', () => {
+        const headings = guide.match(/^## .+$/gm);
+        const first = headings.indexOf('## The refiner models');
+
+        expect(headings.slice(first, first + 3)).toEqual([
+            '## The refiner models',
+            '## The chip equipment model',
+            '## The home values model',
+        ]);
+    });
+
+    it('says what it calls, each call\'s two results, 3 and 5 trading days later, why 3 days comes first, and when a result comes in', () => {
+        expect(words).toContain('Each night, formula-chip-equipment says whether to buy the stocks of four makers of chip equipment on the next trading day: Applied Materials, KLA, Lam Research and Teradyne.');
+        expect(words).toContain('**Its holds:** 3 and 5 trading days. The four are bought at 9:40 AM at the ask, the price a buyer pays. They\'re sold 3 or 5 trading days later, at 3:40 PM at the bid, the price a seller gets. So each call has two results, and the buy calls are the same on both holds.');
+        expect(words).toContain('The 3-day hold comes first on the model\'s page, because it held up better in the test on past years below.');
+        expect(words).toContain('For the model\'s first night, Monday, Dec 28, 2026, the buy day is Tuesday, Dec 29, and the sell days are Monday, Jan 4, and Wednesday, Jan 6, 2027.');
+    });
+
+    it('says what each score measures, and sets both beside buying the four every night, over every scored night since it started', () => {
+        expect(words).toContain('**Its two scores,** worked out on each hold. Higher is better: - **Gain per buy call:** what the four made, on average, after a buy call. - **Buy calls that made money:** the share of its buy calls after which the four, averaged, made money.');
+        expect(words).toContain('**Its baseline,** the numbers the model is compared against: the same two scores for buying the four every night, with a buy call or without one.');
+        expect(words).toContain('buy calls can be few and far between, so the scores and the baseline take in every scored night since the model started, not just the last 20.');
+    });
+
+    it('says it never trains, that "Before it started" is a test on past years, with none of its figures, and that its calls aren\'t advice', () => {
+        expect(words).toContain('it\'s a formula, so nothing in it is learned from data.');
+        expect(words).toContain('**"Before it started":** this part of the page is a test on past years, not the model\'s own calls.');
+        expect(words).toContain('The test isn\'t part of the scores, and it can\'t say how the model\'s calls will do.');
+        expect(words).toContain('Every call is the model\'s guess, not trading advice.');
+        expect(words).not.toMatch(/%|\d\.\d/);
+    });
+
+    it('keeps the lines on every model true of it: no new version, never taken down, and New until 20 nights have a 3-day result', () => {
+        expect(page).toContain('Each night the trainer makes a new version of every model but nine:');
+        expect(page).toContain('and two formulas, tables-pairs and [formula-chip-equipment](#the-chip-equipment-model), none.');
+        expect(page).toContain('tables-housing is never taken down, because these checks count trading days. Nor are linear-flood-alerts, the two refiner models and formula-chip-equipment.');
+        expect(page).toContain('formula-chip-equipment is New until it has 20 nights with a 3-day result, though its scores always take in every scored night.');
+    });
+});
+
+//
+// model.md's chip equipment model (#393), which says each night whether to buy
+// four makers of chip equipment, each call scored 3 and 5 trading days later:
+// its entry in the listing, its summary, its one-row history, its track record
+// and its calls, and how the pages read them. The page's examples are the
+// issue's numbers, completed, and made up but for the test on past years:
+// formula-chip-equipment on the morning of Sat, May 8, 2027, after the run of
+// Fri, May 7, with 87 nights scored on the 3-day hold, Dec 28, 2026 to May 3,
+// 2027, 85 on the 5-day hold, to Apr 29, and 18 of them with a buy call
+//
+describe('model.md, format 20: the chip equipment model\'s entry, summary, history, track record and calls (#393)', () => {
+    const text = fs.readFileSync(path.join(OPENAPI, '..', 'model.md'), 'utf8');
+    const flat = (value) => value.replace(/\s+/g, ' ');
+    const page = flat(text);
+    const NEWEST_RUN = '2027-05-07';
+    const CALL_NIGHTS = 18;
+    const STOCKS = [
+        { id: 'AMAT', name: 'Applied Materials' },
+        { id: 'KLAC', name: 'KLA' },
+        { id: 'LRCX', name: 'Lam Research' },
+        { id: 'TER', name: 'Teradyne' },
+    ];
+
+    //
+    // how many trading days after a night each hold's sell day is, when the
+    // night's result on it comes in: bought on the first of them, and sold 3 or
+    // 5 trading days after that
+    //
+    const SOLD = { '3d': 4, '5d': 6 };
+    const HOLDS = Object.keys(SOLD);
+
+    //
+    // the market holidays from the model's first night, Dec 28, 2026, to May 17,
+    // 2027, the last sell day of the call of May 7: New Year's Day, Martin Luther
+    // King Jr. Day, Presidents' Day and Good Friday
+    //
+    const HOLIDAYS = ['2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26'];
+
+    //
+    // the columns of its track record, the plain ones first and then each
+    // hold's, and of its calls
+    //
+    const SCORES = ['call_gain', 'call_wins'];
+    const SCORED = ['stocks', ...SCORES, ...SCORES.map((score) => `baseline_${score}`)];
+    const GAINS = STOCKS.map((stock) => `${stock.id}_gain`);
+    const onHolds = (columns) => HOLDS.flatMap((hold) => columns.map((column) => `${column}_${hold}`));
+    const TRACK = ['day', 'version', 'call', ...SCORED, ...onHolds([...SCORED, ...GAINS])];
+    const CALLS = ['day', 'buy_on', 'sell_on_3d', 'sell_on_5d', 'call', ...onHolds([...GAINS, 'gain', 'won'])];
+
+    //
+    // the page from `from` up to the next `to` after it
+    //
+    function sectionOf(from, to) {
+        const start = text.indexOf(from);
+
+        return text.slice(start, text.indexOf(to, start));
+    }
+
+    //
+    // the JSON the page shows in the ```json block that starts with `start`
+    //
+    function shownJson(start) {
+        const from = text.indexOf(`\`\`\`json\n${start}`) + '```json\n'.length;
+
+        return JSON.parse(text.slice(from, text.indexOf('```', from)));
+    }
+
+    //
+    // the csv the page shows in `section`'s first ``` block: its header, and
+    // its rows keyed by it
+    //
+    function shownIn(section) {
+        const [, csv] = /```\n([^`]*)```/.exec(section);
+
+        return { header: csv.split('\n')[0].split(','), rows: csvRowsOf(csv) };
+    }
+
+    //
+    // the day `count` trading days after the night `night`, both 'YYYY-MM-DD'
+    //
+    function tradingDaysAfter(night, count) {
+        const at = new Date(`${night}T12:00:00Z`);
+
+        for (let left = count; left > 0;) {
+            at.setUTCDate(at.getUTCDate() + 1);
+
+            if (at.getUTCDay() % 6 !== 0 && !HOLIDAYS.includes(at.toISOString().slice(0, 10))) {
+                left -= 1;
+            }
+        }
+
+        return at.toISOString().slice(0, 10);
+    }
+
+    //
+    // every night with a result on `hold` once the newest run is in, from the
+    // model's first: each trading day whose sell day has come
+    //
+    function scoredNights(hold) {
+        const nights = [];
+
+        for (let night = entry.started; tradingDaysAfter(night, SOLD[hold]) <= NEWEST_RUN; night = tradingDaysAfter(night, 1)) {
+            nights.push(night);
+        }
+
+        return nights;
+    }
+
+    //
+    // whether a share given to 4 places is a whole number of `nights`
+    //
+    function isShareOf(share, nights) {
+        return Math.abs(share - Math.round(share * nights) / nights) < 0.000051;
+    }
+
+    //
+    // the average of `values`
+    //
+    function averageOf(values) {
+        return values.reduce((total, value) => total + value, 0) / values.length;
+    }
+
+    //
+    // every key in `value`, at any depth
+    //
+    function keysOf(value) {
+        if (typeof value !== 'object' || value === null) {
+            return [];
+        }
+
+        return (Array.isArray(value) ? [] : Object.keys(value)).concat(Object.values(value).flatMap(keysOf));
+    }
+
+    const task = shownJson('{"id": "chip-moves"');
+    const entry = shownJson('{"name": "formula-chip-equipment"');
+    const summary = shownJson('{"status": "live", "average_days": null');
+    const listed = flat(sectionOf('From format 20, a **chip equipment model**\'s entry', '**`format_version`** is a whole number'));
+    const summarized = flat(sectionOf('From format 20, a chip equipment model\'s summary', '## Response: a history'));
+    const history = sectionOf('From format 20, a chip equipment model\'s history', '## Response: a track record');
+    const track = sectionOf('From format 20, a chip equipment model\'s track record', 'The pages work out each day\'s average themselves');
+    const calls = sectionOf('### A chip equipment model\'s calls', '### Answers');
+    const answers = sectionOf('### Answers', '## Errors');
+    const application = flat(sectionOf('## In the application', '## Try it'));
+
+    //
+    // a set of a summary's averages, `side` a hold's `score` or its `baseline`:
+    // the 3-day hold's under their plain names, then each hold's own
+    //
+    function averagesOf(side) {
+        return Object.fromEntries([['', '3d'], ['_3d', '3d'], ['_5d', '5d']].flatMap(([end, hold]) => (
+            SCORES.map((score) => [`${score}${end}`, entry.holds[hold][side][score]])
+        )));
+    }
+
+    it('names format 20, and what it added', () => {
+        expect(text).toMatch(/^\| 20 \| the chip equipment task, `chip-moves`: its model's entry, with the scores `call_gain` and `call_wins` and the holds `3d` and `5d`, and its summary, with its `picks`, `averages\.holds` and `check`;/m);
+        expect(text).toMatch(/; a history's `kind` `first` and `reason` `fixed_rule`; a track record's `call`, and its `_3d` and `_5d` columns, each stock's among them, such as `KLAC_gain_3d`; and a chip equipment model's calls, for signed-in readers \|$/m);
+    });
+
+    it('says what a chip equipment model calls, its two scores beside buying the four every night, its two holds, and when its first results come in', () => {
+        expect(page).toContain('From format 20, a chip equipment model says, each night, whether to buy four makers of chip equipment at the 9:40 AM ask on the next trading day: Applied Materials, KLA, Lam Research and Teradyne. Each call has two results: what the four made when sold at the 3:40 PM bid 3 trading days later, and 5.');
+        expect(page).toContain('A chip equipment model\'s, from format 20, are two. Each night it says whether to buy four stocks, and when it says to buy them, that\'s a buy call. Each score is set beside its own baseline, buying the four every night:');
+        expect(page).toContain('| `call_gain` | the four\'s average gain after a buy call, as a share: `0.0098` is +0.98%. Higher is better | their average gain after every night, with a buy call or without one |');
+        expect(page).toContain('| `call_wins` | the share of its buy calls that made money, the four averaged. Higher is better | the same share of every night, with a buy call or without one |');
+        expect(text).toContain(STOCKS.map((stock) => `| ${stock.name} | \`${stock.id}\` |\n`).join(''));
+        expect(page).toContain('| `3d` | 3:40 PM 3 trading days later | 4 trading days after the night | | `5d` | 3:40 PM 5 trading days later | 6 trading days after the night |');
+        expect(page).toContain('It\'s one call, so the buy calls are the same on both holds. The 3-day hold is the main one: the listing\'s own scores are that hold\'s. A night with no buy call is scored too, for the baseline.');
+        expect(page).toContain('Both scores take in every scored night since the model started, not just its latest 20, as buy calls can be few and far between.');
+        expect(HOLDS.map((hold) => tradingDaysAfter(entry.started, SOLD[hold]))).toEqual(['2027-01-04', '2027-01-06']);
+        expect(page).toContain('Its first night is Mon, Dec 28, 2026. Its first 3-day result comes in on Mon, Jan 4, 2027, and its first 5-day result on Wed, Jan 6.');
+    });
+
+    it('says it never trains, so it has no new version and no go-live check, and that it is never taken down', () => {
+        expect(page).toContain('A chip equipment model is a formula too: nothing in it is learned from data. It never trains or gets a new version, and it has no go-live check. A change to it would be a new model, with its own name.');
+        expect(page).toContain('A home-values model is never taken down, and neither is a weather model, a refiner model or a chip equipment model.');
+    });
+
+    it('documents the chip equipment task, the first by id in the listing, and after Refiner moves on /model', () => {
+        expect(task).toEqual({ id: 'chip-moves', name: 'Chip equipment moves', description: expect.any(String), scores: SCORES });
+        expect(task.description).toMatch(/^When to buy four makers of chip equipment, Applied Materials, KLA, Lam Research and Teradyne: at the 9:40 AM ask on the next trading day, to sell at the 3:40 PM bid 3 or 5 trading days later\./);
+        expect(['weather-alerts', 'refiner-moves', 'home-values', task.id].sort()[0]).toBe('chip-moves');
+        expect(page).toContain('The listing sorts tasks by `id`, so from format 12 Home values, `home-values`, comes first, or from format 20 second, after Chip equipment moves, below.');
+        expect(page).toContain('From format 20, Chip equipment moves, `chip-moves`, comes first, and `/model` lists it after Refiner moves, before Home values. Its scores are `call_gain` and `call_wins`:');
+    });
+
+    it('shows formula-chip-equipment\'s entry as the issue gives it: its own scores the 3-day hold\'s, each over every scored night, and its one version live since its first night', () => {
+        const NONE = { loss: null, auc_up: null, auc_beats: null, acc_up: null };
+        const { holds } = entry;
+
+        expect(entry).toMatchObject({ task: 'chip-moves', type: 'formula', category: 'finance', started: '2026-12-28', retired: null, scored_days: 87, down: null, behind: [] });
+        expect(entry.live).toEqual({ since: entry.started, went_live_on: '2026-12-29', kind: 'first' });
+        expect(entry.attempts).toEqual({ total: 1, went_live: 1 });
+        expect(holds).toEqual({
+            '3d': { days: 87, score: { call_gain: 0.0098, call_wins: 0.6667 }, baseline: { call_gain: 0.005, call_wins: 0.6207 } },
+            '5d': { days: 85, score: { call_gain: 0.0135, call_wins: 0.6111 }, baseline: { call_gain: 0.0073, call_wins: 0.5647 } },
+        });
+        expect([entry.score, entry.baseline]).toEqual([{ ...NONE, ...holds['3d'].score }, { ...NONE, ...holds['3d'].baseline }]);
+
+        //
+        // each hold's days are the nights whose sell day has come, and each share
+        // is of whole nights: the model's of those with a buy call, and the
+        // baseline's of them all
+        //
+        HOLDS.forEach((hold) => {
+            const nights = scoredNights(hold);
+            const { days, score, baseline } = holds[hold];
+
+            expect({ hold: hold, days: days, newest: nights[nights.length - 1] }).toEqual({ hold: hold, days: nights.length, newest: hold === '3d' ? '2027-05-03' : '2027-04-29' });
+            expect({ hold: hold, whole: [isShareOf(score.call_wins, CALL_NIGHTS), isShareOf(baseline.call_wins, days)] }).toEqual({ hold: hold, whole: [true, true] });
+        });
+        expect(listed).toContain('There is one, formula-chip-equipment, its `type` `formula` and its `category` `finance`.');
+        expect(listed).toContain('- `scored_days` counts its nights with a 3-day result.');
+        expect(listed).toContain('- `score` and `baseline` are its `3d` hold\'s: `call_gain` and `call_wins`, beside `loss`, `auc_up`, `auc_beats` and `acc_up`, which are always `null`. The model\'s are over every scored night with a buy call since it started, and the baseline\'s over every scored night.');
+        expect(listed).toContain('- `live.kind` is always `first`, as it never gets a new version. `live.since` is its first night, and `live.went_live_on` the day after. `live.days`, `live.fine_tune` and `live.held_out` are `null` or left out: it never trains, and has no go-live check.');
+        expect(listed).toContain('- `down` is always `null`, and `behind` is always empty: it is never taken down.');
+        expect(listed).toContain('Its 87 nights with a 3-day result run from Dec 28, 2026, its `started`, to May 3, 2027, and the 85 with a 5-day result to Apr 29. 18 nights had a buy call.');
+        expect(listed).toContain('Over 3 days the four made money after 12 of those 18, 0.6667, and after 54 of all 87 nights, 0.6207. Over 5 days they did after 11 of the 18, 0.6111, and after 48 of all 85, 0.5647.');
+    });
+
+    it('says what is null, and when: a hold before its first result, the model\'s scores until a night with a buy call has one, and the newest two nights on the 5-day hold', () => {
+        expect(listed).toContain('- Before its first result, a hold is `{"days": 0, "score": null, "baseline": null}`. After that, until a night with a buy call has a result on it, its `score` is `{"call_gain": null, "call_wins": null}` while its `baseline` has numbers.');
+        expect(listed).toContain('- The entry\'s own `score` and `baseline` go by the 3-day hold: both are `null` before its first result. After that, until a night with a buy call has one, `call_gain` and `call_wins` are `null` in `score` alone.');
+        expect(summarized).toContain('- `averages` is there from the first night. Before a hold\'s first result, its counts are 0, and its scores and each stock\'s gains are `null`.');
+        expect(summarized).toContain('- After that, until a night with a buy call has a result on it, `call_nights` and `trades` are 0, and the model\'s scores and each stock\'s `call_gain` are `null`. The baseline\'s scores and each stock\'s `gain` are numbers.');
+        expect(summarized).toContain('- `trend` is empty before the first 3-day result. The numbers in its `score` are `null` until a night with a buy call has a result, and its `_5d` numbers are `null` on a night with no 5-day result yet, as the newest two are.');
+        expect(page).toContain('From format 20, a chip equipment model averages every scored night since it started instead, so its summary\'s `average_days` is `null`. It is New until it has 20 nights with a 3-day result.');
+    });
+
+    it('shows its summary: its four stocks, the averages its entry has, each stock\'s averaging to them, and a trend whose newest two nights have no 5-day result yet', () => {
+        const { averages, trend } = summary;
+        const [cut, ...newest] = trend;
+        const [three, five] = HOLDS.map(scoredNights);
+
+        expect(Object.keys(summary)).toEqual(['status', 'average_days', 'picks', 'averages', 'check', 'trend']);
+        expect(summary.picks).toEqual(STOCKS);
+        expect([averages.days, averages['3d_days'], averages['5d_days']]).toEqual([three.length, three.length, five.length]);
+        expect([averages.model, averages.baseline]).toEqual([averagesOf('score'), averagesOf('baseline')]);
+        HOLDS.forEach((hold) => {
+            const { days, call_nights: callNights, trades, picks } = averages.holds[hold];
+            const { score, baseline } = entry.holds[hold];
+
+            expect({ hold: hold, counts: [days, callNights, trades] }).toEqual({ hold: hold, counts: [entry.holds[hold].days, CALL_NIGHTS, 5] });
+            expect(Object.entries(picks).map(([id, pick]) => ({ id: id, name: pick.name }))).toEqual(STOCKS);
+            expect(averageOf(Object.values(picks).map((pick) => pick.call_gain))).toBeCloseTo(score.call_gain, 4);
+            expect(averageOf(Object.values(picks).map((pick) => pick.gain))).toBeCloseTo(baseline.call_gain, 4);
+        });
+
+        //
+        // the newest three of its 60 nights. None of them had a buy call, so the
+        // model's averages stay as they were, and the baseline's take in one more
+        // night each time
+        //
+        expect(cut).toBe('...');
+        expect(newest.map((each) => each.day)).toEqual(three.slice(-3));
+        expect(three.slice(-60)[0]).toBe('2027-02-05');
+        newest.forEach((each) => {
+            const isIn = five.includes(each.day);
+            const ofFive = (set) => SCORES.map((score) => set[`${score}_5d`]);
+
+            expect({ day: each.day, score: each.score }).toEqual({ day: each.day, score: { ...averages.model, ...(isIn ? {} : { call_gain_5d: null, call_wins_5d: null }) } });
+            expect({ day: each.day, five: ofFive(each.baseline) }).toEqual({ day: each.day, five: isIn ? ofFive(averages.baseline) : [null, null] });
+            expect({ day: each.day, whole: isShareOf(each.baseline.call_wins, three.indexOf(each.day) + 1) }).toEqual({ day: each.day, whole: true });
+            expect({ day: each.day, plain: SCORES.map((score) => each.baseline[score]) }).toEqual({ day: each.day, plain: SCORES.map((score) => each.baseline[`${score}_3d`]) });
+        });
+        expect(newest.filter((each) => each.score.call_gain_5d === null).map((each) => each.day)).toEqual(['2027-04-30', '2027-05-03']);
+        expect(newest[newest.length - 1].baseline).toMatchObject({ call_gain: averages.baseline.call_gain, call_wins: averages.baseline.call_wins });
+    });
+
+    it('names each of its summary\'s fields, and says what a separate trade is, and that its averages and trend take in every scored night', () => {
+        const { KLAC: kla } = summary.averages.holds['3d'].picks;
+        const percent = (share) => `${(share * 100).toFixed(2)}%`;
+
+        [...new Set(keysOf(summary))].filter((key) => !/_[35]d$/.test(key)).forEach((key) => {
+            expect({ key: key, named: summarized.includes(`\`${key}\``) }).toEqual({ key: key, named: true });
+        });
+        expect(summarized).toContain('From format 20, a chip equipment model\'s summary counts nights too. It has the fields of the model\'s entry in the listing, and:');
+        expect(summarized).toContain('| `status` | `new` until it has 20 nights with a 3-day result, then `live`, or `retired` for a retired model |');
+        expect(summarized).toContain('| `average_days` | `null`: its averages take in every scored night since it started |');
+        expect(summarized).toContain('`call_gain` and `call_wins`, the 3-day hold\'s, and each again for both holds, ending `_3d` and `_5d`;');
+        expect(summarized).toContain('| `trend` | one entry per night with a 3-day result, up to the newest 60: `day`, the night, and `score` and `baseline`, the model\'s and the baseline\'s scores, named as in `averages`. Each is averaged from the first scored night to that one |');
+        expect(summarized).toContain('| `trades` | how many separate trades those buy calls make: the next one counts once its buy day is after the last one\'s sell day |');
+        expect(summarized).toContain('Nights next to each other share most of their days, so `trades` counts the separate trades.');
+        expect(summarized).toContain('Its 18 nights with a buy call make 5 separate trades on each hold.');
+        expect(summarized).toContain(`On the 3-day hold, KLA made ${percent(kla.call_gain)} on average after a buy call, against ${percent(kla.gain)} after every night.`);
+    });
+
+    it('documents its check, a test on past years: the issue\'s figures on each hold, beside buying the four every morning and the copies with their dates mixed up', () => {
+        const { check } = summary;
+
+        expect(check).toEqual({
+            first: '2016-01-04',
+            last: '2026-12-24',
+            copies: 1000,
+            holds: {
+                '3d': {
+                    trades: 294, gain: 0.008834, wins: 0.598639, baseline_trades: 2758, baseline_gain: 0.003363, baseline_wins: 0.548949, copies_as_good: 0.011,
+                    years: ['...', { year: 2026, trades: 22, gain: 0.024995, wins: 0.772727, baseline_gain: 0.000746 }],
+                },
+                '5d': {
+                    trades: 203, gain: 0.011253, wins: 0.600985, baseline_trades: 2756, baseline_gain: 0.006202, baseline_wins: 0.578737, copies_as_good: 0.062,
+                    years: ['...', { year: 2026, trades: 15, gain: 0.011465, wins: 0.6, baseline_gain: 0.00276 }],
+                },
+            },
+        });
+        expect(HOLDS.map((hold) => Math.round(check.holds[hold].copies_as_good * check.copies))).toEqual([11, 62]);
+        expect(summarized).toContain('`check` is a test on past years, not the model\'s own calls:');
+        expect(summarized).toContain('A copy is the same test with its dates mixed up, so whatever it makes is luck |');
+        expect(summarized).toContain('| `copies_as_good` | the share of its copies that made as much: `0.011` is 11 of 1,000. The fewer, the better |');
+        expect(summarized).toContain('`check` also has `passes` and `recent`, which nothing on the site reads.');
+        expect(summarized).toContain('In the test on past years, 11 of the 1,000 copies made as much on the 3-day hold, and 62 on the 5-day hold.');
+    });
+
+    it('documents its history: one row, for its one version, live since its first night with the reason fixed_rule, which no page reads', () => {
+        const { header, rows } = shownIn(history);
+
+        expect(header).toEqual(['day', 'kind', 'went_live', 'reason', 'attempt']);
+        expect(rows).toEqual([{ day: '2026-12-28', kind: 'first', went_live: 'true', reason: 'fixed_rule', attempt: '20261228_formula-chip-equipment' }]);
+        expect(rows.map((row) => [row.day, row.kind])).toEqual([[entry.live.since, entry.live.kind]]);
+        expect(rows).toHaveLength(entry.attempts.total);
+        expect(flat(history)).toContain('From format 20, a chip equipment model\'s history has one row, its one version\'s, since it never trains. Its `day` is the model\'s first night, its `kind` `first`, its `went_live` `true` and its `reason` `fixed_rule`. Its scores are in the track record. No page of the site reads this history.');
+        expect(page).toContain('or from format 20, `first`, a chip equipment model\'s one version;');
+        expect(page).toContain('| `fixed_rule` | from format 20, a chip equipment model\'s: its one version, a formula that never trains, went live with no go-live check |');
+    });
+
+    it('documents its track record: a row per night once its 3-day hold has sold, its own scores on a buy call alone, and its 5-day columns filled in 2 trading days later', () => {
+        const { header, rows } = shownIn(track);
+        const [{ attempt }] = shownIn(history).rows;
+
+        expect(header).toEqual(TRACK);
+        ['day', 'version', 'call', ...SCORED, '_3d', '_5d', '<stock>_gain_3d', '<stock>_gain_5d', ...STOCKS.map((stock) => stock.id)].forEach((column) => {
+            expect({ column: column, named: track.includes(`\`${column}\``) }).toEqual({ column: column, named: true });
+        });
+        expect(rows.map((row) => [row.day, row.version, row.call])).toEqual([['2027-04-19', attempt, 'buy'], ['2027-04-29', attempt, ''], ['2027-05-03', attempt, '']]);
+        rows.forEach((row) => {
+            expect({ day: row.day, plain: SCORED.map((column) => row[column]) }).toEqual({ day: row.day, plain: SCORED.map((column) => row[`${column}_3d`]) });
+            HOLDS.forEach((hold) => {
+                const cells = [...SCORED, ...GAINS].map((column) => row[`${column}_${hold}`]);
+
+                //
+                // the newest night's 5-day hold hasn't sold yet
+                //
+                if (tradingDaysAfter(row.day, SOLD[hold]) > NEWEST_RUN) {
+                    expect({ day: row.day, hold: hold, cells: cells }).toEqual({ day: '2027-05-03', hold: '5d', cells: cells.map(() => '') });
+                    return;
+                }
+
+                const [stocks, gain, wins, baselineGain, baselineWins, ...gains] = cells;
+
+                expect({ day: row.day, hold: hold, stocks: stocks }).toEqual({ day: row.day, hold: hold, stocks: String(STOCKS.length) });
+                expect(averageOf(gains.map(Number))).toBeCloseTo(Number(baselineGain), 6);
+                expect({ day: row.day, hold: hold, wins: baselineWins }).toEqual({ day: row.day, hold: hold, wins: Number(baselineGain) > 0 ? '1' : '0' });
+                expect({ day: row.day, hold: hold, own: [gain, wins] }).toEqual({ day: row.day, hold: hold, own: row.call === 'buy' ? [baselineGain, baselineWins] : ['', ''] });
+            });
+        });
+        expect(flat(track)).toContain('From format 20, a chip equipment model\'s track record has a row per night, oldest first, with a buy call or without one. A night\'s row is written by the run on its 3-day sell day, 4 trading days after the night, and its `_5d` cells fill in 2 trading days later.');
+        expect(flat(track)).toContain('Both are empty on a night without a buy call |');
+        expect(flat(track)).toContain('The plain ones repeat the 3-day hold\'s |');
+        expect(flat(track)).toContain('A night\'s `_5d` cells are empty until its 5-day result is in, as the newest two rows\' are. A night with no gain for any of the four keeps its row, with no scores, and isn\'t counted. Now and then the model says nothing for a night, which then has no row here or in its calls, below.');
+    });
+
+    it('documents its calls for signed-in readers: no Ticker, a row per night, the newest first, each hold\'s sell day, and its results empty until then', () => {
+        const { header, rows } = shownIn(calls);
+        const recorded = shownIn(track).rows;
+
+        expect(calls).toMatch(/^### A chip equipment model's calls\n/);
+        expect(header).toEqual(CALLS);
+        CALLS.forEach((column) => expect({ column: column, named: calls.includes(`\`${column}\``) }).toEqual({ column: column, named: true }));
+        expect(rows.map((row) => [row.day, row.call])).toEqual([['2027-05-07', 'buy'], ['2027-05-03', ''], ['2027-04-29', '']]);
+
+        //
+        // each night's days by the calendar, and what the four made on it, as its
+        // track record's row has it, with `won` spelled out
+        //
+        rows.forEach((row) => {
+            const scored = recorded.find((each) => each.day === row.day);
+
+            expect({ day: row.day, days: [row.buy_on, row.sell_on_3d, row.sell_on_5d] }).toEqual({ day: row.day, days: [1, SOLD['3d'], SOLD['5d']].map((count) => tradingDaysAfter(row.day, count)) });
+            HOLDS.forEach((hold) => {
+                const cells = [...GAINS, 'gain', 'won'].map((column) => row[`${column}_${hold}`]);
+                const made = row[`sell_on_${hold}`] > NEWEST_RUN
+                    ? cells.map(() => '')
+                    : [...GAINS.map((column) => scored[`${column}_${hold}`]), scored[`baseline_call_gain_${hold}`], String(scored[`baseline_call_wins_${hold}`] === '1')];
+
+                expect({ day: row.day, hold: hold, cells: cells }).toEqual({ day: row.day, hold: hold, cells: made });
+            });
+        });
+        expect(calls).not.toContain('| Status |');
+        expect(flat(calls)).toContain('From format 20, the same request answers a chip equipment model\'s calls, with no `Ticker`, as for a refiner model: `Model=formula-chip-equipment&Report=picks`.');
+        expect(flat(calls)).toContain('A CSV string with a header row, of its newest 60 nights, a row per night, the newest first. Now and then the model says nothing for a night, which then has no row here or in the track record.');
+        expect(flat(calls)).toContain('A night without a buy call has its days and its gains too. A hold\'s six columns are empty until the night is scored on it, on that hold\'s sell day, so the newest nights\' are always empty.');
+        expect(flat(calls)).toContain('They are the model\'s guesses, not trading advice.');
+        expect(page).toContain('From format 20, so are a chip equipment model\'s.');
+        expect(answers).toMatch(/\| 404 \| .*; a chip equipment model before its first call; .*\|/);
+    });
+
+    it('says how the pages read it: its row and its page its summary and track record, neither its history, its newest call for signed-in readers, and no bell', () => {
+        expect(application).toContain('A home-values model\'s predictions, an option-pairs model\'s pairs, a weather model\'s predictions for each state and a refiner model\'s calls are the same request, with no `Ticker`. So are a chip equipment model\'s calls.');
+        expect(application).toContain('From format 20 it reads a chip equipment model\'s too, and works out its averages over every scored night.');
+        expect(application).toContain('From format 20, Chip equipment moves is a list of its own, after Refiner moves and before Home values. The list and the page offer both scores, `call_gain` first, and both holds, 3 days first. On the list, 5 days can\'t be picked until it has a result.');
+        expect(application).toContain('A chip equipment model\'s row and page give the picked score on the picked hold beside its baseline, from the listing\'s `holds`. Both read its summary and its track record, and neither reads its history.');
+        expect(application).toContain('It is New until it has 20 nights with a 3-day result, "New \u00b7 day 5 of 20". Before a hold\'s first result, its row and page say when that comes in: 4 trading days after its first night, its `started`, for the 3-day hold, and 6 for the 5-day hold.');
+        expect(application).toContain('Its newest call, on its page, is for signed-in readers. A signed-out reader sees a line asking them to sign in, and no request is made.');
+        expect(application).toContain('It has no bell, as a formula has none. It can\'t be compared while no other model has its task.');
+        expect(page).toContain('`history` for every model\'s page but a chip equipment model\'s;');
+        expect(page).toContain('A chip equipment model\'s are worked out over every row so far, whatever `average_days` says: the model\'s over those with a buy call, the baseline\'s over them all, and each hold\'s over those with its result in. Its row\'s trend line is its summary\'s `trend` too.');
     });
 });

@@ -160,6 +160,24 @@
  * calls-table.jsx -- where a link to '#calls' lands. How it works and a foot
  * close the page.
  *
+ * From format 20, the one Chip equipment moves model says each night whether to
+ * buy four makers of chip equipment on the next trading day (#393) -- see
+ * scores.js's inChips, and chipPage. Each call has two results, what the four
+ * made sold 3 trading days after the buy day, and 5, so its page is laid out as
+ * a Refiner moves model's with an option pairs model's hold picker: 3 days and 5
+ * beside its two scores, neither grayed out. Under them is tonight's call, for a
+ * signed-in reader, the same on both holds, where a link to '#calls' lands -- see
+ * calls-table.jsx. Then, on the hold picked, its three cards, its track record,
+ * what each stock made, and a test on past years -- see chip-charts.jsx -- and
+ * the days of its newest call, how it's graded in place of how it works, and a
+ * foot. Each hold is in a stage of its own: before its first result, before its
+ * first with a buy call, or after that -- see scores.js's chipStage. Its scores
+ * are the listing's, over every buy call scored since it started, beside the same
+ * over every night; how many buy calls it made, what each stock made and the test
+ * on past years are its summary's, asked for beside its track record. It is a
+ * formula, which never trains, so its page has no attempts and no bell, and its
+ * history isn't asked for.
+ *
  * Note: the model api is built after this page (#243). Until it answers, the
  *       page says it has no models to show, as /model does.
  */
@@ -176,21 +194,25 @@ import TrackChart, { AgainstCard, HEIGHT as TRACK_HEIGHT, MonthTrackChart, Refin
 import { AttemptsByMonth, MONTH_TITLE, RefinerAttempts } from './night-panel.jsx';
 import { AlarmBell, CategoryPill, FoldTitle, HoldPicker, PickPicker, ScorePicker, StatusPill, TypePill, gapWords, modelsHeld, partGap, useFolds } from './parts.jsx';
 import StatePicks from './states-table.jsx';
-import RefinerCalls from './calls-table.jsx';
-import { loadListing, loadReport, loadSummary } from './source.js';
+import RefinerCalls, { ChipCall, ChipWhen } from './calls-table.jsx';
+import { ChipTrack, EACH_TITLE, EachStock, PAST_TITLE, PastYears } from './chip-charts.jsx';
+import { PICKS_SIGNED_OUT, loadChipPicks, loadListing, loadReport, loadSummary } from './source.js';
 import { gainWords } from './picks-page.jsx';
 import { PendingChart, PendingLines, PendingPicker, PendingSummary, STAGGER } from './pending.jsx';
 import { PendingBar } from '../graph/pending.jsx';
-import { listSubscriptions } from '../../general/account-api.js';
+import { listSubscriptions, signedIn } from '../../general/account-api.js';
 import {
+    CHIP_SCORES,
     COMBINED,
     DEFAULT_HOLD,
     DEFAULT_SCORE,
+    EVERY_NIGHT,
     HELD_OUT,
     HOUSING_CREDIT,
     MINUTE_HOLDS,
     MONTH_HOLDS,
     NAMED_HOLDS,
+    NEVER_TRAINS,
     PAIR_HOLDS,
     PAIR_SCORES,
     RATES_CREDIT,
@@ -205,6 +227,7 @@ import {
     checkWords,
     checksNote,
     checksTable,
+    chipStage,
     chosenScore,
     columnOf,
     comesInLine,
@@ -228,6 +251,7 @@ import {
     holdsFor,
     holdsOf,
     holdsPredicted,
+    inChips,
     inMinutes,
     inMonths,
     inPairs,
@@ -246,6 +270,7 @@ import {
     newYorkToday,
     nextBusinessDay,
     nightName,
+    nightsWords,
     noResultsYet,
     noaaOf,
     noaaWords,
@@ -334,6 +359,15 @@ const WEEKLY_ATTEMPTS_CARD = { title: WEEKLY_TITLE, height: ATTEMPTS_HEIGHT };
 // history is on its way (#350) -- see night-panel.jsx's AttemptsByMonth
 //
 const MONTH_ATTEMPTS_CARD = { title: MONTH_TITLE, height: ATTEMPTS_HEIGHT };
+
+//
+// the two cards a Chip equipment moves model's page draws from its summary, as
+// their placeholders draw them while it is on its way (#393) -- see
+// chip-charts.jsx: what each stock made, as tall as its five rows on a wide
+// screen, and its test on past years, as tall as its chart
+//
+const EACH_CARD = { title: EACH_TITLE, height: 208 };
+const PAST_CARD = { title: PAST_TITLE, height: 250 };
 
 //
 // 1st, 2nd, 3rd, 4th ... 11th, 12th, 13th ... 21st
@@ -1469,9 +1503,12 @@ export function pairsHow(model) {
  * how a home-values model works (#350), closing its page: a paragraph each of
  * HOW_IT_WORKS -- or of `paragraphs`, an option-pairs model's, each after its
  * words in bold, `lead` (#365) -- see pairsHow. Its title folds it, as every
- * section of the page does.
+ * section of the page does: 'How it works', or the `title` a page gives it, as a
+ * Chip equipment moves model's is 'How it’s graded' (#393) -- see CHIP_GRADED.
+ * Under either title it is the one section, so a reader who folds it on one page
+ * finds it folded on the others.
  */
-export function HowItWorks({ paragraphs = HOW_IT_WORKS }) {
+export function HowItWorks({ paragraphs = HOW_IT_WORKS, title = 'How it works' }) {
     const [folds, toggle] = useFolds('model-page');
 
     return (
@@ -1480,7 +1517,7 @@ export function HowItWorks({ paragraphs = HOW_IT_WORKS }) {
                 <FoldTitle
                     as='h5'
                     id='model-how-title'
-                    title='How it works'
+                    title={title}
                     folded={Boolean(folds.how)}
                     onFold={() => toggle('how')}
                 />
@@ -1506,6 +1543,10 @@ HowItWorks.propTypes = {
             text: PropTypes.string.isRequired,
         }),
     ])),
+    //
+    // the card's title, where a page's isn't 'How it works' (#393)
+    //
+    title: PropTypes.string,
 };
 
 //
@@ -1961,12 +2002,89 @@ export function refinerAttemptRows(history) {
  * Nothing once that day has gone by, by New York's `today`, as a first result
  * that comes in late says no day rather than one gone by, nor for a model with no
  * first night.
+ *
+ * A Chip equipment moves model's is the sell day of its first night on `hold`, 3
+ * or 5 trading days (#393): 'Its first result comes in on Mon, Jan 4.' on 3 days,
+ * and Wed, Jan 6 on 5.
  */
-export function firstCallLine(model, today) {
-    const day = firstCallResult(model);
+export function firstCallLine(model, today, hold) {
+    const day = firstCallResult(model, hold);
 
     return day && day >= today ? `Its first result comes in on ${weekDay(day)}.` : '';
 }
+
+//
+// what a Chip equipment moves model's score card says under its figure, a dash,
+// while nights have been scored on the hold and none of them had a buy call
+// (#393): its scores are of its buy calls, so there is nothing yet to set beside
+// the baseline
+//
+export const NO_CALL_YET = 'No buy call scored yet';
+
+/**
+ * the note on how many separate trades a Chip equipment moves model's buy calls
+ * make on a hold, in trading days (#393): why nights next to each other aren't
+ * counted apart, and which are.
+ */
+export function tradesNote(hold) {
+    return `Nights next to each other share most of their ${hold} days. A trade counts as separate when it’s bought after the last one counted was sold.`;
+}
+
+/**
+ * a Chip equipment moves model's live version (#393), as its Live version card
+ * says it: the date it went live, 'Dec 29', the morning after its first night, as
+ * /model's row has it -- see refinerLiveFigure -- and that it is a formula, which
+ * never trains, in that row's words. One retired, as liveFigure says it.
+ */
+export function chipLiveFigure(model) {
+    const figure = refinerLiveFigure(model);
+    const predicts = !['retired', 'down'].includes(statusOf(model));
+
+    return predicts && isFormula(model) ? { ...figure, detail: NEVER_TRAINS } : figure;
+}
+
+/**
+ * a Chip equipment moves model's counts on a hold (#393), its entry in the
+ * summary's `averages.holds`: how many nights are scored on it, `days`, how many
+ * of them had a buy call, `call_nights`, and how many separate trades those make,
+ * `trades`. Undefined while the summary is on its way, and null where it could
+ * not be had.
+ */
+export function chipCounts(summary, hold) {
+    if (summary === undefined) {
+        return undefined;
+    }
+
+    const holds = summary && summary.averages ? summary.averages.holds : null;
+
+    return (holds && holds[holdKey(hold)]) || null;
+}
+
+//
+// a Chip equipment moves model's last card's title and its three paragraphs
+// (#393), each after its words in bold, in place of the other pages' How it
+// works: which nights count, why each call has two results, and why there is
+// never a new version
+//
+export const GRADED_TITLE = 'How it’s graded';
+
+export const CHIP_GRADED = [
+    {
+        key: 'counts',
+        lead: 'What counts.',
+        text: 'Every night is scored on both sell days, with a buy call or without one: the four’s average gain on the nights with a call, and how many of those made money, each beside every night’s. Both count every night since it started, because buy calls can be few and far between. Nights next to each other share most of their days, so it also counts the separate trades.',
+    },
+    {
+        key: 'holds',
+        lead: 'Why two holds.',
+        text: 'A call says when to buy, and each one is scored both ways: sold 3 trading days later, and 5. In the test on past years 3 days held up better, so it comes first.',
+    },
+    {
+        key: 'trains',
+        lead: 'Why it never trains.',
+        text: 'It’s a formula: nothing in it is learned from data. A change to it would be a new model with its own name.',
+    },
+];
 
 class ModelPage extends Component {
     static propTypes = {
@@ -2010,11 +2128,20 @@ class ModelPage extends Component {
             // they could not be had, and their rows once they are in
             history: undefined,
             track: undefined,
-            // a weather model's summary (#370), or a Refiner moves model's
-            // (#376), asked for beside its reports and no other model's:
-            // undefined while on the way, null where it could not be had, and
-            // as source.js's loadSummary gives it once it is in
+            // a weather model's summary (#370), a Refiner moves model's (#376),
+            // or a Chip equipment moves model's (#393), asked for beside its
+            // reports and no other model's: undefined while on the way, null
+            // where it could not be had, and as source.js's loadSummary gives it
+            // once it is in
             summary: undefined,
+            // for a Chip equipment moves model's calls (#393), whether a reader
+            // is signed in: null until their session has been looked at, and
+            // false too once the api has refused it
+            reader: null,
+            // and the calls themselves, asked for once, for a signed-in reader
+            // alone: undefined while on the way, then their rows, or what
+            // source.js says in their place -- see loadChipPicks
+            calls: undefined,
             // the pick a Refiner moves model's page is on, by its id, once the
             // reader picks one (#376): until then, null, and the page is on
             // its summary's first -- see pickOf
@@ -2056,9 +2183,14 @@ class ModelPage extends Component {
                 // is its summary's, asked for beside them, as no other model's is
                 //
                 const weekly = inWeeks(model);
+                const chips = inChips(model);
                 const days = weekly ? null : averageDays(model);
 
-                ['history', 'track'].forEach((field) => {
+                //
+                // a Chip equipment moves model's history has its one version and
+                // nothing its page says, so it isn't asked for (#393)
+                //
+                (chips ? ['track'] : ['history', 'track']).forEach((field) => {
                     loadReport(this.props.name, field === 'track' ? 'track-record' : field, days).then((rows) => {
                         if (this.alive) {
                             this.setState({ [field]: rows });
@@ -2068,14 +2200,20 @@ class ModelPage extends Component {
 
                 //
                 // and a Refiner moves model's summary (#376), which lists its
-                // picks and each one's figures over every scored night
+                // picks and each one's figures over every scored night, and a
+                // Chip equipment moves model's (#393), which has its counts and
+                // each stock's gain on each hold, and its test on past years
                 //
-                if (weekly || inRefiners(model)) {
+                if (weekly || inRefiners(model) || chips) {
                     loadSummary(this.props.name).then((summary) => {
                         if (this.alive) {
                             this.setState({ summary: summary });
                         }
                     });
+                }
+
+                if (chips) {
+                    this.loadCalls();
                 }
 
                 //
@@ -2141,6 +2279,33 @@ class ModelPage extends Component {
     //
     loadTrack(name, listing = this.state.listing) {
         return loadReport(name, 'track-record', averageDays(listing));
+    }
+
+    //
+    // a Chip equipment moves model's newest calls (#393), asked for once, for both
+    // of the page's cards that read them, tonight's call and When. Whether a reader
+    // is signed in comes first, from their session alone: signed out, nothing is
+    // asked for. An answer that says the session has ended is a reader signed out,
+    // and one that lands after the page has gone is let go
+    //
+    loadCalls() {
+        signedIn().then((reader) => {
+            if (!this.alive) {
+                return;
+            }
+
+            this.setState({ reader: reader });
+
+            if (!reader) {
+                return;
+            }
+
+            loadChipPicks(this.props.name).then((calls) => {
+                if (this.alive) {
+                    this.setState(calls === PICKS_SIGNED_OUT ? { reader: false, calls: calls } : { calls: calls });
+                }
+            });
+        });
     }
 
     //
@@ -2572,7 +2737,8 @@ class ModelPage extends Component {
     // hold the model doesn't predict is none of them, as no result of it ever
     // will (#361). A pairs model's page grays out neither of its holds (#365):
     // each says when its first result comes in, and how the model did on it
-    // before it went live
+    // before it went live. Nor does a Chip equipment moves model's (#393), for the
+    // same reasons: its test on past years is there to read on either
     //
     holds(model, task) {
         const { track } = this.state;
@@ -2585,7 +2751,7 @@ class ModelPage extends Component {
             holds = holdsPredicted(model, columns.length ? columns : holdsFor(task));
         }
 
-        const empty = inPairs(model) ? [] : emptyHolds(model, track, holds);
+        const empty = inPairs(model) || inChips(model) ? [] : emptyHolds(model, track, holds);
         const hold = holds.some((each) => each.days === this.props.hold) && !empty.includes(this.props.hold) ? this.props.hold : null;
 
         return { holds: holds, hold: hold || holds[0].days, empty: empty };
@@ -3510,6 +3676,233 @@ class ModelPage extends Component {
         );
     }
 
+    //
+    // a Chip equipment moves model's three figures on `hold` (#393), drawn as a
+    // Refiner moves model's are -- see refinerSummary. First the score picked,
+    // `score`, over every buy call scored since it started, from the listing,
+    // beside the same over every scored night, with a buy call or without one.
+    // Then its live version, by the date it went live, which never trains; and how
+    // many of its scored nights had a buy call and how many separate trades those
+    // make, from the summary's counts on the hold -- see chipCounts -- a bar while
+    // it is on its way, and a dash where it could not be had.
+    //
+    // The hold is in one of three stages -- see scores.js's chipStage. Before its
+    // first result, `waiting`, the score card says no night is scored and when the
+    // first comes in, and there are no buy calls to count. While none of its scored
+    // nights had a buy call, `no-call`, it says so, without the baseline, and the
+    // Buy calls card counts 0 of them. `today` is New York's
+    //
+    chipSummary(model, task, score, hold, today) {
+        const stage = chipStage(model, hold);
+        const waiting = stage === 'waiting';
+        const live = chipLiveFigure(model);
+        const on = scoresOn(model, hold);
+        const value = scoreIn(on.score, score);
+        const figure = formatScore(value, score);
+        const baseline = scoreIn(on.baseline, score);
+        const gap = betterBy(value, baseline, score);
+        const stands = standing(gap, score);
+        const note = noteOf(score, task, hold, model);
+        const label = scoreOf(score).label;
+        const scoreName = waiting ? `${label}, no scored nights yet` : `${label}${namedHold(hold)}`;
+
+        //
+        // the line under the figure: when the hold's first result comes in, that
+        // no buy call has one yet, or how the score did against every night's, as
+        // every page's score card says it against its own baseline: '▲ 0.48 pts
+        // better than every night, +0.50%'. A phone says the score's name before
+        // that last one, or its figure where there is no line
+        //
+        let said = [];
+
+        if (waiting) {
+            const first = firstCallLine(model, today, hold);
+
+            said = first ? [{ key: 'first', stands: 'level', words: first }] : [];
+        } else if (stage === 'no-call') {
+            said = [{ key: 'none', stands: 'level', words: NO_CALL_YET }];
+        } else if (gap !== null) {
+            said = [{
+                key: 'baseline',
+                stands: stands,
+                words: <>{gapWords(gap, score, ` than ${EVERY_NIGHT}`, levelWith(EVERY_NIGHT))}{`, ${formatScore(baseline, score)}`}</>,
+            }];
+        }
+
+        const scored = stage === 'scored';
+        const lines = said.length || !scored ? said : [{ key: 'value', stands: stands, words: figure }];
+
+        //
+        // the Buy calls card's figure and its line: '18 of 87 nights', '18 of 87'
+        // in a phone's box, over '5 separate trades', whose note says what makes
+        // one separate. No line while there is no trade to count
+        //
+        const counts = waiting ? null : chipCounts(this.state.summary, hold);
+        const counted = Boolean(counts) && counts.call_nights !== null && counts.days !== null;
+        const loading = counts === undefined;
+        const calls = counted ? `${counts.call_nights.toLocaleString('en-US')} of ` : '';
+        const trades = counted && counts.trades ? `${counts.trades.toLocaleString('en-US')} separate ${counts.trades === 1 ? 'trade' : 'trades'}` : '';
+
+        //
+        // its score's card first on a wide screen, then its live version's and its
+        // buy calls', and on a phone its boxes in the same order over the cards'
+        // other lines
+        //
+        return (
+            <section className='model-summary' aria-label='Summary'>
+                <div className='model-summary-cards model-chip-cards'>
+                    <div className='model-stat'>
+                        <div className='model-stat-head'>
+                            <InfoNote note={note} className='model-stat-label model-noted'>{scoreName}</InfoNote>
+                            <span className='model-stat-value'>{figure}</span>
+                            {said.map((each) => (
+                                <span key={each.key} className={`model-stat-detail model-gap-${each.stands}`}>{each.words}</span>
+                            ))}
+                            <span className='model-stat-scored'>{SCORED_LINE}</span>
+                        </div>
+                    </div>
+                    <div className='model-stat'>
+                        <div className='model-stat-head'>
+                            <span className='model-stat-label'>Live version</span>
+                            <span className='model-stat-value'>{live.value}</span>
+                            {live.detail ? <span className='model-stat-detail'>{live.detail}</span> : null}
+                        </div>
+                    </div>
+                    <div className='model-stat'>
+                        <div className='model-stat-head'>
+                            <span className='model-stat-label'>Buy calls</span>
+                            <span className='model-stat-value'>
+                                {loading ? <PendingBar width='8rem' /> : (counted ? `${calls}${nightsWords(counts.days)}` : '–')}
+                            </span>
+                            {trades ? <InfoNote note={tradesNote(hold)} className='model-stat-detail model-noted'>{trades}</InfoNote> : null}
+                        </div>
+                    </div>
+                </div>
+                <div className='model-summary-boxes'>
+                    <FigureBoxes
+                        figures={[
+                            {
+                                key: 'score',
+                                label: scoreName,
+                                short: label,
+                                note: note,
+                                value: figure,
+                                tone: { better: 'good', worse: 'bad' }[stands],
+                            },
+                            {
+                                key: 'live',
+                                label: 'Live version',
+                                note: '',
+                                value: live.value,
+                            },
+                            {
+                                key: 'calls',
+                                label: 'Buy calls',
+                                note: trades ? tradesNote(hold) : '',
+                                value: loading ? <PendingBar width='3.5rem' /> : (counted ? `${calls}${nightsWords(counts.days)}` : '–'),
+                                ...(counted ? { shortValue: `${calls}${counts.days.toLocaleString('en-US')}` } : {}),
+                                tone: 'total',
+                            },
+                        ]}
+                    />
+                    <div className='model-summary-details'>
+                        {lines.map((each) => (
+                            <p key={each.key} className={`model-score-line model-gap-${each.stands}`}>
+                                {scored ? `${scoreName}: ` : null}
+                                {each.words}
+                            </p>
+                        ))}
+                        <p className='model-score-scored'>{SCORED_LINE}</p>
+                        {live.detail ? <PhoneLine name='Live version' value={live.detail} /> : null}
+                        {trades ? <PhoneLine name='Buy calls' value={trades} /> : null}
+                    </div>
+                </div>
+            </section>
+        );
+    }
+
+    //
+    // the two cards a Chip equipment moves model's page draws from its summary, on
+    // `hold` (#393): what each stock made, but before the hold's first result,
+    // `waiting`, and its test on past years, where the summary has one -- see
+    // chip-charts.jsx. While the summary is on its way, each one's placeholder,
+    // and where it could not be had, a line saying so, once for both
+    //
+    chipResults(hold, waiting) {
+        const { summary } = this.state;
+
+        if (!summary) {
+            return (
+                <>
+                    {this.report(summary, 'summary', waiting ? PAST_CARD : EACH_CARD)}
+                    {summary === undefined && !waiting ? <PendingChart {...PAST_CARD} /> : null}
+                </>
+            );
+        }
+
+        return (
+            <>
+                {waiting ? null : <EachStock averages={summary.averages} picks={summary.picks} hold={hold} />}
+                {summary.check ? <PastYears check={summary.check} hold={hold} /> : null}
+            </>
+        );
+    }
+
+    //
+    // a Chip equipment moves model's page (#393) -- see the top of this file -- laid
+    // out as a Refiner moves model's, with a hold picker as an option pairs model's
+    // has: its score picker and its two holds, neither grayed out, and the picked
+    // hold's line; tonight's call, for a signed-in reader, where /model's "See
+    // tonight's call ›" lands -- see calls-table.jsx; its cards; its track record;
+    // what each stock made and its test on past years; when its newest call was
+    // made, and is bought, sold and scored; then how it's graded and its foot. All
+    // but tonight's call and When are of the hold picked. Its description alone
+    // under its name, as its task's is over its list on /model. `task` stands in
+    // for a task the listing doesn't name, so its scores are still its own
+    //
+    // Nothing over tonight's call waits on a report, so the card is where it will
+    // stay as soon as the page is drawn, and a link to it needn't wait for them, as
+    // one to a Refiner moves model's calls does -- see refinerPage
+    //
+    chipPage(model, listed) {
+        const { scores, onScore, onHold } = this.props;
+        const { calls, reader, track } = this.state;
+        const task = listed || { id: model.task, scores: CHIP_SCORES };
+        const score = chosenScore(scores, task, model);
+        const { holds, hold } = this.holds(model, task);
+        const today = newYorkToday();
+
+        return (
+            <>
+                <div className='model-intro'>
+                    <div className='model-heading'>
+                        <h4>{model.name}</h4>
+                        <StatusPill model={model} />
+                        <TypePill name={modelTypeName(model, this.state.listing)} />
+                        <CategoryPill category={categoryOf(model, this.state.listing)} />
+                        <AlarmBell model={model} held={this.state.held} />
+                    </div>
+                    <span className='model-lede'>{model.description}</span>
+                </div>
+                <div className='model-controls'>
+                    <ScorePicker score={score} onScore={(key) => onScore(scoreKeeper(model), key)} offered={scoresFor(task)} />
+                    <HoldPicker hold={hold} onHold={onHold} holds={holds} note={holdNote(task)} />
+                </div>
+                <p className='model-hold-line'>{holdLine(task, hold)}</p>
+                {/* a retired model makes no calls, and its row has no link to one -- see model-row.jsx */}
+                {model.retired ? null : <ChipCall name={model.name} reader={reader} calls={calls} />}
+                {this.chipSummary(model, task, score, hold, today)}
+                {this.report(track, 'track record', TRACK_CARD, () => <ChipTrack rows={track} model={model} hold={hold} today={today} />)}
+                {this.chipResults(hold, chipStage(model, hold) === 'waiting')}
+                <ChipWhen calls={calls} today={today} retired={model.retired} />
+                <HowItWorks paragraphs={CHIP_GRADED} title={GRADED_TITLE} />
+                <div className='model-zips-foot'>
+                    <p>{REFINER_FOOT}</p>
+                </div>
+            </>
+        );
+    }
+
     body() {
         const { name, scores, onScore, onHold } = this.props;
         const { listing, history, track } = this.state;
@@ -3576,6 +3969,10 @@ class ModelPage extends Component {
 
         if (inRefiners(model)) {
             return this.refinerPage(model, task);
+        }
+
+        if (inChips(model)) {
+            return this.chipPage(model, task);
         }
 
         const holds = this.holds(model, task);

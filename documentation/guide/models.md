@@ -6,7 +6,9 @@ tables-housing predicts how each ZIP code's home value will change. Each Monday 
 linear-flood-alerts predicts how many flood alerts each state will have in the week that
 starts the following Monday. Each night, two refiner models predict whether oil refiners'
 stocks go up over the next 20 trading days, from flood alerts where the refineries are.
-[/model](https://www.jefflevesque.com/model) shows how well they do it.
+Each night, formula-chip-equipment says whether to buy the stocks of four makers of chip
+equipment on the next trading day. [/model](https://www.jefflevesque.com/model) shows how
+well they do it.
 
 Each model is one of five types: a graph neural network, a recurrent neural network, a
 linear regression, a formula or an MLP, a plain neural network. Most are graph neural
@@ -272,6 +274,51 @@ The newest night's calls are on the model's page, for signed-in readers: each pi
 call, its chance of going up beside the no-floods copy's, and which way the floods pushed
 it. They're the model's guesses, not trading advice.
 
+## The chip equipment model
+
+Each night, formula-chip-equipment says whether to buy the stocks of four makers of chip
+equipment on the next trading day: Applied Materials, KLA, Lam Research and Teradyne. It's
+one call for all four. When it says to buy them, that's a buy call.
+
+**Its holds:** 3 and 5 trading days. The four are bought at 9:40 AM at the ask, the price
+a buyer pays. They're sold 3 or 5 trading days later, at 3:40 PM at the bid, the price a
+seller gets. So each call has two results, and the buy calls are the same on both holds.
+The 3-day hold comes first on the model's page, because it held up better in the test on
+past years below.
+
+**Its two scores,** worked out on each hold. Higher is better:
+
+- **Gain per buy call:** what the four made, on average, after a buy call.
+- **Buy calls that made money:** the share of its buy calls after which the four,
+  averaged, made money.
+
+**Its baseline,** the numbers the model is compared against: the same two scores for
+buying the four every night, with a buy call or without one.
+
+**Every night counts:** buy calls can be few and far between, so the scores and the
+baseline take in every scored night since the model started, not just the last 20. Nights
+next to each other share most of their days, so the page also counts the separate trades.
+A trade counts as separate when it's bought after the last one counted was sold.
+
+**When a result comes in:** on the night of the sell day. For the model's first night,
+Monday, Dec 28, 2026, the buy day is Tuesday, Dec 29, and the sell days are Monday, Jan 4,
+and Wednesday, Jan 6, 2027. Weekends and market holidays aren't trading days.
+
+**Why it never trains:** it's a formula, so nothing in it is learned from data. It's never
+taken down, and it never gets a new version, so it has no alarm. A change to it would be a
+new model with its own name.
+
+**"Before it started":** this part of the page is a test on past years, not the model's
+own calls. For each hold, in all and by year, it shows how many separate trades the model
+would have made, what each made on average after costs, and how many made money, beside
+buying the four every morning. It also sets the test beside copies of itself. A copy is
+the same test with its dates mixed up, so whatever it makes is luck. The page says how
+many copies did as well, and the limit: the fewer, the better. The test isn't part of the
+scores, and it can't say how the model's calls will do.
+
+The newest call is on the model's page, for signed-in readers: whether to buy the four,
+and if so, when to buy and sell them. Every call is the model's guess, not trading advice.
+
 ## The home values model
 
 Once a month, tables-housing predicts how much each ZIP code's home value will change.
@@ -334,14 +381,15 @@ alert in most weeks. The model's score is the one for all 48 states together.
 
 ## What they read
 
-Each night they read the day's [knowledge graph](https://www.jefflevesque.com/graph),
-built from the [data this site collects](https://www.jefflevesque.com/stream).
+Each night the stock, options and 5-minute models read the day's
+[knowledge graph](https://www.jefflevesque.com/graph), built from the
+[data this site collects](https://www.jefflevesque.com/stream).
 
 tables-gnn-prices also reads each stock's daily prices, going back about two years.
 tables-minutes also reads each stock's prices by the minute, all through the trading day.
 
 tables-housing reads the housing market's numbers and the rates from the data this site
-collects, not the knowledge graph the other models read.
+collects, not the knowledge graph.
 
 The two refiner models read flood alerts and the refineries' capacity, not the knowledge
 graph.
@@ -355,9 +403,9 @@ graph.
 
 ## How they're graded, and the baseline
 
-Each model is compared with a baseline. The baseline is made from the train split only,
-the same days the model learns from. Both are then graded on the same test days, which
-aren't in the train split.
+Each model is compared with a baseline. For the stock, options and 5-minute models, it's
+made from the train split only, the same days the model learns from. Both are then graded
+on the same test days, which aren't in the train split.
 
 **The model:**
 
@@ -385,15 +433,16 @@ carried forward.
 
 ## How a new version is trained
 
-Each night the trainer makes a new version of every model but eight:
+Each night the trainer makes a new version of every model but nine:
 [tables-gnn-prices](#the-prices-model) and two of the [pairs models](#the-pairs-models)
 get one a week, [linear-flood-alerts](#the-weather-model) one each Monday night,
-tables-housing and the two [refiner models](#the-refiner-models) one a month, and
-tables-pairs, a formula, none. Each version but a pairs model's, linear-flood-alerts' or
-a refiner model's is tested on the newest 3 days with results, or the newest 3 months for
-tables-housing, and never trains on them. A version that beats the baseline on them goes
-live and makes the next predictions. On a model's page, the panel under its attempts says
-how each version started.
+tables-housing and the two [refiner models](#the-refiner-models) one a month, and two
+formulas, tables-pairs and [formula-chip-equipment](#the-chip-equipment-model), none. Each
+version but a pairs model's, linear-flood-alerts', a refiner model's or
+formula-chip-equipment's is tested on the newest 3 days with results, or the newest 3
+months for tables-housing, and never trains on them. A version that beats the baseline on
+them goes live and makes the next predictions. Where a model's page shows its attempts,
+the panel under them says how each version started.
 
 **Nightly update** ("Started from the version that took over Thu Oct 29."): most nights.
 It starts with the live version's weights, the numbers that version learned, and keeps
@@ -405,8 +454,8 @@ Dec 4, 2026, its validation days were 3 older days picked at random.
 
 **Weekly full retrain** ("Built from scratch."): Saturdays. It starts over with new
 weights, for up to 500 epochs. It uses the latest 100 days with results, less the 3 test
-days. Its validation days are the newest 3 of those, and it trains on the rest. A model's
-first version is built this way too.
+days. Its validation days are the newest 3 of those, and it trains on the rest. For a
+model updated each night, the first version is built this way too.
 
 While a model is young, it has fewer older days than a nightly update picks, so the
 update trains on all of them, and its days look like a weekly retrain's. Days with
@@ -441,31 +490,34 @@ each month, and goes live at once, with no test to pass. It's never fine-tuned.
 
 ## When a model is taken down
 
-Every night the trainer checks each model against its baseline, looking back three ways:
-each day on its own, the average of the last 5 days, and the average of the last 20
-days. If the model keeps doing worse than its baseline, its live version is taken down,
-and it predicts nothing until a new version beats the baseline. /model then shows it as
-Behind baseline.
+Every night the trainer checks each stock, options and pairs model against its baseline,
+looking back three ways: each day on its own, the average of the last 5 days, and the
+average of the last 20 days. If the model keeps doing worse than its baseline, its live
+version is taken down, and it predicts nothing until a new version beats the baseline.
+/model then shows it as Behind baseline.
 
 - Each day: worse 5 days in a row.
 - The 5-day average: worse 10 days in a row.
 - The 20-day average: worse 5 days in a row.
 
-These checks run for every model, stock, options or pairs, on each of its holds. If any
-hold keeps doing worse than its baseline, the live version is taken down. tables-minutes
-is checked on its 5-minute hold alone.
+These checks run on each of a model's holds. If any hold keeps doing worse than its
+baseline, the live version is taken down. tables-minutes is checked on its 5-minute hold
+alone.
 
 A live version is also taken down if it went live without beating its baseline, or if its
 track record shows nothing better than the baseline. A model's page says which of these
 took it down.
 
 tables-housing is never taken down, because these checks count trading days. Nor are
-linear-flood-alerts and the two refiner models.
+linear-flood-alerts, the two refiner models and formula-chip-equipment.
 
 ## New models
 
 A model is New until it has 20 graded days, and its pill counts them: "New · day 5 of
 20". Until then its scores are averages of the days it has, so they can swing a lot.
+
+formula-chip-equipment is New until it has 20 nights with a 3-day result, though its
+scores always take in every scored night.
 
 tables-housing is New until it has 12 graded months, and its pill counts them: "New ·
 month 5 of 12".

@@ -23,7 +23,9 @@
  * they show 1 month and 1 day too. An option pairs model's page keeps its 20
  * or 30 days there as well (#365), and shows 20 while the store keeps a hold it
  * has none of, as every other model's page shows its first while the store
- * keeps 30: the picks page 1 day, the ZIP page 1 month. Each of /model's lists
+ * keeps 30: the picks page 1 day, the ZIP page 1 month. The Chip equipment moves
+ * model's page keeps its 3 or 5 days there too (#393), and shows 3 while the
+ * store keeps a hold it has none of. Each of /model's lists
  * keeps a hold of its own, by task, as it keeps its score. That is all the
  * store holds for them: everything else the pages show comes from the model
  * api.
@@ -55,7 +57,8 @@ const scoresOf = (state) => (state && state.model && state.model.scores ? state.
 // share. The picks page has no Combined (#300), and shows 1 day while it is
 // kept, as it does while a home-values model's month hold is (#350), or
 // tables-minutes' minute hold (#361) -- every hold kept by a name -- or an
-// option pairs model's 30 days (#365): any hold but an options model's three
+// option pairs model's 30 days (#365) or the Chip equipment moves model's 3
+// (#393): any hold but an options model's three
 //
 const holdOf = (state) => (state && state.model && state.model.hold ? state.model.hold : DEFAULT_HOLD);
 const picksHoldOf = (state) => (HOLDS.some((each) => each.days === holdOf(state)) ? holdOf(state) : DEFAULT_HOLD);
@@ -70,8 +73,8 @@ const zipsHoldOf = (state) => (isMonthHold(holdOf(state)) ? holdOf(state) : MONT
 
 //
 // the hold each of /model's lists is on, by task (#300): none until one is
-// picked, which a list reads as its first: 1 day, 1 month (#350) or 5 minutes
-// (#361)
+// picked, which a list reads as its first: 1 day, 1 month (#350), 5 minutes
+// (#361) or 3 days (#393)
 //
 const holdsOf = (state) => (state && state.model && state.model.holds ? state.model.holds : {});
 
