@@ -283,6 +283,8 @@ import {
     twoPasses,
     weekDay,
     weekScored,
+    wentLiveNights,
+    wentLiveOn,
     whenRows,
     withSummary,
     withoutRates,
@@ -413,16 +415,18 @@ export function placeAmong(model, models, task, score, hold = null) {
  * retrain', as /model's row names it (#350): each is built from scratch, once a
  * month.
  *
- * When is the morning the version ran, 'Wed Oct 28', as the Attempts card's Last
- * attempt and the attempts' chart name it from the model's `history` (#320). By
- * the trainer's own day, the same version read 'Oct 27' beside them.
+ * When is the date the version went live, 'Wed Oct 28', as /model's row has it:
+ * the listing's own, from format 19 on (#384), or else the morning it ran, as the
+ * Attempts card's Last attempt and the attempts' chart name it from the model's
+ * `history` (#320) -- see scores.js's wentLiveOn. By the trainer's own day, the
+ * same version read 'Oct 27' beside them.
  *
  * A formula's first version, tables-pairs' (#365), says no more than when: it
  * never gets another, so it is never beaten.
  */
 export function liveFigure(model, history = null) {
     const status = statusOf(model);
-    const since = nightName(liveNight(model.live.since, history));
+    const since = nightName(wentLiveOn(model, history));
 
     if (status === 'retired') {
         return {
@@ -535,9 +539,9 @@ export function liveRows(model, predicts = '') {
  * a home-values model's Live version card's rows on a wide screen (#350), as
  * liveRows gives a daily model's:
  *
- *     Made on                  the morning the run that made the live version
- *                              ran, as the card's day names it, with its year:
- *                              'Tue Dec 22, 2026'
+ *     Made on                  the date the live version went live, as the
+ *                              card's day has it, with its year: 'Tue Dec 22,
+ *                              2026' -- see scores.js's wentLiveOn
  *     Housing market month     the month of home values it predicts from, its
  *                              night's in `history`: 'Oct 2026'
  *     Trained on               the months it learned from, with their years, the
@@ -549,7 +553,7 @@ export function liveRows(model, predicts = '') {
  * listing says nothing of it.
  */
 export function monthLiveRows(model, history = null) {
-    const made = liveNight(model.live.since, history);
+    const made = wentLiveOn(model, history);
     const night = Array.isArray(history) ? history.find((row) => row.day === model.live.since) : null;
 
     return [
@@ -1899,11 +1903,10 @@ export function pickStats(summary, pick) {
 
 /**
  * a Refiner moves model's live version (#376), as its Live version card says
- * it: the morning the run that made it ran, 'Jun 2', as its Attempts card and
- * its monthly attempts name each one -- see scores.js's liveNight -- and how it
- * came to be live, in /model's row's words: 'its first version', then 'a monthly
- * retrain', each built from scratch -- see weekLiveFigure. One retired, as
- * liveFigure says it.
+ * it: the date it went live, 'Jun 2', as /model's row has it -- see scores.js's
+ * wentLiveOn -- and how it came to be live, in that row's words: 'its first
+ * version', then 'a monthly retrain', each built from scratch -- see
+ * weekLiveFigure. One retired, as liveFigure says it.
  */
 export function refinerLiveFigure(model, history = null) {
     const figure = weekLiveFigure(model, history);
@@ -1912,7 +1915,7 @@ export function refinerLiveFigure(model, history = null) {
         return figure;
     }
 
-    return { ...figure, value: shortDay(liveNight(model.live.since, history)) || '–' };
+    return { ...figure, value: shortDay(wentLiveOn(model, history)) || '–' };
 }
 
 /**
@@ -2382,7 +2385,7 @@ class ModelPage extends Component {
         // taller (#320), as 'Taken down Oct 19' had (#272), and 'in charge' under
         // it (#334)
         //
-        const liveBox = inCharge ? { shortValue: shortDay(liveNight(model.live.since, history)) || live.value, sub: IN_CHARGE_SHORT } : {};
+        const liveBox = inCharge ? { shortValue: shortDay(wentLiveOn(model, history)) || live.value, sub: IN_CHARGE_SHORT } : {};
 
         //
         // the three figures: a card each on a wide screen, and on a phone one
@@ -2674,7 +2677,7 @@ class ModelPage extends Component {
                 other={offered}
                 otherRows={offered ? other_rows : undefined}
                 onOther={this.pickOther}
-                wentLive={Array.isArray(history) ? history.filter((row) => row.went_live).map((row) => row.day) : []}
+                wentLive={wentLiveNights(model, history)}
             />
         );
     }
@@ -2815,7 +2818,7 @@ class ModelPage extends Component {
         const live = liveFigure(model, history);
         const line = liveLine(model, history);
         const inCharge = status === 'live' || status === 'new';
-        const liveBox = inCharge ? { shortValue: shortDay(liveNight(model.live.since, history)) || live.value, sub: IN_CHARGE_SHORT } : {};
+        const liveBox = inCharge ? { shortValue: shortDay(wentLiveOn(model, history)) || live.value, sub: IN_CHARGE_SHORT } : {};
         const went = `${model.attempts.went_live} of ${model.attempts.total}`;
         const trained = trainedOn(model.live, true);
 
@@ -3285,7 +3288,7 @@ class ModelPage extends Component {
     // is -- see refinerCardNote. A score the listing gives none of, as Loss and
     // Up/down AUC before format 17, is a dash, with no line against its baseline.
     // Before its first night is scored, when its first result comes in and how
-    // long each takes. Then its live version, by the morning it ran, and its
+    // long each takes. Then its live version, by the date it went live, and its
     // monthly attempts, each one of which goes live. No hold, no place among its
     // task's models, and nothing of loss parts, take-down checks or a fine-tune,
     // which it hasn't. `picks` are its summary's, or its track record's while the

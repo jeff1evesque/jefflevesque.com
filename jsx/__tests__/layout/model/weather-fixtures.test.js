@@ -140,7 +140,7 @@ describe('weatherModelOf (#370)', () => {
             started: '2026-11-09',
             retired: null,
             scored_days: 4,
-            live: { since: '2026-11-30', kind: 'weekly', days: { training: 550, stopping: 13, first: '2016-01-04', last: '2026-10-12' }, fine_tune: null },
+            live: { since: '2026-11-30', went_live_on: null, kind: 'weekly', days: { training: 550, stopping: 13, first: '2016-01-04', last: '2026-10-12' }, fine_tune: null },
             attempts: { total: 6, went_live: 2 },
             score: { loss: 0.912, ...NO_STOCK },
             baseline: { loss: 1.016, ...NO_STOCK },

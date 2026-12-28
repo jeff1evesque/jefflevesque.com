@@ -31,6 +31,10 @@
  * sign in, and nothing is asked for; none yet; and predictions that could not be
  * read. While they are on their way, gray bars stand where they will be.
  *
+ * Note: the morning the predictions were made is their run's, from the model's
+ *       history, asked for beside them (#384). It is the day after their night
+ *       for most, and later where the run was days late.
+ *
  * Note: who the model is comes from the model api's listing, as on its own page.
  *       A name the listing does not hold says so, as does a model that predicts
  *       no home values.
@@ -49,19 +53,19 @@ import { signedIn } from '../../general/account-api.js';
 import { CategoryPill, HoldPicker, StatusPill, TypePill } from './parts.jsx';
 import { PendingLines, PendingZips } from './pending.jsx';
 import { PendingBar } from '../graph/pending.jsx';
-import { PICKS_FAILED, PICKS_SIGNED_OUT, loadListing, loadZipPicks } from './source.js';
+import { PICKS_FAILED, PICKS_SIGNED_OUT, loadListing, loadReport, loadZipPicks } from './source.js';
 import {
     HOUSING_CREDIT,
     MONTH_HOLDS,
     categoryOf,
     holdLabel,
     inMonths,
-    liveNight,
     modelTypeName,
     monthName,
     monthsAfter,
     monthsIn,
     nightName,
+    runDate,
     shortMonth,
 } from './scores.js';
 
@@ -295,16 +299,17 @@ function monthWord(month) {
 
 /**
  * the When card (#350): the housing market month the predictions start from,
- * the morning they were made, as the attempts name a night (#318), and the month
- * the hold ends in, with when that month's values count to score them -- from
- * the 20th of the month after it, see scores.js's countsFrom -- each the same
- * for every ZIP code, so the first row says them for all.
+ * the date they were `made` (#384), as the attempts name a night (#318) -- see
+ * scores.js's runDate -- and the month the hold ends in, with when that month's
+ * values count to score them -- from the 20th of the month after it, see
+ * scores.js's countsFrom -- each the same for every ZIP code, so the first row
+ * says them for all.
  */
-export function ZipsWhen({ first, hold }) {
+export function ZipsWhen({ first, made = '', hold }) {
     const to = monthsAfter(first.month, monthsIn(hold));
     const lines = [
         { key: 'from', name: 'From', day: monthName(first.month), time: 'the housing market’s home values for that month' },
-        { key: 'made', name: 'Made', day: nightName(liveNight(first.day)), time: 'the first nightly run after they count' },
+        { key: 'made', name: 'Made', day: nightName(made), time: 'the first nightly run after they count' },
         {
             key: 'to',
             name: 'To',
@@ -333,9 +338,9 @@ export function ZipsWhen({ first, hold }) {
 
 ZipsWhen.propTypes = {
     first: PropTypes.shape({
-        day: PropTypes.string,
         month: PropTypes.string,
     }).isRequired,
+    made: PropTypes.string,
     hold: PropTypes.string.isRequired,
 };
 
@@ -545,7 +550,7 @@ StatesCard.propTypes = {
 // lists and By state are worked out once for each hold, not again for each
 // digit typed in the box
 //
-function ZipsView({ name, rows, holds, hold, onHold }) {
+function ZipsView({ name, rows, made, holds, hold, onHold }) {
     const [text, setText] = useState('');
     const box = useRef(null);
     const byZip = useMemo(() => new Map(rows.map((row) => [row.zip, row])), [rows]);
@@ -579,7 +584,7 @@ function ZipsView({ name, rows, holds, hold, onHold }) {
                 <HoldPicker hold={hold} onHold={onHold} holds={holds} />
             </div>
             <div className='model-picks-summary model-zips-summary'>
-                <ZipsWhen first={first} hold={hold} />
+                <ZipsWhen first={first} made={made} hold={hold} />
                 <section className='model-card model-zips-card' aria-labelledby='model-zips-title'>
                     <div className='model-card-head'>
                         <div className='model-card-title'>
@@ -634,6 +639,7 @@ function ZipsView({ name, rows, holds, hold, onHold }) {
 ZipsView.propTypes = {
     name: PropTypes.string.isRequired,
     rows: PropTypes.arrayOf(PropTypes.object).isRequired,
+    made: PropTypes.string.isRequired,
     holds: PropTypes.arrayOf(PropTypes.object).isRequired,
     hold: PropTypes.string.isRequired,
     onHold: PropTypes.func.isRequired,
@@ -678,6 +684,13 @@ function ZipsPage({ name, hold = MONTH_HOLDS[0].days, onHold = () => {} }) {
     const [picks, setPicks] = useState(undefined);
 
     //
+    // the model's monthly runs, its history, for the date the predictions were
+    // made (#384): null while on its way, and where it could not be had, which
+    // takes the day after their night
+    //
+    const [history, setHistory] = useState(null);
+
+    //
     // whether the page is still up, so an answer that lands after it has gone is
     // let go
     //
@@ -708,8 +721,8 @@ function ZipsPage({ name, hold = MONTH_HOLDS[0].days, onHold = () => {} }) {
 
     //
     // once the listing names a home-values model, and a reader is signed in: its
-    // predictions, the whole month's file, asked for once -- a reader signed out
-    // is asked for nothing
+    // predictions, the whole month's file, and its history, each asked for once
+    // -- a reader signed out is asked for nothing
     //
     const ready = homes && reader === true;
 
@@ -717,6 +730,12 @@ function ZipsPage({ name, hold = MONTH_HOLDS[0].days, onHold = () => {} }) {
         if (!ready) {
             return;
         }
+
+        loadReport(name, 'history').then((answer) => {
+            if (alive.current) {
+                setHistory(answer);
+            }
+        });
 
         loadZipPicks(name).then((answer) => {
             if (!alive.current) {
@@ -876,7 +895,14 @@ function ZipsPage({ name, hold = MONTH_HOLDS[0].days, onHold = () => {} }) {
     return page(
         <>
             {header}
-            <ZipsView name={model.name} rows={shown} holds={holds} hold={chosen} onHold={onHold} />
+            <ZipsView
+                name={model.name}
+                rows={shown}
+                made={runDate(model, shown[0].day, history)}
+                holds={holds}
+                hold={chosen}
+                onHold={onHold}
+            />
         </>
     );
 }

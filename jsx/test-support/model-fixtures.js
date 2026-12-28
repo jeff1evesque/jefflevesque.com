@@ -1777,7 +1777,7 @@ export function format12ListingOf() {
             tablesOptionsModelOf(),
             optionsRatesModelOf(),
             housingModelOf(),
-        ].map((model) => ({ average_days: 20, ...model, live: { days: null, fine_tune: null, ...model.live } })),
+        ].map((model) => ({ average_days: 20, ...model, live: { went_live_on: null, days: null, fine_tune: null, ...model.live } })),
         average_days: 20,
     };
 }
@@ -3001,7 +3001,7 @@ export function pairsModelOf(name = FORMULA, results = 'none', overrides = {}) {
         retired: null,
         scored_days: holds['20d'].days,
         average_days: 20,
-        live: { since: PAIRS_LIVE, kind: model.kind, days: model.days ? { ...model.days } : null, fine_tune: null },
+        live: { since: PAIRS_LIVE, went_live_on: null, kind: model.kind, days: model.days ? { ...model.days } : null, fine_tune: null },
         attempts: { total: checks.length, went_live: checks.filter((check) => check.went_live).length },
         score: copy(holds['20d'].score),
         baseline: copy(holds['20d'].baseline),

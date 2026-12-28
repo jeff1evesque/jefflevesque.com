@@ -231,6 +231,31 @@ describe('a row', () => {
             .toBe('Live since Wed Oct 28, nightly update');
     });
 
+    it('names the date the listing says the version went live, days after the one it was built from where its run was late (#384)', () => {
+        const live = { since: '2026-12-24', went_live_on: '2026-12-27', kind: 'weekly' };
+
+        expect(sinceOf(draw({ model: modelOf({ live: live }) }).container))
+            .toEqual(['Live since Sun Dec 27, weekly retrain', '4 of 30 attempts went live']);
+    });
+
+    it.each([
+        ['has no such date, as before format 19', {}],
+        ['does not know the date', { went_live_on: null }],
+    ])('names the day after the one the version was built from where the listing %s (#384)', (which, given) => {
+        expect(sinceOf(draw({ model: modelOf({ live: { since: '2026-12-24', kind: 'weekly', ...given } }) }).container))
+            .toEqual(['Live since Fri Dec 25, weekly retrain', '4 of 30 attempts went live']);
+    });
+
+    it('says when a model retired or was taken down, whatever date its last version went live (#384)', () => {
+        const live = { since: '2026-12-24', went_live_on: '2026-12-27', kind: 'weekly' };
+        const down = { since: '2026-12-29', days: 1, in_a_row: 5 };
+
+        expect(sinceOf(draw({ model: modelOf({ live: live, retired: '2026-12-29' }) }).container))
+            .toEqual(['Retired Dec 29', '4 of 30 attempts went live']);
+        expect(sinceOf(draw({ model: downModelOf({ live: live, down: down }) }).container))
+            .toEqual(['Taken down Dec 29', '4 of 30 attempts went live', 'Worse than the baseline 5 scored days in a row.']);
+    });
+
     it('says when a retired model retired, and dims it', () => {
         const { container } = draw({ model: modelOf({ retired: '2026-10-02' }) });
 
@@ -241,6 +266,7 @@ describe('a row', () => {
     it('says there is no live version yet where there is no day, and leaves out how it went live where the listing does not say', () => {
         expect(sinceOf(draw({ model: modelOf({ live: { since: null, kind: null } }) }).container))
             .toEqual(['No live version yet', '4 of 30 attempts went live']);
+        expect(sinceOf(draw({ model: modelOf({ live: { since: null, went_live_on: null, kind: null } }) }).container)[0]).toBe('No live version yet');
         expect(sinceOf(draw({ model: modelOf({ live: { since: '2026-10-09', kind: null } }) }).container)[0]).toBe('Live since Sat Oct 10');
     });
 });
@@ -2798,6 +2824,13 @@ describe('a Refiner moves model\'s row, from format 16 (#376)', () => {
 
         it('says when its live version went live, a monthly retrain, and that all 7 attempts did', () => {
             expect(sinceOf(drawRefiner().container)).toEqual(['Live since Wed Jun 2, monthly retrain', '7 of 7 attempts went live']);
+        });
+
+        it('names the date the listing says its first version went live, a week after the day it was built from (#384)', () => {
+            const model = refinerModelOf(MLP, { results: false });
+            const live = { ...model.live, since: '2026-12-11', went_live_on: '2026-12-18', kind: 'first' };
+
+            expect(sinceOf(drawRefiner({ model: { ...model, live: live } }).container)[0]).toBe('Live since Fri Dec 18, first version');
         });
     });
 

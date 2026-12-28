@@ -208,7 +208,7 @@ describe('pairsModelOf (#365)', () => {
             retired: null,
             scored_days: 0,
             average_days: 20,
-            live: { since: '2026-12-14', kind: 'first', days: null, fine_tune: null },
+            live: { since: '2026-12-14', went_live_on: null, kind: 'first', days: null, fine_tune: null },
             attempts: { total: 1, went_live: 1 },
             score: null,
             baseline: null,
@@ -271,7 +271,7 @@ describe('pairsModelOf (#365)', () => {
     });
 
     it('gives the trained two their types, descriptions and weekly versions of 500 days, 1 of 3 attempts live', () => {
-        const weekly = { since: '2026-12-14', kind: 'weekly', days: { training: 500, stopping: 0, first: '2024-10-04', last: '2026-10-02' }, fine_tune: null };
+        const weekly = { since: '2026-12-14', went_live_on: null, kind: 'weekly', days: { training: 500, stopping: 0, first: '2024-10-04', last: '2026-10-02' }, fine_tune: null };
 
         expect(pairsModelOf('tables-pairs-trained')).toMatchObject({
             type: 'linear',

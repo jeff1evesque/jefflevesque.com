@@ -617,6 +617,13 @@ describe('the numbers', () => {
     });
 });
 
+//
+// nights a new version went live, as the page hands them to the chart: `days`,
+// each gone live by the next morning, and one that did on `late`, days after
+//
+const wentOn = (...days) => days.map((day) => ({ day: day, late: null }));
+const wentLate = (day, late) => [{ day: day, late: late }];
+
 describe('the nights a new version went live', () => {
     it('stand as a short tick on the foot of the plot, in the color they are handed', () => {
         const { container } = render(<svg><WentLiveTick x1={40} y1={10} y2={200} color='#1c5cab' /></svg>);
@@ -636,7 +643,7 @@ describe('the nights a new version went live', () => {
 
     it('are drawn on each such night the chart has a day for, in the live version\'s green, and named in the legend', () => {
         const rows = trackOf(5);
-        const { container } = draw({ rows: rows, wentLive: [rows[1].day, rows[3].day, '2025-01-02'] });
+        const { container } = draw({ rows: rows, wentLive: wentOn(rows[1].day, rows[3].day, '2025-01-02') });
 
         expect(container.querySelectorAll('.model-went-live')).toHaveLength(2);
         expect(container.querySelector('.model-went-live')).toHaveAttribute('stroke', chartColors('light').live);
@@ -644,7 +651,7 @@ describe('the nights a new version went live', () => {
     });
 
     it('leave the legend alone where there are none', () => {
-        const { container } = draw({ wentLive: ['2025-01-02'] });
+        const { container } = draw({ wentLive: wentOn('2025-01-02') });
 
         expect(container.querySelector('.model-went-live')).toBeNull();
         expect(screen.queryByText('New version went live')).toBeNull();
@@ -652,16 +659,26 @@ describe('the nights a new version went live', () => {
 
     it('are named in the popup of their night (#300)', () => {
         const rows = trackOf(1);
-        const { container } = draw({ rows: rows, wentLive: [rows[0].day] });
+        const { container } = draw({ rows: rows, wentLive: wentOn(rows[0].day) });
 
         point(container);
 
-        expect(popupIn(container).querySelector('.model-tip-foot')).toHaveTextContent('A new version went live this night');
+        expect(popupIn(container).querySelector('.model-tip-foot')).toHaveTextContent(/^A new version went live this night$/);
+    });
+
+    it('say the date in the popup where the run was days late, as the Live version card says it (#384)', () => {
+        const rows = trackOf(1, '2026-12-24');
+        const { container } = draw({ rows: rows, wentLive: wentLate('2026-12-24', '2026-12-27') });
+
+        point(container);
+
+        expect(popupIn(container)).toHaveTextContent('Dec 24');
+        expect(popupIn(container).querySelector('.model-tip-foot')).toHaveTextContent(/^A new version went live on Sun Dec 27$/);
     });
 
     it('share the popup\'s note with a day this model has no score', () => {
         const mine = trackOf(1, '2026-09-02');
-        const { container } = draw({ rows: mine, other: 'tables', otherRows: trackOf(1, '2026-09-01'), wentLive: ['2026-09-01'] });
+        const { container } = draw({ rows: mine, other: 'tables', otherRows: trackOf(1, '2026-09-01'), wentLive: wentOn('2026-09-01') });
 
         point(container, 100);
 
@@ -672,7 +689,7 @@ describe('the nights a new version went live', () => {
     it('get a column of the table', async () => {
         const rows = trackOf(2);
 
-        draw({ rows: rows, wentLive: [rows[0].day] });
+        draw({ rows: rows, wentLive: wentOn(rows[0].day) });
         await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
 
         const table = screen.getByRole('table', { name: 'Loss, track record' });
@@ -680,6 +697,18 @@ describe('the nights a new version went live', () => {
 
         expect(within(table).getAllByRole('columnheader').pop()).toHaveTextContent('New version');
         expect(cells).toEqual(['', 'went live']);
+    });
+
+    it('say the date in the table too where the run was days late (#384)', async () => {
+        const rows = trackOf(2, '2026-12-23');
+
+        draw({ rows: rows, wentLive: wentOn('2026-12-23').concat(wentLate('2026-12-24', '2026-12-27')) });
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        const table = screen.getByRole('table', { name: 'Loss, track record' });
+        const cells = within(table).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell').pop().textContent);
+
+        expect(cells).toEqual(['went live Dec 27', 'went live']);
     });
 });
 
@@ -709,7 +738,7 @@ describe('the days whose score took the live version down (#263)', () => {
 
     it('are drawn on the day the record says, beside a went-live tick, and named in the legend', () => {
         const rows = takenDown();
-        const { container } = draw({ rows: rows, wentLive: [rows[1].day] });
+        const { container } = draw({ rows: rows, wentLive: wentOn(rows[1].day) });
 
         expect(container.querySelectorAll('.model-taken-down')).toHaveLength(1);
         expect(container.querySelector('.model-taken-down')).toHaveAttribute('stroke', chartColors('light').worse);

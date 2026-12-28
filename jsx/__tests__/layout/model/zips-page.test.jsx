@@ -3,7 +3,8 @@
  * predictions for every ZIP code, for signed-in readers (#350): the hold picker,
  * the When card, a ZIP code looked up beside its two simple guesses, the two
  * lists, By state and the page's foot, and what the page says where there are
- * none to show. From #370, the model's category's badge in the heading.
+ * none to show. From #370, the model's category's badge in the heading. From
+ * #384, the date its predictions were made is their run's, from its history.
  *
  * The model api is replaced at source.js, so each case says what the listing and
  * the predictions answer, and the session at account-api.js. The predictions are
@@ -14,6 +15,7 @@
 
 jest.mock('../../../import/layout/model/source.js', () => ({
     loadListing: jest.fn(),
+    loadReport: jest.fn(),
     loadZipPicks: jest.fn(),
     PICKS_SIGNED_OUT: 'signed-out',
     NO_PICKS: 'none',
@@ -54,6 +56,7 @@ import {
     PICKS_FAILED,
     PICKS_SIGNED_OUT,
     loadListing,
+    loadReport,
     loadZipPicks,
 } from '../../../import/layout/model/source.js';
 import { signedIn } from '../../../import/general/account-api.js';
@@ -184,12 +187,13 @@ function deferred() {
 
 //
 // what the api and the session answer: the listing, whether a reader is signed
-// in, and the month's predictions
+// in, the month's predictions, and the model's history, none by default
 //
-function answer({ listing = listingWith(), reader = true, picks = rowsOf() } = {}) {
+function answer({ listing = listingWith(), reader = true, picks = rowsOf(), history = null } = {}) {
     loadListing.mockResolvedValue(listing);
     signedIn.mockResolvedValue(reader);
     loadZipPicks.mockResolvedValue(picks);
+    loadReport.mockResolvedValue(history);
 }
 
 async function open(name = 'tables-housing', props = {}) {
@@ -303,6 +307,7 @@ async function lookUp(text) {
 
 beforeEach(() => {
     loadListing.mockReset();
+    loadReport.mockReset();
     loadZipPicks.mockReset();
     signedIn.mockReset();
 });
@@ -625,6 +630,66 @@ describe('the When card', () => {
         await open();
 
         expect(whenRows().map((row) => row[1])).toEqual(['November 2026', 'Tue Dec 22', 'December 2026']);
+    });
+
+    //
+    // the model's history once its run for the night of the file, Fri Nov 20,
+    // 2026, ran on the Monday, `went` saying whether its version went live
+    //
+    const ranMonday = (went) => [{ day: '2026-10-20', tested: '2026-10-21', went_live: true }, { day: NIGHT, tested: '2026-11-23', went_live: went }];
+    const made = () => whenRows()[1][1];
+
+    it('names the day the run ran where it was days late, whether its version went live or was kept back (#384)', async () => {
+        answer({ history: ranMonday(true) });
+        const view = await open();
+
+        expect(made()).toBe('Mon Nov 23');
+
+        view.unmount();
+        answer({ listing: listingWith([tablesHousing({ live: { since: '2026-10-20', went_live_on: '2026-10-21', kind: 'monthly' } })]), history: ranMonday(false) });
+        await open();
+
+        expect(made()).toBe('Mon Nov 23');
+    });
+
+    it('names the date the listing says the live version went live, where that run made it, with no history too (#384)', async () => {
+        answer({ listing: listingWith([tablesHousing({ live: { since: NIGHT, went_live_on: '2026-11-23', kind: 'first' } })]) });
+        await open();
+
+        expect(made()).toBe('Mon Nov 23');
+    });
+
+    it('names the day after the night until the history is in, and asks for it once, beside the file (#384)', async () => {
+        const later = deferred();
+
+        answer();
+        loadReport.mockReturnValue(later.promise);
+        await openHeld();
+
+        expect(made()).toBe('Sat Nov 21');
+
+        await act(async () => later.resolve(ranMonday(true)));
+
+        expect(made()).toBe('Mon Nov 23');
+
+        await pick('3 months');
+
+        expect(loadReport.mock.calls).toEqual([['tables-housing', 'history']]);
+    });
+
+    it('lets go of a history that lands after the page has gone (#384)', async () => {
+        const later = deferred();
+
+        answer();
+        loadReport.mockReturnValue(later.promise);
+
+        const view = await open();
+
+        view.unmount();
+
+        await act(async () => later.resolve(ranMonday(true)));
+
+        expect(loadReport).toHaveBeenCalledTimes(1);
     });
 
     it('gives a dash for a month or a night the file doesn\'t give', () => {

@@ -17,7 +17,9 @@
  * their calls for a signed-in reader (#376) -- and their three scores, Loss and
  * Up/down AUC from format 17, which builds no fixture of its own: its scores are
  * set on format 16's listing case by case. Neither a weather model's page nor a
- * refiner model's has a tag naming its task.
+ * refiner model's has a tag naming its task. From format 19, the date a live
+ * version went live is the one the listing gives, but on a weather model's page,
+ * which names a Monday (#384).
  */
 
 jest.mock('recharts', () => require('../../../test-support/model-fixtures.js').sizedRecharts());
@@ -236,6 +238,13 @@ const TRAINED = { training: 7, stopping: 3, first: '2026-10-05', last: '2026-10-
 // (#320)
 //
 const testedMonday = () => historyOf(7, { 6: { went_live: true, tested: '2026-10-12' } });
+
+//
+// a live version whose run came days late, as a format 19 listing gives it
+// (#384): built from Thu Dec 24, 2026, it went live on Sun Dec 27, not on the
+// morning after, Fri Dec 25
+//
+const WENT_LATE = { since: '2026-12-24', went_live_on: '2026-12-27', kind: 'weekly' };
 
 //
 // a wide screen's card by its name, and its rows under its rule (#267): each a
@@ -464,6 +473,34 @@ describe('liveFigure', () => {
         expect(liveFigure(modelOf(), undefined).value).toBe('Sat Oct 10');
         expect(liveFigure(modelOf(), null).value).toBe('Sat Oct 10');
         expect(liveFigure(modelOf({ retired: '2026-10-20' }), null).detail).toBe('its last version went live Sat Oct 10');
+    });
+
+    it('names it for the date the listing says it went live, from format 19 on, whatever the history says (#384)', () => {
+        const sunday = modelOf({ live: { since: '2026-10-09', went_live_on: '2026-10-11', kind: 'nightly' } });
+
+        expect(liveFigure(modelOf({ live: WENT_LATE }))).toEqual({ value: 'Sun Dec 27', detail: '' });
+        expect(liveFigure(modelOf({ live: { ...WENT_LATE, kind: 'first' } }))).toEqual({ value: 'Sun Dec 27', detail: 'its first version, not yet beaten' });
+        expect(liveFigure(sunday, testedMonday()).value).toBe('Sun Oct 11');
+        expect(liveFigure(sunday, historyOf(2)).value).toBe('Sun Oct 11');
+    });
+
+    it.each([
+        ['has no date for it, as before format 19', {}],
+        ['doesn\'t know the date', { went_live_on: null }],
+    ])('names it as it did where the listing %s (#384)', (why, date) => {
+        const model = modelOf({ live: { since: '2026-10-09', kind: 'nightly', ...date } });
+
+        expect(liveFigure(model, testedMonday()).value).toBe('Mon Oct 12');
+        expect(liveFigure(model, historyOf(2)).value).toBe('Sat Oct 10');
+        expect(liveFigure(model, null).value).toBe('Sat Oct 10');
+        expect(liveFigure(model).value).toBe('Sat Oct 10');
+    });
+
+    it('says when a retired model\'s last version went live by the listing\'s date too (#384)', () => {
+        const retired = (live) => liveFigure(modelOf({ retired: '2026-12-30', live: live }));
+
+        expect(retired(WENT_LATE)).toEqual({ value: 'Retired Dec 30', detail: 'its last version went live Sun Dec 27' });
+        expect(retired({ ...WENT_LATE, went_live_on: null }).detail).toBe('its last version went live Fri Dec 25');
     });
 
     it('says when a live version was taken down, and the check of each day on its own that did it (#263)', () => {
@@ -759,6 +796,40 @@ describe('the summary', () => {
         await open('beater');
 
         expect(stat('Live version').querySelector('.model-stat-detail')).toHaveTextContent(/^its last version went live Mon Oct 12$/);
+    });
+
+    it('says the date the listing gives for a version whose run was days late, before its history is in and after, as its Last attempt says it (#384)', async () => {
+        const value = () => stat('Live version').querySelector('.model-stat-value');
+        const history = deferred();
+
+        answer({ listing: listingOf([modelOf({ live: WENT_LATE })]), history: history.promise });
+        await open();
+
+        expect(value()).toHaveTextContent(/^Sun Dec 27$/);
+
+        await act(async () => history.resolve(historyOf(1, { 0: { kind: 'weekly', went_live: true, tested: '2026-12-27' } }, '2026-12-24')));
+
+        expect(value()).toHaveTextContent(/^Sun Dec 27$/);
+        expect(rowsOf(stat('Attempts that went live'))).toContainEqual(['Last attempt', 'Sun Dec 27, took over']);
+    });
+
+    it.each([
+        ['the listing gives', WENT_LATE, '2026-12-25'],
+        ['its history gives, where the listing has none,', { ...WENT_LATE, went_live_on: null }, '2026-12-27'],
+    ])('says the date %s in the popup of its track record\'s chart too, for a version whose run was days late (#384)', async (from, live, tested) => {
+        answer({
+            listing: listingOf([modelOf({ live: live })]),
+            history: historyOf(1, { 0: { kind: 'weekly', went_live: true, tested: tested } }, '2026-12-24'),
+            track: trackOf(1, '2026-12-24'),
+        });
+        await open();
+
+        const track = screen.getByRole('region', { name: 'Track record: Loss' });
+
+        act(() => pointAt(track.querySelector('.recharts-wrapper'), 300));
+
+        expect(stat('Live version').querySelector('.model-stat-value')).toHaveTextContent(/^Sun Dec 27$/);
+        expect(track.querySelector('.model-tip-foot')).toHaveTextContent(/^A new version went live on Sun Dec 27$/);
     });
 
     it('says what the count is of where there is no history too (#300)', async () => {
@@ -1206,6 +1277,14 @@ describe('the summary, on a phone', () => {
 
         expect(values()[0].querySelector('.stream-focus-short')).toHaveTextContent(/^Oct 6$/);
         expect(values()[0].querySelector('.stream-focus-long')).toHaveTextContent(/^Tue Oct 6$/);
+    });
+
+    it('shortens the date the listing says it went live too, from format 19 on (#384)', async () => {
+        answer({ listing: listingOf([modelOf({ live: WENT_LATE })]) });
+        await open();
+
+        expect(values()[0].querySelector('.stream-focus-short')).toHaveTextContent(/^Dec 27$/);
+        expect(values()[0].querySelector('.stream-focus-long')).toHaveTextContent(/^Sun Dec 27$/);
     });
 
     it('says \'in charge\' under a Live or a New model\'s day, in its box itself, and nothing under the other two boxes (#334)', async () => {
@@ -3783,6 +3862,15 @@ describe('tables-housing\'s page, in months (#350)', () => {
             expect(underBoxes()).toEqual(['Loss, 1-month hold, 5 months so far: 0.0042', SCORED_LINE, 'model-trained-line']);
             expect(details(stat('Loss, 1-month hold, 5 months so far'))).toEqual([]);
         });
+
+        it('has the date the listing says its live version went live, from format 19 on, in its box as on its card (#384)', async () => {
+            housing({ listing: listingWith({ live: { ...housingModelOf().live, went_live_on: '2026-12-10' } }) });
+            await open('tables-housing');
+
+            expect(boxes().map(shown)).toEqual(['Dec 10', '1 of 1', '0.0042']);
+            expect(stat('Live version').querySelector('.model-stat-value')).toHaveTextContent(/^Thu Dec 10$/);
+            expect(rowsOf(stat('Live version')).slice(0, 2)).toEqual([['Made on', 'Thu Dec 10, 2026'], ['Housing market month', 'Oct 2026']]);
+        });
     });
 
     describe('its cards', () => {
@@ -3924,6 +4012,14 @@ describe('monthLiveRows (#350)', () => {
     it('leaves out the month while the history is on its way, and what the listing doesn\'t say', () => {
         expect(named(monthLiveRows(housingModelOf()))).toEqual([['Made on', 'Tue Dec 8, 2026'], ['Trained on', 'Apr 2016 – Jun 2026']]);
         expect(monthLiveRows(housingModelOf({ live: { since: '', kind: 'first', days: null, fine_tune: null } }), housingHistoryOf())).toEqual([]);
+    });
+
+    it('was made on the date the listing says it went live, from format 19 on, with its month still from the night it was built (#384)', () => {
+        const on = (date) => named(monthLiveRows(housingModelOf({ live: { ...housingModelOf().live, went_live_on: date } }), housingHistoryOf())).slice(0, 2);
+
+        expect(on('2026-12-10')).toEqual([['Made on', 'Thu Dec 10, 2026'], ['Housing market month', 'Oct 2026']]);
+        expect(on('2027-01-02')).toEqual([['Made on', 'Sat Jan 2, 2027'], ['Housing market month', 'Oct 2026']]);
+        expect(on(null)).toEqual([['Made on', 'Tue Dec 8, 2026'], ['Housing market month', 'Oct 2026']]);
     });
 });
 
@@ -6391,6 +6487,14 @@ describe('a weather model\'s page, in weeks (#370)', () => {
             expect(rowsOf(card)).toEqual([['Trained on', 'Jan 2016 – Oct 2026'], ['Predicts', 'each Monday night']]);
         });
 
+        it('still names the Monday, on its card and in a phone\'s box, where the listing also says the date it went live, from format 19 on (#384)', async () => {
+            weather({ listing: listingWith({ live: { ...weatherModelOf().live, went_live_on: '2026-12-01' } }) });
+            await open(NAME);
+
+            expect(stat('Live version').querySelector('.model-stat-head')).toHaveTextContent(/^Live versionNov 30a weekly retrain$/);
+            expect(phoneBoxes()[1]).toEqual(['Live version', 'Nov 30']);
+        });
+
         it('calls a first version its first version, and says nothing of a kind it has no words for', async () => {
             const live = (change) => listingWith({ live: { ...weatherModelOf().live, ...change } });
 
@@ -6782,6 +6886,13 @@ describe('a weather model\'s cards, piece by piece (#370)', () => {
             expect(weekLiveFigure(weatherModelOf())).toEqual({ value: 'Nov 30', detail: 'a weekly retrain' });
             expect(weekLiveFigure(withLive({ since: '2026-11-09', kind: 'first' }))).toEqual({ value: 'Nov 9', detail: 'its first version' });
             expect(weekLiveFigure(withLive({ kind: null })).detail).toBe('its first version');
+        });
+
+        it('names the Monday, not the date the listing says it went live, from format 19 on, as its weeks are named by their Mondays (#384)', () => {
+            const late = withLive({ went_live_on: '2026-12-01' });
+
+            expect(weekLiveFigure(late)).toEqual({ value: 'Nov 30', detail: 'a weekly retrain' });
+            expect(weekLiveFigure(late, weatherHistoryOf()).value).toBe('Nov 30');
         });
 
         it('says nothing of a kind it has no words for, and has a dash for no day', () => {
@@ -8292,6 +8403,15 @@ describe('a Refiner moves model\'s page, piece by piece (#376)', () => {
             expect(refinerLiveFigure(refinerModelOf(MLP))).toEqual({ value: 'Jun 2', detail: 'a monthly retrain' });
             expect(refinerLiveFigure(refinerModelOf(MLP), null).value).toBe('Jun 2');
             expect(refinerLiveFigure(withLive({ since: null }))).toEqual({ value: '–', detail: 'a monthly retrain' });
+        });
+
+        it('names the date the listing says it went live, from format 19 on, whatever its history says, and as it did without one (#384)', () => {
+            const late = { since: '2026-12-11', went_live_on: '2026-12-18', kind: 'first' };
+
+            expect(refinerLiveFigure(withLive(late))).toEqual({ value: 'Dec 18', detail: 'its first version' });
+            expect(refinerLiveFigure(withLive({ went_live_on: '2027-06-04' }), refinerHistoryOf(MLP))).toEqual({ value: 'Jun 4', detail: 'a monthly retrain' });
+            expect(refinerLiveFigure(withLive({ ...late, went_live_on: null })).value).toBe('Dec 12');
+            expect(refinerLiveFigure(withLive({ went_live_on: null }), refinerHistoryOf(MLP)).value).toBe('Jun 2');
         });
 
         it('says a retired model\'s, and one taken down, as every other page does', () => {

@@ -261,6 +261,7 @@ describe('refinerModelOf and refinerEntry (#376)', () => {
             average_days: 20,
             live: {
                 since: '2027-06-01',
+                went_live_on: null,
                 kind: 'monthly',
                 days: { training: 4612, stopping: 250, first: '2008-01-02', last: '2027-04-30' },
                 fine_tune: null,
@@ -325,6 +326,7 @@ describe('refinerModelOf and refinerEntry (#376)', () => {
             scored_days: 0,
             live: {
                 since: '2026-12-21',
+                went_live_on: null,
                 kind: 'first',
                 days: { training: 4502, stopping: 250, first: '2008-01-02', last: '2026-11-19' },
                 fine_tune: null,
