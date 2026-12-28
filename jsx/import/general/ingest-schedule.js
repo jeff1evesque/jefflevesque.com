@@ -333,18 +333,23 @@ export function scheduleFor(name) {
     the stream's own hour and weekday, read on the schedule's clock rather than
     the viewer's
 
+    Note: the clock is made once and shared. Making one is the slow part, and a
+          day asks it about each of its hours (#390)
+
 */}
+const EASTERN_CLOCK = new Intl.DateTimeFormat('en-US', {
+    timeZone: SCHEDULE_TIMEZONE,
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short',
+    hour: 'numeric',
+    minute: 'numeric'
+});
+
 function easternParts(date) {
-    const parts = new Intl.DateTimeFormat('en-US', {
-        timeZone: SCHEDULE_TIMEZONE,
-        hour12: false,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        weekday: 'short',
-        hour: 'numeric',
-        minute: 'numeric'
-    }).formatToParts(date).reduce((acc, p) => {
+    const parts = EASTERN_CLOCK.formatToParts(date).reduce((acc, p) => {
         acc[p.type] = p.value;
         return acc;
     }, {});
@@ -514,12 +519,36 @@ function begunBy(rate, date, since) {
 
 {/*
 
+    the hours of the reader's day starting at 'date', each as the instant it
+    starts. They are counted off by the instant and not the clock, so a day the
+    clocks change on keeps all of its 23 or 25
+
+*/}
+const HOUR = 60 * 60 * 1000;
+
+function hoursOfDay(date) {
+    const end = stepInterval(date, 'day').valueOf();
+    const hours = [];
+
+    for (let at = date.valueOf(); at < end; at += HOUR) {
+        hours.push(new Date(at));
+    }
+
+    return hours;
+}
+
+
+{/*
+
     whether a run was due in the interval starting at 'date', for a chart drawn
     at 'rate'.
 
-    Note: the question is asked of the interval, not of the instant: a daily
-          interval is expected when the scraper runs at any point that day, so
-          the hours only narrow an hourly or finer chart
+    Note: the question is asked of the interval, not of the instant: a day is
+          due when any hour of it is. It is the reader's day, from their
+          midnight to the next, and can hold parts of two eastern days.
+          London's Saturday begins at 19:00 on Friday in New York, after
+          Friday's last market run. Read by the weekday it began on, it was a
+          Friday, and drawn as missed (#390)
 
     Note: 'first_run' is the interval the first run fell in, for a schedule
           whose 'since' is FIRST_RUN -- see firstRun. Without one, nothing is
@@ -534,6 +563,11 @@ export function intervalExpected(stream, rate, date, first_run = null) {
     }
 
     const r = String(rate).toLowerCase();
+
+    if (r === 'day') {
+        return hoursOfDay(date).some((hour) => intervalExpected(stream, 'hour', hour, first_run));
+    }
+
     const { day, weekday, hour, minute } = easternParts(date);
 
     {/*
@@ -568,10 +602,6 @@ export function intervalExpected(stream, rate, date, first_run = null) {
         return false;
     }
 
-    if (r === 'day') {
-        return true;
-    }
-
     if (!hourExpected(schedule, hour) || !hourInSession(schedule, day, hour)) {
         return false;
     }
@@ -593,8 +623,9 @@ export function intervalExpected(stream, rate, date, first_run = null) {
 
     Note: an hour or a minute is named only inside the hours the stream runs.
           outside them nothing is due on any day, so the holiday is not why
-          that interval is empty. a day is named whole, and a month never,
-          since a month is due whenever any of it is
+          that interval is empty. a day is named by its hours, as it is due by
+          them: the reader's day that holds the holiday's runs is the one named
+          (#390). a month never is, since a month is due whenever any of it is
 
 */}
 export function intervalHoliday(stream, rate, date) {
@@ -605,14 +636,13 @@ export function intervalHoliday(stream, rate, date) {
         return null;
     }
 
-    const { day, hour } = easternParts(date);
-    const holiday = scheduleHoliday(schedule, day);
-
-    if (!holiday || (r !== 'day' && !hourExpected(schedule, hour))) {
-        return null;
+    if (r === 'day') {
+        return hoursOfDay(date).map((hour) => intervalHoliday(stream, 'hour', hour)).find(Boolean) || null;
     }
 
-    return holiday;
+    const { day, hour } = easternParts(date);
+
+    return hourExpected(schedule, hour) ? scheduleHoliday(schedule, day) : null;
 }
 
 
