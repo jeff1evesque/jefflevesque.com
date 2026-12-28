@@ -6845,6 +6845,16 @@ $dark-pairs-priced: #6f7b88;
 }
 
 //
+// '3:40 PM bid,' is as wide as a fourth of the card on a phone under 400px, so
+// there 'bid,' takes the next line rather than run up to the next day's words
+//
+@media (min-width: 360px) and (max-width: 399.98px) {
+  .model-chip-when .model-picks-when-time .model-chip-kept {
+    white-space: normal;
+  }
+}
+
+//
 // and two by two on the narrowest phones, where a fourth of the card is narrower
 // than '3-day hold'
 //
