@@ -10,7 +10,9 @@
 // in a card. An options model's picks have a page of their own (#290): the hold
 // picker, two cards side by side, the picks' card, and how to read them. A
 // rates model's page has three cards more, tables-housing's row and page count
-// months, and its ZIP page is laid out as the picks' page is (#350).
+// months, and its ZIP page is laid out as the picks' page is (#350). The Chip
+// equipment moves model's page has its newest call over its figures, and after
+// its track record a bar for each stock and a test on past years (#393).
 //
 // Note: a series' color is only ever a mark's. The words beside it -- a model's
 //       name in a legend, a score better or worse than the baseline -- are in
@@ -6464,4 +6466,324 @@ $dark-pairs-priced: #6f7b88;
 
 .model-calls-card > .model-status {
   margin: 0;
+}
+
+//
+// the Chip equipment moves model (#393): each night, whether to buy four makers
+// of chip equipment on the next trading day
+//
+
+//
+// a Chip equipment moves model's three cards (#393) -- see model-page.jsx's
+// chipSummary. None has rows under its top part, so the cards share one line and
+// not the two the other pages' do -- see '.model-summary-cards' -- whose second
+// would leave 8px empty at the foot of each
+//
+.model-chip-cards {
+  grid-template-rows: auto;
+}
+
+.model-chip-cards > .model-stat {
+  align-content: start;
+  grid-row: auto;
+  grid-template-rows: none;
+}
+
+//
+// a Chip equipment moves model's newest call (#393), its card's figure -- see
+// calls-table.jsx's ChipCall -- in the figures' ink and weight, at 22px under the
+// card's 18px title, on a phone too. Each of its two sentences is a box of its
+// own, so where the card is too narrow for both, when to sell starts a line
+// rather than running on from when to buy, and a sentence that takes more lines
+// than one has them of about one length
+//
+.model-chip-call {
+  color: $gray-9;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 0;
+  text-wrap: balance;
+}
+
+.model-chip-sentence {
+  display: inline-block;
+}
+
+//
+// words of either card that stay on one line (#393), a day, a time or a hold
+//
+.model-chip-kept {
+  white-space: nowrap;
+}
+
+//
+// the call's bar while it is on its way (#393), as tall as a figure's
+//
+.model-chip-call .graph-pending-bar {
+  height: 1rem;
+}
+
+//
+// the numbers of a Chip equipment moves model's track record (#393) -- see
+// chip-charts.jsx's ChipTrack: the night, then whether it was a buy call, each
+// narrower than the four's two gains
+//
+.model-chip-track .model-numbers-table thead th {
+  &:nth-child(-n + 2) {
+    width: 20%;
+  }
+
+  &:nth-child(n + 3) {
+    width: 30%;
+  }
+}
+
+@media (max-width: 767.98px) {
+  //
+  // its legend is kept on a phone (#393), where the others give way to the popup
+  // a tap opens: a tap here picks a night, and nothing else on the card says what
+  // a bar's color is
+  //
+  .model-page .model-chip-track .model-legend > li {
+    display: inline-flex;
+  }
+
+  //
+  // its four columns of numbers in a phone's card without a scroll (#393): each
+  // gain's name on two lines, 'The four,' over its days, and the cells closer
+  //
+  .model-chip-track .model-numbers-table {
+    th,
+    td {
+      padding: 0.35rem 0.5rem;
+    }
+
+    thead th {
+      vertical-align: bottom;
+
+      &:nth-child(n + 3) {
+        text-wrap: balance;
+        white-space: normal;
+      }
+    }
+  }
+}
+
+//
+// the Each stock card's rows (#393) -- see chip-charts.jsx's EachStock: the four
+// averaged and then each stock, its name in the figures' ink beside its bars,
+// 12px apart and no wider than 760px however wide the card, as By state's rows
+// are -- see '.model-zips-state-list'
+//
+.model-each-rows {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+  margin: 0;
+  max-width: 760px;
+  padding: 0;
+}
+
+.model-each-row {
+  align-items: center;
+  column-gap: 16px;
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr);
+}
+
+.model-each-name {
+  color: $gray-9;
+}
+
+//
+// a row's plot, a line for each of its bars, as wide as the one scale is: 68px
+// short of the row's right edge, the room a gain's figure takes past the longest
+// bar, and as far in from the names where any row has a loss, whose figure
+// stands at its left. The zero line runs 3px over and under the bars, in the
+// gray By state draws its own in
+//
+.model-each-plot {
+  display: grid;
+  margin-right: 68px;
+  position: relative;
+}
+
+.model-each-losses .model-each-plot {
+  margin-left: 68px;
+}
+
+.model-each-zero {
+  background-color: $gray-5;
+  bottom: -1px;
+  position: absolute;
+  top: -1px;
+  width: 1px;
+}
+
+.model-each-line {
+  height: 16px;
+  position: relative;
+}
+
+//
+// a bar, 12px tall in its 16px line, square at zero and rounded at its end, and
+// at least 2px long, so a gain of almost nothing still shows past the zero line
+//
+.model-each-bar {
+  border-radius: 0 3px 3px 0;
+  height: 12px;
+  min-width: 2px;
+  position: absolute;
+  top: 2px;
+}
+
+.model-each-down .model-each-bar {
+  border-radius: 3px 0 0 3px;
+}
+
+//
+// a bar's gain, in the figures' ink and never the bar's color, 6px past the
+// bar's end on the side it runs to
+//
+.model-each-gain {
+  color: $gray-9;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 16px;
+  margin: 0 6px;
+  position: absolute;
+  white-space: nowrap;
+}
+
+@media (max-width: 767.98px) {
+  //
+  // each stock's name over its bars on a phone, so they have the card's width
+  //
+  .model-each-rows {
+    gap: 14px;
+  }
+
+  .model-each-row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
+  }
+
+  //
+  // the legend stays on a phone, where the other charts' goes -- see
+  // '.model-page .model-legend' -- as no popup names these bars
+  //
+  .model-page .model-each-stock .model-legend > li {
+    display: inline-flex;
+  }
+}
+
+//
+// the years' buttons over their names, under the chart of its test on past years
+// (#393) -- see chip-charts.jsx's PastYears: as tall as the axis they stand
+// over, PAST_AXIS_HEIGHT, which has one line of names where the attempts' nights
+// have two
+//
+.model-past .model-nights {
+  height: 30px;
+}
+
+//
+// how many of the test's copies did as well, and the icon of its note after it
+// (#393): broken into lines of about one length, as the line a night started
+// from is -- see '.model-night-from'. Left to fill its lines, a 375px phone's
+// last one was '50.' and the icon alone
+//
+.model-past-copies {
+  text-wrap: balance;
+}
+
+@media (max-width: 767.98px) {
+  //
+  // a phone's values are named inside the chart, so its first year starts clear
+  // of them, PAST_VALUES_ROOM in from the card's edge, and the years' buttons as
+  // far in (#393)
+  //
+  .model-past .model-nights {
+    left: 42px;
+  }
+
+  //
+  // its legend is kept on a phone (#393), where the others give way to the popup
+  // a tap opens, which names what it draws: this chart opens none, and nothing
+  // else on the card says which of a year's two bars is which
+  //
+  .model-page .model-past .model-legend > li {
+    display: inline-flex;
+  }
+
+  //
+  // its five columns of numbers in a phone's card without a scroll (#393): their
+  // names on two lines, and their cells closer
+  //
+  .model-past .model-numbers-table {
+    th,
+    td {
+      padding: 0.35rem 0.5rem;
+    }
+
+    thead th {
+      vertical-align: bottom;
+      white-space: normal;
+    }
+  }
+}
+
+//
+// a Chip equipment moves model's When card (#393), on its own across the page's
+// column -- see calls-table.jsx's ChipWhen. Its four days are drawn as the weather
+// page's three are, each under its name, in 12px gray capitals, and over a 13px
+// gray line -- see '.model-page > .model-picks-summary .model-picks-when-rows' --
+// side by side, a fourth of the card each, and on a phone two by two. The days in
+// a line stand level as they are: every name takes one line, but on the narrowest
+// phones, where the two sell days', as long as each other, both take two. So they
+// don't share the line's rows by subgrid, which Safari draws far too tall here
+//
+.model-chip-when .model-picks-when-rows {
+  gap: 12px 24px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 6px;
+}
+
+.model-chip-when .model-picks-when-row {
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 1px;
+}
+
+.model-chip-when .model-picks-when-name {
+  font-size: 12px;
+  font-weight: normal;
+  letter-spacing: 0.04em;
+}
+
+.model-chip-when .model-picks-when-day {
+  font-size: 14px;
+}
+
+.model-chip-when .model-picks-when-time {
+  color: $gray-6;
+  font-size: 13px;
+  grid-column: auto;
+}
+
+//
+// a phone's cards are 12px inside, so its words line up with theirs
+//
+@media (max-width: 767.98px) {
+  .model-page > .model-chip-when {
+    padding: 12px;
+  }
+
+  .model-chip-when .model-picks-when-rows {
+    column-gap: 16px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
