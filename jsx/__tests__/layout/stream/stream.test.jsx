@@ -61,6 +61,7 @@ import * as streamRows from '../../../import/layout/stream/stream-rows.jsx';
 const NAMES = {
     'stock-market': 'S&P 500 Options',
     'stock-tickers': 'S&P 500 Tickers',
+    'daily-close': 'EWY Daily Close',
     'stock-split': 'Stock Splits',
     sec: 'SEC Filings',
     'sec-companyfacts': 'SEC Company Facts',
@@ -120,6 +121,7 @@ describe('the stream rows', () => {
         const SCHEDULES = {
             'stock-market': 'weekdays, every 20 min',
             'stock-tickers': 'weekdays, every minute',
+            'daily-close': 'weekdays, once a day',
             'stock-split': 'weekdays, once a day',
             sec: 'weekdays, every 5 min',
             'sec-companyfacts': 'Mon-Sat, once a day',
@@ -138,15 +140,16 @@ describe('the stream rows', () => {
 
     it('renders each stream under its display label, not its id', () => {
         //
-        // the ids are 'stock-market', 'stock-tickers', 'stock-split', 'bls',
-        // 'sec', 'sec-companyfacts' and 'us-national-weather'. Every one has to reach
-        // stream-name.js on the way to the screen, or the listing shows raw
+        // the ids are 'stock-market', 'stock-tickers', 'daily-close', 'stock-split',
+        // 'bls', 'sec', 'sec-companyfacts' and 'us-national-weather'. Every one has
+        // to reach stream-name.js on the way to the screen, or the listing shows raw
         // identifiers.
         //
         setup();
 
         expect(screen.getByText('S&P 500 Options')).toBeInTheDocument();
         expect(screen.getByText('S&P 500 Tickers')).toBeInTheDocument();
+        expect(screen.getByText('EWY Daily Close')).toBeInTheDocument();
         expect(screen.getByText('Stock Splits')).toBeInTheDocument();
         expect(screen.getByText('Bureau of Labor Statistics')).toBeInTheDocument();
         expect(screen.getByText('SEC Filings')).toBeInTheDocument();
@@ -160,6 +163,7 @@ describe('the stream rows', () => {
         const text = bodyText();
         expect(text).not.toContain('stock-market');
         expect(text).not.toContain('stock-tickers');
+        expect(text).not.toContain('daily-close');
         expect(text).not.toContain('stock-split');
         expect(text).not.toContain('sec-companyfacts');
         expect(text).not.toContain('us-national-weather');
@@ -439,7 +443,7 @@ describe('the sort, kept for the next visit', () => {
 
         expect(pressed()).toEqual(['Stream']);
         expect(rowNames()).toEqual([
-            'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits',
+            'EWY Daily Close', 'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits',
             'SEC Company Facts', 'SEC Filings',
             'Bureau of Labor Statistics', 'Consumer Rates', 'Housing Market',
             'US Weather Alerts',
@@ -581,13 +585,13 @@ describe('the order the reader drags the rows into, kept for the next visit (#21
 
         //
         // the stock tickers, which the order kept before them does not name, go
-        // at its end (#314), and so do housing and rates (#344) -- see
-        // listing-preference.js. Each section draws its rows in the order kept,
-        // and the sections in their own order, so bls, first in the order,
-        // heads the economy's rows (#346)
+        // at its end (#314), and so do EWY's daily close, and housing and rates
+        // (#344) -- see listing-preference.js. Each section draws its rows in
+        // the order kept, and the sections in their own order, so bls, first in
+        // the order, heads the economy's rows (#346)
         //
         expect(rowNames()).toEqual([
-            'S&P 500 Options', 'Stock Splits', 'S&P 500 Tickers',
+            'S&P 500 Options', 'Stock Splits', 'S&P 500 Tickers', 'EWY Daily Close',
             'SEC Filings', 'SEC Company Facts',
             'Bureau of Labor Statistics', 'Housing Market', 'Consumer Rates',
             'US Weather Alerts',
@@ -669,17 +673,44 @@ describe('the order the reader drags the rows into, kept for the next visit (#21
         expect(reset()).not.toBeNull();
     });
 
+    it('puts a stream added since the kept order last in its section, until Reset order is pressed (#388)', () => {
+        //
+        // the rows as a reader dragged them before EWY's was added: it joins at
+        // the end of Stock market, where the page puts it after the S&P 500's
+        // tickers
+        //
+        keep({
+            order: [
+                'stock-tickers', 'stock-market', 'stock-split', 'sec', 'sec-companyfacts',
+                'bls', 'housing', 'rates', 'us-national-weather',
+            ],
+        });
+
+        setup();
+
+        expect(rowNames().slice(0, 4))
+            .toEqual(['S&P 500 Tickers', 'S&P 500 Options', 'Stock Splits', 'EWY Daily Close']);
+
+        fireEvent.click(reset());
+
+        expect(rowNames().slice(0, 4))
+            .toEqual(['S&P 500 Options', 'S&P 500 Tickers', 'EWY Daily Close', 'Stock Splits']);
+    });
+
     it('offers no Reset order for a kept order that differs from the page\'s only across sections (#346)', () => {
         //
         // the page's own order before it had sections, the bls row before the
         // SEC's, as a reader who dragged a row and dragged it back kept it.
         // Under the headings it puts every row where the page's order does
         //
+        // Note: with EWY's daily close where the page puts it. An order kept
+        //       without it has it last in Stock market, and offers Reset order
+        //
         // Note: stored as the browser holds it. An order saved before this
         //       change was saved as version 1 (#346)
         //
         const before = [
-            'stock-market', 'stock-tickers', 'stock-split', 'bls', 'sec', 'sec-companyfacts',
+            'stock-market', 'stock-tickers', 'daily-close', 'stock-split', 'bls', 'sec', 'sec-companyfacts',
             'housing', 'rates', 'us-national-weather',
         ];
 
@@ -709,7 +740,7 @@ describe('the order the reader drags the rows into, kept for the next visit (#21
 
         setup();
 
-        expect(rowNames().slice(3, 5)).toEqual(['SEC Company Facts', 'SEC Filings']);
+        expect(rowNames().slice(4, 6)).toEqual(['SEC Company Facts', 'SEC Filings']);
         expect(reset()).not.toBeNull();
     });
 });
@@ -909,6 +940,14 @@ describe('the controls on each row', () => {
             .toHaveAttribute('href', '/stream/stock-tickers/alarm');
         expect(screen.queryByRole('link', { name: 'Triggers for S&P 500 Tickers' })).toBeNull();
         expect(screen.getAllByRole('link', { name: /^Triggers for / })).toHaveLength(1);
+    });
+
+    it('gives EWY\'s daily close a bell to its alarm page, and no triggers (#388)', () => {
+        setup();
+
+        expect(screen.getByRole('link', { name: 'Alarms for EWY Daily Close' }))
+            .toHaveAttribute('href', '/stream/daily-close/alarm');
+        expect(screen.queryByRole('link', { name: 'Triggers for EWY Daily Close' })).toBeNull();
     });
 
     it('has no chart button, since every stream is drawn at once', () => {
