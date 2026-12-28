@@ -55,6 +55,11 @@
  * is picked under the chart, and the line under it says the call that night for
  * the pick picked over the page, and whether it was right.
  *
+ * From format 20 a Chip equipment moves model's record goes by night too (#393),
+ * as a bar for each on a chart of its own -- see chip-charts.jsx's ChipTrack. It
+ * draws the night picker, the axis of nights and the band over the nights not in
+ * yet from here -- see NightPicker, monthStarts and ShadedBand.
+ *
  * A rates model's page sets its record beside the model it adds the rates to
  * (#350) -- see AgainstCard: each one's average over the days both were scored,
  * and under them a bar for each day, the days predicted before the rates shaded
@@ -852,7 +857,7 @@ const END_ROOM = 12;
 // record's own, and every other chart's on the page, so the week chart runs as
 // wide as they do (#370)
 //
-const RIGHT_MARGIN = 12;
+export const RIGHT_MARGIN = 12;
 
 //
 // the least step of a chart's values' axis (#350): a home-values loss prints
@@ -2576,8 +2581,8 @@ const AUC_TICKS = [0, 0.25, 0.5, 0.75, 1];
 // the 6px recharts sets a name off its axis, and under them what the axis is,
 // its foot 6px over the axis's -- see AxisCaption
 //
-const NIGHT_AXIS_HEIGHT = 50;
-const NIGHT_TICK_MARGIN = 7;
+export const NIGHT_AXIS_HEIGHT = 50;
+export const NIGHT_TICK_MARGIN = 7;
 
 //
 // how far each tick of a monthly version that went live reaches over the foot
@@ -2834,17 +2839,22 @@ export function firstRefinerLine(model, today) {
         : 'No nights scored yet.';
 }
 
-//
-// the nights a Refiner moves chart names under its axis (#376): the first of
-// each month on it, by the month's short name, 'Dec' -- the first night's
-// whatever day of the month it is, set in from the plot's left edge by
-// recharts, as the newest month's is from its right
-//
-function monthStarts(nights) {
+/**
+ * the nights a Refiner moves chart names under its axis (#376): the first of
+ * each month on it, by the month's short name, 'Dec' -- see monthOf -- the first
+ * night's whatever day of the month it is, set in from the plot's left edge by
+ * recharts, as the newest month's is from its right. A Chip equipment moves
+ * model's chart names its nights so too (#393).
+ */
+export function monthStarts(nights) {
     return nights.filter((night, at) => !at || night.slice(0, 7) !== nights[at - 1].slice(0, 7));
 }
 
-function monthOf(night) {
+/**
+ * the month a night is in, by its short name, as an axis of nights names it
+ * (#376): 'Dec'.
+ */
+export function monthOf(night) {
     return shortMonth(night).split(' ')[0];
 }
 
@@ -2877,6 +2887,52 @@ function callCell(call, key, yes, no) {
 
     return value === false ? no : '';
 }
+
+/**
+ * the night picker under a track record by night (#376): '‹ Night before', a
+ * slider over every night on the chart, `nights`, and 'Night after ›', each
+ * handing up the night it goes to, by `onPick`. The night picked, `picked`, is
+ * the slider's, which a screen reader hears by its name, 'Fri, May 21', and each
+ * button is off at its own end of the nights. A Refiner moves model's chart has
+ * it, and a Chip equipment moves model's (#393).
+ */
+export function NightPicker({ nights, picked, onPick }) {
+    const at = nights.indexOf(picked);
+
+    return (
+        <div className='model-track-picker'>
+            <button type='button' className='model-track-step' disabled={at === 0} onClick={() => onPick(nights[at - 1])}>
+                ‹ Night before
+            </button>
+            <input
+                type='range'
+                className='model-track-slider'
+                min={0}
+                max={nights.length - 1}
+                value={at}
+                aria-label='Pick a night'
+                aria-valuetext={weekDay(picked)}
+                onChange={(event) => onPick(nights[Number(event.target.value)])}
+            />
+            <button type='button' className='model-track-step' disabled={at === nights.length - 1} onClick={() => onPick(nights[at + 1])}>
+                Night after ›
+            </button>
+        </div>
+    );
+}
+
+NightPicker.propTypes = {
+    //
+    // the nights on the chart over it, each 'YYYY-MM-DD', oldest first, and the
+    // one picked, which is one of them
+    //
+    nights: PropTypes.arrayOf(PropTypes.string).isRequired,
+    picked: PropTypes.string.isRequired,
+    //
+    // takes the night to pick, one of `nights`
+    //
+    onPick: PropTypes.func.isRequired,
+};
 
 /**
  * a Refiner moves model's track record on its own page (#376), titled 'Track
@@ -3070,24 +3126,7 @@ export function RefinerTrackChart({ name, rows, pick, picks, history = null, mod
                             </ComposedChart>
                         </ResponsiveContainer>
                     </div>
-                    <div className='model-track-picker'>
-                        <button type='button' className='model-track-step' disabled={at === 0} onClick={() => pickNight(nights[at - 1])}>
-                            ‹ Night before
-                        </button>
-                        <input
-                            type='range'
-                            className='model-track-slider'
-                            min={0}
-                            max={nights.length - 1}
-                            value={at}
-                            aria-label='Pick a night'
-                            aria-valuetext={weekDay(picked)}
-                            onChange={(event) => pickNight(nights[Number(event.target.value)])}
-                        />
-                        <button type='button' className='model-track-step' disabled={at === nights.length - 1} onClick={() => pickNight(nights[at + 1])}>
-                            Night after ›
-                        </button>
-                    </div>
+                    <NightPicker nights={nights} picked={picked} onPick={pickNight} />
                     <p className='model-month-readout' aria-live='polite'>
                         {refinerLine(points[at], pickPhrase(pick, picks), two, history, days, score)}
                     </p>
