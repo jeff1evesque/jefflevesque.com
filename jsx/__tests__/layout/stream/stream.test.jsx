@@ -121,7 +121,7 @@ describe('the stream rows', () => {
         const SCHEDULES = {
             'stock-market': 'weekdays, every 20 min',
             'stock-tickers': 'weekdays, every minute',
-            'daily-close': 'weekdays, once a day',
+            'daily-close': 'weekdays, twice a day',
             'stock-split': 'weekdays, once a day',
             sec: 'weekdays, every 5 min',
             'sec-companyfacts': 'Mon-Sat, once a day',
