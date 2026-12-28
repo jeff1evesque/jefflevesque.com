@@ -21,7 +21,7 @@
             "name": "Stream",
             "in": "query",
             "required": true,
-            "description": "The stream to report on, by its id. Two quote the S&P 500: the stock-market stream, S&P 500 Options on /stream, is the 20-minute run whose main product is the option chains, though it quotes the stocks too; the stock-tickers stream, S&P 500 Tickers, is the poll that quotes its 503 stocks every minute of the trading day, a row per poll in one series, price, and this api also takes it as stocktickers. The daily-close stream, EWY Daily Close, saves the closing price of EWY, a US-listed fund of Korean stocks, once each weekday at 16:20 Eastern, market holidays included: a row per run in one series, close, each counting one record, stored or failed, and this api also takes it as dailyclose. The names three of them went by before -- stockmarket, stockmarketstocksplit and usnationalweather -- are still accepted for now. The sec stream reads two feeds, and answers each as a series of its own in group_by: sec, its filings, and companyfacts, the XBRL numbers the S&P 500 companies filed. The housing stream answers one series, housing, for its 12 feeds; the rates stream answers one per source, fed, fdic, cfpb, fhfa and ncua, for its 7 feeds. With Group=feed, bls, housing and rates answer one series per feed instead.",
+            "description": "The stream to report on, by its id. Two quote the S&P 500: the stock-market stream, S&P 500 Options on /stream, is the 20-minute run whose main product is the option chains, though it quotes the stocks too; the stock-tickers stream, S&P 500 Tickers, is the poll that quotes its 503 stocks every minute of the trading day, a row per poll in one series, price, and this api also takes it as stocktickers. The daily-close stream, EWY Daily Close, saves the closing price of EWY, a US-listed fund of Korean stocks, each weekday at 16:20 Eastern and again at 20:20 as a backup, market holidays included: a row per run in one series, close, each counting one record, stored or failed, so a good day counts two, and this api also takes it as dailyclose. The names three of the streams went by before -- stockmarket, stockmarketstocksplit and usnationalweather -- are still accepted for now. The sec stream reads two feeds, and answers each as a series of its own in group_by: sec, its filings, and companyfacts, the XBRL numbers the S&P 500 companies filed. The housing stream answers one series, housing, for its 12 feeds; the rates stream answers one per source, fed, fdic, cfpb, fhfa and ncua, for its 7 feeds. With Group=feed, bls, housing and rates answer one series per feed instead.",
             "schema": {
               "type": "string",
               "enum": [
@@ -237,7 +237,7 @@
             "$ref": "#/components/responses/RateLimited"
           },
           "500": {
-            "description": "The stream's data could not be read. A window with no files, such as one before the stream's first run, is not an error: it answers 200, and its report is null.",
+            "description": "The stream's data could not be read. A window with no rows, such as one before the stream's first run, is not an error: it answers 200, and its report is null.",
             "content": {
               "application/json": {
                 "schema": {
@@ -581,7 +581,7 @@
                     }
                   },
                   "housing": {
-                    "summary": "A stream with no files at all: housing, and rates and daily-close too",
+                    "summary": "A stream with no files at all, such as housing, rates or daily-close",
                     "value": {
                       "report": "archive housing/2026 NOT in the listing"
                     }
@@ -741,7 +741,7 @@
                     }
                   },
                   "housing": {
-                    "summary": "A stream with no files at all: housing, and rates and daily-close too",
+                    "summary": "A stream with no files at all, such as housing, rates or daily-close",
                     "value": {
                       "report": "archive housing/2026/12 NOT in the listing"
                     }
