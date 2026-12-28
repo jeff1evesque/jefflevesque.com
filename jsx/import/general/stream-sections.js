@@ -21,6 +21,7 @@
 import {
     STOCK_MARKET,
     STOCK_TICKERS,
+    DAILY_CLOSE,
     STOCK_SPLIT,
     SEC,
     SEC_COMPANYFACTS,
@@ -41,7 +42,7 @@ export const OTHER = { id: 'other', label: 'Other' };
 // page's own order
 //
 export const STREAM_SECTIONS = [
-    { id: 'stocks', label: 'Stock market', streams: [STOCK_MARKET, STOCK_TICKERS, STOCK_SPLIT] },
+    { id: 'stocks', label: 'Stock market', streams: [STOCK_MARKET, STOCK_TICKERS, DAILY_CLOSE, STOCK_SPLIT] },
     { id: 'sec', label: 'SEC', streams: [SEC, SEC_COMPANYFACTS] },
     { id: 'economy', label: 'Economy', streams: [BLS, HOUSING, RATES] },
     { id: 'weather', label: 'Weather', streams: [US_NATIONAL_WEATHER] },
