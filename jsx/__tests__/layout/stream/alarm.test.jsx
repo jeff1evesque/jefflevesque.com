@@ -285,17 +285,18 @@ describe('the page body', () => {
     it.each([
         ['a computer', false],
         ['a phone', true],
-    ])('says on %s what EWY\'s daily close is, and that a run saves one record, under a figure of a window a day', (_, phone) => {
+    ])('says on %s which three closing prices are saved, a record each, under a figure of a window a day (#397)', (_, phone) => {
         mockPhone = phone;
         renderAlarm('daily-close');
 
         const text = document.body.textContent.replace(/\s+/g, ' ');
 
         expect(text).toContain(
-            'The EWY Daily Close ingest stream runs daily at 4:20pm and 8:20pm ET (M-F). '
-            + 'It saves the closing price of EWY, a US-listed fund of Korean stocks. The 8:20pm run is a backup.'
+            'The Daily Closes ingest stream runs daily at 4:20pm and 8:20pm ET (M-F). '
+            + 'It saves three closing prices: the VIX, the S&P 500 index, and EWY, a US-listed fund of Korean stocks. '
+            + 'The 8:20pm run is a backup.'
         );
-        expect(screen.getByText('Each run saves one record, the latest closing price')).toBeInTheDocument();
+        expect(screen.getByText('Each run saves three records, one for each price')).toBeInTheDocument();
         expect(screen.getByText('1day')).toBeInTheDocument();
         expect(text).not.toContain('null');
     });
@@ -406,7 +407,7 @@ describe('naming the stream', () => {
     //
     const LABELS = [
         ['stock-market', 'S&P 500 Options'],
-        ['daily-close', 'EWY Daily Close'],
+        ['daily-close', 'Daily Closes'],
         ['stock-split', 'Stock Splits'],
         ['bls', 'Bureau of Labor Statistics'],
         ['sec', 'SEC Filings'],
