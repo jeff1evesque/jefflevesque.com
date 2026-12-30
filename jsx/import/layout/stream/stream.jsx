@@ -34,7 +34,7 @@ import workerIngestPerformance from '../../worker/stream/performance.js';
 import { Link } from 'react-router-dom';
 import { ErrorBoundary } from 'react-error-boundary';
 import ErrorFallback from '../../formatter/boundary-error.jsx';
-import streamName from '../../general/stream-name.js';
+import streamName, { streamCoverage as whatItCovers } from '../../general/stream-name.js';
 import viewerTimeZone from '../../general/viewer-timezone.js';
 import { performanceUrl, API_DOCS } from '../../general/api-url.js';
 import { listSubscriptions } from '../../general/account-api.js';
@@ -605,6 +605,21 @@ export function feedRows(stream, chart_data, rate, field_datetime, now = new Dat
             },
         };
     });
+}
+
+
+{/*
+
+    the line under a row's name: how often the stream runs. the daily closes say
+    first which prices they are, since their title names none of the three (#397).
+    every other title says enough here, so what those streams cover is left to
+    /data, which has a column for it
+
+*/}
+export function rowLine(stream) {
+    const schedule = scheduleLabel(stream);
+
+    return stream === DAILY_CLOSE ? `${whatItCovers(stream)} · ${schedule}` : schedule;
 }
 
 
@@ -1471,7 +1486,7 @@ class StreamLayout extends Component {
             source_local: 'price'
         },
         //
-        // one series too, 'close' (#388)
+        // one series too, 'close' (#388), which counts all three prices (#397)
         //
         [DAILY_CLOSE]: {
             get_data: 'daily-close-ingest',
@@ -2069,7 +2084,7 @@ class StreamLayout extends Component {
         return {
             stream: stream,
             name: streamName(stream),
-            schedule: scheduleLabel(stream),
+            schedule: rowLine(stream),
             status: status,
             retry: () => this.retryStream(stream),
             href: this.itemHref(stream),
