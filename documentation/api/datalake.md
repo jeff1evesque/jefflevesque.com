@@ -10,19 +10,19 @@ reader chooses.
 
 | Parameter | Values | The application sends |
 |---|---|---|
-| `Data` | `stock-market`, `stock-split`, `bls`, `sec`, `sec-companyfacts`, `housing`, `rates`, `us-weather-alert` | the dataset of the stream selected in the listing |
+| `Data` | `stock-market`, `daily-close`, `stock-split`, `bls`, `sec`, `sec-companyfacts`, `housing`, `rates`, `us-weather-alert` | the dataset of the stream selected in the listing |
 | `Scale` | JSON: `year`, a number, and `month`, two digits as a string | the month on screen, from the month control's arrows or its menu, such as `{"year":2026,"month":"08"}` |
 
-`Data` names a **dataset**, not a stream. The two are the same string for seven of the
-eight streams `/data` lists, and not for the weather stream, whose id is answered with a
-400. The other two streams, `stock-tickers`, the S&P 500 Tickers, and `daily-close`, EWY
-Daily Close, have no dataset, and `/data` does not list them:
+`Data` names a **dataset**, not a stream. The two are the same string for eight of the
+nine streams `/data` lists, and not for the weather stream, whose id is answered with a
+400. The other stream, `stock-tickers`, the S&P 500 Tickers, has no dataset, and `/data`
+does not list it:
 
 | Stream | Dataset |
 |---|---|
 | `stock-market` | `stock-market` |
 | `stock-tickers` | none yet |
-| `daily-close` | none |
+| `daily-close` | `daily-close` |
 | `stock-split` | `stock-split` |
 | `bls` | `bls` |
 | `sec` | `sec` |
@@ -49,6 +49,7 @@ whole; the application always sends one.
 | Dataset | `data-distribution` columns |
 |---|---|
 | `stock-market` | `sector`, `industry`, `total_tickers`, `total_records` |
+| `daily-close` | `category`, `series`, `total_records` |
 | `stock-split` | `split_date`, `sector`, `industry`, `total_tickers`, `tickers`, `total_records` |
 | `bls` | `category`, `series`, `total_records` |
 | `sec` | `category`, `form`, `total_records` |
@@ -94,6 +95,22 @@ what it holds, and a list that runs largest first shows its top 8, then a
 button for the rest. Stock splits' rows sit under a legend of the sectors,
 which folds away, and a day opens to its tickers under their sectors. Either
 way, the listing gives the partition count against the stream.
+
+### Daily closes
+
+`daily-close` is three closing prices, saved each trading day. Its `category` is always
+`close`, and its `series` is the price's symbol:
+
+| `series` | The price |
+|---|---|
+| `EWY` | EWY, a US-listed fund of Korean stocks |
+| `$VIX` | the VIX |
+| `$SPX` | the S&P 500 index |
+
+`total_records` is the days of the month that price was saved, each counted once, and
+`partition` is the trading days saved. A month of 21 trading days holds 21 records of
+each price, 63 in all. EWY was saved alone at first, from December 28, 2026, so its count
+is the larger until the two indexes have a full month.
 
 ### Housing
 

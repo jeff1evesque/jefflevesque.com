@@ -40,6 +40,12 @@ module.exports = {
     'coverageDirectory': "<rootDir>",
     'testEnvironment': "jsdom",
     //
+    // how long one test may take, in ms. jest's own 5 seconds is plenty on a
+    // computer of one's own, but not on a busy CI machine: a test that opens a page
+    // eight times ran past it there, and what it left running failed the next one too
+    //
+    'testTimeout': 30000,
+    //
     // Note: 'moduleDirectories' is deliberately NOT set. It used to pin
     //       resolution to "<rootDir>/node_modules", an ABSOLUTE path, which
     //       replaces jest's default of the relative "node_modules" and so

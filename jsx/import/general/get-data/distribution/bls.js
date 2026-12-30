@@ -10,15 +10,17 @@
 
 import { readString } from 'react-papaparse';
 import { noteResponse } from '../../rate-limit.js';
+import dailyCloseSample from './daily-close-sample.js';
 import housingSample from './housing-sample.js';
 import ratesSample from './rates-sample.js';
 
 //
 // the datasets that answer in the bls dataset's shape, a row per category and
-// series, and are read by this loader (#344): each with its own sample, served
-// off the network in place of the bls one below
+// series, and are read by this loader (#344, #397): each with its own sample,
+// served off the network in place of the bls one below
 //
 const SAMPLES = {
+    'daily-close': dailyCloseSample,
     housing: housingSample,
     rates: ratesSample,
 };

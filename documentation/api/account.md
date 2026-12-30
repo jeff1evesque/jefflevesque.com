@@ -52,7 +52,7 @@ and the alarms are a list of these, a stream's and a model's:
 - **One alarm per stream, for now: its ingest alarm.** A stream goes into alarm when it
   has had no new records for longer than its usual gap, and recovers when records arrive
   again. The usual gap is a couple of hours for the weather feed, about a business day
-  for the market and filings feeds, a little longer for EWY Daily Close, about a day for
+  for the market and filings feeds, a little longer for the Daily Closes, about a day for
   Housing Market and Consumer Rates, weekends included, about a day and a half for the
   SEC's company facts, every day counted, and longer for the feeds that publish weekly or
   monthly.

@@ -428,9 +428,14 @@ $stream-held: rgba($green-2, 0.32);
   color: $gray-8;
 }
 
+//
+// Note: a line too long for its column, as the daily closes' is, breaks into two
+//       even ones: which prices they are, then when they are saved (#397)
+//
 .stream-row-schedule {
   color: $gray-6;
   font-size: 0.8rem;
+  text-wrap: balance;
 }
 
 .stream-row-figure {

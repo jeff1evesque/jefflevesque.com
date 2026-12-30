@@ -1186,9 +1186,12 @@ describe('a report, from its text to its row (#382)', () => {
         });
     });
 
-    describe('EWY\'s daily close, a record from each run (#388)', () => {
+    describe('the daily closes, from when a run saved EWY\'s alone, one record (#388)', () => {
         holdClockOn(dec(28, 17));
 
+        //
+        // a day from before the VIX and the S&P 500 joined keeps its count of one a
+        // run (#397): the block below has the three.
         //
         // two runs a weekday, at 4:20 PM and, as a backup, at 8:20 PM, from the
         // first on Thursday the 17th to 5 PM on Monday the 28th. The 21st's first
@@ -1252,6 +1255,49 @@ describe('a report, from its text to its row (#382)', () => {
 
             expect(kinds(row)).toEqual(new Set(['off']));
             expect(row.figures).toEqual({ health: 'n/a', coverage: 'n/a', total: 'n/a' });
+        });
+    });
+
+    describe('the daily closes, three records from each run (#397)', () => {
+        holdClockOn(dec(28, 23));
+
+        //
+        // EWY's close alone until Friday the 18th, then the VIX and the S&P 500 beside
+        // it. The 22nd's first run lost one of the three, and its backup saved them
+        // all. On the 23rd the first run lost all three, and the backup two
+        //
+        const run = (d, hour, saved, lost = 0) => line('close', d, saved, { hour, minute: 20, failed: lost });
+        const RUNS = [
+            ...[17, 18].flatMap((d) => [run(d, 16, 1), run(d, 20, 1)]),
+            ...[21, 24, 25, 28].flatMap((d) => [run(d, 16, 3), run(d, 20, 3)]),
+            run(22, 16, 2, 1), run(22, 20, 3),
+            run(23, 16, 0, 3), run(23, 20, 1, 2),
+        ];
+
+        it('counts six on a good day, and two on one from before', () => {
+            const row = drawn('daily-close', RUNS);
+
+            expect([17, 18, 21, 24, 28].map((d) => says(row, dec(d))))
+                .toEqual(['2 records', '2 records', '6 records', '6 records', '6 records']);
+        });
+
+        it('draws a day with a price lost as partly failed, as on any other row', () => {
+            const row = drawn('daily-close', RUNS);
+
+            expect(says(row, dec(22))).toBe('5 records, 1 failed (health 83.3%)');
+            expect(says(row, dec(23))).toBe('1 record, 5 failed (health 16.6%)');
+            expect(row.figures).toEqual({ health: '85.00%', coverage: '100.00%', total: '34' });
+        });
+
+        it('says it of the one run, by the hour', () => {
+            const row = drawn(
+                'daily-close',
+                RUNS.filter((each) => each.includes('2026-12-22')),
+                'rate=hour&end=2026-12-22T23:00:00-05:00'
+            );
+
+            expect([15, 16, 20].map((hour) => says(row, dec(22, hour))))
+                .toEqual([OFF, '2 records, 1 failed (health 66.6%)', '3 records']);
         });
     });
 

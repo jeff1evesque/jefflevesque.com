@@ -437,6 +437,30 @@ describe('the housing market and consumer rates, in the bls shape (#344)', () =>
         ]);
     });
 
+    it('charts the daily closes a bar per price, each its one category\'s (#397)', () => {
+        const closes = ['EWY', '$VIX', '$SPX']
+            .map((symbol) => ({ category: 'close', series: symbol, total_records: '21' }));
+
+        send({ 'data-distribution': closes, stream: 'daily-close', source: 'daily-close' });
+
+        expect(posted[0].selected_stream).toBe('daily-close');
+        expect(posted[0].aggregate_key).toBe('series');
+        expect(posted[0].records).toBe(63);
+        expect(posted[0].data_distribution).toEqual([
+            { series: 'EWY', close: 21 },
+            { series: '$VIX', close: 21 },
+            { series: '$SPX', close: 21 },
+        ]);
+    });
+
+    it('answers a month with none of them saved with no bars and no records (#397)', () => {
+        send({ 'data-distribution': [], stream: 'daily-close', source: 'daily-close' });
+
+        expect(posted[0]).toEqual(expect.objectContaining({
+            selected_stream: 'daily-close', records: 0, data_distribution: [],
+        }));
+    });
+
     it('keeps bls on its own axis, a bar per series stacked by category', () => {
         send({
             'data-distribution': [

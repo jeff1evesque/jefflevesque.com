@@ -1322,7 +1322,7 @@ describe('the sections (#346)', () => {
     it('puts each row under its own section, keeping the order it was handed', () => {
         setup(ROWS);
 
-        expect(named('stocks')).toEqual(['S&P 500 Options', 'S&P 500 Tickers', 'EWY Daily Close', 'Stock Splits']);
+        expect(named('stocks')).toEqual(['S&P 500 Options', 'S&P 500 Tickers', 'Daily Closes', 'Stock Splits']);
         expect(named('sec')).toEqual(['SEC Filings', 'SEC Company Facts']);
         expect(named('economy')).toEqual(['Bureau of Labor Statistics', 'Housing Market', 'Consumer Rates']);
         expect(named('weather')).toEqual(['US Weather Alerts']);
@@ -1446,7 +1446,7 @@ describe('the sections (#346)', () => {
     it('sorts by name from A to Z inside each section, the sections keeping their order', () => {
         setup([...ROWS].reverse(), { sort: { key: 'name', dir: 'asc' } });
 
-        expect(named('stocks')).toEqual(['EWY Daily Close', 'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits']);
+        expect(named('stocks')).toEqual(['Daily Closes', 'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits']);
         expect(named('sec')).toEqual(['SEC Company Facts', 'SEC Filings']);
         expect(named('economy')).toEqual(['Bureau of Labor Statistics', 'Consumer Rates', 'Housing Market']);
         expect(named('weather')).toEqual(['US Weather Alerts']);
@@ -1461,7 +1461,7 @@ describe('the sections (#346)', () => {
 
         setup(rows, { sort: { key: 'total', dir: 'desc' } });
 
-        expect(named('stocks')).toEqual(['S&P 500 Tickers', 'S&P 500 Options', 'EWY Daily Close', 'Stock Splits']);
+        expect(named('stocks')).toEqual(['S&P 500 Tickers', 'S&P 500 Options', 'Daily Closes', 'Stock Splits']);
         expect(named('economy')).toEqual(['Housing Market', 'Consumer Rates', 'Bureau of Labor Statistics']);
         expect(named('sec')).toEqual(['SEC Filings', 'SEC Company Facts']);
     });
@@ -1470,7 +1470,7 @@ describe('the sections (#346)', () => {
         render(<Ordered initial={['bls', 'stock-market', 'stock-split', 'sec', 'sec-companyfacts', 'us-national-weather', 'stock-tickers', 'housing', 'rates']} />);
 
         expect(names()).toEqual([
-            'S&P 500 Options', 'Stock Splits', 'S&P 500 Tickers', 'EWY Daily Close',
+            'S&P 500 Options', 'Stock Splits', 'S&P 500 Tickers', 'Daily Closes',
             'SEC Filings', 'SEC Company Facts',
             'Bureau of Labor Statistics', 'Housing Market', 'Consumer Rates',
             'US Weather Alerts',
@@ -1544,7 +1544,7 @@ describe('the sections (#346)', () => {
         expect(grips()).toHaveLength(0);
         expect(drawn).not.toHaveBeenCalled();
         expect(names()).toEqual([
-            'EWY Daily Close', 'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits',
+            'Daily Closes', 'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits',
             'SEC Company Facts', 'SEC Filings',
             'Bureau of Labor Statistics', 'Consumer Rates', 'Housing Market',
             'US Weather Alerts',

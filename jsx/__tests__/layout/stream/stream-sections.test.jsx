@@ -497,7 +497,7 @@ describe('a sort, inside each section', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Sort by Stream' }));
 
         expect(sectionIds()).toEqual(IDS);
-        expect(namesIn('stocks')).toEqual(['EWY Daily Close', 'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits']);
+        expect(namesIn('stocks')).toEqual(['Daily Closes', 'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits']);
         expect(namesIn('sec')).toEqual(['SEC Company Facts', 'SEC Filings']);
         expect(namesIn('economy')).toEqual(['Bureau of Labor Statistics', 'Consumer Rates', 'Housing Market']);
         expect(namesIn('weather')).toEqual(['US Weather Alerts']);
@@ -567,7 +567,7 @@ describe('a row moved, inside its section', () => {
             'us-national-weather',
         ]);
         expect(namesIn('economy')).toEqual(['Consumer Rates', 'Housing Market', 'Bureau of Labor Statistics']);
-        expect(namesIn('stocks')).toEqual(['S&P 500 Options', 'S&P 500 Tickers', 'EWY Daily Close', 'Stock Splits']);
+        expect(namesIn('stocks')).toEqual(['S&P 500 Options', 'S&P 500 Tickers', 'Daily Closes', 'Stock Splits']);
         expect(namesIn('sec')).toEqual(['SEC Filings', 'SEC Company Facts']);
         expect(sectionIds()).toEqual(IDS);
     });
@@ -736,7 +736,7 @@ describe('on a phone', () => {
         fireEvent.click(screen.getByRole('menuitem', { name: 'Stream, Z to A' }));
 
         expect(sectionIds()).toEqual(IDS);
-        expect(namesIn('stocks')).toEqual(['Stock Splits', 'S&P 500 Tickers', 'S&P 500 Options', 'EWY Daily Close']);
+        expect(namesIn('stocks')).toEqual(['Stock Splits', 'S&P 500 Tickers', 'S&P 500 Options', 'Daily Closes']);
         expect(namesIn('sec')).toEqual(['SEC Filings', 'SEC Company Facts']);
         expect(namesIn('economy')).toEqual(['Housing Market', 'Consumer Rates', 'Bureau of Labor Statistics']);
         expect(namesIn('weather')).toEqual(['US Weather Alerts']);

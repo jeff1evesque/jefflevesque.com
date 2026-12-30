@@ -250,7 +250,7 @@ describe('the housing market and consumer rates streams (#344)', () => {
     });
 });
 
-describe('EWY\'s daily close (#388)', () => {
+describe('the daily closes (#388)', () => {
     it.each([DAILY_CLOSE, 'dailyclose'])('is asked for by its own id, given %s', (name) => {
         expect(String(performanceUrl(name, 'day', 'America/New_York'))).toBe(
             'https://api.jefflevesque.com/v1/public/performance'
@@ -258,9 +258,9 @@ describe('EWY\'s daily close (#388)', () => {
         );
     });
 
-    it('has no dataset, so /data does not list it', () => {
-        expect(STREAMS).toContain(DAILY_CLOSE);
-        expect(Object.keys(DATASETS)).not.toContain(DAILY_CLOSE);
+    it('have a dataset of their own, named as the stream is, so /data lists them (#397)', () => {
+        expect(DATASETS[DAILY_CLOSE]).toBe('daily-close');
+        expect(datalakeUrl(DATASETS[DAILY_CLOSE], 2027, 1).searchParams.get('Data')).toBe('daily-close');
     });
 });
 

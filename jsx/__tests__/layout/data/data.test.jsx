@@ -70,10 +70,10 @@ describe('the listing', () => {
         expect(document.querySelector('.listing-table-title .listing-table-actions .data-month')).not.toBeNull();
     });
 
-    it('lists all eight streams, the housing market and consumer rates among them (#344)', () => {
+    it('lists all nine streams, the housing market, consumer rates (#344) and daily closes (#397) among them', () => {
         setup();
 
-        expect(screen.getByText('8')).toBeInTheDocument();
+        expect(screen.getByText('9')).toBeInTheDocument();
     });
 
     it('renders each stream under its display label', () => {
@@ -91,13 +91,21 @@ describe('the listing', () => {
         expect(screen.getByText('US Weather Alerts')).toBeInTheDocument();
         expect(screen.getByText('Housing Market')).toBeInTheDocument();
         expect(screen.getByText('Consumer Rates')).toBeInTheDocument();
+        expect(screen.getByText('Daily Closes')).toBeInTheDocument();
     });
 
-    it('lists no stream without a dataset, such as the stock tickers (#314) and EWY\'s daily close (#388)', () => {
+    it('lists the daily closes right after the S&P 500 options, as /stream does (#397)', () => {
+        setup();
+
+        const names = [...document.querySelectorAll('.listing-table tbody th')].map((cell) => cell.textContent);
+
+        expect(names.slice(0, 3)).toEqual(['S&P 500 Options', 'Daily Closes', 'Stock Splits']);
+    });
+
+    it('lists no stream without a dataset, such as the stock tickers (#314)', () => {
         setup();
 
         expect(screen.queryByText('S&P 500 Tickers')).toBeNull();
-        expect(screen.queryByText('EWY Daily Close')).toBeNull();
     });
 
     it('never leaks a raw stream id to the screen', () => {
@@ -126,7 +134,7 @@ describe('the coverage row', () => {
         expect(screen.getByText('S&P 500')).toBeInTheDocument();
     });
 
-    it('fills the Coverage column for the two stock streams alone', () => {
+    it('fills the Coverage column for the two stock streams and the daily closes alone (#397)', () => {
         //
         // streamCoverage() returns null for bls, both of sec's and weather, and the
         // listing is expected to leave their cells blank rather than render the
@@ -138,6 +146,7 @@ describe('the coverage row', () => {
 
         expect(coverage['S&P 500 Options']).toHaveTextContent('S&P 500');
         expect(coverage['Stock Splits']).toHaveTextContent('Market-wide');
+        expect(coverage['Daily Closes']).toHaveTextContent('EWY, VIX, S&P 500');
 
         ['Bureau of Labor Statistics', 'SEC Filings', 'SEC Company Facts', 'US Weather Alerts'].forEach((name) => {
             expect(coverage[name]).toHaveClass('listing-table-blank');
@@ -150,7 +159,7 @@ describe('the coverage row', () => {
         // on 'Records 0' against a populated table. The lag is what separates an
         // unpublished month from an unpopulated stream.
         //
-        // On bls's row alone: stream_lag() returns null for the other seven, and a
+        // On bls's row alone: stream_lag() returns null for the other eight, and a
         // lag on every row would read as a page-level note rather than bls's own.
         // The housing market and consumer rates count rows by the day they were
         // stored, so their current month is not empty and they carry none (#344).
@@ -163,6 +172,7 @@ describe('the coverage row', () => {
 
         [
             'S&P 500 Options',
+            'Daily Closes',
             'Stock Splits',
             'SEC Filings',
             'SEC Company Facts',
@@ -191,21 +201,22 @@ describe('each row before data arrives', () => {
     it('describes every stream as a hive type', () => {
         setup();
 
-        expect(screen.getAllByText('Hive').length).toBe(8);
+        expect(screen.getAllByText('Hive').length).toBe(9);
     });
 
     it('states RDF availability per stream, not globally', () => {
         //
         // seven streams publish RDF -- the company facts' daily snapshot carries
         // it too (#211), and every stored row of the housing market and consumer
-        // rates holds a Turtle value (#346) -- but stock-split does not, so this
-        // is a per-stream flag rather than a page-level one. Rendering 'Available'
-        // for all eight would advertise triples that are not there
+        // rates holds a Turtle value (#346) -- but the stock splits do not, nor the
+        // daily closes (#397), so this is a per-stream flag rather than a page-level
+        // one. Rendering 'Available' for all nine would advertise triples that are
+        // not there
         //
         setup();
 
         expect(screen.getAllByText('Available').length).toBe(7);
-        expect(screen.getAllByText('None').length).toBe(1);
+        expect(screen.getAllByText('None').length).toBe(2);
 
         //
         // and by row, so a flag set on the wrong stream fails here rather than
@@ -214,6 +225,7 @@ describe('each row before data arrives', () => {
         const rdf = column('RDF');
 
         expect(rdf['Stock Splits']).toHaveTextContent('None');
+        expect(rdf['Daily Closes']).toHaveTextContent('None');
         expect(rdf['Housing Market']).toHaveTextContent('Available');
         expect(rdf['Consumer Rates']).toHaveTextContent('Available');
     });
@@ -241,7 +253,7 @@ describe('the scale controls', () => {
         fireEvent.click(screen.getByRole('button', { name: /^Earlier month/ }));
 
         expect(document.querySelector('.data-month select').selectedIndex).toBe(1);
-        expect(spy).toHaveBeenCalledTimes(8);
+        expect(spy).toHaveBeenCalledTimes(9);
         spy.mockRestore();
     });
 
@@ -286,7 +298,8 @@ describe('the reader\'s order', () => {
         const kept = JSON.parse(window.localStorage.getItem(KEY));
 
         expect(kept.data.order).toEqual([
-            'bls', 'stock-market', 'sec', 'stock-split', 'sec-companyfacts', 'housing', 'rates', 'us-national-weather',
+            'bls', 'stock-market', 'daily-close', 'sec', 'stock-split', 'sec-companyfacts', 'housing', 'rates',
+            'us-national-weather',
         ]);
         expect(kept.stream.order).toEqual(['us-national-weather']);
     });
@@ -309,7 +322,7 @@ describe('resilience', () => {
         setup();
 
         expect(screen.getByText('S&P 500 Options')).toBeInTheDocument();
-        expect(screen.getAllByText('Hive').length).toBe(8);
+        expect(screen.getAllByText('Hive').length).toBe(9);
         expect(screen.getAllByText('n/a').length).toBeGreaterThan(0);
     });
 

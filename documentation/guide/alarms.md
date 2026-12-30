@@ -18,8 +18,8 @@ Each stream has one alarm, its ingest alarm.
 - **Recovered:** it recovers when records arrive again.
 - **The usual gap differs by stream:**
   - a couple of hours for the weather feed;
-  - about a business day for the market and filings feeds, and a little longer for EWY
-    Daily Close;
+  - about a business day for the market and filings feeds, and a little longer for the
+    Daily Closes;
   - about a day for Housing Market and Consumer Rates, weekends included;
   - about a day and a half for the SEC's company facts, every day counted, since
     they run Monday to Saturday;

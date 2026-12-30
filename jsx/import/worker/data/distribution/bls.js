@@ -40,13 +40,13 @@ export default () => {
             {/*
 
                 the datasets that answer in this shape, a row per 'category' and
-                'series' with its 'total_records': bls, and the housing market and
-                consumer rates (#344), which answer as bls does. Named here rather
-                than imported, since a worker is handed its source as text and
-                cannot reach the page's modules
+                'series' with its 'total_records': bls, and the housing market,
+                consumer rates (#344) and daily closes (#397), which answer as bls
+                does. Named here rather than imported, since a worker is handed its
+                source as text and cannot reach the page's modules
 
             */}
-            const shaped = ['bls', 'housing', 'rates'];
+            const shaped = ['bls', 'housing', 'rates', 'daily-close'];
 
             {/*
 
@@ -58,7 +58,8 @@ export default () => {
                 rates is the other way round: a bar per source, its 'category', stacked
                 by feed, its 'series' -- five bars rather than seven, each a source's
                 feeds together (#344). Housing keeps bls's: its category is always
-                'housing', so every bar is one feed in one color
+                'housing', so every bar is one feed in one color. So do the daily
+                closes, a bar per price, their category always 'close' (#397)
 
             */}
             const aggregate_key = selected_stream === 'rates' ? 'category' : 'series';

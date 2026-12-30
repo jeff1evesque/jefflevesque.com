@@ -41,6 +41,7 @@ import ErrorFallback from '../../formatter/boundary-error.jsx';
 import streamName, { streamCoverage } from '../../general/stream-name.js';
 import {
     STOCK_MARKET,
+    DAILY_CLOSE,
     STOCK_SPLIT,
     BLS,
     SEC,
@@ -82,7 +83,8 @@ const DATA_STREAMS = STREAMS.filter((stream) => Boolean(DATASETS[stream]));
         the stock splits                        (none -- processed, never scraped)
 
     the housing market and consumer rates (#344) carry one too: every stored
-    row of both holds a Turtle value, checked by reading them (#346)
+    row of both holds a Turtle value, checked by reading them (#346). the daily
+    closes carry none (#397)
 
     kept as a constant because it is a property of the stored data, not of the
     query the api runs, so nothing in the response reports it
@@ -90,6 +92,7 @@ const DATA_STREAMS = STREAMS.filter((stream) => Boolean(DATASETS[stream]));
 */}
 const RDF_ENABLED = {
     [STOCK_MARKET]: true,
+    [DAILY_CLOSE]: false,
     [STOCK_SPLIT]: false,
     [BLS]: true,
     [SEC]: true,
@@ -153,7 +156,7 @@ export const BLS_PUBLICATION_LAG_LABEL = '1-2 months';
     so its row would otherwise read 'Records 0' with nothing to say the month is
     unpublished rather than the stream unpopulated. a stream absent from this map
     renders no 'Lag' row rather than an empty one -- renderDetail prunes null,
-    which is the same mechanism that keeps 'Coverage' on two of the eight rows
+    which is the same mechanism that keeps 'Coverage' on three of the nine rows
 
 */}
 const STREAM_LAG = {
@@ -236,6 +239,11 @@ const LISTING_COLUMNS = [
 */}
 const DISTRIBUTION_NAMES = {
     [STOCK_MARKET]: { group: ['sector', 'sectors'], member: ['industry', 'industries'], unit: ['record', 'records'] },
+    //
+    // the daily closes are charted a bar per price, a cube for each day it was
+    // saved (#397)
+    //
+    [DAILY_CLOSE]: { group: ['price', 'prices'], member: ['category', 'categories'], unit: ['record', 'records'] },
     [STOCK_SPLIT]: { group: ['day', 'days'], member: ['ticker', 'tickers'], unit: ['split', 'splits'] },
     [BLS]: { group: ['series', 'series'], member: ['category', 'categories'], unit: ['record', 'records'] },
     [SEC]: { group: ['form', 'forms'], member: ['category', 'categories'], unit: ['filing', 'filings'] },
@@ -299,6 +307,10 @@ const MEMBER_NAMES = {
     //
     [HOUSING]: { housing: SOURCE_LABELS.housing },
     [RATES]: Object.fromEntries(STREAM_FEEDS[RATES].map((each) => [each.feed, each.label])),
+    //
+    // and the daily closes' one category (#397)
+    //
+    [DAILY_CLOSE]: { close: 'Closing price' },
 };
 
 
@@ -319,6 +331,11 @@ const GROUP_NAMES = {
         Array.from(new Set(STREAM_FEEDS[RATES].map((each) => each.source)))
             .map((source) => [source, SOURCE_LABELS[source] || source])
     ),
+    //
+    // the daily closes' bars are their prices, and the api names the two indexes by
+    // symbol. EWY is its own name, and so is any symbol not named here (#397)
+    //
+    [DAILY_CLOSE]: { $VIX: 'VIX', $SPX: 'S&P 500' },
 };
 
 {/*
@@ -788,6 +805,7 @@ class DataLayout extends Component {
             local: is_local,
             promise_data_distribution: false,
             'promise_get_data_stock-market': false,
+            'promise_get_data_daily-close': false,
             'promise_get_data_stock-split': false,
             promise_get_data_bls: false,
             promise_get_data_sec: false,
@@ -864,6 +882,7 @@ class DataLayout extends Component {
             //
             data_map: Object.fromEntries(DATA_STREAMS.map((stream) => [stream, [DATASETS[stream]]])),
             'records_stock-market': 'n/a',
+            'records_daily-close': 'n/a',
             'records_stock-split': 'n/a',
             records_bls: 'n/a',
             records_sec: 'n/a',
@@ -872,6 +891,7 @@ class DataLayout extends Component {
             records_rates: 'n/a',
             'records_us-national-weather': 'n/a',
             'partitions_stock-market': 'n/a',
+            'partitions_daily-close': 'n/a',
             'partitions_stock-split': 'n/a',
             partitions_bls: 'n/a',
             partitions_sec: 'n/a',
@@ -880,6 +900,7 @@ class DataLayout extends Component {
             partitions_rates: 'n/a',
             'partitions_us-national-weather': 'n/a',
             'data_distribution_stock-market': [],
+            'data_distribution_daily-close': [],
             'data_distribution_stock-split': [],
             data_distribution_bls: [],
             data_distribution_sec: [],
@@ -1292,11 +1313,11 @@ class DataLayout extends Component {
                         type,
                         type
                     );
-                } else if ([BLS, HOUSING, RATES].includes(type)) {
+                } else if ([DAILY_CLOSE, BLS, HOUSING, RATES].includes(type)) {
                     //
-                    // the housing market and the consumer rates answer in the bls
-                    // dataset's shape, so its loader reads them, each served its
-                    // own sample off the network (#344)
+                    // the housing market, the consumer rates (#344) and the daily
+                    // closes (#397) answer in the bls dataset's shape, so its loader
+                    // reads them, each served its own sample off the network
                     //
                     getBlsDistribution(
                         'data-distribution',
@@ -1341,10 +1362,11 @@ class DataLayout extends Component {
                 var worker = new WorkerBuilder(workerStockMarket);
             } else if (item.stream === US_NATIONAL_WEATHER) {
                 var worker = new WorkerBuilder(workerUSWeatherAlert);
-            } else if ([BLS, HOUSING, RATES].includes(item.stream)) {
+            } else if ([DAILY_CLOSE, BLS, HOUSING, RATES].includes(item.stream)) {
                 //
                 // and its worker charts them: housing a bar per feed, rates a
-                // bar per source (#344)
+                // bar per source (#344), and the daily closes a bar per price
+                // (#397)
                 //
                 var worker = new WorkerBuilder(workerBls);
             } else if (item.stream === SEC || item.stream === SEC_COMPANYFACTS) {

@@ -372,14 +372,15 @@ describe('the fallback path, given no url', () => {
     });
 });
 
-describe('the housing market and consumer rates, through the bls loader (#344)', () => {
+describe('the housing market, consumer rates (#344) and daily closes (#397), through the bls loader', () => {
     //
-    // both answer in the bls dataset's shape, so they are read by its loader, each
+    // all three answer in the bls dataset's shape, so they are read by its loader, each
     // served its own sample off the network in place of the bls one
     //
     it.each([
         ['housing', 'housing,home_value,29820', 'count\n12'],
         ['rates', 'cfpb,apor_fixed,200', 'count\n4'],
+        ['daily-close', 'close,$VIX,21', 'count\n21'],
     ])('serves %s its own sample, not bls\'s', async (stream, row, count) => {
         const callback = jest.fn();
         global.fetch = jest.fn();

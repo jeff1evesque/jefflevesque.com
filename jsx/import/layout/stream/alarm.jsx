@@ -432,22 +432,23 @@ class StreamAlarm extends Component {
             } else if (stream === DAILY_CLOSE) {
                 {/*
 
-                    a window a day, holding that day's two runs: one record
-                    each, the close it saved (#388)
+                    a window a day, holding that day's two runs (#388): three
+                    records each, one for each price it saved (#397)
 
-                    Note: a run saves the latest close, not the day's, since it
-                          runs on a market holiday too, when there is no new one
+                    Note: a run saves the latest closes, not the day's, since it
+                          runs on a market holiday too, when there are no new ones
 
                 */}
 
                 var ingest_interval = 'daily at 4:20pm and 8:20pm ET (M-F)';
                 var ingest_content_1 = `
-                    It saves the closing price of EWY, a US-listed fund of Korean
-                    stocks. The 8:20pm run is a backup`;
+                    It saves three closing prices: the VIX, the S&P 500 index, and
+                    EWY, a US-listed fund of Korean stocks. The 8:20pm run is a
+                    backup`;
                 var ingest_content_2_mobile = `
-                    Each run saves one record, the latest closing price`;
+                    Each run saves three records, one for each price`;
                 var ingest_content_2 = `
-                    Each run saves one record, the latest closing price`;
+                    Each run saves three records, one for each price`;
                 var late_arrival = false;
                 var x_unit = 'day';
                 var x_increment = 1;
