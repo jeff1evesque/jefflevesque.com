@@ -13,7 +13,8 @@
  * its 3 and 5-day holds: its buy calls beside buying the four every night, how
  * many there have been, a link to tonight's, its summary's trend line since it
  * started, and before a hold's first result, and its first with a buy call, what
- * stands in their place.
+ * stands in their place. From #395, the same on its 20-day hold, from format 21,
+ * with nothing of the call options that hold is scored with too.
  *
  * Note: the trend line is as wide as the room its row gives it, measured in the
  *       browser; under jsdom nothing measures, so it is drawn at its 132px, and
@@ -1240,12 +1241,15 @@ describe('the box over a trend line near its right end (#318)', () => {
         expect(leftOf(container)).toBeLessThan(128);
     });
 
-    it('stays over the line on a computer too on a Chip equipment moves model\'s row, whose longest name is the widest (#393)', () => {
-        const { container } = drawChips({ score: 'call_wins', hold: 5 });
+    it.each([
+        ['5-day', { hold: 5 }, 2],
+        ['20-day', { format: 21, hold: 20 }, 17],
+    ])('stays over the line on a computer too on a Chip equipment moves model\'s row, whose names are the widest, on its %s hold (#393, #395)', (length, chosen, back) => {
+        const { container } = drawChips({ score: 'call_wins', ...chosen });
 
-        pointAt(container.querySelector('.recharts-wrapper'), nightAt(chipAxisOf(), 2), 18);
+        pointAt(container.querySelector('.recharts-wrapper'), nightAt(chipAxisOf(), back), 18);
 
-        expect(container.querySelector('.model-trend-tip')).toHaveTextContent('Buy calls that made money, 5-day hold');
+        expect(container.querySelector('.model-trend-tip')).toHaveTextContent(`Buy calls that made money, ${length} hold`);
         expect(leftOf(container)).toBe(4);
     });
 });
@@ -3353,22 +3357,31 @@ function chipAxisOf(nights = 87) {
 
 //
 // formula-chip-equipment's row (#393) with `nights` of its nights scored over 3
-// days, 0, 2, 12 or all 87 of the fixtures', as /model's list draws it: on Gain
-// per buy call and the 3-day hold unless a case says otherwise, with its summary,
-// and its track record, which the list loads for the comparison
+// days, all 87 of the fixtures' or fewer, as /model's list draws it: on Gain per
+// buy call and the 3-day hold unless a case says otherwise, with its summary, and
+// its track record, which the list loads for the comparison. `format` is its
+// listing's, 20, or 21, whose reports have its 20-day hold too (#395)
 //
-function drawChips({ nights = 87, ...props } = {}) {
+function drawChips({ nights = 87, format = 20, ...props } = {}) {
+    const chosen = { nights: nights, format: format };
+
     return draw({
-        model: chipModelOf({ nights: nights }),
+        model: chipModelOf(chosen),
         task: CHIP_TASK,
         score: 'call_gain',
         hold: 3,
-        rows: chipTrackOf({ nights: nights }),
-        summary: chipSummaryOf({ nights: nights }),
+        rows: chipTrackOf(chosen),
+        summary: chipSummaryOf(chosen),
         axis: chipAxisOf(nights),
         ...props,
     });
 }
+
+//
+// a row's markup without recharts' own ids, which count up as charts are drawn
+// (#393), so that two rows drawn alike read alike
+//
+const markupOf = (container) => container.innerHTML.replace(/recharts\d+-clip/g, 'clip');
 
 //
 // formula-chip-equipment with `score` at `value` on its 3-day hold (#393), as
@@ -3528,7 +3541,7 @@ describe('a Chip equipment moves model\'s row, from format 20 (#393)', () => {
         });
 
         it('draws its figures from the listing and its summary alone, whatever its track record', () => {
-            const drawn = (props) => drawChips(props).container.innerHTML.replace(/recharts\d+-clip/g, 'clip');
+            const drawn = (props) => markupOf(drawChips(props).container);
 
             expect(drawn({ rows: undefined })).toBe(drawn({}));
             expect(drawn({ rows: null })).toBe(drawn({}));
@@ -3758,11 +3771,11 @@ describe('a Chip equipment moves model\'s row, from format 20 (#393)', () => {
 // result there (#393): its figure, what stands in its nights' place, no line
 // against every night, and a dash for its trend line, titled `why`, under its
 // title -- on each score, and whether its summary is in, on its way or could not
-// be had, as none of it waits for that
+// be had, as none of it waits for that. `format` is its listing's (#395)
 //
-function expectNoFigures({ nights, hold, line, why }) {
+function expectNoFigures({ nights, format = 20, hold, line, why }) {
     CHIP_TASK.scores.forEach((score) => {
-        const { container } = drawChips({ nights: nights, hold: hold, score: score });
+        const { container } = drawChips({ nights: nights, format: format, hold: hold, score: score });
 
         expect(figuresOf(container)).toEqual(['–', line, '']);
         expect(daysOf(container)).toHaveAccessibleDescription(CHIP_NOTES[score]);
@@ -3771,7 +3784,7 @@ function expectNoFigures({ nights, hold, line, why }) {
         expect(container.querySelector('.model-trend-span')).toHaveTextContent(/^Average since it started$/);
 
         [undefined, null].forEach((summary) => {
-            expect(figuresOf(drawChips({ nights: nights, hold: hold, score: score, summary: summary }).container)).toEqual(['–', line, '']);
+            expect(figuresOf(drawChips({ nights: nights, format: format, hold: hold, score: score, summary: summary }).container)).toEqual(['–', line, '']);
         });
     });
 }
@@ -3816,8 +3829,8 @@ describe('a Chip equipment moves model\'s row with two nights scored over 3 days
     });
 
     it('counts its 3-day nights in its pill, whichever hold is picked', () => {
-        [3, 5].forEach((hold) => {
-            expect(drawChips({ nights: 2, hold: hold }).container.querySelector('.model-pill')).toHaveTextContent(/^New · day 2 of 20$/);
+        [[3, 20], [5, 20], [20, 21]].forEach(([hold, format]) => {
+            expect(drawChips({ nights: 2, format: format, hold: hold }).container.querySelector('.model-pill')).toHaveTextContent(/^New · day 2 of 20$/);
         });
     });
 
@@ -3849,6 +3862,152 @@ describe('a Chip equipment moves model\'s row with 12 nights scored and no buy c
         expect(chipStage(model, hold)).toBe('no-call');
         expect(model.holds[`${hold}d`].baseline.call_gain).toEqual(expect.any(Number));
         expectNoFigures({ nights: 12, hold: hold, line: line, why: 'No buy call scored yet' });
+    });
+});
+
+describe('a Chip equipment moves model\'s row on its 20-day hold, from format 21 (#395)', () => {
+    holdClockOn(new Date(2027, 4, 8, 12));
+
+    const drawLong = (props = {}) => drawChips({ format: 21, hold: 20, ...props });
+
+    it.each([
+        ['Gain per buy call', 'call_gain', ['+3.31%', '14 buy calls in 70 nights', '▲ 1.89 pts better than every night, +1.42%']],
+        ['Buy calls that made money', 'call_wins', ['78.6%', '14 buy calls in 70 nights', '▲ 11.4 pts better than every night, 67.1%']],
+    ])('prints %s beside every night\'s, over the buy calls with a 20-day result, which carry its note', (name, score, figures) => {
+        const { container } = drawLong({ score: score });
+
+        expect(chipStage(chipModelOf({ format: 21 }), 20)).toBe('scored');
+        expect(nameOf(container).textContent).toBe(`${name}, 20-day hold: `);
+        expect(figuresOf(container)).toEqual(figures);
+        expect(linesOf(container)).toHaveLength(1);
+        expect(linesOf(container)[0]).toHaveClass('model-gap-better');
+        expect(daysOf(container)).toHaveAccessibleDescription(CHIP_NOTES[score]);
+    });
+
+    it('holds a bar for its buy calls while its summary is on its way', () => {
+        const { container } = drawLong({ summary: undefined });
+
+        expect(figuresOf(container)).toEqual(['+3.31%', '', '▲ 1.89 pts better than every night, +1.42%']);
+        expect(daysOf(container).querySelector('.graph-pending-bar')).not.toBeNull();
+        expect(container.querySelectorAll('.graph-pending-bar')).toHaveLength(1);
+    });
+
+    it('counts its nights alone where its summary could not be had, or has no 20-day hold, as one of format 20 has none', () => {
+        [null, chipSummaryOf()].forEach((summary) => {
+            const { container } = drawLong({ summary: summary });
+
+            expect(figuresOf(container)).toEqual(['+3.31%', '70 nights so far', '▲ 1.89 pts better than every night, +1.42%']);
+            expect(container.querySelector('.graph-pending-bar')).toBeNull();
+        });
+    });
+
+    it.each([
+        ['Gain per buy call', 'call_gain', '+3.31%', '+1.42%'],
+        ['Buy calls that made money', 'call_wins', '78.6%', '67.1%'],
+    ])('names its %s and every night\'s at the newest night with a 20-day result, under the pointer', (name, score, figure, everyNight) => {
+        const { container } = drawLong({ score: score });
+
+        expect(screen.getByRole('img', { name: `formula-chip-equipment's ${name}, 20-day hold, average since it started` })).toBeInTheDocument();
+        expect(container.querySelector('.model-trend-span')).toHaveTextContent(/^Average since it started$/);
+
+        pointAt(container.querySelector('.recharts-wrapper'), nightAt(chipAxisOf(), 17), 18);
+
+        expect(tipOf(container)).toEqual(['Apr 8', [`${name}, 20-day hold`, figure], ['Every night', everyNight]]);
+    });
+
+    it('draws its trend line from its summary\'s 20-day numbers, and no other hold\'s nor the listing\'s', () => {
+        const summary = chipSummaryOf({ format: 21 });
+        const trend = summary.trend.map((point) => (point.day === '2027-04-08' ? { ...point, call_gain_20d: 0.08, baseline_call_gain_20d: -0.02 } : point));
+        const { container } = drawLong({ summary: { ...summary, trend: trend } });
+
+        pointAt(container.querySelector('.recharts-wrapper'), nightAt(chipAxisOf(), 17), 18);
+
+        expect(tipOf(container)).toEqual(['Apr 8', ['Gain per buy call, 20-day hold', '+8.00%'], ['Every night', '−2.00%']]);
+    });
+
+    it('ends its trend line there, in one piece, with no box over the 17 nights after it, which have no 20-day result yet', () => {
+        const axis = chipAxisOf();
+        const { container } = drawLong();
+
+        expect(axis).toHaveLength(60);
+        [...container.querySelectorAll('.recharts-line-curve')].map(pointsOf).forEach(({ pieces, points }) => {
+            expect(pieces).toBe(1);
+            expect(points).toHaveLength(43);
+            expect(points[42][0]).toBeCloseTo(nightAt(axis, 17), 1);
+        });
+
+        //
+        // each on a row of its own: recharts puts off a second move on one chart
+        // that comes this soon after the first
+        //
+        [0, 16].forEach((back) => {
+            const row = drawLong().container;
+
+            pointAt(row.querySelector('.recharts-wrapper'), nightAt(axis, back), 18);
+
+            expect(tipOf(row)).toBeNull();
+        });
+    });
+
+    it('says nothing of the call options its 20-day results are scored with too', () => {
+        const [withOptions, without] = [true, false].map((options) => chipSummaryOf({ format: 21, options: options }));
+        const { container } = drawLong({ summary: withOptions });
+
+        expect(withOptions.averages.holds['20d'].options).toEqual(expect.objectContaining({ days: 70, call_nights: 14 }));
+        expect(container).not.toHaveTextContent(/option/i);
+        expect(markupOf(container)).toBe(markupOf(drawLong({ summary: without }).container));
+    });
+
+    it.each([3, 5])('leaves its row on %d days as it is with a format 20 listing, but for its description', (hold) => {
+        const drawn = (format) => markupOf(drawChips({ hold: hold, format: format, model: { ...chipModelOf({ format: format }), description: 'Formula' } }).container);
+
+        expect(drawn(21)).toBe(drawn(20));
+    });
+});
+
+describe('a Chip equipment moves model\'s row on its 20-day hold before that has a result (#395)', () => {
+    describe.each([
+        ['the morning after its first night, Tue Dec 29, 2026', new Date(2026, 11, 29, 12), 0],
+        ['with 12 nights scored over 3 days, Thu Jan 21, 2027', new Date(2027, 0, 21, 12), 12],
+        ['on the day its first is due, Thu Jan 28, 2027', new Date(2027, 0, 28, 12), 17],
+    ])('%s', (when, today, nights) => {
+        holdClockOn(today);
+
+        it('says when its first comes in, the sell day of its first night', () => {
+            expect(chipStage(chipModelOf({ nights: nights, format: 21 }), 20)).toBe('waiting');
+            expectNoFigures({ nights: nights, format: 21, hold: 20, line: 'First result on Thu, Jan 28', why: 'No night scored yet' });
+        });
+    });
+
+    describe('once that day has gone by with none, Fri Jan 29, 2027', () => {
+        holdClockOn(new Date(2027, 0, 29, 12));
+
+        it('says it has no scored nights yet on the hold, rather than a day gone by', () => {
+            expectNoFigures({ nights: 17, format: 21, hold: 20, line: 'no scored nights yet', why: 'No night scored yet' });
+        });
+    });
+});
+
+describe('a Chip equipment moves model\'s row on its 20-day hold with nights scored and no buy call among them (#395)', () => {
+    describe.each([
+        ['1 night', 'Fri Jan 29, 2027', new Date(2027, 0, 29, 12), 18],
+        ['10 nights', 'Thu Feb 11, 2027', new Date(2027, 1, 11, 12), 27],
+    ])('%s, %s', (scored, when, today, nights) => {
+        holdClockOn(today);
+
+        it('says so, with no line against every night, whose own numbers the listing has', () => {
+            const model = chipModelOf({ nights: nights, format: 21 });
+
+            expect(chipStage(model, 20)).toBe('no-call');
+            expect(model.holds['20d'].baseline.call_gain).toEqual(expect.any(Number));
+            expectNoFigures({ nights: nights, format: 21, hold: 20, line: `No buy call scored yet, in ${scored}`, why: 'No buy call scored yet' });
+        });
+    });
+
+    it('says how many buy calls are scored on its shorter holds by then, as each hold is in a stage of its own', () => {
+        const linesAt = [3, 5, 20].map((hold) => daysOf(drawChips({ nights: 27, format: 21, hold: hold }).container).textContent);
+
+        expect(linesAt).toEqual(['4 buy calls in 27 nights', '4 buy calls in 25 nights', 'No buy call scored yet, in 10 nights']);
     });
 });
 
