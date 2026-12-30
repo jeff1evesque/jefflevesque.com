@@ -15,7 +15,7 @@
       "get": {
         "operationId": "getDatalake",
         "summary": "One dataset's distribution and partition count for a month",
-        "description": "Data names a dataset, not a stream: the stream id 'us-national-weather' is answered with a 400, where the dataset is 'us-weather-alert'. The sec stream has two datasets: 'sec', its filings, and 'sec-companyfacts', the XBRL numbers the S&P 500 companies filed. housing and rates count each row by the day it was stored, so a month holds what was collected in it, and a feed's first month holds its whole history.",
+        "description": "Data names a dataset, not a stream: the stream id 'us-national-weather' is answered with a 400, where the dataset is 'us-weather-alert'. The sec stream has two datasets: 'sec', its filings, and 'sec-companyfacts', the XBRL numbers the S&P 500 companies filed. housing and rates count each row by the day it was stored, so a month holds what was collected in it, and a feed's first month holds its whole history. daily-close counts each of its three prices once for each trading day it was saved.",
         "parameters": [
           {
             "name": "Data",
@@ -27,6 +27,7 @@
               "enum": [
                 "bls",
                 "stock-market",
+                "daily-close",
                 "stock-split",
                 "sec",
                 "sec-companyfacts",
@@ -39,6 +40,10 @@
               "bls": {
                 "summary": "bls: labor and price statistics",
                 "value": "bls"
+              },
+              "daily-close": {
+                "summary": "daily-close: the closing prices of EWY, the VIX and the S&P 500",
+                "value": "daily-close"
               },
               "housing": {
                 "summary": "housing: home prices and listings, data from Zillow",
@@ -119,11 +124,11 @@
                       "properties": {
                         "data-distribution": {
                           "type": "string",
-                          "description": "CSV with a header row. The grouping columns differ by dataset: bls has category and series; housing, category and series, its category always housing and its series a feed; rates, category and series, its category a source code (fed, fdic, cfpb, fhfa or ncua) and its series that source's feed; sec, category and form; sec-companyfacts, category and form as well, its category each fact's status, new, repeated or changed; stock-market, sector, industry and total_tickers; us-weather-alert, severity and event; stock-split, split_date, sector, industry, total_tickers and tickers."
+                          "description": "CSV with a header row. The grouping columns differ by dataset: bls has category and series; daily-close, category and series, its category always close and its series a price's symbol (EWY, $VIX or $SPX); housing, category and series, its category always housing and its series a feed; rates, category and series, its category a source code (fed, fdic, cfpb, fhfa or ncua) and its series that source's feed; sec, category and form; sec-companyfacts, category and form as well, its category each fact's status, new, repeated or changed; stock-market, sector, industry and total_tickers; us-weather-alert, severity and event; stock-split, split_date, sector, industry, total_tickers and tickers."
                         },
                         "partition": {
                           "type": "string",
-                          "description": "CSV with a single count column: the partitions the period occupies. For sec-companyfacts, the days with facts filed. For housing and rates, the feeds with rows in the period."
+                          "description": "CSV with a single count column: the partitions the period occupies. For sec-companyfacts, the days with facts filed. For daily-close, the trading days saved. For housing and rates, the feeds with rows in the period."
                         }
                       }
                     }
@@ -136,6 +141,15 @@
                       "report": {
                         "data-distribution": "category,series,total_records\nReports,EMPSIT,626\nReports,REALER,36\nReports,XIMPIM,1752\n",
                         "partition": "count\n5\n"
+                      }
+                    }
+                  },
+                  "daily-close": {
+                    "summary": "daily-close, a month: 3 prices, each saved on 21 trading days",
+                    "value": {
+                      "report": {
+                        "data-distribution": "category,series,total_records\nclose,EWY,21\nclose,$VIX,21\nclose,$SPX,21\n",
+                        "partition": "count\n21\n"
                       }
                     }
                   },
