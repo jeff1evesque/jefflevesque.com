@@ -2,14 +2,17 @@
  * chip-charts.jsx: the charts on the Chip equipment moves model's own page
  * (#393). Each night the model says whether to buy four makers of chip
  * equipment, Applied Materials, KLA, Lam Research and Teradyne, on the next
- * trading day, and each call is scored twice, sold 3 trading days later and 5
- * -- see model-page.jsx's chipPage. Three cards, each of the hold picked, and
- * each folds as the page's others do:
+ * trading day, and each call is scored on every hold the listing gives the
+ * model, sold 3 trading days later and 5, and from format 21 on 20 (#395) -- see
+ * model-page.jsx's chipPage. Four cards, each of the hold picked, and each folds
+ * as the page's others do:
  *
  *     Track record              what the four made after each night, with a buy
  *                               call or without one -- see ChipTrack
  *     Each stock                each stock's average gain on the buy calls and
  *                               on every night -- see EachStock
+ *     Call options              the same of one call option on each stock, on
+ *                               the 20-day hold alone (#395) -- see CallOptions
  *     Before it started         a test on past years, by year -- see PastYears
  */
 
@@ -35,14 +38,16 @@ import {
     monthStarts,
 } from './track-chart.jsx';
 import {
-    CHIP_HOLDS,
+    OPTIONS_HOLD,
     chartColors,
     chipStage,
     columnOf,
     firstCallResult,
     formatGain,
     formatShare,
+    hasOptionsHold,
     holdKey,
+    holdLabel,
     namedHold,
     newYorkToday,
     nightsWaiting,
@@ -54,19 +59,37 @@ import {
 } from './scores.js';
 
 //
-// the three cards' titles, which are their placeholders' as well while their
+// the four cards' titles, which are their placeholders' as well while their
 // reports are on the way (#393) -- see pending.jsx's PendingChart
 //
 export const TRACK_TITLE = 'Track record';
 export const EACH_TITLE = 'Each stock';
+export const OPTIONS_TITLE = 'Call options';
 export const PAST_TITLE = 'Before it started';
 
 //
-// how many of the newest nights in the model's record the Track record draws, a
-// bar each (#393): as many as still stand side by side on a phone, with the
-// nights not in yet after them. Its numbers list every night
+// what a call option is, on the info icon after the line under Call options'
+// title (#395)
+//
+export const OPTIONS_NOTE = 'A call option costs less than its stock and moves much more, up and down. It can lose all it cost.';
+
+//
+// how many of the newest scored nights in the model's record the Track record
+// draws, a bar each (#393), and the most nights it draws in all, with those not
+// in yet after them (#395): as many as still stand side by side on a phone. On 3
+// and 5 days the 4 or 6 not in yet leave room for all 90, and on 20 days the 21
+// leave room for 75. Its numbers list every night
 //
 const TRACK_NIGHTS = 90;
+const TRACK_NIGHTS_IN_ALL = 96;
+
+//
+// the record's column of what one call option on each of the four made after a
+// night, averaged, with a buy call or without one (#395): a share of what they
+// cost, null until the night's 20-day result is in. A record without the column
+// has nothing under this name
+//
+const OPTIONS_COLUMN = columnOf('baseline_option_gain', OPTIONS_HOLD);
 
 //
 // the values' axis of its bars (#393) -- see gainAxis: about how many steps it
@@ -114,7 +137,8 @@ const MONTH_NAMES = { phone: 7, wide: 16 };
 
 //
 // how wide its band of the nights not in yet has to be, in px, to have its name
-// written on it (#393): a few nights beside ninety leave no room for one, and its
+// written on it (#393): a few nights beside ninety leave no room for one, and on 20
+// days the 21 beside 75 have it on a wide screen and not on a phone (#395). Its
 // legend names the band either way
 //
 const NOT_IN = 'Not in yet';
@@ -125,14 +149,18 @@ const NOT_IN_ROOM = 76;
  * model's record, `rows`, scored on `hold`, each by its day, `night`, with whether
  * its call was to buy, `call`, and what the four made on average, `gain`, with a
  * buy call or without one. A night is scored on the hold once the record says how
- * many of the four have a gain on it, `stocks_3d` or `stocks_5d`: one none of them
- * has a gain on is scored too, with no `gain`.
+ * many of the four have a gain on it, `stocks_3d`, `stocks_5d` or `stocks_20d`:
+ * one none of them has a gain on is scored too, with no `gain`.
  *
  * Then each night after them not in yet, `waiting`, through the newest before
  * `today` -- see scores.js's nightsWaiting. A night gets its row once its 3 days
- * are over, so on the 5-day hold the newest two have one, and say what they
- * called; the rest have none, and a null `call`. No nights not in yet for a
- * `retired` model, which has stopped making calls.
+ * are over, so on the 5-day hold the newest two have one, and on the 20-day hold
+ * the newest 17 (#395), and say what they called. The rest have none, and a null
+ * `call`. No nights not in yet for a `retired` model, which has stopped making
+ * calls.
+ *
+ * They are 96 nights at most, so on the 20-day hold, with 21 of them not in yet,
+ * the scored are the newest 75 (#395).
  *
  * Now and then the model says nothing for a night, which then never gets a row.
  * It is none of these nights: neither among the scored, nor among those not in
@@ -140,7 +168,7 @@ const NOT_IN_ROOM = 76;
  */
 export function chipPoints(rows, hold, today, retired = false) {
     const record = rows.slice().sort((a, b) => a.day.localeCompare(b.day));
-    const scored = record.filter((row) => Number.isFinite(row[columnOf('stocks', hold)])).slice(-TRACK_NIGHTS);
+    const scored = record.filter((row) => Number.isFinite(row[columnOf('stocks', hold)]));
     const rowOn = (night) => record.find((row) => row.day === night);
     const waiting = scored.length && !retired
         ? nightsWaiting(scored[scored.length - 1].day, today).filter((night) => night > record[record.length - 1].day || rowOn(night))
@@ -152,7 +180,13 @@ export function chipPoints(rows, hold, today, retired = false) {
         waiting: notIn,
     });
 
-    return scored.map((row) => pointOf(row.day, row, false)).concat(waiting.map((night) => pointOf(night, rowOn(night), true)));
+    //
+    // how many of the scored there is room for beside those not in yet (#395), and
+    // always the newest, which the chart opens on
+    //
+    const room = Math.max(1, Math.min(TRACK_NIGHTS, TRACK_NIGHTS_IN_ALL - waiting.length));
+
+    return scored.slice(-room).map((row) => pointOf(row.day, row, false)).concat(waiting.map((night) => pointOf(night, rowOn(night), true)));
 }
 
 //
@@ -258,23 +292,27 @@ export function namedNights(nights, phone) {
 
 /**
  * the model's track record on the hold picked, `hold` (#393): under its title,
- * which folds it, a bar for each of the newest 90 nights scored on it, up from
- * zero for a gain and down for a loss, as tall as what the four made on average,
- * in the better color on the nights with a buy call and in gray on the rest. The
- * nights after them not in yet, through the newest before `today`, lie under a
- * light band, 'Not in yet' -- see chipPoints.
+ * which folds it, a bar for each of the newest nights scored on it, 90 of them at
+ * most, up from zero for a gain and down for a loss, as tall as what the four made
+ * on average, in the better color on the nights with a buy call and in gray on the
+ * rest. The nights after them not in yet, through the newest before `today`, lie
+ * under a light band, 'Not in yet' -- see chipPoints.
  *
  * The night picked is tinted, and the line under the chart says what it called
  * and what the four made: the newest with a result, until the reader steps or
  * slides to another -- see track-chart.jsx's NightPicker -- points at it on a
- * wide screen or taps it on a phone. It stays picked when the hold changes. Under
- * it, every night of the record on both holds, the newest first.
+ * wide screen or taps it on a phone. It stays picked when the hold changes.
+ *
+ * Under it are the numbers, the same whichever hold is picked: every night of the
+ * record, the newest first, with what the four made on each of the model's
+ * `holds`. Last is what one call option on each of the four made over 20 days
+ * (#395), where the model has that hold and the record has the column.
  *
  * Until a buy call has a result on the hold its legend names no buy calls, and
  * before the hold's first result the card says when that comes in, in place of
  * its chart -- see firstChipLine.
  */
-export function ChipTrack({ rows, model, hold, today = newYorkToday() }) {
+export function ChipTrack({ rows, model, hold, holds, today = newYorkToday() }) {
     const { theme } = useContext(ThemeModeContext);
     const colors = chartColors(theme);
     const plain = themeColors(theme)['gray-5'];
@@ -283,7 +321,7 @@ export function ChipTrack({ rows, model, hold, today = newYorkToday() }) {
 
     //
     // the night the reader picked, or none for the newest with a result: kept on
-    // either hold
+    // every hold
     //
     const [chosen, setChosen] = useState(null);
 
@@ -315,8 +353,25 @@ export function ChipTrack({ rows, model, hold, today = newYorkToday() }) {
     const axis = gainAxis(results.map((point) => point.gain));
     const calls = results.filter((point) => point.call).length;
 
+    //
+    // the numbers' columns (#395): the night and its call, what the four made on
+    // each of the model's holds, and last what the call options made, where the
+    // record has it
+    //
+    const columns = [
+        { key: 'night', label: 'Night', text: true },
+        { key: 'call', label: 'Buy call', text: true },
+        ...holds.map((each) => ({ key: holdKey(each.days), label: `The four, ${each.label}` })),
+        ...(hasOptionsHold(holds) && rows.some((row) => row[OPTIONS_COLUMN] !== undefined)
+            ? [{ key: 'options', label: `${OPTIONS_TITLE}, ${holdLabel(OPTIONS_HOLD)}` }]
+            : []),
+    ];
+
     return (
-        <section className='model-card model-track model-chip-track' aria-labelledby='model-track-title'>
+        <section
+            className={`model-card model-track model-chip-track${holds.length > 2 ? ' model-chip-track-more' : ''}`}
+            aria-labelledby='model-track-title'
+        >
             <div className='model-card-head'>
                 <div className='model-card-title'>
                     <FoldTitle as='h5' id='model-track-title' title={TRACK_TITLE} folded={Boolean(folds.track)} onFold={() => toggle('track')} />
@@ -405,15 +460,16 @@ export function ChipTrack({ rows, model, hold, today = newYorkToday() }) {
                     </p>
                     <Numbers
                         label={TRACK_TITLE}
-                        columns={[
-                            { key: 'night', label: 'Night', text: true },
-                            { key: 'call', label: 'Buy call', text: true },
-                            ...CHIP_HOLDS.map((each) => ({ key: holdKey(each.days), label: `The four, ${each.label}` })),
-                        ]}
+                        columns={columns}
                         rows={rows.slice().reverse().map((row) => {
-                            const cells = { key: row.day, night: weekDay(row.day), call: row.call === 'buy' ? 'Yes' : 'No' };
+                            const cells = {
+                                key: row.day,
+                                night: weekDay(row.day),
+                                call: row.call === 'buy' ? 'Yes' : 'No',
+                                options: formatGain(row[OPTIONS_COLUMN], 1),
+                            };
 
-                            CHIP_HOLDS.forEach((each) => {
+                            holds.forEach((each) => {
                                 cells[holdKey(each.days)] = formatGain(scoreIn(row.baseline, columnOf('call_gain', each.days)), 1);
                             });
 
@@ -429,8 +485,9 @@ export function ChipTrack({ rows, model, hold, today = newYorkToday() }) {
 ChipTrack.propTypes = {
     //
     // the model's track record, a row per scored night, oldest first, each with
-    // what it called and what the four made on each hold -- see
-    // worker/model/report.js. None before its first result
+    // what it called and what the four made on each hold, and from format 21 on
+    // what the call options made (#395) -- see worker/model/report.js. None
+    // before its first result
     //
     rows: PropTypes.array.isRequired,
     //
@@ -446,9 +503,17 @@ ChipTrack.propTypes = {
         holds: PropTypes.object,
     }).isRequired,
     //
-    // the hold picked over the page, in trading days, 3 or 5
+    // the hold picked over the page, in trading days, 3, 5 or 20
     //
     hold: PropTypes.number.isRequired,
+    //
+    // every hold the listing gives the model, in the picker's order (#395) -- see
+    // scores.js's listedHolds -- each a column of the numbers
+    //
+    holds: PropTypes.arrayOf(PropTypes.shape({
+        days: PropTypes.number.isRequired,
+        label: PropTypes.string.isRequired,
+    })).isRequired,
     //
     // today in New York, 'YYYY-MM-DD': the nights before it not in yet
     //
@@ -456,9 +521,10 @@ ChipTrack.propTypes = {
 };
 
 //
-// the two bars a row of Each stock has (#393), the one on the nights with a buy
-// call over the one on every night: what its gain is kept under in the row --
-// see stockRows -- chartColors' name for its color, and its name in the legend
+// the two bars a row of Each stock has (#393), and of Call options (#395), the one
+// on the nights with a buy call over the one on every night: what its gain is kept
+// under in the row -- see stockRows -- chartColors' name for its color, and its
+// name in the legend
 //
 const STOCK_BARS = [
     { key: 'calls', color: 'better', label: 'On the buy calls' },
@@ -471,7 +537,9 @@ const STOCK_BARS = [
 // and the baseline of the hold in the summary, `held`, and then the stocks in
 // the order of `picks`, as the hold keys its own entries by stock, in no order
 // of theirs. A stock that nothing names goes by its id. A gain the summary
-// doesn't have is null, as both are for a stock the hold has no entry for
+// doesn't have is null, as both are for a stock the hold has no entry for. The
+// rows of Call options are made the same way (#395), `held` being what the
+// summary has of the hold's call options
 //
 function stockRows(held, picks) {
     const four = {
@@ -539,36 +607,46 @@ GainBar.propTypes = {
     span: PropTypes.number.isRequired,
 };
 
-/**
- * what each of the four made on average on the hold picked, `hold` (#393),
- * titled 'Each stock': a row for the four averaged and then one for each stock,
- * in the order of the summary's `picks`, each with two sideways bars, its
- * average gain on the nights with a buy call and on every night. Every bar is on
- * one scale from a zero line, to its right for a gain and to its left for a
- * loss, with its gain at its end. A row is named to a screen reader as one
- * picture of its gains, as a pair's two bars are -- see pairs-page.jsx's
- * MoveBars.
- *
- * Until a night with a buy call has a result on the hold, each row has one bar,
- * on every night, and the line under the title and the legend say only that.
- * There is no card before the hold's first result, nor where the summary has no
- * averages for the hold. The summary's `averages` give each hold its days and
- * its score as the listing's model does, so they say which of these it is -- see
- * scores.js's chipStage.
- */
-export function EachStock({ averages = null, picks = null, hold }) {
+//
+// what the summary's `averages` have of the hold picked, `hold` (#395), or null
+// where they have nothing of it
+//
+function averagesOn(averages, hold) {
+    return (averages && averages.holds && averages.holds[holdKey(hold)]) || null;
+}
+
+//
+// the card that Each stock (#393) and Call options (#395) both are, each handed
+// what differs: a row for the four averaged and then one for each stock, in the
+// order of the summary's `picks`, each with two sideways bars, its average gain on
+// the nights with a buy call and on every night, from `held` -- see stockRows.
+// Every bar is on one scale from a zero line, to its right for a gain and to its
+// left for a loss, with its gain at its end. Each card has a scale of its own, as
+// call options move much more than their stocks. A row is named to a screen reader
+// as one picture of its gains, as a pair's two bars are -- see pairs-page.jsx's
+// MoveBars.
+//
+// Until a night with a buy call has a result, each row has one bar, on every night,
+// and the line under the title and the legend say only that. There is no card
+// before the first result, nor for no `held`. It has its days and its score as a
+// hold of the listing's model does, so they say which of these it is -- see
+// scores.js's chipStage
+//
+function StockGains({ id, title, fold, className = '', legend, lead, note = null, held = null, picks = null, hold }) {
     const { theme } = useContext(ThemeModeContext);
     const colors = chartColors(theme);
     const [folds, toggle] = useFolds('model-page');
-    const stage = averages ? chipStage(averages, hold) : 'waiting';
+    const stage = chipStage({ holds: { [holdKey(hold)]: held } }, hold);
 
     if (stage === 'waiting') {
         return null;
     }
 
+    const folded = Boolean(folds[fold]);
     const called = stage === 'scored';
+    const line = `${lead}, ${called ? 'on the buy calls and on every night' : 'on every night'}.`;
     const bars = STOCK_BARS.filter((bar) => called || bar.key === 'every');
-    const rows = stockRows(averages.holds[holdKey(hold)], picks);
+    const rows = stockRows(held, picks);
 
     //
     // the one scale, from the greatest loss drawn to the greatest gain, with zero
@@ -588,24 +666,24 @@ export function EachStock({ averages = null, picks = null, hold }) {
         .join(', ');
 
     return (
-        <section className='model-card model-each-stock' aria-labelledby='model-each-title'>
+        <section className={`model-card model-each-stock${className ? ` ${className}` : ''}`} aria-labelledby={id}>
             <div className='model-card-head'>
                 <div className='model-card-title'>
-                    <FoldTitle as='h5' id='model-each-title' title={EACH_TITLE} folded={Boolean(folds.stocks)} onFold={() => toggle('stocks')} />
+                    <FoldTitle as='h5' id={id} title={title} folded={folded} onFold={() => toggle(fold)} />
                 </div>
-                {folds.stocks ? null : (
+                {folded ? null : (
                     <>
                         <p className='model-card-sub'>
-                            {`Average gain over ${hold} days, ${called ? 'on the buy calls and on every night' : 'on every night'}.`}
+                            {note ? <InfoNote note={note} className='model-noted'>{line}</InfoNote> : line}
                         </p>
                         <Legend
-                            label='Legend, each stock'
+                            label={legend}
                             items={bars.map((bar) => ({ key: bar.key, kind: 'bar', color: colors[bar.color], label: bar.label }))}
                         />
                     </>
                 )}
             </div>
-            {folds.stocks ? null : (
+            {folded ? null : (
                 <ul className={`model-each-rows${low < 0 ? ' model-each-losses' : ''}`}>
                     {rows.map((row) => (
                         <li key={row.key}>
@@ -626,25 +704,123 @@ export function EachStock({ averages = null, picks = null, hold }) {
     );
 }
 
-EachStock.propTypes = {
+//
+// the summary's averages, null where it has none, and in them each hold's: its
+// days, the four's score and baseline, each stock's gains by its id, and on the
+// 20-day hold the same of their call options (#395) -- see worker/model/report.js
+//
+const AVERAGES = PropTypes.shape({
+    holds: PropTypes.object,
+});
+
+//
+// the four stocks, from the summary, in the order they are drawn, each by its id
+// where it has no name
+//
+const PICKS = PropTypes.arrayOf(PropTypes.shape({
+    id: PropTypes.string.isRequired,
+    name: PropTypes.string,
+}));
+
+StockGains.propTypes = {
     //
-    // the summary's averages, null where it has none, and in them each hold's:
-    // its days, the four's score and baseline, and each stock's gains by its id
-    // -- see worker/model/report.js
+    // the card's title, its id on the page, the name it is folded under -- see
+    // parts.jsx's useFolds -- and a class of its own beside the one both cards have
     //
-    averages: PropTypes.shape({
-        holds: PropTypes.object,
+    id: PropTypes.string.isRequired,
+    title: PropTypes.string.isRequired,
+    fold: PropTypes.string.isRequired,
+    className: PropTypes.string,
+    //
+    // what a screen reader calls its legend
+    //
+    legend: PropTypes.string.isRequired,
+    //
+    // how the line under the title starts, what was averaged, ahead of which
+    // nights it was averaged over, and the note on an info icon after the line,
+    // or null for none
+    //
+    lead: PropTypes.string.isRequired,
+    note: PropTypes.string,
+    //
+    // the averages drawn, or null for none: how many nights they take in, the
+    // four's score and baseline, and each stock's gains by its id
+    //
+    held: PropTypes.shape({
+        days: PropTypes.number,
+        score: PropTypes.object,
+        baseline: PropTypes.object,
+        picks: PropTypes.object,
     }),
+    picks: PICKS,
     //
-    // the four stocks, from the summary, in the order they are drawn, each by
-    // its id where it has no name
+    // the hold picked over the page, in trading days, which `held` is on
     //
-    picks: PropTypes.arrayOf(PropTypes.shape({
-        id: PropTypes.string.isRequired,
-        name: PropTypes.string,
-    })),
+    hold: PropTypes.number.isRequired,
+};
+
+/**
+ * what each of the four made on average on the hold picked, `hold` (#393), titled
+ * 'Each stock', from the summary's `averages` -- see StockGains. Nothing before the
+ * hold's first result, nor where the summary has no averages for the hold.
+ */
+export function EachStock({ averages = null, picks = null, hold }) {
+    return (
+        <StockGains
+            id='model-each-title'
+            title={EACH_TITLE}
+            fold='stocks'
+            legend='Legend, each stock'
+            lead={`Average gain over ${hold} days`}
+            held={averagesOn(averages, hold)}
+            picks={picks}
+            hold={hold}
+        />
+    );
+}
+
+EachStock.propTypes = {
+    averages: AVERAGES,
+    picks: PICKS,
     //
-    // the hold picked over the page, in trading days, 3 or 5
+    // the hold picked over the page, in trading days, 3, 5 or 20
+    //
+    hold: PropTypes.number.isRequired,
+};
+
+/**
+ * what one call option on each of the four made on average on the hold picked,
+ * `hold` (#395), titled 'Call options': a second result of the same calls, beside
+ * the shares', from the summary's `averages` and drawn as Each stock is -- see
+ * StockGains -- with what a call option is on an info icon. Each gain is a share of
+ * what the call option cost. Nothing where the summary has no call options for the
+ * hold, as it has them for the 20-day hold alone, nor before their first result.
+ */
+export function CallOptions({ averages = null, picks = null, hold }) {
+    const held = averagesOn(averages, hold);
+
+    return (
+        <StockGains
+            id='model-options-title'
+            title={OPTIONS_TITLE}
+            fold='options'
+            className='model-each-options'
+            legend='Legend, call options'
+            lead={`Average gain over ${hold} days of one call option on each stock, as a share of what it cost`}
+            note={OPTIONS_NOTE}
+            held={held && held.options}
+            picks={picks}
+            hold={hold}
+        />
+    );
+}
+
+CallOptions.propTypes = {
+    averages: AVERAGES,
+    picks: PICKS,
+    //
+    // the hold picked over the page, in trading days: the 20-day hold, the one
+    // with call options
     //
     hold: PropTypes.number.isRequired,
 };
@@ -687,6 +863,13 @@ const PAST_PICKED_OPACITY = 0.1;
 //
 const PAST_COPIES_LIMIT = 0.05;
 const PAST_COPIES_NOTE = 'A copy is the same test with its dates mixed up, so whatever it makes is luck. The fewer that do as well, the better.';
+
+//
+// what the card says right after what the test is, on the hold whose results are
+// scored with call options too (#395) -- see scores.js's OPTIONS_HOLD -- as the
+// test's are not
+//
+const PAST_SHARES_ONLY = 'It’s with the shares: there are no option prices from those years.';
 
 //
 // the test's numbers on the hold picked (#393), or null where it has none
@@ -836,7 +1019,8 @@ PastYearTick.propTypes = {
  * phone, or reaches one from the keyboard -- see track-chart.jsx's PeriodAxis. It
  * stays picked when the hold changes. Under it, how many of the test's copies did
  * as well, with what a copy is on an info icon, and every year's numbers, the
- * newest first.
+ * newest first. On the 20-day hold it says before the copies that the test is with
+ * the shares, as the page has a result with call options there too (#395).
  *
  * With no years in the test there is no chart, line or table of them, and the
  * words stay. Nothing where the test has no numbers for the hold.
@@ -848,7 +1032,7 @@ export function PastYears({ check = null, hold }) {
     const [folds, toggle] = useFolds('model-page');
 
     //
-    // the year the reader picked, or none for the newest: kept on either hold
+    // the year the reader picked, or none for the newest: kept on every hold
     //
     const [chosen, setChosen] = useState(null);
 
@@ -962,6 +1146,7 @@ export function PastYears({ check = null, hold }) {
                         ) : null}
                     <p className='model-chart-note model-past-copies'>
                         A test on past years, not its own calls.
+                        {hold === OPTIONS_HOLD ? ` ${PAST_SHARES_ONLY}` : null}
                         {copies ? <>{' '}<InfoNote note={PAST_COPIES_NOTE} className='model-noted'>{copies}</InfoNote></> : null}
                     </p>
                     {years.length
@@ -995,8 +1180,9 @@ PastYears.propTypes = {
     //
     // the test on past years, from the model's summary -- see
     // worker/model/report.js: its first and last days, how many copies it was
-    // set beside, and in `holds`, each hold's numbers by its key, '3d' and '5d',
-    // or null where the test has none for it. Null for a summary with no test
+    // set beside, and in `holds`, each hold's numbers by its key, '3d', '5d' and
+    // from format 21 on '20d' (#395), or null where the test has none for it.
+    // Null for a summary with no test
     //
     check: PropTypes.shape({
         first: PropTypes.string,
@@ -1019,7 +1205,7 @@ PastYears.propTypes = {
         })),
     }),
     //
-    // the hold picked over the page, in trading days, 3 or 5
+    // the hold picked over the page, in trading days, 3, 5 or 20
     //
     hold: PropTypes.number.isRequired,
 };
