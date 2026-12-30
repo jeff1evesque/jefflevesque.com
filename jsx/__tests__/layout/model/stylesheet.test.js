@@ -21,7 +21,9 @@
  * it lands on a phone (#370), and about a Refiner moves model's page: its Pick
  * picker, its attempts by month, its track record's night picker and numbers,
  * and its When card beside its calls, and where a link to them lands on a phone
- * (#376), read out of the partial.
+ * (#376), and about a Chip equipment moves model's page with its 20-day hold: its
+ * five days, its six columns of numbers and its call options (#395), read out of
+ * the partial.
  *
  * jsdom lays nothing out and resolves no stylesheet, so no suite can see where a
  * cell lands. What can be held is what each rule says: a wide row's cells side
@@ -3750,5 +3752,49 @@ describe('the Refiner moves models (#376)', () => {
             expect(calls).toMatch(/<div className='model-calls-message'>\s*<p className='model-calls-message-title'>\{title\}<\/p>/);
             expect(calls).toMatch(/<p className='model-status model-status-empty'>The calls could not be read\./);
         });
+    });
+});
+
+describe('a Chip equipment moves model\'s page with its 20-day hold (#395)', () => {
+    it('sets its five days side by side on a wide screen and two by two on a phone, after every rule for four, which would win otherwise', () => {
+        const days = rulesOf('.model-chip-when-more .model-picks-when-rows');
+
+        expect(days.map((each) => declared(each, 'grid-template-columns'))).toEqual(['repeat(5, minmax(0, 1fr))', 'repeat(2, minmax(0, 1fr))']);
+        expect(source).toMatch(/@media \(min-width: 768px\) \{\s*\.model-chip-when-more \.model-picks-when-rows \{/);
+        expect(source).toMatch(/@media \(max-width: 767\.98px\) \{\s*\.model-chip-when-more \.model-picks-when-rows \{/);
+        expect(source.indexOf('.model-chip-when-more')).toBeGreaterThan(source.lastIndexOf('.model-chip-when .'));
+    });
+
+    it('sizes its six columns of numbers by the card they are in on a phone, 11px at the least, each night\'s date under its weekday', () => {
+        const night = ruleOf('.model-chip-track-more .model-numbers-table td:first-child', 'text-wrap');
+
+        expect(source).toMatch(/\.model-chip-track-more \.model-numbers-table \{\s*container-type: inline-size;\s*table \{\s*font-size: clamp\(11px, 3\.85cqi, 0\.9rem\);/);
+        expect(declared(night, 'text-wrap')).toBe('balance');
+        expect(declared(night, 'white-space')).toBe('normal');
+    });
+
+    it('sets the call options to buy under the 22px call in the page\'s 14px, each stock\'s name a step heavier, and what one is for in the 13px gray of a card\'s notes', () => {
+        const valueOf = (selector, property) => declared(ruleOf(selector, property), property);
+
+        expect(valueOf('.model-chip-call', 'font-size')).toBe('22px');
+        expect(valueOf('.model-chip-options', 'font-size')).toBe('14px');
+        expect(valueOf('.model-chip-options', 'color')).toBe('$gray-7');
+        expect(valueOf('.model-chip-options-name', 'color')).toBe('$gray-9');
+        expect(valueOf('.model-chip-options-name', 'font-weight')).toBe('600');
+        expect(valueOf('.model-chip-options-note', 'color')).toBe('$gray-6');
+        expect(valueOf('.model-chip-options-note', 'font-size')).toBe('13px');
+    });
+
+    it('keeps 80px beside the bars of a call option\'s gains, which run to −100.00%, and 68px beside a stock\'s', () => {
+        expect(declared(ruleOf('.model-each-options .model-each-plot', 'margin-right'), 'margin-right')).toBe('80px');
+        expect(declared(ruleOf('.model-each-options .model-each-losses .model-each-plot', 'margin-left'), 'margin-left')).toBe('80px');
+        expect(declared(ruleOf('.model-each-plot', 'margin-right'), 'margin-right')).toBe('68px');
+        expect(declared(ruleOf('.model-each-losses .model-each-plot', 'margin-left'), 'margin-left')).toBe('68px');
+    });
+
+    it('breaks the line under Call options\' title into lines of about one length, so its note\'s icon never stands alone, and no other card\'s', () => {
+        const balanced = RULES.filter((each) => each.selectors.some((one) => one.endsWith('.model-card-sub')) && declared(each, 'text-wrap'));
+
+        expect(balanced.map((each) => [each.selectors.join(), declared(each, 'text-wrap')])).toEqual([['.model-each-options .model-card-sub', 'balance']]);
     });
 });
