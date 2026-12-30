@@ -15,7 +15,8 @@
  * and Up/down AUC a dash until format 17 gives them. From #386, Status is the
  * filters' first set, and its Retired opens unticked. From #393, a format 20
  * listing's Chip equipment moves list, on its holds of 3 days and 5, and two
- * models of its task compared.
+ * models of its task compared, and from #395 a format 21 listing's, with its hold
+ * of 20 days too.
  */
 
 jest.mock('recharts', () => require('../../test-support/model-fixtures.js').sizedRecharts());
@@ -109,11 +110,13 @@ import {
 import {
     CHIP_MODEL,
     CHIP_TASK,
+    CHIP_TASK_21,
     chipModelOf,
     chipSummaryOf,
     chipToday,
     chipTrackOf,
     format20ListingOf,
+    format21ListingOf,
 } from '../../test-support/model-fixtures.js';
 import { holdClockOn } from '../../test-support/pinned-clock.js';
 
@@ -4784,7 +4787,9 @@ describe('a format 20 listing: the Chip equipment moves list, on its holds of 3 
     // noon on the day the chip equipment model's reports have `nights` scored
     // over 3 days: Tue Dec 29, 2026 with none, Wed Jan 6, 2027 with 2 and none
     // yet over 5, Thu Jan 21 with 12, and 10 over 5, and Sat May 8 with 87, and
-    // 85 over 5
+    // 85 over 5. Over 20 days, which format 21 adds (#395), none of those has any
+    // but the last, with 70. Fri Jan 29 has the first, with 18 over 3 days, and
+    // Thu Feb 11 has 10, with 27
     //
     const noonWith = (nights) => {
         const [year, month, day] = chipToday(nights).split('-').map(Number);
@@ -4825,12 +4830,12 @@ describe('a format 20 listing: the Chip equipment moves list, on its holds of 3 
     //
     // the summaries the page asks for, by name, with `nights` scored over 3 days:
     // the weather model's, each refiner model's, and the chip equipment model's,
-    // its copy's the same
+    // its copy's the same, as they come with a listing of `format`
     //
-    const summariesOf = (nights = 87) => ({
+    const summariesOf = (nights = 87, format = 20) => ({
         [WEATHER_MODEL]: weatherSummaryOf(),
         ...Object.fromEntries(REFINER_MODELS.map((name) => [name, refinerSummaryOf(name)])),
-        ...Object.fromEntries([CHIP_MODEL, SECOND].map((name) => [name, chipSummaryOf({ nights: nights })])),
+        ...Object.fromEntries([CHIP_MODEL, SECOND].map((name) => [name, chipSummaryOf({ nights: nights, format: format })])),
     });
 
     //
@@ -4842,23 +4847,27 @@ describe('a format 20 listing: the Chip equipment moves list, on its holds of 3 
 
     //
     // each model's track record, by name: format 16's cases', and the chip
-    // equipment model's with `nights` scored over 3 days, its copy's the same
+    // equipment model's with `nights` scored over 3 days, its copy's the same, as
+    // they come with a listing of `format`
     //
-    const recordsAt = (nights = 87) => ({
+    const recordsAt = (nights = 87, format = 20) => ({
         ...recordsOf(),
         ...Object.fromEntries(REFINER_MODELS.map((name) => [name, refinerTrackOf(name, 105)])),
-        ...Object.fromEntries([CHIP_MODEL, SECOND].map((name) => [name, chipTrackOf({ nights: nights })])),
+        ...Object.fromEntries([CHIP_MODEL, SECOND].map((name) => [name, chipTrackOf({ nights: nights, format: format })])),
     });
 
     //
     // the page over format 20's listing with `nights` scored over 3 days,
     // `change`d where a case says so, and each summary as `summaries` has it by
-    // name: a summary, or a promise of one, for a case that holds it back
+    // name: a summary, or a promise of one, for a case that holds it back. With
+    // `format` 21, over format 21's, and the reports that come with it (#395)
     //
-    const twenty = (props = {}, { nights = 87, change = (listing) => listing, summaries = summariesOf(nights) } = {}) => {
+    const twenty = (props = {}, { nights = 87, format = 20, change = (listing) => listing, summaries = summariesOf(nights, format) } = {}) => {
+        const listingAt = format === 21 ? format21ListingOf : format20ListingOf;
+
         loadSummary.mockImplementation((name) => Promise.resolve(summaries[name]));
 
-        return stored(change(format20ListingOf({ nights: nights })), recordsAt(nights), props);
+        return stored(change(listingAt({ nights: nights })), recordsAt(nights, format), props);
     };
 
     //
@@ -5143,7 +5152,7 @@ describe('a format 20 listing: the Chip equipment moves list, on its holds of 3 
         const legend = () => within(within(comparison()).getByRole('list', { name: 'Legend' })).getAllByRole('listitem')
             .map((item) => item.textContent)
             .slice(0, 2);
-        const onHold = (names, hold) => names.map((name) => (hold === '5 days' ? `${name}, 5-day hold` : name));
+        const onHold = (names, hold) => names.map((name) => (hold === '3 days' ? name : `${name}, ${hold.replace(' days', '-day')} hold`));
         const whyNot = async (name) => {
             await userEvent.hover(box(name).parentElement);
 
@@ -5217,6 +5226,21 @@ describe('a format 20 listing: the Chip equipment moves list, on its holds of 3 
             await twenty({}, { change: withSecond() });
 
             ['5 days', '3 days'].forEach((hold) => {
+                press(CHIPS, 'Hold', hold);
+
+                expect(legend()).toEqual(onHold([CHIP_MODEL, SECOND], hold));
+            });
+        });
+
+        it('opens on 20 days where the store keeps it for their list, from format 21, naming it in the legend, and follows the list to the others and back (#395)', async () => {
+            at(`/model?compare=${CHIP_MODEL},${SECOND}`);
+            await twenty({ holds: { 'chip-moves': 20 } }, { format: 21, change: withSecond() });
+
+            expect(compared()).toHaveTextContent(new RegExp(`^Comparing ${CHIP_MODEL} and ${SECOND}$`));
+            expect(chartLabel()).toMatch(/^Gain per buy call, averages of every scored night so far /);
+            expect(legend()).toEqual([`${CHIP_MODEL}, 20-day hold`, `${SECOND}, 20-day hold`]);
+
+            ['5 days', '3 days', '20 days'].forEach((hold) => {
                 press(CHIPS, 'Hold', hold);
 
                 expect(legend()).toEqual(onHold([CHIP_MODEL, SECOND], hold));
@@ -5318,6 +5342,149 @@ describe('a format 20 listing: the Chip equipment moves list, on its holds of 3 
             await twenty({ holds: { 'next-5-minutes': 3, 'next-day-move': 3, 'option-pairs': 3, 'option-picks': 3, 'home-values': 3 } });
 
             expect(holdsIn()).toEqual(OWN);
+        });
+
+        it('is drawn from a format 21 listing as from a format 20 one, its pickers and all, with the new list on 20 days or not (#395)', async () => {
+            //
+            // with no refiner model's summary, so the newest days on the axis every
+            // daily row's trend line is drawn on are the chip equipment model's
+            // nights, the newest 17 of which have no 20-day result
+            //
+            const first = await twenty({}, { summaries: withoutRefiners(summariesOf()) });
+            const before = drawn();
+
+            first.unmount();
+            await twenty({}, { format: 21, summaries: withoutRefiners(summariesOf(87, 21)) });
+
+            expect(drawn()).toEqual(before);
+
+            press(CHIPS, 'Hold', '20 days');
+
+            expect(pressedIn(CHIPS, 'Hold')).toEqual(['20 days']);
+            expect(drawn()).toEqual(before);
+        });
+    });
+
+    describe('a format 21 listing, which gives it a hold of 20 days too (#395)', () => {
+        const HOLDS = ['3 days', '5 days', '20 days'];
+
+        //
+        // the page over it, and the store keeping 20 days for its list
+        //
+        const twentyOne = (props = {}, given = {}) => twenty(props, { ...given, format: 21 });
+        const KEPT = { holds: { 'chip-moves': 20 } };
+
+        it('offers 20 days after 3 and 5, opens on 3 days as it did, and says what 20 days is once it is picked', async () => {
+            await twentyOne();
+
+            expect(group(CHIPS).querySelector('.model-group-detail')).toHaveTextContent(CHIP_TASK_21.description);
+            expect(offered(CHIPS, 'Score')).toEqual(['Gain per buy call', 'Buy calls that made money']);
+            expect(offered(CHIPS, 'Hold')).toEqual(HOLDS);
+            expect(offIn(CHIPS, 'Hold')).toEqual([]);
+            expect(pressedIn(CHIPS, 'Hold')).toEqual(['3 days']);
+            expect(holdLine(CHIPS)).toBe(lineOf(3));
+
+            press(CHIPS, 'Hold', '20 days');
+
+            expect(pressedIn(CHIPS, 'Hold')).toEqual(['20 days']);
+            expect(holdLine(CHIPS)).toBe(lineOf(20));
+            expect(holdName(CHIPS)).toHaveAccessibleDescription(HELD);
+        });
+
+        it.each([
+            ['Gain per buy call', 'call_gain', ['+3.31%', '▲ 1.89 pts better than every night, +1.42%', '14 buy calls in 70 nights']],
+            ['Buy calls that made money', 'call_wins', ['78.6%', '▲ 11.4 pts better than every night, 67.1%', '14 buy calls in 70 nights']],
+        ])('opens on 20 days where the store keeps it, its row\'s figures, nights and trend line on it: %s', async (label, score, figures) => {
+            await twentyOne({ ...KEPT, scores: { 'chip-moves': score } });
+
+            expect(pressedIn(CHIPS, 'Hold')).toEqual(['20 days']);
+            expect(figuresOf(CHIP_MODEL)).toEqual(figures);
+            expect(spanOf(CHIP_MODEL)).toBe('Average since it started');
+            expect(within(rowOf(CHIP_MODEL)).getByRole('img', { name: `${CHIP_MODEL}'s ${label}, 20-day hold, average since it started` })
+                .querySelectorAll('.recharts-line')).toHaveLength(2);
+            expect(pillOf(CHIP_MODEL)).toBe('Live');
+        });
+
+        it('sorts its models by their scores on 20 days once it is picked', async () => {
+            //
+            // the copy did worse over 3 days and over 5, and better over 20
+            //
+            const { holds } = chipModelOf({ format: 21 });
+            const gaining = (key, gain) => ({ ...holds[key], score: { ...holds[key].score, call_gain: gain } });
+
+            await twentyOne({}, { change: withSecond({ holds: { '3d': gaining('3d', 0.0021), '5d': gaining('5d', 0.0102), '20d': gaining('20d', 0.0402) } }) });
+
+            ['3 days', '5 days'].forEach((hold) => {
+                press(CHIPS, 'Hold', hold);
+
+                expect(namesIn(CHIPS)).toEqual([CHIP_MODEL, SECOND]);
+            });
+
+            press(CHIPS, 'Hold', '20 days');
+
+            expect(namesIn(CHIPS)).toEqual([SECOND, CHIP_MODEL]);
+        });
+
+        it('says nothing of its call options, on any hold', async () => {
+            await twentyOne();
+
+            HOLDS.forEach((hold) => {
+                press(CHIPS, 'Hold', hold);
+
+                //
+                // its text, its titles and its labels, but for the choices of
+                // its pickers' menus, which html calls options
+                //
+                expect(group(CHIPS).outerHTML.replace(/<\/?option\b/g, '')).not.toMatch(/option/i);
+            });
+        });
+
+        it('offers the two holds of a listing that is still format 20\'s, though its reports have the third', async () => {
+            await twentyOne(KEPT, { change: () => format20ListingOf() });
+
+            expect(offered(CHIPS, 'Hold')).toEqual(['3 days', '5 days']);
+            expect(pressedIn(CHIPS, 'Hold')).toEqual(['3 days']);
+            expect(figuresOf(CHIP_MODEL)).toEqual(['+0.98%', '▲ 0.48 pts better than every night, +0.50%', '18 buy calls in 87 nights']);
+        });
+
+        describe.each([
+            [0, ['5 days', '20 days']],
+            [2, ['5 days', '20 days']],
+            [12, ['20 days']],
+        ])('with %i nights scored over 3 days, and none over 20', (nights, off) => {
+            holdClockOn(noonWith(nights));
+
+            it(`grays out ${off.join(' and ')}, says so after Hold, and stays on 3 days where 20 is kept`, async () => {
+                await twentyOne(KEPT, { nights: nights });
+
+                expect(offered(CHIPS, 'Hold')).toEqual(HOLDS);
+                expect(offIn(CHIPS, 'Hold')).toEqual(off);
+                expect(pressedIn(CHIPS, 'Hold')).toEqual(['3 days']);
+                expect(holdLine(CHIPS)).toBe(lineOf(3));
+                expect(holdName(CHIPS)).toHaveAccessibleDescription(`${HELD} ${GRAYED}`);
+            });
+        });
+
+        describe.each([
+            [18, '1 night', ['–', '', 'No buy call scored yet, in 18 nights'], 'New · day 18 of 20'],
+            [27, '10 nights', ['+2.00%', '▲ 0.63 pts better than every night, +1.37%', '4 buy calls in 27 nights'], 'Live'],
+        ])('with %i nights scored over 3 days, and %s over 20 with no buy call', (nights, over, onThree, status) => {
+            holdClockOn(noonWith(nights));
+
+            it('offers 20 days and opens on it where it is kept, its row saying that no buy call is scored on it yet, whatever it has on 3 days', async () => {
+                await twentyOne(KEPT, { nights: nights });
+
+                expect(offIn(CHIPS, 'Hold')).toEqual([]);
+                expect(pressedIn(CHIPS, 'Hold')).toEqual(['20 days']);
+                expect(holdName(CHIPS)).toHaveAccessibleDescription(HELD);
+                expect(figuresOf(CHIP_MODEL)).toEqual(['–', '', `No buy call scored yet, in ${over}`]);
+                expect(rowOf(CHIP_MODEL).querySelector('.model-trend-none')).toHaveAttribute('title', 'No buy call scored yet');
+                expect(pillOf(CHIP_MODEL)).toBe(status);
+
+                press(CHIPS, 'Hold', '3 days');
+
+                expect(figuresOf(CHIP_MODEL)).toEqual(onThree);
+            });
         });
     });
 });
