@@ -75,10 +75,10 @@ export const OPTIONS_NOTE = 'A call option costs less than its stock and moves m
 
 //
 // how many of the newest scored nights in the model's record the Track record
-// draws, a bar each (#393), and the most nights it draws in all, with those not
-// in yet after them (#395): as many as still stand side by side on a phone. On 3
-// and 5 days the 4 or 6 not in yet leave room for all 90, and on 20 days the 21
-// leave room for 75. Its numbers list every night
+// draws, a bar each (#393): as many as still stand side by side on a phone, with
+// the few nights not in yet after them. On 20 days those are 21, so there it draws
+// no more than 96 nights with them (#395), which leaves room for 75 scored. Its
+// numbers list every night
 //
 const TRACK_NIGHTS = 90;
 const TRACK_NIGHTS_IN_ALL = 96;
@@ -159,8 +159,8 @@ const NOT_IN_ROOM = 76;
  * `call`. No nights not in yet for a `retired` model, which has stopped making
  * calls.
  *
- * They are 96 nights at most, so on the 20-day hold, with 21 of them not in yet,
- * the scored are the newest 75 (#395).
+ * On the 20-day hold they are 96 nights at most, so with 21 of them not in yet the
+ * scored are the newest 75 (#395).
  *
  * Now and then the model says nothing for a night, which then never gets a row.
  * It is none of these nights: neither among the scored, nor among those not in
@@ -181,10 +181,12 @@ export function chipPoints(rows, hold, today, retired = false) {
     });
 
     //
-    // how many of the scored there is room for beside those not in yet (#395), and
-    // always the newest, which the chart opens on
+    // how many of the scored to draw: on 20 days as many as there is room for beside
+    // those not in yet (#395), and always the newest, which the chart opens on
     //
-    const room = Math.max(1, Math.min(TRACK_NIGHTS, TRACK_NIGHTS_IN_ALL - waiting.length));
+    const room = hold === OPTIONS_HOLD
+        ? Math.max(1, Math.min(TRACK_NIGHTS, TRACK_NIGHTS_IN_ALL - waiting.length))
+        : TRACK_NIGHTS;
 
     return scored.slice(-room).map((row) => pointOf(row.day, row, false)).concat(waiting.map((night) => pointOf(night, rowOn(night), true)));
 }
