@@ -24,7 +24,8 @@
  *                     16, a refiner model's on its one hold, of 20 trading
  *                     days, and how its live version did on its validation
  *                     days (#376). From format 20, a chip equipment model's
- *                     on its holds of 3 and 5 trading days (#393)
+ *                     on its holds of 3 and 5 trading days (#393), and from
+ *                     format 21 on its hold of 20 (#395)
  *     summary         a weather model's summary (#370): whether it is new or
  *                     live, how many scored weeks its averages take in, its
  *                     averages beside the baseline's, its two simple guesses'
@@ -38,7 +39,9 @@
  *                     chip equipment model's (#393): the four stocks it calls,
  *                     its two scores on each of its holds beside buying every
  *                     night's, each stock's average gain, how a test of it on
- *                     past years did, and its trend
+ *                     past years did, and its trend. From format 21, what a
+ *                     call option on each of the four made over 20 trading
+ *                     days too (#395)
  *     history         a model's csv, one row per nightly training attempt: the
  *                     attempt's scores, the live version's and the know-nothing
  *                     baseline's, on the same held-out days, and from 2026-10-15
@@ -77,7 +80,9 @@
  *                     format 20, a chip equipment model's, one row per night,
  *                     with whether it said to buy and what the four stocks
  *                     made after it on each hold, its averages over every
- *                     scored night so far (#393)
+ *                     scored night so far (#393), and from format 21 what a
+ *                     call option on each of the four made over 20 trading
+ *                     days (#395)
  *
  *     option-picks    an options model's csv of its nightly picks (#279): each
  *                     hold's top 10, or one stock's options best first, up to
@@ -99,7 +104,8 @@
  *     chip-picks      a chip equipment model's csv of its calls (#393): a row per
  *                     night, the newest 60, each whether to buy the four stocks,
  *                     the day they are bought and sold on each hold, and once
- *                     the night is scored on a hold, what they made on it
+ *                     the night is scored on a hold, what they made on it. From
+ *                     format 21, each stock's call option that night too (#395)
  *
  * It is handed { kind, report, name, average_days } -- `report` as the api's
  * envelope held it, and `average_days` the listing's, for a track record --
@@ -197,8 +203,9 @@
  *
  * From format 20 a chip equipment model says, each night, whether to buy four
  * makers of chip equipment at the 9:40 AM ask on the next trading day (#393) --
- * see CHIPS. Each call has two results, what the four made when sold at the
- * 3:40 PM bid 3 trading days later, and 5, so its holds are `3d` and `5d`: the
+ * see CHIPS. Each call has a result on each hold, what the four made when sold
+ * at the 3:40 PM bid 3 trading days later, 5, and from format 21, 20 (#395), so
+ * its holds are `3d`, `5d` and `20d`, the last only where a report has it: the
  * listing's own scores, and a track record's plain columns, are the 3-day
  * hold's. Its scores are call_gain, the four's average gain after a buy call,
  * and call_wins, the share of its buy calls that made money, each null until a
@@ -207,8 +214,16 @@
  * averages take in every scored night since it started, whatever the listing's
  * `average_days`, which still says when it is no longer New. Its summary also
  * has each stock's averages and how a test of it on past years did, each on
- * both holds -- see chipSummary. Now and then it says nothing for a night, which
+ * every hold -- see chipSummary. Now and then it says nothing for a night, which
  * then has no row in its track record or its calls.
+ *
+ * From format 21 each of its calls is also scored over the 20 trading days with
+ * a call option on each of the four, in place of its shares (#395). That is a
+ * second number beside the shares' 20-day result, not one of the model's
+ * scores. A summary has it in the hold's `options` -- see callOptionAveragesOf
+ * -- and a track record in `baseline_option_gain_20d`, and its calls name the
+ * call option each stock had that night -- see callOptionsOf. Each is read only
+ * where a report has it, so one without them reads as it did.
  *
  * Note: everything this needs is written inside the exported function. A worker
  *       is built from the function's TEXT -- see web-worker.js -- so a helper
@@ -295,7 +310,8 @@ export default () => {
     // From format 20 a chip equipment model gives two of its own: the average
     // gain of its buy calls, `call_gain`, a share, and the share of them that
     // made money, `call_wins`, and each again for its 3 and 5-day holds, as
-    // `<score>_3d` and `_5d` (#393) -- see CHIPS
+    // `<score>_3d` and `_5d` (#393), and from format 21 for its 20-day one, as
+    // `<score>_20d` (#395) -- see CHIPS
     //
     const TRADES = ['profit_auc', 'top10_gain', 'top10_wins', 'top10_right', 'call_gain', 'call_wins'];
     const MORE = TRADES.slice();
@@ -395,13 +411,14 @@ export default () => {
     // the task of the models that say, each night, whether to buy four makers
     // of chip equipment at the 9:40 AM ask on the next trading day, from format
     // 20 (#393), and the keys the listing gives their holds under: `3d` and
-    // `5d`, the one call sold at the 3:40 PM bid 3 trading days later, and 5.
-    // Their plain scores are the 3-day hold's. The keys are read for that task
-    // alone, as PAIR_KEYS are for pairs: a `3d` on any other task's model is
-    // none of its holds, and a `1d` on one of these none of its
+    // `5d`, the one call sold at the 3:40 PM bid 3 trading days later, and 5,
+    // and from format 21 `20d`, sold 20 trading days later (#395). Their plain
+    // scores are the 3-day hold's. The keys are read for that task alone, as
+    // PAIR_KEYS are for pairs: a `3d` on any other task's model is none of its
+    // holds, and a `1d` on one of these none of its
     //
     const CHIPS = 'chip-moves';
-    const CHIP_KEYS = ['3d', '5d'];
+    const CHIP_KEYS = ['3d', '5d', '20d'];
 
     //
     // the scores a chip equipment model has (#393), in the order its task names
@@ -513,6 +530,14 @@ export default () => {
     // `VLO_chance_none`, `VLO_return` and the rest -- see pickIdsIn
     //
     const CHANCE = '_chance';
+
+    //
+    // the ending of the column a chip equipment model's calls give each stock's
+    // call option's strike under, from format 21 (#395): `AMAT_option_strike`,
+    // and beside it `AMAT_option_expiry` and `AMAT_option_last_ask` -- see
+    // callOptionsOf
+    //
+    const STRIKE = '_option_strike';
 
     function isRecord(value) {
         return value !== null && value !== undefined && value === Object(value) && !Array.isArray(value);
@@ -905,7 +930,7 @@ export default () => {
     // home-values model's months (#350), the minutes of 5-minute moves (#361),
     // a pairs model's 20 and 30 days (#365), a weather model's one hold of 2
     // weeks (#370), a refiner model's one hold of 20 trading days (#376), or a
-    // chip equipment model's 3 and 5 days (#393)
+    // chip equipment model's 3 and 5 days (#393), and 20 (#395)
     //
     function keysOf(task) {
         if (task === HOME_VALUES) {
@@ -1533,7 +1558,8 @@ export default () => {
     // baseline's of each its copy's that reads no floods.
     //
     // A chip equipment model's are { call_gain, call_wins } -- see CHIP_SCORES
-    // -- on one hold, read off the names ending `end`, `_3d` or `_5d`
+    // -- on one hold, read off the names ending `end`, `_3d`, `_5d` or `_20d`,
+    // or with no ending for its call options', whose set is of one hold (#395)
     //
     function summaryScoresOf(set, names, end = '') {
         const scores = {};
@@ -1634,23 +1660,24 @@ export default () => {
     //                     { id, name } -- see summaryPicksOf
     //     averages        `days`, how many scored nights they take in so far, a
     //                     whole number of 0 or more, or null; and `holds`, what
-    //                     they are on each hold, by its key, `3d` and `5d`, both
-    //                     there whatever the summary has -- see chipHoldOf
+    //                     they are on each hold, by its key -- see chipKeysIn
+    //                     and chipHoldOf
     //     check           how a test of it on past years did, before it started,
     //                     or null where the summary has none -- see checkOf
     //     trend           an entry for each scored night, oldest first: its
     //                     `day`, and the model's and the baseline's scores from
-    //                     the first scored night to it, plain and for each hold,
-    //                     `call_gain`, `call_gain_3d`, `baseline_call_gain_5d`
-    //                     and so on, each a number or null -- see
-    //                     summaryTrendOf. The `_5d` ones are null on a night
-    //                     with no 5-day result yet, as the newest are
+    //                     the first scored night to it, plain and for each hold
+    //                     in `averages`, `call_gain`, `call_gain_3d`,
+    //                     `baseline_call_gain_5d` and so on, each a number or
+    //                     null -- see summaryTrendOf. The `_5d` and the `_20d`
+    //                     ones are null on a night with no result on that hold
+    //                     yet, as the newest are
     //
     function chipSummary(report, averages, trend) {
         const names = CHIP_SCORES.slice();
         const holds = {};
 
-        CHIP_KEYS.forEach(function (key) {
+        chipKeysIn(averages.holds).forEach(function (key) {
             holds[key] = chipHoldOf(averages, key);
 
             CHIP_SCORES.forEach(function (score) {
@@ -1669,13 +1696,27 @@ export default () => {
     }
 
     //
+    // the keys of the holds a chip equipment model's summary has (#395), by the
+    // `holds` of its averages or of its test on past years: `3d` and `5d`
+    // whatever it gives, and `20d` only where it gives one, so a summary before
+    // format 21, which gives none, reads as it did
+    //
+    function chipKeysIn(holds) {
+        return CHIP_KEYS.filter(function (key) {
+            return key !== '20d' || (isRecord(holds) && isRecord(holds[key]));
+        });
+    }
+
+    //
     // a chip equipment model's averages on the hold `key` names (#393): how many
     // nights have a result on it, `days`, how many of those had a buy call,
     // `call_nights`, and how many separate trades those calls make, `trades`,
     // each a whole number of 0 or more, or null; the model's scores on it and
     // the baseline's, buying every night, `score` and `baseline` -- see
     // summaryAverageOf -- so `score` is null until a buy call has a result on
-    // it; and each stock's averages on it, `picks` -- see stockAveragesOf
+    // it; and each stock's averages on it, `picks` -- see stockAveragesOf. Those
+    // are the shares', and `options` is what a call option on each of the four
+    // made over the same days (#395) -- see callOptionAveragesOf
     //
     function chipHoldOf(averages, key) {
         const given = isRecord(averages.holds) ? averages.holds[key] : null;
@@ -1688,15 +1729,42 @@ export default () => {
             score: summaryAverageOf(averages.model, CHIP_SCORES, '_' + key),
             baseline: summaryAverageOf(averages.baseline, CHIP_SCORES, '_' + key),
             picks: stockAveragesOf(hold.picks),
+            options: callOptionAveragesOf(hold.options),
+        };
+    }
+
+    //
+    // what a call option on each of the four stocks made on a hold, in place of
+    // its shares, in a chip equipment model's summary, from format 21 (#395).
+    // Each part is read as the hold's own is: how many nights have a result for
+    // the call options, `days`, how many of those had a buy call,
+    // `call_nights`, the four averaged on the buy calls and on every night,
+    // `score` and `baseline`, and each stock's averages, `picks`. A gain is a
+    // share of what the call option cost, so -1 is all of it lost. Null for a
+    // hold the summary gives none for, as it does the 3 and 5-day ones, and
+    // every hold before format 21
+    //
+    function callOptionAveragesOf(value) {
+        if (!isRecord(value)) {
+            return null;
+        }
+
+        return {
+            days: wholeOf(value.days, 0),
+            call_nights: wholeOf(value.call_nights, 0),
+            score: summaryAverageOf(value.score, CHIP_SCORES),
+            baseline: summaryAverageOf(value.baseline, CHIP_SCORES),
+            picks: stockAveragesOf(value.picks),
         };
     }
 
     //
     // each stock's averages on one hold in a chip equipment model's summary
-    // (#393), keyed by its id: its `name`, the text or null, and its average
-    // gain on the nights with a buy call, `call_gain`, and on every night,
-    // `gain`, each a share or null. An entry that is not an object is passed
-    // over, and averages that are not an object give none
+    // (#393), its shares' or its call option's (#395), keyed by its id: its
+    // `name`, the text or null, and its average gain on the nights with a buy
+    // call, `call_gain`, and on every night, `gain`, each a share or null. An
+    // entry that is not an object is passed over, and averages that are not an
+    // object give none
     //
     function stockAveragesOf(value) {
         const stocks = {};
@@ -1721,7 +1789,7 @@ export default () => {
     // started (#393): the `first` and the `last` day of the test, each a day on
     // the calendar or null; how many copies of it had their dates mixed up,
     // `copies`, a whole number of 0 or more, or null; and how it did on each
-    // hold, `holds`, by its key, both there -- see checkHoldOf. None for a
+    // hold, `holds`, by its key -- see chipKeysIn and checkHoldOf. None for a
     // summary that gives none
     //
     function checkOf(value) {
@@ -1731,7 +1799,7 @@ export default () => {
 
         const holds = {};
 
-        CHIP_KEYS.forEach(function (key) {
+        chipKeysIn(value.holds).forEach(function (key) {
             holds[key] = checkHoldOf(isRecord(value.holds) ? value.holds[key] : null);
         });
 
@@ -2145,17 +2213,19 @@ export default () => {
     };
 
     //
-    // the picks a refiner model's track record has columns for, from format 16
-    // (#376): one for each column whose name ends `_chance`, named by what comes
-    // before it, in the header's order -- `VLO`, then `refiners5`. A column
-    // ending `_chance_none` is a pick's copy's chance, not a pick. None for
-    // every other model's record, which has no such column, as for a record
-    // with no rows
+    // the picks a csv has columns for: one for each column whose name ends
+    // `end`, named by what comes before it, in the header's order. A refiner
+    // model's track record has them from format 16 (#376), `end` being CHANCE:
+    // `VLO`, then `refiners5`. A column ending `_chance_none` is a pick's
+    // copy's chance, not a pick. A chip equipment model's calls have them from
+    // format 21 (#395), `end` being STRIKE: `AMAT`, `KLAC`, `LRCX`, then `TER`.
+    // None for every other csv, which has no such column, as for one with no
+    // rows
     //
-    function pickIdsIn(rows) {
+    function pickIdsIn(rows, end) {
         return (rows.length ? Object.keys(rows[0]) : [])
-            .filter(function (name) { return name.length > CHANCE.length && endsWith(name, CHANCE); })
-            .map(function (name) { return name.slice(0, -CHANCE.length); });
+            .filter(function (name) { return name.length > end.length && endsWith(name, end); })
+            .map(function (name) { return name.slice(0, -end.length); });
     }
 
     //
@@ -2306,7 +2376,17 @@ export default () => {
     // up to its own with a result, however many days `averageDays` says, and a
     // hold's over the rows with a result on that hold -- see hasHold. A night the
     // model said nothing for has no row, so a record may skip a trading day, and
-    // no average counts it
+    // no average counts it.
+    //
+    // From format 21 it has a 20-day hold too (#395), its `_20d` cells empty
+    // until they are filled in 17 trading days after the row is written. Its
+    // scores are read and averaged as the other holds' are, and `stocks_20d` is
+    // how many of the four have a gain on it. Beside them is what a call option
+    // on each of the four made over the same 20 trading days, averaged, with a
+    // buy call or without one, `baseline_option_gain_20d`: a share of what it
+    // cost, or null where the result is not in yet. Each is there only where
+    // the record has its column, and the call options' other columns are passed
+    // over
     //
     function trackRecord(csv, averageDays) {
         const written = rowsOf(csv);
@@ -2314,7 +2394,7 @@ export default () => {
         const buyCalls = ofBuyCalls(written);
         const newest = key === 'month' ? MONTHS : averageDays;
         const averageOver = buyCalls ? written.length : newest;
-        const picks = pickIdsIn(written);
+        const picks = pickIdsIn(written, CHANCE);
         const rows = byDay(written, function (row, day) {
             const scored = {
                 day: day,
@@ -2349,6 +2429,11 @@ export default () => {
                 scored.stocks = countCellOf(row.stocks);
                 scored.stocks_3d = countCellOf(row.stocks_3d);
                 scored.stocks_5d = countCellOf(row.stocks_5d);
+
+                withColumns(scored, row, {
+                    stocks_20d: countCellOf,
+                    baseline_option_gain_20d: numberOf,
+                });
             }
 
             if (key === 'week') {
@@ -2672,6 +2757,31 @@ export default () => {
     }
 
     //
+    // the call option each of `stocks` had on a night of a chip equipment
+    // model's calls, from format 21 (#395), keyed by the stock's id: its
+    // `strike`, in dollars, the day it expires, `expiry`, a day on the calendar
+    // or null, and its last asking price that night, `last_ask`, in dollars a
+    // share, or null where the cell is empty or the file has no such column. A
+    // stock with no call option that night has an empty strike, so it is null,
+    // never one with a strike of 0
+    //
+    function callOptionsOf(row, stocks) {
+        const options = {};
+
+        stocks.forEach(function (id) {
+            const strike = numberOf(row[id + STRIKE]);
+
+            options[id] = strike === null ? null : {
+                strike: strike,
+                expiry: calendarDayOf(row[id + '_option_expiry']),
+                last_ask: numberOf(row[id + '_option_last_ask']),
+            };
+        });
+
+        return options;
+    }
+
+    //
     // a chip equipment model's calls (#393): a row per night, the newest first.
     // The file has the newest 60 nights, and no row for a night the model said
     // nothing for, so its newest may be older than the newest trading day. A row
@@ -2683,11 +2793,19 @@ export default () => {
     // buy call, `call` -- see buyCallOf. Once the night is scored on a hold, what
     // the four made on it, averaged, `gain_3d` or `gain_5d`, a share, and whether
     // that was money made, `won_3d` or `won_5d` -- see flagOf. Until then their
-    // cells are empty, and each is null
+    // cells are empty, and each is null.
+    //
+    // From format 21 a row has the 20-day hold's too, `sell_on_20d`, `gain_20d`
+    // and `won_20d`, and the call option each stock had that night, `options`,
+    // with a buy call or without one (#395) -- see callOptionsOf. Each is there
+    // only where the file has its columns, and what the call options made is
+    // passed over
     //
     function chipPicks(csv) {
-        const rows = byDay(rowsOf(csv), function (row, day) {
-            return {
+        const written = rowsOf(csv);
+        const stocks = pickIdsIn(written, STRIKE);
+        const rows = byDay(written, function (row, day) {
+            const night = {
                 day: day,
                 buy_on: calendarDayOf(row.buy_on),
                 sell_on_3d: calendarDayOf(row.sell_on_3d),
@@ -2698,6 +2816,18 @@ export default () => {
                 gain_5d: numberOf(row.gain_5d),
                 won_5d: flagOf(row.won_5d),
             };
+
+            withColumns(night, row, {
+                sell_on_20d: calendarDayOf,
+                gain_20d: numberOf,
+                won_20d: flagOf,
+            });
+
+            if (stocks.length) {
+                night.options = callOptionsOf(row, stocks);
+            }
+
+            return night;
         }, 'day').reverse();
 
         return rows.length ? rows : null;
