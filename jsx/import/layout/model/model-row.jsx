@@ -82,17 +82,19 @@
  * none of -- see refinerOn -- and its trend line is its summary's on the score.
  *
  * From format 20 a Chip equipment moves model's row (#393) is on its 3 or 5-day
- * hold, as an option-pairs model's is on its 20 or 30: the four's average gain
- * after its buy calls, or the share of them that made money, set beside the same
- * over every night, '▲ 0.48 pts better than every night, +0.50%'; in the days'
- * place, how many of its scored nights had a buy call, '18 buy calls in 87
- * nights', from its summary as well as the listing; under its description, a
- * link to tonight's call on its page; and the trend line of its summary on the
- * hold, each night's average since it started. Before a hold's first result, the
- * days' place says when that comes, 'First result on Mon, Jan 4', and until a buy
- * call has one, 'No buy call scored yet, in 12 nights' -- see scores.js's
- * chipStage. It's a formula with no go-live checks to count, so its foot says
- * that it never trains, and it has no bell.
+ * hold, or from format 21 on its 20-day one (#395), as an option-pairs model's is
+ * on its 20 or 30: the four's average gain after its buy calls, or the share of
+ * them that made money, set beside the same over every night, '▲ 0.48 pts better
+ * than every night, +0.50%'; in the days' place, how many of its scored nights
+ * had a buy call, '18 buy calls in 87 nights', from its summary as well as the
+ * listing; under its description, a link to tonight's call on its page; and the
+ * trend line of its summary on the hold, each night's average since it started.
+ * Before a hold's first result, the days' place says when that comes, 'First
+ * result on Mon, Jan 4', and until a buy call has one, 'No buy call scored yet,
+ * in 12 nights' -- see scores.js's chipStage. It's a formula with no go-live
+ * checks to count, so its foot says that it never trains, and it has no bell.
+ * Its 20-day results are scored with call options too, which only its page shows
+ * (#395).
  *
  * Note: the trend line is drawn on the axis the list hands every row: the last
  *       60 days any model was scored on. A model that started a fortnight ago
@@ -188,7 +190,7 @@ import {
 // 12 a home-values model's months, '1m', '3m' or '12m' (#350), or the minutes of
 // 5-minute moves, '5m', '15m' or '30m' (#361), or from format 14 a weather
 // model's one, next week, '2w' (#370), or from format 20 a Chip equipment moves
-// model's 3 or 5 days (#393)
+// model's 3 or 5 days (#393), and from format 21 its 20 (#395)
 //
 const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)]);
 
@@ -204,9 +206,10 @@ const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)
 // same model's without the floods -- see scores.js's refinerTrend
 //
 // From format 20 a Chip equipment moves model's too (#393): how many of its scored
-// nights had a buy call on each of its two holds, in `averages.holds`, and the
-// trend of its two scores on each, averaged since it started, beside the same
-// over every night, a point a scored night, oldest first
+// nights had a buy call on each of its holds, in `averages.holds`, and the trend
+// of its two scores on each, averaged since it started, beside the same over
+// every night, a point a scored night, oldest first. Its 20-day hold is in both
+// only from format 21 on (#395)
 //
 const SUMMARY = PropTypes.shape({
     average_days: PropTypes.number,
@@ -228,10 +231,14 @@ const SUMMARY = PropTypes.shape({
         call_wins_3d: PropTypes.number,
         call_gain_5d: PropTypes.number,
         call_wins_5d: PropTypes.number,
+        call_gain_20d: PropTypes.number,
+        call_wins_20d: PropTypes.number,
         baseline_call_gain_3d: PropTypes.number,
         baseline_call_wins_3d: PropTypes.number,
         baseline_call_gain_5d: PropTypes.number,
         baseline_call_wins_5d: PropTypes.number,
+        baseline_call_gain_20d: PropTypes.number,
+        baseline_call_wins_20d: PropTypes.number,
     })),
 });
 
@@ -518,7 +525,8 @@ function noTrendWhy(rows, task, scored, stage) {
  * night, dashed, which its box names 'Every night'. It starts at the first night
  * with a buy call scored, where the dashed line starts at the first scored, so
  * the nights between have a dash for the score in their box; and it ends at the
- * newest night with a result on the hold, before those still waiting for one.
+ * newest night with a result on the hold, before those still waiting for one:
+ * the newest 2 on 5 days, and the newest 17 on 20 (#395).
  *
  * `rows` is the model's track record: undefined while it is on its way, null
  * where it could not be had -- or a weather model's summary's trend, as
@@ -698,7 +706,7 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
     // on a computer the box stands beside the pointer, past the line's right end
     // (#318). It stays over the line on a phone, and on a Chip equipment moves
     // model's row (#393), where the numbers after its longest name, 'Buy calls
-    // that made money, 5-day hold', would stand past the card's edge
+    // that made money, 20-day hold' (#395), would stand past the card's edge
     //
     const beside = !isMobile && !chips;
 
@@ -800,7 +808,7 @@ TrendLine.propTypes = {
 // firstCallResult -- until today in New York is past it, as an option-pairs
 // model's first result is said (#365). Null once the day has gone by, and for
 // a model with no first night. A Chip equipment moves model's on `hold`, as each
-// of its two holds has a sell day of its own (#393)
+// of its holds has a sell day of its own (#393)
 //
 function firstCall(model, hold = null) {
     const day = firstCallResult(model, hold);
@@ -1302,7 +1310,8 @@ WeekScore.propTypes = {
 
 //
 // how many of a Chip equipment moves model's nights scored on `hold` had a buy
-// call (#393), from its summary, or null where it could not be had
+// call (#393), from its summary, or null where it could not be had, or gives
+// nothing on the hold, as one before format 21 on 20 days (#395)
 //
 function callNights(summary, hold) {
     const holds = summary && summary.averages ? summary.averages.holds : null;
