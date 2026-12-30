@@ -61,7 +61,7 @@ import * as streamRows from '../../../import/layout/stream/stream-rows.jsx';
 const NAMES = {
     'stock-market': 'S&P 500 Options',
     'stock-tickers': 'S&P 500 Tickers',
-    'daily-close': 'EWY Daily Close',
+    'daily-close': 'Daily Closes',
     'stock-split': 'Stock Splits',
     sec: 'SEC Filings',
     'sec-companyfacts': 'SEC Company Facts',
@@ -117,11 +117,11 @@ describe('the stream rows', () => {
         expect(rowNames()).toEqual(STREAMS.map((stream) => NAMES[stream]));
     });
 
-    it('says how often each stream runs, from its schedule', () => {
+    it('says how often each stream runs, from its schedule, and first, for the daily closes alone, which three they are (#397)', () => {
         const SCHEDULES = {
             'stock-market': 'weekdays, every 20 min',
             'stock-tickers': 'weekdays, every minute',
-            'daily-close': 'weekdays, twice a day',
+            'daily-close': 'EWY, VIX, S&P 500 · weekdays, twice a day',
             'stock-split': 'weekdays, once a day',
             sec: 'weekdays, every 5 min',
             'sec-companyfacts': 'Mon-Sat, once a day',
@@ -149,7 +149,7 @@ describe('the stream rows', () => {
 
         expect(screen.getByText('S&P 500 Options')).toBeInTheDocument();
         expect(screen.getByText('S&P 500 Tickers')).toBeInTheDocument();
-        expect(screen.getByText('EWY Daily Close')).toBeInTheDocument();
+        expect(screen.getByText('Daily Closes')).toBeInTheDocument();
         expect(screen.getByText('Stock Splits')).toBeInTheDocument();
         expect(screen.getByText('Bureau of Labor Statistics')).toBeInTheDocument();
         expect(screen.getByText('SEC Filings')).toBeInTheDocument();
@@ -443,7 +443,7 @@ describe('the sort, kept for the next visit', () => {
 
         expect(pressed()).toEqual(['Stream']);
         expect(rowNames()).toEqual([
-            'EWY Daily Close', 'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits',
+            'Daily Closes', 'S&P 500 Options', 'S&P 500 Tickers', 'Stock Splits',
             'SEC Company Facts', 'SEC Filings',
             'Bureau of Labor Statistics', 'Consumer Rates', 'Housing Market',
             'US Weather Alerts',
@@ -591,7 +591,7 @@ describe('the order the reader drags the rows into, kept for the next visit (#21
         // the order, heads the economy's rows (#346)
         //
         expect(rowNames()).toEqual([
-            'S&P 500 Options', 'Stock Splits', 'S&P 500 Tickers', 'EWY Daily Close',
+            'S&P 500 Options', 'Stock Splits', 'S&P 500 Tickers', 'Daily Closes',
             'SEC Filings', 'SEC Company Facts',
             'Bureau of Labor Statistics', 'Housing Market', 'Consumer Rates',
             'US Weather Alerts',
@@ -689,12 +689,12 @@ describe('the order the reader drags the rows into, kept for the next visit (#21
         setup();
 
         expect(rowNames().slice(0, 4))
-            .toEqual(['S&P 500 Tickers', 'S&P 500 Options', 'Stock Splits', 'EWY Daily Close']);
+            .toEqual(['S&P 500 Tickers', 'S&P 500 Options', 'Stock Splits', 'Daily Closes']);
 
         fireEvent.click(reset());
 
         expect(rowNames().slice(0, 4))
-            .toEqual(['S&P 500 Options', 'S&P 500 Tickers', 'EWY Daily Close', 'Stock Splits']);
+            .toEqual(['S&P 500 Options', 'S&P 500 Tickers', 'Daily Closes', 'Stock Splits']);
     });
 
     it('offers no Reset order for a kept order that differs from the page\'s only across sections (#346)', () => {
@@ -945,9 +945,9 @@ describe('the controls on each row', () => {
     it('gives EWY\'s daily close a bell to its alarm page, and no triggers (#388)', () => {
         setup();
 
-        expect(screen.getByRole('link', { name: 'Alarms for EWY Daily Close' }))
+        expect(screen.getByRole('link', { name: 'Alarms for Daily Closes' }))
             .toHaveAttribute('href', '/stream/daily-close/alarm');
-        expect(screen.queryByRole('link', { name: 'Triggers for EWY Daily Close' })).toBeNull();
+        expect(screen.queryByRole('link', { name: 'Triggers for Daily Closes' })).toBeNull();
     });
 
     it('has no chart button, since every stream is drawn at once', () => {
