@@ -12,7 +12,8 @@
 // rates model's page has three cards more, tables-housing's row and page count
 // months, and its ZIP page is laid out as the picks' page is (#350). The Chip
 // equipment moves model's page has its newest call over its figures, and after
-// its track record a bar for each stock and a test on past years (#393).
+// its track record a bar for each stock, on its 20-day hold one for a call option
+// on each (#395), and a test on past years (#393).
 //
 // Note: a series' color is only ever a mark's. The words beside it -- a model's
 //       name in a legend, a score better or worse than the baseline -- are in
@@ -6526,7 +6527,8 @@ $dark-pairs-priced: #6f7b88;
 }
 
 //
-// words of either card that stay on one line (#393), a day, a time or a hold
+// words of either card that stay on one line (#393), a day, a time, a hold or a
+// price
 //
 .model-chip-kept {
   white-space: nowrap;
@@ -6540,9 +6542,58 @@ $dark-pairs-priced: #6f7b88;
 }
 
 //
+// the call options to buy in place of the shares (#395), under a buy call's two
+// sentences -- see calls-table.jsx's ChipOptions: the day to sell them, a line for
+// each stock, its name a step heavier in the figures' ink, and what one is for, in
+// the 13px muted gray of a card's notes. At the page's 14px, so the call over them
+// stays the card's figure
+//
+.model-chip-options {
+  color: $gray-7;
+  display: grid;
+  font-size: 14px;
+  gap: 8px;
+}
+
+.model-chip-options-lead {
+  margin: 0;
+}
+
+.model-chip-options-list {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.model-chip-options-name {
+  color: $gray-9;
+  font-weight: 600;
+}
+
+.model-chip-options-note {
+  color: $gray-6;
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0;
+}
+
+//
+// further apart on a phone (#395), where a stock takes two or three lines, so where
+// the next one starts still shows
+//
+@media (max-width: 767.98px) {
+  .model-chip-options-list {
+    gap: 8px;
+  }
+}
+
+//
 // the numbers of a Chip equipment moves model's track record (#393) -- see
 // chip-charts.jsx's ChipTrack: the night, then whether it was a buy call, each
-// narrower than the four's two gains
+// narrower than the four's gains, two of them, or three and the call options' where
+// the model has its 20-day hold (#395)
 //
 .model-chip-track .model-numbers-table thead th {
   &:nth-child(-n + 2) {
@@ -6551,6 +6602,29 @@ $dark-pairs-priced: #6f7b88;
 
   &:nth-child(n + 3) {
     width: 30%;
+  }
+}
+
+.model-chip-track-more .model-numbers-table thead th {
+  &:nth-child(-n + 2) {
+    width: 14%;
+  }
+
+  &:nth-child(n + 3) {
+    width: 18%;
+  }
+}
+
+//
+// all six columns in the narrowest of the wide screens' cards without a scroll
+// (#395), each name on one line: their cells as close as a phone's
+//
+@media (min-width: 768px) and (max-width: 991.98px) {
+  .model-chip-track-more .model-numbers-table {
+    th,
+    td {
+      padding: 0.35rem 0.5rem;
+    }
   }
 }
 
@@ -6575,8 +6649,9 @@ $dark-pairs-priced: #6f7b88;
   }
 
   //
-  // its four columns of numbers in a phone's card without a scroll (#393): each
-  // gain's name on two lines, 'The four,' over its days, and the cells closer
+  // its columns of numbers in a phone's card without a scroll (#393), four of them
+  // with two holds: each gain's name on two lines, 'The four,' over its days, and
+  // the cells closer
   //
   .model-chip-track .model-numbers-table {
     th,
@@ -6593,13 +6668,60 @@ $dark-pairs-priced: #6f7b88;
       }
     }
   }
+
+  //
+  // and all six with three (#395), on a 360px phone too: the cells closer still, and
+  // the type smaller, by as much as the card is too narrow for it, 11.2px there. The
+  // names are a step smaller again, so 'The four,' still takes one line
+  //
+  .model-chip-track-more .model-numbers-table {
+    container-type: inline-size;
+
+    table {
+      font-size: clamp(11px, 3.85cqi, 0.9rem);
+    }
+
+    th,
+    td {
+      padding: 0.35rem 3px;
+
+      &:first-child {
+        padding-left: 6px;
+      }
+
+      &:last-child {
+        padding-right: 6px;
+      }
+    }
+
+    thead th {
+      font-size: 0.9em;
+      white-space: normal;
+
+      &:nth-child(n + 3) {
+        min-width: calc(4.5em + 6px);
+      }
+    }
+  }
 }
 
 //
-// the Each stock card's rows (#393) -- see chip-charts.jsx's EachStock: the four
-// averaged and then each stock, its name in the figures' ink beside its bars,
-// 12px apart and no wider than 760px however wide the card, as By state's rows
-// are -- see '.model-zips-state-list'
+// and each night on two lines on a phone too narrow for it on one (#395), its date
+// under its weekday, in a column no narrower than the longest date
+//
+@media (max-width: 479.98px) {
+  .model-chip-track-more .model-numbers-table td:first-child {
+    min-width: calc(3.6em + 9px);
+    text-wrap: balance;
+    white-space: normal;
+  }
+}
+
+//
+// the rows of the Each stock card (#393), and of the Call options card (#395) -- see
+// chip-charts.jsx's StockGains: the four averaged and then each stock, its name in
+// the figures' ink beside its bars, 12px apart and no wider than 760px however wide
+// the card, as By state's rows are -- see '.model-zips-state-list'
 //
 .model-each-rows {
   display: grid;
@@ -6636,6 +6758,29 @@ $dark-pairs-priced: #6f7b88;
 
 .model-each-losses .model-each-plot {
   margin-left: 68px;
+}
+
+//
+// and 80px beside a call option's gains (#395), which run to '−100.00%' and past
+// '+100.00%', where a stock's keep to '+10.00%'
+//
+.model-each-options .model-each-plot {
+  margin-right: 80px;
+}
+
+.model-each-options .model-each-losses .model-each-plot {
+  margin-left: 80px;
+}
+
+//
+// the line under Call options' title, and the icon of its note after it (#395):
+// broken into lines of about one length, as the line on the test's copies and the
+// one on where a night started are, so the icon never stands on a line of its own --
+// see '.model-past-copies' and '.model-night-from'. Each stock's line has no icon,
+// and fills its lines
+//
+.model-each-options .model-card-sub {
+  text-wrap: balance;
 }
 
 .model-each-zero {
@@ -6770,12 +6915,13 @@ $dark-pairs-priced: #6f7b88;
 
 //
 // a Chip equipment moves model's When card (#393), on its own across the page's
-// column -- see calls-table.jsx's ChipWhen. Its four days are drawn as the weather
+// column -- see calls-table.jsx's ChipWhen. Its days are drawn as the weather
 // page's three are, each under its name, in 12px gray capitals, and over a 13px
 // gray line -- see '.model-page > .model-picks-summary .model-picks-when-rows' --
-// side by side, a fourth of the card each, on a phone too. The days in a line stand
-// level without sharing its rows by subgrid, which Safari draws far too tall here:
-// every name takes one line, and on a phone the room of two, as the sell days' do
+// side by side: with two holds there are four, a fourth of the card each, on a phone
+// too. The days in a line stand level without sharing its rows by subgrid, which
+// Safari draws far too tall here: every name takes one line, and on a phone the room
+// of two, as the sell days' do
 //
 .model-chip-when .model-picks-when-rows {
   gap: 12px 24px;
@@ -6806,8 +6952,9 @@ $dark-pairs-priced: #6f7b88;
 }
 
 //
-// a phone's cards are 12px inside, so its words line up with theirs. Its four days
-// stand closer, in smaller type, each hold's name under 'Sell day,'
+// a phone's cards are 12px inside, so its words line up with theirs. Its days stand
+// closer, in smaller type, and where they are four, each hold's name is under 'Sell
+// day,'
 //
 @media (max-width: 767.98px) {
   .model-page > .model-chip-when {
@@ -6866,5 +7013,53 @@ $dark-pairs-priced: #6f7b88;
 
   .model-chip-when .model-picks-when-name {
     min-height: 0;
+  }
+}
+
+//
+// five days, where the model has its 20-day hold too (#395): side by side, a fifth
+// of the card each, on a wide screen alone. Under 992px a fifth is narrower than
+// 'Sell day, 20-day hold', so there each hold's name is under 'Sell day,', and every
+// name has the room of two lines, as four days' names have on a phone
+//
+@media (min-width: 768px) {
+  .model-chip-when-more .model-picks-when-rows {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) and (max-width: 991.98px) {
+  .model-chip-when-more .model-picks-when-name {
+    line-height: 1.3;
+    min-height: 2.6em;
+
+    .model-chip-kept {
+      display: block;
+    }
+  }
+}
+
+//
+// and two by two on a phone of any width (#395), as five don't fit side by side
+// there: half the card has room for a name, a day and a time as they are, so none of
+// what sets four of them level in a fourth of it is needed
+//
+@media (max-width: 767.98px) {
+  .model-chip-when-more .model-picks-when-rows {
+    column-gap: 16px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .model-chip-when-more .model-picks-when-name {
+    min-height: 0;
+  }
+
+  .model-chip-when-more .model-picks-when-name .model-chip-kept,
+  .model-chip-when-more .model-picks-when-day .model-chip-kept {
+    display: inline;
+  }
+
+  .model-chip-when-more .model-picks-when-time .model-chip-kept {
+    white-space: nowrap;
   }
 }

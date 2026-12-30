@@ -1,9 +1,11 @@
 /**
- * chip-charts.test.jsx: the three charts on the Chip equipment moves model's own
- * page (#393): what the four stocks made after each night, each stock on the buy
- * calls and on every night, and the model's test on past years, each on its 3 and
- * 5-day holds. Each is drawn from the model's reports as the worker reads them
- * -- see test-support/model-fixtures.js -- at 0, 2, 12 and 87 scored nights.
+ * chip-charts.test.jsx: the charts on the Chip equipment moves model's own page
+ * (#393): what the four stocks made after each night, each stock on the buy calls
+ * and on every night, and the model's test on past years, each on its 3 and 5-day
+ * holds, and from format 21 on its 20-day hold (#395), where a fourth has what a
+ * call option on each stock made. Each is drawn from the model's reports as the
+ * worker reads them -- see test-support/model-fixtures.js -- at 0, 2, 12 and 87
+ * scored nights, and at 18 and 27, once the 20-day hold has its first results.
  *
  * Note: recharts is drawn for real, in a container given a size -- see
  *       sizedRecharts in test-support/model-fixtures.js.
@@ -18,6 +20,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import {
+    CallOptions,
     ChipTrack,
     EachStock,
     PastYears,
@@ -31,7 +34,7 @@ import {
     pastTotals,
     pastYearLine,
 } from '../../../import/layout/model/chip-charts.jsx';
-import { chartColors, nightsWaiting } from '../../../import/layout/model/scores.js';
+import { chartColors, listedHolds, nightsWaiting } from '../../../import/layout/model/scores.js';
 import { themeColors } from '../../../import/general/colors.js';
 import { ThemeModeContext } from '../../../import/general/theme-mode.jsx';
 import { holdClockOn } from '../../../test-support/pinned-clock.js';
@@ -55,13 +58,21 @@ const RECORD = chipTrackOf();
 const MAY_8 = chipToday();
 
 //
+// the same nights as format 21 has them (#395), each with what the four made over
+// 20 days too, and what one call option on each made: the oldest 70 have both, Dec
+// 28 to Thu, Apr 8, and the newest 17 neither yet
+//
+const RECORD_21 = chipTrackOf({ format: 21 });
+
+//
 // the nights of its first year, and a record of the first `count` of them, longer
-// than the fixtures', each with the numbers of one of theirs: the newest two have
-// no result over 5 days yet, as in any record
+// than the fixtures', each with the numbers of one of theirs, from `rows`: the
+// newest two have no result over 5 days yet, as in any record, nor the newest 17
+// over 20 (#395)
 //
 const TRADING_NIGHTS = nightsWaiting('2026-12-25', '2028-01-01');
-const recordOf = (count) => TRADING_NIGHTS.slice(0, count)
-    .map((night, at) => ({ ...RECORD[at < count - 2 ? at % 85 : 87 + at - count], day: night }));
+const recordOf = (count, rows = RECORD) => TRADING_NIGHTS.slice(0, count)
+    .map((night, at) => ({ ...rows[at < count - 17 ? at % 70 : 87 + at - count], day: night }));
 
 //
 // the record without a night the model said nothing on, and with one that none of
@@ -112,6 +123,60 @@ describe('chipPoints, the nights on the Track record (#393)', () => {
         expect(waitingOf(chipPoints(rows, 5, today))).toEqual(TRADING_NIGHTS.slice(93, 99));
     });
 
+    it('have the newest 17 rows among the 21 nights not in yet over 20 days, each with what it called (#395)', () => {
+        const points = chipPoints(RECORD_21, 20, MAY_8);
+
+        expect(points).toHaveLength(91);
+        expect(waitingOf(points)).toEqual(TRADING_NIGHTS.slice(70, 91));
+        expect(points.slice(69, 71)).toEqual([
+            { night: '2027-04-08', call: false, gain: 0.074625, waiting: false },
+            { night: '2027-04-09', call: false, gain: null, waiting: true },
+        ]);
+        expect(points.find((point) => point.night === '2027-04-19')).toEqual({ night: '2027-04-19', call: true, gain: null, waiting: true });
+        expect(points.slice(86, 88)).toEqual([
+            { night: '2027-05-03', call: false, gain: null, waiting: true },
+            { night: '2027-05-04', call: null, gain: null, waiting: true },
+        ]);
+    });
+
+    it('are 96 at most with those not in yet, so 75 with a result over 20 days, and still 90 over 3 and 5 (#395)', () => {
+        const rows = recordOf(95, RECORD_21);
+        const today = TRADING_NIGHTS[99];
+        const counted = (hold) => {
+            const points = chipPoints(rows, hold, today);
+
+            return [points.length, points.filter((point) => !point.waiting).length];
+        };
+
+        expect([3, 5, 20].map(counted)).toEqual([[94, 90], [96, 90], [96, 75]]);
+        expect(nightsOf(chipPoints(rows, 20, today))).toEqual(TRADING_NIGHTS.slice(3, 99));
+        expect(waitingOf(chipPoints(rows, 20, today))).toEqual(TRADING_NIGHTS.slice(78, 99));
+
+        //
+        // and no more than 90 where none are left to come in, as for a retired model
+        //
+        expect(nightsOf(chipPoints(recordOf(110, RECORD_21), 20, TRADING_NIGHTS[114], true))).toEqual(TRADING_NIGHTS.slice(3, 93));
+    });
+
+    it('are still 90 with a result over 3 and 5 days when the newest results are late, and only on 20 days make room for more not in yet (#395)', () => {
+        const rows = recordOf(95, RECORD_21);
+        const counted = (late) => [3, 5, 20].map((hold) => {
+            const points = chipPoints(rows, hold, TRADING_NIGHTS[99 + late]);
+
+            return [points.length, points.filter((point) => !point.waiting).length];
+        });
+
+        expect(counted(1)).toEqual([[95, 90], [97, 90], [96, 74]]);
+        expect(counted(4)).toEqual([[98, 90], [100, 90], [96, 71]]);
+    });
+
+    it('keep the newest result however many nights after it aren\'t in yet (#395)', () => {
+        const points = chipPoints(RECORD_21, 20, TRADING_NIGHTS[180]);
+
+        expect(points.filter((point) => !point.waiting).map((point) => point.night)).toEqual(['2027-04-08']);
+        expect(waitingOf(points)).toEqual(TRADING_NIGHTS.slice(70, 180));
+    });
+
     it('leave out a night the model said nothing on, among the scored and among those not in yet', () => {
         const scored = nightsOf(chipPoints(without('2027-03-10'), 3, MAY_8));
 
@@ -155,6 +220,16 @@ describe('chipLine, what the Track record says of the night picked (#393)', () =
         expect(lineOn('2027-04-29', 5)).toBe('Night of Thu, Apr 29: no buy call. The four lost 0.2% over 5 days.');
         expect(lineOn('2027-03-09', 5)).toBe('Night of Tue, Mar 9: a buy call. The four lost 4.5% over 5 days.');
         expect(lineOn('2027-04-21', 5)).toBe('Night of Wed, Apr 21: a buy call. The four made +3.4% over 5 days.');
+    });
+
+    it('says the same of 20 days, and of the newest nights the day those end, whether they have a row or not (#395)', () => {
+        const lineOver20 = (night) => lineOn(night, 20, RECORD_21);
+
+        expect(lineOver20('2027-03-31')).toBe('Night of Wed, Mar 31: a buy call. The four made +11.3% over 20 days.');
+        expect(lineOver20('2027-03-09')).toBe('Night of Tue, Mar 9: a buy call. The four lost 8.2% over 20 days.');
+        expect(lineOver20('2027-04-08')).toBe('Night of Thu, Apr 8: no buy call. The four made +7.5% over 20 days.');
+        expect(lineOver20('2027-04-19')).toBe('Night of Mon, Apr 19: a buy call. Its 20 days end on Tue, May 18, and it’s scored that night.');
+        expect(lineOver20('2027-05-07')).toBe('Night of Fri, May 7: not in yet. Its 20 days end on Tue, Jun 8, and it’s scored that night.');
     });
 
     it('says when a night with no row yet is scored, on the day its days end', () => {
@@ -201,6 +276,7 @@ describe('firstChipLine, what the Track record says before its first result (#39
     it('says the day that comes in on each hold, until the day has gone by', () => {
         const three = 'Its first result comes in on Mon, Jan 4, once the first night’s 3 trading days are over.';
         const five = 'Its first result comes in on Wed, Jan 6, once the first night’s 5 trading days are over.';
+        const twenty = 'Its first result comes in on Thu, Jan 28, once the first night’s 20 trading days are over.';
 
         expect(firstChipLine(before, 3, chipToday(0))).toBe(three);
         expect(firstChipLine(before, 3, '2027-01-04')).toBe(three);
@@ -208,6 +284,9 @@ describe('firstChipLine, what the Track record says before its first result (#39
         expect(firstChipLine(before, 5, chipToday(0))).toBe(five);
         expect(firstChipLine(before, 5, '2027-01-06')).toBe(five);
         expect(firstChipLine(before, 5, '2027-01-07')).toBe('No nights scored yet.');
+        expect(firstChipLine(before, 20, chipToday(0))).toBe(twenty);
+        expect(firstChipLine(before, 20, '2027-01-28')).toBe(twenty);
+        expect(firstChipLine(before, 20, '2027-01-29')).toBe('No nights scored yet.');
     });
 
     it('says only that no night is scored where the model has no first night', () => {
@@ -285,13 +364,26 @@ describe('the Track record, a bar for each night (#393)', () => {
 
     //
     // the card with `nights` scored, as its record and its listing have them that
-    // morning, on the 3-day hold and by daylight, where a test doesn't say otherwise
+    // morning, on the 3-day hold and by daylight, where a test doesn't say
+    // otherwise, with the holds that listing gives the model: 3 and 5 days in
+    // `format` 20, and 20 days after them in 21 (#395)
     //
-    const ui = ({ nights = 87, theme = 'light', ...props } = {}) => (
-        <ThemeModeContext.Provider value={{ theme: theme }}>
-            <ChipTrack rows={chipTrackOf({ nights: nights })} model={chipModelOf({ nights: nights })} hold={3} today={chipToday(nights)} {...props} />
-        </ThemeModeContext.Provider>
-    );
+    const ui = ({ nights = 87, format = 20, theme = 'light', ...props } = {}) => {
+        const model = chipModelOf({ nights: nights, format: format });
+
+        return (
+            <ThemeModeContext.Provider value={{ theme: theme }}>
+                <ChipTrack
+                    rows={chipTrackOf({ nights: nights, format: format })}
+                    model={model}
+                    hold={3}
+                    holds={listedHolds(model)}
+                    today={chipToday(nights)}
+                    {...props}
+                />
+            </ThemeModeContext.Provider>
+        );
+    };
     const draw = (props) => render(ui(props));
 
     const card = () => screen.getByRole('region', { name: 'Track record' });
@@ -309,7 +401,7 @@ describe('the Track record, a bar for each night (#393)', () => {
 
     //
     // the plot, in px: from the 56px of the values' axis to 12px short of the chart's
-    // 600px. With 87 nights scored it has 91 across it on either hold
+    // 600px. With 87 nights scored it has 91 across it on every hold
     //
     const LEFT = 56;
     const RIGHT = 588;
@@ -345,20 +437,24 @@ describe('the Track record, a bar for each night (#393)', () => {
         rerender(ui({ hold: 5 }));
 
         expect(sub()).toBe('What the four made over 5 days, bought the morning after each night, with a buy call or without one. Pick a night to see its numbers.');
+
+        rerender(ui({ format: 21, hold: 20 }));
+
+        expect(sub()).toBe('What the four made over 20 days, bought the morning after each night, with a buy call or without one. Pick a night to see its numbers.');
     });
 
     it('draws a bar for every night with a result, up for a gain and down for a loss, each as tall as its gain', () => {
         const { rerender } = draw();
 
-        [3, 5].forEach((hold) => {
-            rerender(ui({ hold: hold }));
+        [[3, 20, 87], [5, 20, 85], [20, 21, 70]].forEach(([hold, format, count]) => {
+            rerender(ui({ hold: hold, format: format }));
 
-            const scored = chipPoints(RECORD, hold, MAY_8).filter((point) => !point.waiting);
+            const scored = chipPoints(chipTrackOf({ format: format }), hold, MAY_8).filter((point) => !point.waiting);
             const names = [...card().querySelectorAll('.recharts-yAxis .recharts-cartesian-axis-tick-value')];
             const heightOf = (name) => Number(names.find((each) => each.textContent === name).getAttribute('y'));
             const percent = (heightOf('0%') - heightOf('+5%')) / 5;
 
-            expect(bars()).toHaveLength(hold === 3 ? 87 : 85);
+            expect(bars()).toHaveLength(count);
             bars().forEach((bar, at) => {
                 const { night, gain } = scored[at];
 
@@ -390,7 +486,7 @@ describe('the Track record, a bar for each night (#393)', () => {
     });
 
     it('has no buy call in its legend until one has a result on the hold, nor a bar in its color', () => {
-        [{ nights: 2 }, { nights: 12 }, { nights: 12, hold: 5 }].forEach((stage) => {
+        [{ nights: 2 }, { nights: 12 }, { nights: 12, hold: 5 }, { nights: 27, format: 21, hold: 20 }].forEach((stage) => {
             const { unmount } = draw(stage);
 
             expect(legend()).toEqual(['No buy call', 'Not in yet']);
@@ -400,7 +496,7 @@ describe('the Track record, a bar for each night (#393)', () => {
         });
     });
 
-    it('lays a light band over the nights not in yet, the 4 after the newest scored over 3 days, and the 6 over 5', () => {
+    it('lays a light band over the nights not in yet, the 4 after the newest scored over 3 days, the 6 over 5 and the 21 over 20', () => {
         const { rerender } = draw();
         const over = () => sized(band().querySelector('rect'));
 
@@ -412,6 +508,12 @@ describe('the Track record, a bar for each night (#393)', () => {
         expect(over()[0]).toBeCloseTo(startOf('2027-04-30'));
         expect(over()[2]).toBeCloseTo(NIGHT * 6);
         expect(legend()).toContain('Not in yet');
+
+        rerender(ui({ format: 21, hold: 20 }));
+
+        expect(over()[0]).toBeCloseTo(startOf('2027-04-09'));
+        expect(over()[2]).toBeCloseTo(NIGHT * 21);
+        expect(legend()).toEqual(['Buy call', 'No buy call', 'Not in yet']);
     });
 
     it('writes the band\'s name on it in its first weeks, and leaves it to the legend where a few nights have no room for it', () => {
@@ -420,10 +522,18 @@ describe('the Track record, a bar for each night (#393)', () => {
         expect(band()).toHaveTextContent('Not in yet');
 
         unmount();
-        draw();
+
+        const { rerender } = draw();
 
         expect(band()).toHaveTextContent(/^$/);
         expect(legend()).toContain('Not in yet');
+
+        //
+        // the 21 not in yet over 20 days have room for it (#395)
+        //
+        rerender(ui({ format: 21, hold: 20 }));
+
+        expect(band()).toHaveTextContent('Not in yet');
     });
 
     it('has no band, nor its name in the legend, for a retired model, which waits on no night', () => {
@@ -436,11 +546,16 @@ describe('the Track record, a bar for each night (#393)', () => {
     });
 
     it('names its values either way of zero, each month under its nights, and what the nights are', () => {
-        const { unmount } = draw();
+        const { unmount, rerender } = draw();
 
         expect(namesOn('yAxis')).toEqual(['−5%', '0%', '+5%']);
         expect(namesOn('xAxis')).toEqual(['Jan', 'Feb', 'Mar', 'Apr', 'May']);
         expect(card().querySelector('.model-axis-caption')).toHaveTextContent('Night the call was made');
+
+        rerender(ui({ format: 21, hold: 20 }));
+
+        expect(namesOn('yAxis')).toEqual(['−10%', '−5%', '0%', '+5%', '+10%']);
+        expect(namesOn('xAxis')).toEqual(['Jan', 'Feb', 'Mar', 'Apr', 'May']);
 
         unmount();
         draw({ nights: 2 });
@@ -459,6 +574,10 @@ describe('the Track record, a bar for each night (#393)', () => {
         rerender(ui({ hold: 5 }));
 
         expect(described()).toBe('What the four made over 5 days, bought the morning after each night, as a bar up or down from zero: 18 nights with a buy call and 67 without one. The numbers are in the table below.');
+
+        rerender(ui({ format: 21, hold: 20 }));
+
+        expect(described()).toBe('What the four made over 20 days, bought the morning after each night, as a bar up or down from zero: 14 nights with a buy call and 56 without one. The numbers are in the table below.');
     });
 
     it('opens on the newest night with a result on the hold, tinted, and says what it called and what the four made', () => {
@@ -476,6 +595,12 @@ describe('the Track record, a bar for each night (#393)', () => {
         expect(line()).toBe('Night of Thu, Apr 29: no buy call. The four lost 0.2% over 5 days.');
         expect(slider()).toHaveAttribute('aria-valuetext', 'Thu, Apr 29');
         expect(sized(tint())[0]).toBeCloseTo(startOf('2027-04-29'));
+
+        rerender(ui({ format: 21, hold: 20 }));
+
+        expect(line()).toBe('Night of Thu, Apr 8: no buy call. The four made +7.5% over 20 days.');
+        expect(slider()).toHaveAttribute('aria-valuetext', 'Thu, Apr 8');
+        expect(sized(tint())[0]).toBeCloseTo(startOf('2027-04-08'));
     });
 
     it('tints the night picked more strongly once its nights are thin strips', () => {
@@ -579,6 +704,19 @@ describe('the Track record, a bar for each night (#393)', () => {
         expect(line()).toBe('Night of Mon, Apr 19: a buy call. The four made +1.8% over 3 days.');
     });
 
+    it('picks any of the 96 nights tapped on a phone on 20 days, in yet or not (#395)', () => {
+        phoneScreen();
+        draw({ format: 21, rows: recordOf(95, RECORD_21), today: TRADING_NIGHTS[99], hold: 20 });
+
+        const narrow = (RIGHT - 42) / 96;
+
+        [0, 1, 74, 75, 95].forEach((at) => {
+            tapAt(chart(), 42 + narrow * (at + 0.5));
+
+            expect(slider()).toHaveValue(String(at));
+        });
+    });
+
     it('names its values inside the chart on a phone, clear of its first bar and over the zero line', () => {
         phoneScreen();
         draw();
@@ -615,6 +753,18 @@ describe('the Track record, a bar for each night (#393)', () => {
         rerender(ui({ hold: 5 }));
 
         expect(line()).toBe('Night of Fri, Apr 30: no buy call. Its 5 days end on Mon, May 10, and it’s scored that night.');
+
+        rerender(ui({ format: 21, hold: 20 }));
+
+        expect(line()).toBe('Night of Fri, Apr 30: no buy call. Its 20 days end on Tue, Jun 1, and it’s scored that night.');
+
+        slideTo('2027-03-09');
+
+        expect(line()).toBe('Night of Tue, Mar 9: a buy call. The four lost 8.2% over 20 days.');
+
+        rerender(ui({ format: 21 }));
+
+        expect(line()).toBe('Night of Tue, Mar 9: a buy call. The four lost 0.9% over 3 days.');
     });
 
     it('draws the newest 90 of a longer record, and lists every night of it', async () => {
@@ -634,6 +784,30 @@ describe('the Track record, a bar for each night (#393)', () => {
         expect(bars()).toHaveLength(90);
         expect(slider()).toHaveAttribute('max', '95');
         expect(numbers()).toHaveLength(96);
+    });
+
+    it('draws the newest 75 of a longer record on 20 days, 96 with those not in yet, and still 90 on 3 and 5 (#395)', async () => {
+        const long = { format: 21, rows: recordOf(95, RECORD_21), today: TRADING_NIGHTS[99] };
+        const { rerender } = draw({ ...long, hold: 20 });
+
+        expect(bars()).toHaveLength(75);
+        expect(slider()).toHaveAttribute('max', '95');
+        expect(line()).toBe('Night of Tue, Apr 20: no buy call. The four made +6.6% over 20 days.');
+
+        fireEvent.change(slider(), { target: { value: '0' } });
+
+        expect(line()).toBe('Night of Thu, Dec 31: no buy call. The four made +6.7% over 20 days.');
+
+        await showNumbers();
+
+        expect(numbers()).toHaveLength(96);
+
+        [[3, '93'], [5, '95']].forEach(([hold, last]) => {
+            rerender(ui({ ...long, hold: hold }));
+
+            expect(bars()).toHaveLength(90);
+            expect(slider()).toHaveAttribute('max', last);
+        });
     });
 
     //
@@ -657,7 +831,7 @@ describe('the Track record, a bar for each night (#393)', () => {
         expect(line()).toMatch(/^Night of Thu, Dec 31: /);
     });
 
-    it('lists every scored night under its button, the newest first, with both holds whichever is picked', async () => {
+    it('lists every scored night under its button, the newest first, with both of a format 20 listing\'s holds whichever is picked', async () => {
         const { rerender } = draw();
 
         await showNumbers();
@@ -678,6 +852,93 @@ describe('the Track record, a bar for each night (#393)', () => {
         rerender(ui({ hold: 5 }));
 
         expect(numbers()).toEqual(listed);
+    });
+
+    it('lists what the four made on all three holds, and then what the call options made, whichever is picked (#395)', async () => {
+        const { rerender } = draw({ format: 21 });
+
+        await showNumbers();
+
+        const listed = numbers();
+        const on = (day) => listed.find(([night]) => night === day);
+
+        expect(listed).toHaveLength(88);
+        expect(listed[0]).toEqual(['Night', 'Buy call', 'The four, 3 days', 'The four, 5 days', 'The four, 20 days', 'Call options, 20 days']);
+        expect(on('Thu, Apr 8')).toEqual(['Thu, Apr 8', 'No', '+1.8%', '+5.6%', '+7.5%', '+33.3%']);
+        expect(on('Thu, Apr 1')).toEqual(['Thu, Apr 1', 'Yes', '−1.8%', '−2.0%', '+9.9%', '+42.4%']);
+        expect(on('Tue, Mar 9')).toEqual(['Tue, Mar 9', 'Yes', '−0.9%', '−4.5%', '−8.2%', '−41.4%']);
+        expect(listed[87]).toEqual(['Mon, Dec 28', 'No', '−0.7%', '+2.3%', '+4.7%', '+21.1%']);
+
+        [5, 20].forEach((hold) => {
+            rerender(ui({ format: 21, hold: hold }));
+
+            expect(numbers()).toEqual(listed);
+        });
+    });
+
+    it('lists the newest 17 nights with their call and a dash for 20 days, and for the call options, until those are over (#395)', async () => {
+        draw({ format: 21, hold: 20 });
+
+        await showNumbers();
+
+        const [, ...listed] = numbers();
+        const newest = listed.slice(0, 17);
+
+        expect(newest[0]).toEqual(['Mon, May 3', 'No', '−0.3%', '–', '–', '–']);
+        expect(newest[2]).toEqual(['Thu, Apr 29', 'No', '−1.2%', '−0.2%', '–', '–']);
+        expect(newest[16][0]).toBe('Fri, Apr 9');
+        expect(newest.filter(([, call]) => call === 'Yes').map(([night]) => night)).toEqual(['Wed, Apr 21', 'Tue, Apr 20', 'Mon, Apr 19', 'Fri, Apr 16']);
+        newest.forEach((cells) => expect(cells.slice(4)).toEqual(['–', '–']));
+        listed.slice(17).forEach((cells) => expect(cells).not.toContain('–'));
+    });
+
+    it('lists what the four made with a dash for the call options on a night none of the four had one (#395)', async () => {
+        draw({ format: 21, rows: RECORD_21.map((row) => (row.day === '2027-04-08' ? { ...row, baseline_option_gain_20d: null } : row)) });
+
+        await showNumbers();
+
+        expect(numbers()[18]).toEqual(['Thu, Apr 8', 'No', '+1.8%', '+5.6%', '+7.5%', '–']);
+    });
+
+    it('has a column for each hold it is handed, and one for the call options where 20 days is one of them and its record has them (#395)', async () => {
+        const two = ['Night', 'Buy call', 'The four, 3 days', 'The four, 5 days'];
+        const three = two.concat('The four, 20 days');
+        const { rerender } = draw();
+
+        await showNumbers();
+
+        [
+            [{}, two],
+            [{ format: 21 }, three.concat('Call options, 20 days')],
+            [{ format: 21, nights: 2 }, three.concat('Call options, 20 days')],
+
+            //
+            // a record with no call options, and format 20's, with nothing over 20
+            // days either
+            //
+            [{ format: 21, rows: chipTrackOf({ format: 21, options: false }) }, three],
+            [{ format: 21, rows: RECORD }, three],
+
+            //
+            // a listing without 20 days, whatever its record has
+            //
+            [{ rows: RECORD_21 }, two],
+        ].forEach(([props, columns]) => {
+            rerender(ui(props));
+
+            expect(numbers()[0]).toEqual(columns);
+            numbers().forEach((row) => expect(row).toHaveLength(columns.length));
+        });
+    });
+
+    it('has a class of its own where the listing gives more than two holds, for the width of its numbers (#395)', () => {
+        const { rerender } = draw();
+
+        expect(card()).not.toHaveClass('model-chip-track-more');
+
+        rerender(ui({ format: 21 }));
+
+        expect(card()).toHaveClass('model-card', 'model-track', 'model-chip-track', 'model-chip-track-more');
     });
 
     it('has no bar, and no stop in its picker, for a night the model said nothing on', async () => {
@@ -725,6 +986,7 @@ describe('the Track record, a bar for each night (#393)', () => {
     it('says when its first result comes in, in place of its chart and its numbers, until that day has gone by', () => {
         const three = 'Its first result comes in on Mon, Jan 4, once the first night’s 3 trading days are over.';
         const five = 'Its first result comes in on Wed, Jan 6, once the first night’s 5 trading days are over.';
+        const twenty = 'Its first result comes in on Thu, Jan 28, once the first night’s 20 trading days are over.';
 
         [
             [{ nights: 0 }, three],
@@ -739,6 +1001,14 @@ describe('the Track record, a bar for each night (#393)', () => {
             //
             [{ nights: 2, hold: 5 }, five],
             [{ nights: 2, hold: 5, today: '2027-01-07' }, 'No nights scored yet.'],
+
+            //
+            // and on 20 days, after the first night and with 12 nights scored on 3 (#395)
+            //
+            [{ nights: 0, format: 21, hold: 20 }, twenty],
+            [{ nights: 12, format: 21, hold: 20 }, twenty],
+            [{ nights: 12, format: 21, hold: 20, today: '2027-01-28' }, twenty],
+            [{ nights: 12, format: 21, hold: 20, today: '2027-01-29' }, 'No nights scored yet.'],
         ].forEach(([props, message]) => {
             const { unmount } = draw(props);
 
@@ -764,12 +1034,28 @@ describe('the Track record, a bar for each night (#393)', () => {
         expect(card().querySelector('.model-chart')).toBeNull();
     });
 
+    it('draws the 20-day hold\'s first result, with the 21 nights after it not in yet (#395)', () => {
+        draw({ nights: 18, format: 21, hold: 20 });
+
+        expect(bars()).toHaveLength(1);
+        expect(slider()).toHaveAttribute('max', '21');
+        expect(line()).toBe('Night of Mon, Dec 28: no buy call. The four made +4.7% over 20 days.');
+    });
+
     it('draws no chart while only one of the listing and the record has the first result', () => {
         const { rerender } = draw({ nights: 2, model: chipModelOf({ nights: 0 }) });
 
         expect(card()).toHaveTextContent(/^Track recordNo nights scored yet\.$/);
 
         rerender(ui({ nights: 2, rows: [] }));
+
+        expect(card()).toHaveTextContent(/^Track recordNo nights scored yet\.$/);
+
+        //
+        // as on 20 days where the listing is format 21's and the record still format
+        // 20's (#395)
+        //
+        rerender(ui({ format: 21, rows: RECORD, hold: 20 }));
 
         expect(card()).toHaveTextContent(/^Track recordNo nights scored yet\.$/);
     });
@@ -818,11 +1104,25 @@ describe('the Track record on the clock\'s day (#393)', () => {
     holdClockOn(new Date(2027, 4, 8, 12));
 
     it('takes today from New York\'s clock where it is handed none', () => {
-        render(<ChipTrack rows={RECORD} model={chipModelOf()} hold={3} />);
+        render(<ChipTrack rows={RECORD} model={chipModelOf()} hold={3} holds={listedHolds(chipModelOf())} />);
 
         expect(document.querySelector('.model-not-in')).not.toBeNull();
         expect(screen.getByRole('slider', { name: 'Pick a night' })).toHaveAttribute('max', '90');
     });
+});
+
+//
+// what is drawn in a row of Each stock's (#393), or of Call options' (#395): each of
+// its lines, top to bottom, as its bar, the edge it is placed by, how far in and how
+// long, or null for no bar, and then its gain and where that is placed, all in
+// percent of the scale
+//
+const placed = ({ style }) => (style.left ? `left ${style.left}` : `right ${style.right}`);
+const linesIn = (row) => [...row.querySelectorAll('.model-each-line')].map((each) => {
+    const bar = each.querySelector('.model-each-bar');
+    const gain = each.querySelector('.model-each-gain');
+
+    return [bar && `${placed(bar)}, ${bar.style.width} long`, gain.textContent, placed(gain)];
 });
 
 describe('Each stock, what each of the four made on average on the hold picked (#393)', () => {
@@ -832,10 +1132,11 @@ describe('Each stock, what each of the four made on average on the hold picked (
 
     //
     // the card of a model with `nights` scored nights, as its summary has them, on
-    // the 3-day hold and by daylight, where a test doesn't say otherwise
+    // the 3-day hold and by daylight, where a test doesn't say otherwise, in format
+    // 20, or 21 for a summary with 20 days (#395)
     //
-    const draw = ({ nights = 87, theme = 'light', ...props } = {}) => {
-        const { averages, picks } = chipSummaryOf({ nights: nights });
+    const draw = ({ nights = 87, format = 20, theme = 'light', ...props } = {}) => {
+        const { averages, picks } = chipSummaryOf({ nights: nights, format: format });
 
         return render(
             <ThemeModeContext.Provider value={{ theme: theme }}>
@@ -865,18 +1166,10 @@ describe('Each stock, what each of the four made on average on the hold picked (
     const rows = () => screen.getAllByRole('img').map((row) => row.getAttribute('aria-label'));
 
     //
-    // what is drawn in the row named `name`: each of its lines, top to bottom, as
-    // its bar, the edge it is placed by, how far in and how long, or null for no
-    // bar, and then its gain and where that is placed, all in percent of the scale
+    // the row named `name`, and what is drawn in it -- see linesIn
     //
     const rowOf = (name) => screen.getByRole('img', { name: new RegExp(`^${name}: `) });
-    const placed = ({ style }) => (style.left ? `left ${style.left}` : `right ${style.right}`);
-    const drawn = (name) => [...rowOf(name).querySelectorAll('.model-each-line')].map((each) => {
-        const bar = each.querySelector('.model-each-bar');
-        const gain = each.querySelector('.model-each-gain');
-
-        return [bar && `${placed(bar)}, ${bar.style.width} long`, gain.textContent, placed(gain)];
-    });
+    const drawn = (name) => linesIn(rowOf(name));
     const colorsOf = (name) => [...rowOf(name).querySelectorAll('.model-each-bar')].map((bar) => bar.style.backgroundColor);
     const zeros = () => [...new Set([...document.querySelectorAll('.model-each-zero')].map(placed))];
 
@@ -906,6 +1199,31 @@ describe('Each stock, what each of the four made on average on the hold picked (
             'KLA: +2.23% on the buy calls, +0.47% on every night',
             'Lam Research: +0.96% on the buy calls, +0.88% on every night',
             'Teradyne: +1.09% on the buy calls, +0.76% on every night',
+        ]);
+    });
+
+    it('gives them on the 20-day hold too, of the shares alone, on the nights with a 20-day result (#395)', () => {
+        const { unmount } = draw({ format: 21, hold: 20 });
+
+        expect(line()).toBe('Average gain over 20 days, on the buy calls and on every night.');
+        expect(rows()).toEqual([
+            'The four, averaged: +3.31% on the buy calls, +1.42% on every night',
+            'Applied Materials: +2.88% on the buy calls, +1.21% on every night',
+            'KLA: +4.36% on the buy calls, +1.56% on every night',
+            'Lam Research: +2.74% on the buy calls, +1.63% on every night',
+            'Teradyne: +3.26% on the buy calls, +1.28% on every night',
+        ]);
+
+        unmount();
+        draw({ nights: 27, format: 21, hold: 20 });
+
+        expect(line()).toBe('Average gain over 20 days, on every night.');
+        expect(rows()).toEqual([
+            'The four, averaged: +5.79% on every night',
+            'Applied Materials: +10.62% on every night',
+            'KLA: −5.15% on every night',
+            'Lam Research: +9.59% on every night',
+            'Teradyne: +8.09% on every night',
         ]);
     });
 
@@ -1132,8 +1450,8 @@ describe('Each stock, what each of the four made on average on the hold picked (
     });
 
     it('is not drawn before the hold\'s first result, each hold on its own', () => {
-        [[0, 3], [0, 5], [2, 5]].forEach(([nights, hold]) => {
-            const { container, unmount } = draw({ nights: nights, hold: hold });
+        [[0, 3], [0, 5], [2, 5], [0, 20, 21], [12, 20, 21]].forEach(([nights, hold, format]) => {
+            const { container, unmount } = draw({ nights: nights, format: format, hold: hold });
 
             expect(container).toBeEmptyDOMElement();
 
@@ -1211,6 +1529,254 @@ describe('Each stock, what each of the four made on average on the hold picked (
     });
 });
 
+describe('Call options, what one on each of the four made on average over 20 days (#395)', () => {
+    beforeEach(() => window.localStorage.clear());
+
+    afterEach(() => window.localStorage.clear());
+
+    //
+    // the card of a model with `nights` scored nights, as its format 21 summary has
+    // them, on the 20-day hold and by daylight, where a test doesn't say otherwise,
+    // and with `both`, after Each stock's, as the page has the two
+    //
+    const draw = ({ nights = 87, theme = 'light', both = false, ...props } = {}) => {
+        const { averages, picks } = chipSummaryOf({ nights: nights, format: 21 });
+        const given = { averages: averages, picks: picks, hold: 20, ...props };
+
+        return render(
+            <ThemeModeContext.Provider value={{ theme: theme }}>
+                {both ? <EachStock {...given} /> : null}
+                <CallOptions {...given} />
+            </ThemeModeContext.Provider>,
+        );
+    };
+
+    //
+    // the same summary's averages with the call options' changed, as `change` gives
+    // them from what they were
+    //
+    const changed = (change) => {
+        const { averages } = chipSummaryOf({ format: 21 });
+        const held = averages.holds['20d'];
+
+        return { ...averages, holds: { ...averages.holds, '20d': { ...held, options: { ...held.options, ...change(held.options) } } } };
+    };
+
+    //
+    // what the card titled `title` says and draws, Call options where a test doesn't
+    // say Each stock: the line under its title, its legend's names, its rows in
+    // order, each by what a screen reader calls it, and what is in the one named
+    // `name` -- see linesIn
+    //
+    const card = (title = 'Call options') => screen.getByRole('region', { name: title });
+    const line = () => card().querySelector('.model-card-sub').textContent;
+    const keyed = () => within(screen.getByRole('list', { name: 'Legend, call options' })).getAllByRole('listitem');
+    const legend = () => keyed().map((item) => item.textContent);
+    const rows = (title) => within(card(title)).queryAllByRole('img').map((row) => row.getAttribute('aria-label'));
+    const drawn = (name, title) => linesIn(within(card(title)).getByRole('img', { name: new RegExp(`^${name}: `) }));
+
+    it('gives the four averaged and then each stock what one made on average, as a share of its cost, on the buy calls and on every night', () => {
+        draw();
+
+        expect(card()).toHaveClass('model-card', 'model-each-stock', 'model-each-options');
+        expect(within(card()).getByRole('heading', { level: 5 })).toHaveTextContent(/^Call options$/);
+        expect(line()).toBe('Average gain over 20 days of one call option on each stock, as a share of what it cost, on the buy calls and on every night.');
+        expect(legend()).toEqual(['On the buy calls', 'On every night']);
+        expect(rows()).toEqual([
+            'The four, averaged: +12.14% on the buy calls, +3.87% on every night',
+            'Applied Materials: +10.51% on the buy calls, +3.02% on every night',
+            'KLA: +16.29% on the buy calls, +4.18% on every night',
+            'Lam Research: +9.87% on the buy calls, +4.55% on every night',
+            'Teradyne: +11.89% on the buy calls, +3.73% on every night',
+        ]);
+    });
+
+    it('has one bar in each row until a buy call has a 20-day result, and says nothing of the buy calls', () => {
+        const { unmount } = draw({ nights: 27 });
+
+        expect(line()).toBe('Average gain over 20 days of one call option on each stock, as a share of what it cost, on every night.');
+        expect(legend()).toEqual(['On every night']);
+        expect(rows()).toEqual([
+            'The four, averaged: +25.88% on every night',
+            'Applied Materials: +49.45% on every night',
+            'KLA: −28.44% on every night',
+            'Lam Research: +44.72% on every night',
+            'Teradyne: +37.80% on every night',
+        ]);
+        expect(card().querySelectorAll('.model-each-bar')).toHaveLength(5);
+        expect(card()).not.toHaveTextContent(/buy call/i);
+
+        //
+        // as on the morning after its first result, one night's
+        //
+        unmount();
+        draw({ nights: 18 });
+
+        expect(legend()).toEqual(['On every night']);
+        expect(rows()[0]).toBe('The four, averaged: +21.09% on every night');
+    });
+
+    it('is not drawn before the first 20-day result', () => {
+        [0, 2, 12].forEach((nights) => {
+            const { container, unmount } = draw({ nights: nights });
+
+            expect(container).toBeEmptyDOMElement();
+
+            unmount();
+        });
+    });
+
+    it('is not drawn on 3 or 5 days, which have none', () => {
+        [3, 5].forEach((hold) => {
+            const { container, unmount } = draw({ hold: hold });
+
+            expect(container).toBeEmptyDOMElement();
+
+            unmount();
+        });
+    });
+
+    it('is not drawn where the summary has no call options, nor a 20-day hold, nor averages', () => {
+        [
+            chipSummaryOf({ format: 21, options: false }).averages,
+            chipSummaryOf().averages,
+            { holds: { '20d': null } },
+            { holds: {} },
+            { holds: null },
+            {},
+            null,
+            undefined,
+        ].forEach((averages) => {
+            const { container, unmount } = draw({ averages: averages });
+
+            expect(container).toBeEmptyDOMElement();
+
+            unmount();
+        });
+    });
+
+    it('goes by the call options\' own results, whatever the shares have', () => {
+        const { unmount } = draw({ both: true, averages: changed(() => ({ call_nights: 0, score: null })) });
+
+        expect(legend()).toEqual(['On every night']);
+        expect(rows()[0]).toBe('The four, averaged: +3.87% on every night');
+        expect(rows('Each stock')[0]).toBe('The four, averaged: +3.31% on the buy calls, +1.42% on every night');
+
+        unmount();
+        draw({ both: true, averages: changed(() => ({ days: 0, call_nights: 0, score: null, baseline: null })) });
+
+        expect(screen.queryByRole('region', { name: 'Call options' })).toBeNull();
+        expect(rows('Each stock')).toHaveLength(5);
+    });
+
+    it('says what a call option is on the icon after its line, which Each stock doesn\'t have', async () => {
+        draw({ both: true });
+
+        const noted = card().querySelector('.model-card-sub .model-noted');
+
+        expect(noted.lastElementChild.tagName).toBe('svg');
+        expect(card('Each stock').querySelector('.model-card-sub svg')).toBeNull();
+
+        await userEvent.hover(noted);
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(/^A call option costs less than its stock and moves much more, up and down\. It can lose all it cost\.$/);
+    });
+
+    it('draws its bars on a scale of its own, from its own longest, beside Each stock\'s on theirs', () => {
+        draw({ both: true });
+
+        expect(drawn('KLA')).toEqual([
+            ['left 0.00%, 100.00% long', '+16.29%', 'left 100.00%'],
+            ['left 0.00%, 25.66% long', '+4.18%', 'left 25.66%'],
+        ]);
+        expect(drawn('The four, averaged')).toEqual([
+            ['left 0.00%, 74.52% long', '+12.14%', 'left 74.52%'],
+            ['left 0.00%, 23.76% long', '+3.87%', 'left 23.76%'],
+        ]);
+        expect(drawn('KLA', 'Each stock')).toEqual([
+            ['left 0.00%, 100.00% long', '+4.36%', 'left 100.00%'],
+            ['left 0.00%, 35.78% long', '+1.56%', 'left 35.78%'],
+        ]);
+    });
+
+    it('draws its buy calls and every night in the colors Each stock has them in, in either theme', () => {
+        ['light', 'dark'].forEach((theme) => {
+            const { unmount } = draw({ both: true, theme: theme });
+            const colorsIn = (title) => [...card(title).querySelectorAll('.model-each-bar')].map((bar) => bar.style.backgroundColor);
+            const { better, baseline } = chartColors(theme);
+
+            expect(keyed().map((item) => item.querySelector('svg rect').getAttribute('fill'))).toEqual([better, baseline]);
+            expect(new Set(colorsIn()).size).toBe(2);
+            expect(colorsIn()).toEqual(colorsIn('Each stock'));
+
+            unmount();
+        });
+    });
+
+    it('draws one that lost all it cost as −100.00%, to the left of zero, and the gains beside it to the right', () => {
+        draw({ averages: changed(({ picks }) => ({ picks: { ...picks, AMAT: { ...picks.AMAT, call_gain: -1 } } })) });
+
+        //
+        // from -100% to KLA's +16.29%, so zero is 100 of 116.29 along
+        //
+        expect(rows()[1]).toBe('Applied Materials: −100.00% on the buy calls, +3.02% on every night');
+        expect(card().querySelector('.model-each-rows')).toHaveClass('model-each-losses');
+        expect(drawn('Applied Materials')).toEqual([
+            ['right 14.01%, 85.99% long', '−100.00%', 'right 100.00%'],
+            ['left 85.99%, 2.60% long', '+3.02%', 'left 88.59%'],
+        ]);
+        expect(drawn('KLA')[0]).toEqual(['left 85.99%, 14.01% long', '+16.29%', 'left 100.00%']);
+    });
+
+    it('keeps the row of a stock with no result on a call option, with a dash for each it doesn\'t have', () => {
+        const none = { call_gain: null, gain: null };
+
+        draw({
+            averages: changed(({ picks }) => ({
+                picks: { AMAT: picks.AMAT, LRCX: { ...picks.LRCX, call_gain: null }, TER: { ...picks.TER, ...none } },
+            })),
+        });
+
+        expect(rows()).toEqual([
+            'The four, averaged: +12.14% on the buy calls, +3.87% on every night',
+            'Applied Materials: +10.51% on the buy calls, +3.02% on every night',
+            'KLA: no result on the buy calls, no result on every night',
+            'Lam Research: no result on the buy calls, +4.55% on every night',
+            'Teradyne: no result on the buy calls, no result on every night',
+        ]);
+        ['KLA', 'Teradyne'].forEach((name) => expect(drawn(name)).toEqual([[null, '–', 'left 0.00%'], [null, '–', 'left 0.00%']]));
+    });
+
+    it('folds down to its title and unfolds apart from Each stock, and stays as it was when the page is opened again', async () => {
+        const title = (name) => within(card(name)).getByRole('button', { name: name });
+        const press = (name) => userEvent.click(title(name));
+        const both = () => ['Each stock', 'Call options'].map((name) => title(name).getAttribute('aria-expanded'));
+        const { unmount } = draw({ both: true });
+
+        expect(both()).toEqual(['true', 'true']);
+
+        await press('Call options');
+
+        expect(both()).toEqual(['true', 'false']);
+        expect(card()).toHaveTextContent(/^Call options$/);
+        expect(rows()).toEqual([]);
+        expect(rows('Each stock')).toHaveLength(5);
+
+        unmount();
+        draw({ both: true });
+
+        expect(both()).toEqual(['true', 'false']);
+        expect(card()).toHaveTextContent(/^Call options$/);
+
+        await press('Each stock');
+        await press('Call options');
+
+        expect(both()).toEqual(['false', 'true']);
+        expect(card('Each stock')).toHaveTextContent(/^Each stock$/);
+        expect(rows()).toHaveLength(5);
+    });
+});
+
 describe('Before it started, the model\'s test on past years (#393)', () => {
     beforeEach(() => window.localStorage.clear());
 
@@ -1222,6 +1788,11 @@ describe('Before it started, the model\'s test on past years (#393)', () => {
     const { check } = chipSummaryOf();
     const threeDays = check.holds['3d'];
     const colors = chartColors('light');
+
+    //
+    // the same test as format 21's summary has it, on 20 days too (#395)
+    //
+    const { check: check21 } = chipSummaryOf({ format: 21 });
 
     //
     // the card on the 3-day hold and by daylight, where a test doesn't say
@@ -1300,6 +1871,38 @@ describe('Before it started, the model\'s test on past years (#393)', () => {
         expect(readout()).toBe('2026: 15 separate trades, +1.15% each, 60% made money. Every morning: +0.28%.');
         expect(copies()).toHaveTextContent(/^A test on past years, not its own calls\. 62 of 1,000 copies with the wrong dates did as well\. The limit is 50\.$/);
         expect(copies().outerHTML).toBe(under.replace('11 of', '62 of'));
+    });
+
+    it('says the same of the 20-day hold, and that it is with the shares, which it says on no other hold (#395)', () => {
+        const { onHold } = draw({ check: check21, hold: 20 });
+
+        expect(totals()).toBe('2016 to 2026: 74 separate trades, +5.55% each after costs, 66% made money. Buying every morning: +2.73%, 62%.');
+        expect(readout()).toBe('2026: 5 separate trades, +15.43% each, 80% made money. Every morning: +1.00%.');
+        expect(copies()).toHaveTextContent(/^A test on past years, not its own calls\. It’s with the shares: there are no option prices from those years\. 2 of 1,000 copies with the wrong dates did as well\. The limit is 50\.$/);
+
+        [[3, 11], [5, 62]].forEach(([hold, count]) => {
+            onHold(hold);
+
+            expect(copies()).toHaveTextContent(new RegExp(`^A test on past years, not its own calls\\. ${count} of 1,000 copies with the wrong dates did as well\\. The limit is 50\\.$`));
+        });
+    });
+
+    it('draws the 20-day hold\'s years, 2018\'s the one its trades lost in, and lists them (#395)', async () => {
+        draw({ check: check21, hold: 20 });
+
+        ['trades', 'mornings'].forEach((name) => expect(bars(name)).toHaveLength(11));
+        expect(heights('trades').map((height) => height < 0)).toEqual(check21.holds['20d'].years.map(({ year }) => year === 2018));
+        expect(screen.getByRole('img', { name: /^Average gain a trade on the 20-day hold, after costs, by year/ })).toBeInTheDocument();
+
+        await userEvent.click(yearButton(2018));
+
+        expect(readout()).toBe('2018: 9 separate trades, −1.64% each, 33% made money. Every morning: −2.20%.');
+
+        const rows = await numbers('Before it started, 20-day hold');
+
+        expect(rows).toHaveLength(12);
+        expect(rows[1]).toEqual(['2026', '5', '+15.43%', '80%', '+1.00%']);
+        expect(rows[9]).toEqual(['2018', '9', '−1.64%', '33%', '−2.20%']);
     });
 
     it('says what a copy is, on the icon after how many did as well', async () => {
@@ -1509,6 +2112,13 @@ describe('Before it started, the model\'s test on past years (#393)', () => {
         expect(copies().querySelector('svg')).toBeNull();
     });
 
+    it('still says it is with the shares on 20 days where the test doesn\'t say how many copies there were (#395)', () => {
+        draw({ check: { ...check21, copies: null }, hold: 20 });
+
+        expect(copies()).toHaveTextContent(/^A test on past years, not its own calls\. It’s with the shares: there are no option prices from those years\.$/);
+        expect(copies().querySelector('svg')).toBeNull();
+    });
+
     it('keeps its words where the test has no years, with no chart, line or numbers', () => {
         draw({ check: changed({ years: [] }) });
 
@@ -1532,6 +2142,11 @@ describe('Before it started, the model\'s test on past years (#393)', () => {
 
         expect(readout()).toMatch(/^2022: 17 /);
         expect(draw({ check: null }).container).toBeEmptyDOMElement();
+
+        //
+        // and on 20 days, a test from before format 21 (#395)
+        //
+        expect(draw({ hold: 20 }).container).toBeEmptyDOMElement();
     });
 
     it('folds down to its title, stays folded when the page is opened again, and unfolds', async () => {

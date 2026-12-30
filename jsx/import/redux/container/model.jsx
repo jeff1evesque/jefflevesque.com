@@ -24,11 +24,11 @@
  * or 30 days there as well (#365), and shows 20 while the store keeps a hold it
  * has none of, as every other model's page shows its first while the store
  * keeps 30: the picks page 1 day, the ZIP page 1 month. The Chip equipment moves
- * model's page keeps its 3 or 5 days there too (#393), and shows 3 while the
- * store keeps a hold it has none of. Each of /model's lists
- * keeps a hold of its own, by task, as it keeps its score. That is all the
- * store holds for them: everything else the pages show comes from the model
- * api.
+ * model's page keeps its 3 or 5 days there too (#393), and 20 from format 21 on
+ * (#395), and shows 3 while the store keeps a hold it has none of. Each of
+ * /model's lists keeps a hold of its own, by task, as it keeps its score. That is
+ * all the store holds for them: everything else the pages show comes from the
+ * model api.
  *
  * Note: this script implements jsx (reactjs) syntax.
  *

@@ -35,13 +35,22 @@
  * nothing themselves:
  *
  *     Tonight's call   whether to buy its four stocks on the next trading day,
- *                      and the day to sell them on each of its two holds, for
+ *                      and the day to sell them on each of its holds, for
  *                      signed-in readers -- see ChipCall. What stands in its
  *                      place is what the calls' card says, in the same words,
  *                      and a link to '#calls' lands on it as on that card
  *     When             the night of the call, the day a buy call buys, and the
  *                      day each hold is sold and scored, for everyone, from the
  *                      calendar as the other When card is -- see ChipWhen
+ *
+ * Its holds are those the listing gives it, which the page hands both cards: 3 and
+ * 5 trading days, and from format 21 on 20 as well (#395). Each call is scored with
+ * call options too on 20 days, so where the model has that hold, a buy call also
+ * says which call option to buy on each stock in place of its shares -- see
+ * ChipOptions.
+ *
+ * Note: a call here is the model's, for a night, so an option is always a call
+ *       option, in full (#395).
  *
  * Note: now and then the model says nothing for a night, which then has no row,
  *       so its newest call may be of an older night than the newest trading day.
@@ -55,8 +64,8 @@ import { signedIn } from '../../general/account-api.js';
 import { PendingLines, STAGGER } from './pending.jsx';
 import { PendingBar } from '../graph/pending.jsx';
 import { PICKS_FAILED, PICKS_SIGNED_OUT, loadCallPicks } from './source.js';
-import { CHIP_HOLDS, buyDay, columnOf, holdName, newestNight, sellDay, weekDay } from './scores.js';
-import { chanceWords } from './pairs-page.jsx';
+import { OPTIONS_HOLD, buyDay, columnOf, hasOptionsHold, holdName, newestNight, sellDay, weekDay, yearDay } from './scores.js';
+import { chanceWords, dollarsOf, eachOf, strikeOf } from './pairs-page.jsx';
 
 //
 // the id the calls' card is found by (#376): a refiner model's row on /model
@@ -494,14 +503,15 @@ function newestChip(calls) {
 
 //
 // the days of a Chip equipment moves call (#393): the day its four stocks are
-// bought, `buy`, and for each of its holds the day they are sold, `sells`, 3 days
-// first. Each is the day the file gives, or where it gives none, the trading day
-// it falls on after the call's night -- see scores.js's buyDay and sellDay
+// bought, `buy`, and for each of the model's `holds`, in their order, the day they
+// are sold, `sells`. Each is the day the file gives, or where it gives none, the
+// trading day it falls on after the call's night -- see scores.js's buyDay and
+// sellDay
 //
-function chipDays(row) {
+function chipDays(row, holds) {
     return {
         buy: row.buy_on || buyDay(row.day),
-        sells: CHIP_HOLDS.map((hold) => ({
+        sells: holds.map((hold) => ({
             hold: hold,
             day: row[columnOf('sell_on', hold.days)] || sellDay(row.day, hold.days),
         })),
@@ -509,8 +519,8 @@ function chipDays(row) {
 }
 
 //
-// words that stay on one line (#393), a day, a time or a hold, so a narrow card
-// breaks its lines between them and never inside one
+// words that stay on one line (#393), a day, a time, a hold or a price, so a
+// narrow card breaks its lines between them and never inside one
 //
 function Kept({ children }) {
     return <span className='model-chip-kept'>{children}</span>;
@@ -521,48 +531,212 @@ Kept.propTypes = {
 };
 
 //
-// a Chip equipment moves call in words (#393), as its card's figure: when to buy
-// the four and when to sell them on either hold, in two sentences that each start
-// a line of their own where the card is too narrow for both, or that there is
-// nothing to buy on the day a buy call would have bought
+// a hold's sell day as a buy call says it (#393), one of chipDays' `sells`: 'Thu,
+// May 13 (3 days)'
 //
-function CallWords({ row }) {
-    const { buy, sells } = chipDays(row);
+function sellWords(sell) {
+    return `${weekDay(sell.day)} (${sell.hold.label})`;
+}
+
+//
+// the call option on one stock (#395), after the stock's name: its strike and the
+// day it expires, and with `prices`, what it costs a share and for one, each a dash
+// where the calls don't have its price
+//
+function OptionWords({ option, prices }) {
+    return (
+        <>
+            {strikeOf(option.strike)} call option, expiring <Kept>{yearDay(option.expiry) || '–'}</Kept>.
+            {prices ? (
+                <>
+                    {' '}
+                    <Kept>{dollarsOf(option.last_ask)} a share</Kept>, <Kept>{eachOf(option.last_ask)} for one</Kept>.
+                </>
+            ) : null}
+        </>
+    );
+}
+
+//
+// a stock's call option on a night, as the worker reads it (#395) -- see
+// worker/model/report.js's chip-picks: its strike in dollars, the day it expires,
+// 'YYYY-MM-DD', and that night's last asking price in dollars a share, or null
+// where the file has none
+//
+const CHIP_OPTION = PropTypes.shape({
+    strike: PropTypes.number,
+    expiry: PropTypes.string,
+    last_ask: PropTypes.number,
+});
+
+OptionWords.propTypes = {
+    option: CHIP_OPTION.isRequired,
+    prices: PropTypes.bool.isRequired,
+};
+
+//
+// how wide each stock's name is, in the order of the calls' file (#395): Applied
+// Materials, KLA, Lam Research and Teradyne. The bar that stands in for each is as
+// wide, so its line breaks where it will with the name
+//
+const NAME_WIDTHS = ['8.4rem', '1.95rem', '6.8rem', '4.5rem'];
+
+//
+// the stocks a buy call lists the call options of (#395), each its `id`, its
+// `name` and its `option` that night, null where it has none: every one of the
+// summary's `picks`, in their order. While the summary is on its way, `picks` is
+// undefined, and they are the stocks of the calls' own `options`, in the file's
+// order, with a null `name`. Where it could not be had, or names none, they are
+// those by their ids
+//
+function optionStocks(options, picks) {
+    const listed = picks && picks.length ? picks : Object.keys(options).map((id) => ({ id: id }));
+
+    return listed.map((stock) => ({
+        id: stock.id,
+        name: picks === undefined ? null : stock.name || stock.id,
+        option: options[stock.id] || null,
+    }));
+}
+
+//
+// the call options to buy in place of the four's shares (#395), under a buy call's
+// two sentences: the day to sell them, `sellOn`, and a line for every stock, with
+// its call option or that it has none that night -- see optionStocks. A bar stands
+// for each name while the summary, which gives them, is on its way. Nothing where
+// none of the stocks has a call option that night
+//
+// Where the calls have a price for none of them, no price is shown, nor the line
+// that says what one is for: the api may leave the prices out of what it sends a
+// reader, as it does an option pairs model's -- see pairs-page.jsx's hasPrices
+//
+function ChipOptions({ options, picks, sellOn }) {
+    const stocks = optionStocks(options, picks);
+
+    if (!stocks.some((stock) => stock.option)) {
+        return null;
+    }
+
+    const prices = stocks.some((stock) => stock.option && Number.isFinite(stock.option.last_ask));
+
+    return (
+        <div className='model-chip-options'>
+            <p className='model-chip-options-lead'>
+                Or buy a call option on each, and sell them on <Kept>{sellOn}</Kept>:
+            </p>
+            <ul className='model-chip-options-list'>
+                {stocks.map((stock, at) => (
+                    <li key={stock.id}>
+                        <span className='model-chip-options-name'>
+                            {stock.name || <PendingBar width={NAME_WIDTHS[at]} delay={at * STAGGER} />}:
+                        </span>
+                        {' '}
+                        {stock.option ? <OptionWords option={stock.option} prices={prices} /> : 'no call option that night.'}
+                    </li>
+                ))}
+            </ul>
+            {prices ? (
+                <p className='model-chip-options-note'>
+                    One call option is for 100 shares. The prices are from the night of the call.
+                </p>
+            ) : null}
+        </div>
+    );
+}
+
+//
+// the four stocks as the summary gives them, its `picks` (#395), each by its id
+// where it has no name
+//
+const CHIP_STOCKS = PropTypes.arrayOf(PropTypes.shape({
+    id: PropTypes.string.isRequired,
+    name: PropTypes.string,
+}));
+
+ChipOptions.propTypes = {
+    options: PropTypes.objectOf(CHIP_OPTION).isRequired,
+    picks: CHIP_STOCKS,
+    sellOn: PropTypes.string.isRequired,
+};
+
+//
+// a Chip equipment moves call in words (#393), as its card's figure: when to buy
+// the four and when to sell them, on each of the model's `holds`, 'A or B' or 'A, B
+// or C', in two sentences that each start a line of their own where the card is too
+// narrow for both, or that there is nothing to buy on the day a buy call would have
+// bought. Under a buy call come the call options to buy in place of the shares
+// (#395), where the model has the hold that is scored with them and its calls have
+// them -- see ChipOptions
+//
+function CallWords({ row, holds, picks }) {
+    const { buy, sells } = chipDays(row, holds);
 
     if (row.call !== 'buy') {
         return <p className='model-chip-call'>No buy call for <Kept>{weekDay(buy)}</Kept>.</p>;
     }
 
-    const [first, second] = sells.map((sell) => `${weekDay(sell.day)} (${sell.hold.label})`);
+    const before = (at) => (at === sells.length - 1 ? ' or ' : ', ');
 
     return (
-        <p className='model-chip-call'>
-            <span className='model-chip-sentence'>
-                Buy the four on <Kept>{weekDay(buy)}</Kept> at <Kept>9:40 AM</Kept>.
-            </span>
-            {' '}
-            <span className='model-chip-sentence'>
-                Sell them at <Kept>3:40 PM</Kept> on <Kept>{first}</Kept> or <Kept>{second}</Kept>.
-            </span>
-        </p>
+        <>
+            <p className='model-chip-call'>
+                <span className='model-chip-sentence'>
+                    Buy the four on <Kept>{weekDay(buy)}</Kept> at <Kept>9:40 AM</Kept>.
+                </span>
+                {' '}
+                <span className='model-chip-sentence'>
+                    Sell them at <Kept>3:40 PM</Kept> on
+                    {' '}
+                    {sells.map((sell, at) => (
+                        <React.Fragment key={sell.hold.days}>
+                            {at ? before(at) : null}
+                            <Kept>{sellWords(sell)}</Kept>
+                        </React.Fragment>
+                    ))}
+                    .
+                </span>
+            </p>
+            {row.options && hasOptionsHold(holds) ? (
+                <ChipOptions
+                    options={row.options}
+                    picks={picks}
+                    sellOn={sellWords(sells.find((sell) => sell.hold.days === OPTIONS_HOLD))}
+                />
+            ) : null}
+        </>
     );
 }
 
 //
 // a row of a Chip equipment moves model's calls, as the worker reads it (#393) --
 // see worker/model/report.js's chip-picks -- each day 'YYYY-MM-DD' or null, and
-// `call` 'buy' or null
+// `call` 'buy' or null. From format 21 it has the 20-day hold's sell day too, and
+// each stock's call option that night, by the stock's id, null for one that has
+// none (#395)
 //
 const CHIP_ROW = PropTypes.shape({
     day: PropTypes.string.isRequired,
     buy_on: PropTypes.string,
     sell_on_3d: PropTypes.string,
     sell_on_5d: PropTypes.string,
+    sell_on_20d: PropTypes.string,
     call: PropTypes.string,
+    options: PropTypes.objectOf(CHIP_OPTION),
 });
+
+//
+// the model's holds as the listing gives them (#395), in the picker's order, which
+// the page hands both cards -- see scores.js's listedHolds
+//
+const LISTED_HOLDS = PropTypes.arrayOf(PropTypes.shape({
+    days: PropTypes.number.isRequired,
+    label: PropTypes.string.isRequired,
+}));
 
 CallWords.propTypes = {
     row: CHIP_ROW.isRequired,
+    holds: LISTED_HOLDS.isRequired,
+    picks: CHIP_STOCKS,
 };
 
 //
@@ -585,21 +759,25 @@ function PendingCall() {
 /**
  * a Chip equipment moves model's newest call, on its page (#393), under 'Tonight's
  * call': 'Buy the four on Mon, May 10 at 9:40 AM. Sell them at 3:40 PM on Thu, May
- * 13 (3 days) or Mon, May 17 (5 days).', or 'No buy call for Tue, Dec 29.', by the
- * `call` of its newest night. It is one call, so it reads the same whichever hold
- * the page is on.
+ * 13 (3 days) or Mon, May 17 (5 days).', with a day for each of the model's
+ * `holds`, or 'No buy call for Tue, Dec 29.', by the `call` of its newest night. It
+ * is one call, so it reads the same whichever hold the page is on.
  *
- * It loads nothing: the page hands it whether a reader is signed in, and the
- * calls. A reader signed out, or one whose session the api no longer takes, is
- * shown the ways to sign in and up, and where a signed-in reader has none, the
- * card says why as RefinerCalls does: none yet, or that they could not be read.
- * A bar stands in its place while the session is looked at and the calls are on
- * their way.
+ * Where the model has the 20-day hold, which is scored with call options too, a buy
+ * call then lists the call option to buy on each stock of the summary's `picks`
+ * (#395) -- see ChipOptions.
+ *
+ * It loads nothing: the page hands it whether a reader is signed in, the calls, the
+ * holds and the stocks. A reader signed out, or one whose session the api no longer
+ * takes, is shown the ways to sign in and up, and where a signed-in reader has
+ * none, the card says why as RefinerCalls does: none yet, or that they could not be
+ * read. A bar stands in its place while the session is looked at and the calls are
+ * on their way.
  *
  * Once the card is what it will stay, a link to '#calls' lands on it -- see the
  * file's notes.
  */
-export function ChipCall({ name, reader = null, calls }) {
+export function ChipCall({ name, reader = null, calls, holds, picks }) {
     //
     // the card, which a link to '#calls' lands on
     //
@@ -651,7 +829,7 @@ export function ChipCall({ name, reader = null, calls }) {
             </Message>
         );
     } else {
-        body = <CallWords row={newest} />;
+        body = <CallWords row={newest} holds={holds} picks={picks} />;
     }
 
     return (
@@ -673,7 +851,8 @@ const CHIP_CALLS = PropTypes.oneOfType([PropTypes.string, PropTypes.arrayOf(CHIP
 
 //
 // a day of the When card (#393), 'Thu, May 13', its date kept whole: on a phone,
-// where four stand side by side, it takes the line under its weekday
+// where the four days of two holds stand side by side, it takes the line under its
+// weekday
 //
 function WhenDay({ day }) {
     const [weekday, date] = weekDay(day).split(', ');
@@ -698,13 +877,24 @@ ChipCall.propTypes = {
     // the calls, or what stands in their place
     //
     calls: CHIP_CALLS,
+    //
+    // the model's holds, from the listing, whose sell days a buy call names (#395)
+    //
+    holds: LISTED_HOLDS.isRequired,
+    //
+    // the four stocks, from the summary, in the order a buy call lists their call
+    // options: undefined while the summary is on its way, and null where it could
+    // not be had (#395)
+    //
+    picks: CHIP_STOCKS,
 };
 
 /**
  * the When card of a Chip equipment moves model (#393), for every reader: the
  * night its newest call was made, the day a buy call buys on, and the day each of
- * its holds is sold on, and scored that night -- each named with its weekday, as
- * trading days are.
+ * its `holds` is sold on, and scored that night -- each named with its weekday, as
+ * trading days are. With more than two holds the card has a class of its own, as
+ * its days are laid out differently (#395) -- see '_model.scss'.
  *
  * They are the newest night's of a signed-in reader's `calls` once those are in,
  * as the call on the page is, however long ago that night was, and until then,
@@ -712,9 +902,9 @@ ChipCall.propTypes = {
  * for a model `retired` before then, of the last trading day before the day it
  * retired -- see whenOf.
  */
-export function ChipWhen({ calls, today, retired = null }) {
+export function ChipWhen({ calls, today, retired = null, holds }) {
     const row = newestChip(calls) || { day: whenOf([], today, retired).night };
-    const { buy, sells } = chipDays(row);
+    const { buy, sells } = chipDays(row, holds);
     const lines = [
         { key: 'call', name: 'Call', day: row.day, time: 'made that night' },
         { key: 'buy', name: 'Buy day', day: buy, time: <>a buy call buys at the <Kept>9:40 AM ask</Kept></> },
@@ -726,7 +916,7 @@ export function ChipWhen({ calls, today, retired = null }) {
     })));
 
     return (
-        <div className='model-stat model-picks-when model-chip-when'>
+        <div className={`model-stat model-picks-when model-chip-when${holds.length > 2 ? ' model-chip-when-more' : ''}`}>
             <div className='model-stat-head'>
                 <span className='model-stat-label'>When</span>
                 <div className='model-picks-when-rows'>
@@ -758,4 +948,8 @@ ChipWhen.propTypes = {
     // for a model still running
     //
     retired: PropTypes.string,
+    //
+    // the model's holds, from the listing, each with a sell day (#395)
+    //
+    holds: LISTED_HOLDS.isRequired,
 };

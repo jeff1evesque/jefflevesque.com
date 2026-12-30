@@ -24,12 +24,13 @@
  * floods, not a know-nothing one.
  *
  * From format 20 models of Chip equipment moves are compared so too, each on the
- * hold its list is on, 3 days or 5 (#393). Their buy calls can be few and far
- * between, so a line averages every scored night so far rather than the newest
- * 20, as the line under the title, the chart's description and its table say,
- * and each one's baseline is buying every night. Every night is scored, with a
- * buy call or without one, so a night without one keeps its place on the line,
- * the average so far carried over it -- see scores.js's rowScored.
+ * hold its list is on, 3 days or 5 (#393), or 20 from format 21 on (#395). Their
+ * buy calls can be few and far between, so a line averages every scored night so
+ * far rather than the newest 20, as the line under the title, the chart's
+ * description and its table say, and each one's baseline is buying every night.
+ * Every night is scored, with a buy call or without one, so a night without one
+ * keeps its place on the line, the average so far carried over it -- see
+ * scores.js's rowScored.
  *
  * Each model is drawn in the color it was given when it was ticked, which it
  * keeps for as long as it stays ticked -- see ModelLayout.pick -- so unticking

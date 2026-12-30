@@ -30,8 +30,10 @@
  * From format 20 a chip equipment model (#393) is asked for what a refiner model
  * is: its summary, beside its track record, and its calls, from its private
  * path with no Ticker -- see loadChipPicks. Its summary has its averages on each
- * of its two holds, 3 days and 5, and its `check`, a test of it on past years,
- * and its track record's averages are over every scored night since it started.
+ * of its holds, 3 days and 5, and 20 from format 21 on (#395), and its `check`, a
+ * test of it on past years, and its track record's averages are over every scored
+ * night since it started. From format 21 all three have call options too, beside
+ * the shares on 20 days (#395).
  *
  * Note: the public answers' envelope is read by get-graph-schema.js's `report`,
  *       as the tables' is. Every api answers in it, and one reading of it means
@@ -149,7 +151,9 @@ export function loadListing(base = MODEL) {
  * So is a chip equipment model's (#393), whose `picks` are the four stocks its
  * calls are to buy: its averages on each of its holds, over every scored night
  * since it started, beside those of buying the four every night, its averages
- * as of each scored night, and its `check`, a test of it on past years.
+ * as of each scored night, and its `check`, a test of it on past years. A hold's
+ * averages have `options` too (#395), the same for one call option on each of the
+ * four, or null where it has none, as on 3 and 5 days.
  */
 export function loadSummary(name, base = MODEL) {
     //
@@ -329,14 +333,16 @@ export function loadCallPicks(name, base = MODEL_PICKS) {
 /**
  * a chip equipment model's calls (#393): a row for each of its newest 60
  * nights, the newest first, as the worker's 'chip-picks' reads them -- whether
- * it said to buy its four stocks, the day a buy call buys them on and the two
- * days it sells them on, 3 and 5 trading days later, and once each hold's
- * result is in, what the four made on it, averaged, and whether that was money
- * made. A night it says nothing for has no row. They are asked for as
- * tables-housing's predictions are -- see loadZipPicks -- Report=picks with no
- * Ticker, the whole file at once, and where there are none to hand back the
- * answer is one of the same three: PICKS_SIGNED_OUT, and nothing asked, for no
- * reader signed in; NO_PICKS for none yet; and PICKS_FAILED for anything else.
+ * it said to buy its four stocks, the day a buy call buys them on and the days it
+ * sells them on, 3 and 5 trading days later, and 20 from format 21 on (#395), and
+ * once each hold's result is in, what the four made on it, averaged, and whether
+ * that was money made. From format 21 each night has each stock's call option
+ * too, `options`, or null for a stock with none that night (#395). A night it says
+ * nothing for has no row. They are asked for as tables-housing's predictions are
+ * -- see loadZipPicks -- Report=picks with no Ticker, the whole file at once, and
+ * where there are none to hand back the answer is one of the same three:
+ * PICKS_SIGNED_OUT, and nothing asked, for no reader signed in; NO_PICKS for none
+ * yet; and PICKS_FAILED for anything else.
  */
 export function loadChipPicks(name, base = MODEL_PICKS) {
     return wholeFile(name, 'chip-picks', base);

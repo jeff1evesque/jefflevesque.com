@@ -95,15 +95,16 @@
  * From format 20 a task of Chip equipment moves (#393) is listed after Refiner
  * moves, before Home values -- see scores.js's orderTasks. Its model is a formula
  * that says each night whether to buy four makers of chip equipment, and each
- * call is scored on two holds, so its list has a hold picker of 3 days and 5,
- * opens on 3 days, whose scores are the listing's own, and says under its pickers
- * what the hold is. Its score picker offers Gain per buy call, which it opens on,
- * and Buy calls that made money, and it has no Loss. Its summary is asked for
- * beside its track record, as a refiner model's is: its row's trend line and how
- * many buy calls it has made are the summary's, and the comparison draws its
- * track record. While it is the only model of its task its box is off, and says
- * why, and a second one needs no change here: compareBlocked is told every model
- * the listing holds.
+ * call is scored on more than one hold, so its list has a hold picker of those
+ * the listing gives, 3 days and 5, and 20 from format 21 on (#395), opens on 3
+ * days, whose scores are the listing's own, and says under its pickers what the
+ * hold is. Its score picker offers Gain per buy call, which it opens on, and Buy
+ * calls that made money, and it has no Loss. Its summary is asked for beside its
+ * track record, as a refiner model's is: its row's trend line and how many buy
+ * calls it has made are the summary's, and the comparison draws its track record.
+ * While it is the only model of its task its box is off, and says why, and a
+ * second one needs no change here: compareBlocked is told every model the listing
+ * holds.
  *
  * Ticking two or three models of one task draws their track records on one chart
  * over the lists, on the score its list shows; see model/compare-chart.jsx. A
@@ -711,11 +712,12 @@ class ModelLayout extends Component {
     // of Option pairs (#365), or Weather alerts' one, '2w', which its list
     // names under its score picker and offers no picker for (#370), as Refiner
     // moves' one, 20 days, which the listing gives its models (#376), or the 3
-    // and 5 days of Chip equipment moves (#393). And the one it is on: the one
-    // picked for the task, where it is offered, and the first otherwise, 1 day,
-    // 1 month, 5 minutes, 20 days or 3. A hold none of its models has a result
-    // on yet, `empty`, is offered grayed out until one comes in -- see
-    // scores.js's emptyHolds
+    // and 5 days of Chip equipment moves (#393), and its 20, which the listing
+    // gives from format 21 on (#395). And the one it is on: the one picked for
+    // the task, where it is offered, and the first otherwise, 1 day, 1 month, 5
+    // minutes, 20 days or 3. A hold none of its models has a result on yet,
+    // `empty`, is offered grayed out until one comes in -- see scores.js's
+    // emptyHolds
     //
     holdFor(task) {
         const models = this.state.listing.models.filter((model) => model.task === task.id);
@@ -1165,9 +1167,9 @@ class ModelLayout extends Component {
             // picker says what its hold is and what its picks may be, and a
             // refiner model's row is handed its summary, which it draws its trend
             // line from. Chip equipment moves has a hold picker, of its 3 and 5
-            // days, and the line under it (#393), and its model's row is handed its
-            // summary too, which it draws its trend line and counts its buy calls
-            // from
+            // days, and 20 from format 21 on (#395), and the line under it (#393),
+            // and its model's row is handed its summary too, which it draws its
+            // trend line and counts its buy calls from
             //
             return (
                 <TaskGroup key={task.id} task={task} index={index} count={models.length} listed={listed.length}>

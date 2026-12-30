@@ -22,10 +22,16 @@
  * which names a Monday (#384).
  *
  * From format 20, the Chip equipment moves model's page (#393): its ten parts, in
- * order, before each of its two holds has a result, before one with a buy call
- * and after, and tonight's call for a signed-in reader -- its own charts are in
+ * order, before each of its holds has a result, before one with a buy call and
+ * after, and tonight's call for a signed-in reader -- its own charts are in
  * chip-charts.test.jsx and its calls' card in calls-table.test.jsx. And every
  * other model's page as format 16's listing drew it.
+ *
+ * From format 21 that model has a third hold, 20 days, whose calls are scored with
+ * a call option on each of the four too (#395): the page on that hold at each of
+ * its stages, its card on the call options, those in tonight's call, and how it's
+ * graded. Then the same page where a report has no call options, and over a listing
+ * without the hold, which draws it as format 20's does.
  */
 
 jest.mock('recharts', () => require('../../../test-support/model-fixtures.js').sizedRecharts());
@@ -88,6 +94,7 @@ import ModelPageRoute, {
     BEFORE_LINE,
     BeforeLive,
     CHECKS_NOTE,
+    CHIP_GRADED,
     CardRows,
     Checks,
     ChecksTable,
@@ -100,6 +107,7 @@ import ModelPageRoute, {
     LossParts,
     MINUTE_ATTEMPTS_NOTE,
     ModelPage,
+    OPTIONS_GRADED,
     PAIRS_ATTEMPTS_NOTE,
     PAIRS_HOW,
     PAIRS_WENT_NOTE,
@@ -119,6 +127,7 @@ import ModelPageRoute, {
     attemptRows,
     beforeRows,
     checksOf,
+    chipGraded,
     firstCallLine,
     firstWeekLine,
     liveFigure,
@@ -161,6 +170,7 @@ import {
     WEEK_NOTE,
     formatGap,
     formatScore,
+    listedHolds,
     noResultsYet,
     noteOf,
     pickLine,
@@ -193,6 +203,7 @@ import {
     format14ListingOf,
     format16ListingOf,
     format20ListingOf,
+    format21ListingOf,
     historyOf,
     housingHistoryOf,
     housingModelOf,
@@ -8555,9 +8566,10 @@ describe('the Chip equipment moves model\'s page (#393)', () => {
     const PARTS = [NAME, 'Score, Hold', CALL, 'Summary', TRACK, EACH, PAST, 'When', GRADED, FOOT];
 
     //
-    // the page's eight views, each how many nights have a 3-day result, the hold
-    // picked and how far that hold has come: waiting for its first result, with
-    // results and none of them a buy call's, or with one of a buy call's
+    // the page's eight views on format 20's two holds, each how many nights have a
+    // 3-day result, the hold picked and how far that hold has come: waiting for its
+    // first result, with results and none of them a buy call's, or with one of a buy
+    // call's
     //
     const VIEWS = [
         [0, 3, 'waiting'],
@@ -8572,44 +8584,52 @@ describe('the Chip equipment moves model\'s page (#393)', () => {
     const viewsOf = (stage) => VIEWS.filter((view) => view[2] === stage);
 
     //
-    // the words of its parts, by the hold they are of
+    // the words of its parts, by the hold they are of, 20 days from format 21 (#395)
     //
     const HOLD_LINES = {
         3: '3-day hold: Applied Materials, KLA, Lam Research and Teradyne are each bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 3 trading days later, and their four gains averaged.',
         5: '5-day hold: Applied Materials, KLA, Lam Research and Teradyne are each bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 5 trading days later, and their four gains averaged.',
+        20: '20-day hold: Applied Materials, KLA, Lam Research and Teradyne are each bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later, and their four gains averaged.',
     };
     const FIRST_RESULTS = {
         3: 'Its first result comes in on Mon, Jan 4, once the first night’s 3 trading days are over.',
         5: 'Its first result comes in on Wed, Jan 6, once the first night’s 5 trading days are over.',
+        20: 'Its first result comes in on Thu, Jan 28, once the first night’s 20 trading days are over.',
     };
     const TRACK_LINES = {
         3: 'What the four made over 3 days, bought the morning after each night, with a buy call or without one. Pick a night to see its numbers.',
         5: 'What the four made over 5 days, bought the morning after each night, with a buy call or without one. Pick a night to see its numbers.',
+        20: 'What the four made over 20 days, bought the morning after each night, with a buy call or without one. Pick a night to see its numbers.',
     };
     const NEWEST_NIGHTS = {
         3: 'Night of Mon, May 3: no buy call. The four lost 0.3% over 3 days.',
         5: 'Night of Thu, Apr 29: no buy call. The four lost 0.2% over 5 days.',
+        20: 'Night of Thu, Apr 8: no buy call. The four made +7.5% over 20 days.',
     };
     const EACH_LINES = {
         3: 'Average gain over 3 days, on the buy calls and on every night.',
         5: 'Average gain over 5 days, on the buy calls and on every night.',
+        20: 'Average gain over 20 days, on the buy calls and on every night.',
     };
     const PAST_LINES = {
         3: '2016 to 2026: 294 separate trades, +0.88% each after costs, 60% made money. Buying every morning: +0.34%, 55%.',
         5: '2016 to 2026: 203 separate trades, +1.13% each after costs, 60% made money. Buying every morning: +0.62%, 58%.',
+        20: '2016 to 2026: 74 separate trades, +5.55% each after costs, 66% made money. Buying every morning: +2.73%, 62%.',
     };
     const BUY_CALLS = {
         3: ['Buy calls', '18 of 87 nights', '5 separate trades'],
         5: ['Buy calls', '18 of 85 nights', '5 separate trades'],
+        20: ['Buy calls', '14 of 70 nights', '2 separate trades'],
     };
     const TRADES_NOTES = {
         3: 'Nights next to each other share most of their 3 days. A trade counts as separate when it’s bought after the last one counted was sold.',
         5: 'Nights next to each other share most of their 5 days. A trade counts as separate when it’s bought after the last one counted was sold.',
+        20: 'Nights next to each other share most of their 20 days. A trade counts as separate when it’s bought after the last one counted was sold.',
     };
 
     //
     // what each score's name says of it, and the lines of its cards that are the
-    // same on either hold
+    // same on every hold
     //
     const SCORE_NOTES = {
         call_gain: 'The four’s average gain on the nights with a buy call, over every scored night since it started. Higher is better. It’s set beside buying the four every night.',
@@ -8619,12 +8639,13 @@ describe('the Chip equipment moves model\'s page (#393)', () => {
     const FORMULA = 'a formula: it never trains';
 
     //
-    // how it's graded, each paragraph after its words in bold
+    // how it's graded, each paragraph after its words in bold, in words that are
+    // true of any number of holds (#395)
     //
-    const LEADS = ['What counts.', 'Why two holds.', 'Why it never trains.'];
+    const LEADS = ['What counts.', 'Why more than one hold.', 'Why it never trains.'];
     const GRADED_LINES = [
-        'What counts. Every night is scored on both sell days, with a buy call or without one: the four’s average gain on the nights with a call, and how many of those made money, each beside every night’s. Both count every night since it started, because buy calls can be few and far between. Nights next to each other share most of their days, so it also counts the separate trades.',
-        'Why two holds. A call says when to buy, and each one is scored both ways: sold 3 trading days later, and 5. In the test on past years 3 days held up better, so it comes first.',
+        'What counts. Every night is scored on each sell day, with a buy call or without one: the four’s average gain on the nights with a call, and how many of those made money, each beside every night’s. Both count every night since it started, because buy calls can be few and far between. Nights next to each other share most of their days, so it also counts the separate trades.',
+        'Why more than one hold. A call says when to buy, not when to sell, so each one is scored on more than one sell day. The longer the hold, the fewer separate trades it has, and the longer it takes to judge. So 3 days comes first.',
         'Why it never trains. It’s a formula: nothing in it is learned from data. A change to it would be a new model with its own name.',
     ];
 
@@ -8660,13 +8681,15 @@ describe('the Chip equipment moves model\'s page (#393)', () => {
     // what the page is given with 0, 2, 12 or 87 `nights` of 3-day results: New
     // York's today, format 20's listing, its track record and its summary, and a
     // reader signed out, or with `reader` signed in, for whom the api has its calls
-    // -- or what a case gives in their place, any of them a promise it holds back
+    // -- or what a case gives in their place, any of them a promise it holds back.
+    // With `format` 21, that format's listing and reports, which have the 20-day
+    // hold and its call options (#395)
     //
-    function chips({ nights = 87, listing, track, summary, reader = false, calls } = {}) {
-        const given = (value, usual) => Promise.resolve(value === undefined ? usual({ nights: nights }) : value);
+    function chips({ nights = 87, format = 20, listing, track, summary, reader = false, calls } = {}) {
+        const given = (value, usual) => Promise.resolve(value === undefined ? usual({ nights: nights, format: format }) : value);
 
         mockToday = chipToday(nights);
-        loadListing.mockImplementation(() => given(listing, format20ListingOf));
+        loadListing.mockImplementation(() => given(listing, format === 21 ? format21ListingOf : format20ListingOf));
         loadReport.mockImplementation((name, kind) => (kind === 'history' ? Promise.resolve(chipHistoryOf()) : given(track, chipTrackOf)));
         loadSummary.mockImplementation(() => given(summary, chipSummaryOf));
         signedIn.mockImplementation(() => Promise.resolve(reader));
@@ -8680,11 +8703,11 @@ describe('the Chip equipment moves model\'s page (#393)', () => {
     const heldAs = (holds, held) => Object.fromEntries(Object.entries(holds).map(([key, on]) => [key, { ...on, ...held[key] }]));
 
     //
-    // format 20's listing with the model as `overrides` make it, and each of its
-    // holds as `held` does
+    // format 20's listing, or with `format` 21 that format's (#395), with the model
+    // as `overrides` make it, and each of its holds as `held` does
     //
-    function listingWith({ held = {}, ...overrides }) {
-        const listing = format20ListingOf();
+    function listingWith({ held = {}, format = 20, ...overrides }) {
+        const listing = format === 21 ? format21ListingOf() : format20ListingOf();
 
         return {
             ...listing,
@@ -8764,14 +8787,15 @@ describe('the Chip equipment moves model\'s page (#393)', () => {
 
     //
     // its When card's words with `days` in them, as they are read: each day's name,
-    // the day, and what happens on it
+    // the day, and what happens on it. A fifth day is the 20-day hold's (#395)
     //
-    const whenOn = ([made, buy, three, five]) => [
+    const whenOn = ([made, buy, three, five, twenty]) => [
         'When',
         'Call', made, 'made that night',
         'Buy day', buy, 'a buy call buys at the 9:40 AM ask',
         'Sell day, 3-day hold', three, 'sold at the 3:40 PM bid, and scored that night',
         'Sell day, 5-day hold', five, 'sold at the 3:40 PM bid, and scored that night',
+        ...(twenty ? ['Sell day, 20-day hold', twenty, 'sold at the 3:40 PM bid, and scored that night'] : []),
     ].join('');
 
     describe('its ten parts', () => {
@@ -9419,6 +9443,779 @@ describe('the Chip equipment moves model\'s page (#393)', () => {
             expect(page()).toBeNull();
         });
     });
+
+    //
+    // the page of a model whose listing has the 20-day hold, on which each call is
+    // scored with a call option on each of the four too, in place of its shares
+    //
+    describe('with its 20-day hold, from format 21 (#395)', () => {
+        //
+        // its parts on 20 days: its card on the call options is right after what each
+        // stock made, and comes and goes with it. On 3 and 5 days they are PARTS
+        //
+        const OPTIONS = 'Call options';
+        const LONG_PARTS = PARTS.flatMap((part) => (part === EACH ? [EACH, OPTIONS] : [part]));
+        const without = (...left) => LONG_PARTS.filter((part) => !left.includes(part));
+
+        //
+        // the page's views on 20 days, each how many nights have a 3-day result and
+        // how far the 20-day hold has come, as VIEWS says it. After 17 the page is
+        // read on Thu Jan 28, the day the hold's first result comes in, and the
+        // newest night, Wed Jan 27's, is the first with a buy call. After 18 one night
+        // has a 20-day result, after 27 ten, and after 87 seventy
+        //
+        const LONG_VIEWS = [
+            [0, 'waiting'],
+            [2, 'waiting'],
+            [12, 'waiting'],
+            [17, 'waiting'],
+            [18, 'no buy call'],
+            [27, 'no buy call'],
+            [87, 'scored'],
+        ];
+        const WAITING = [0, 2, 12, 17];
+
+        //
+        // tonight's call, and the days of the When card, by how many nights have a
+        // 3-day result, with the 20-day hold's sell day after the other two
+        //
+        const LONG_CALLS = {
+            0: 'No buy call for Tue, Dec 29.',
+            2: 'No buy call for Wed, Jan 6.',
+            12: 'No buy call for Thu, Jan 21.',
+            17: 'Buy the four on Thu, Jan 28 at 9:40 AM. Sell them at 3:40 PM on Tue, Feb 2 (3 days), Thu, Feb 4 (5 days) or Fri, Feb 26 (20 days).',
+            18: 'Buy the four on Fri, Jan 29 at 9:40 AM. Sell them at 3:40 PM on Wed, Feb 3 (3 days), Fri, Feb 5 (5 days) or Mon, Mar 1 (20 days).',
+            27: 'No buy call for Thu, Feb 11.',
+            87: 'Buy the four on Mon, May 10 at 9:40 AM. Sell them at 3:40 PM on Thu, May 13 (3 days), Mon, May 17 (5 days) or Tue, Jun 8 (20 days).',
+        };
+        const LONG_DAYS = {
+            0: ['Mon, Dec 28', 'Tue, Dec 29', 'Mon, Jan 4', 'Wed, Jan 6', 'Thu, Jan 28'],
+            2: ['Tue, Jan 5', 'Wed, Jan 6', 'Mon, Jan 11', 'Wed, Jan 13', 'Thu, Feb 4'],
+            12: ['Wed, Jan 20', 'Thu, Jan 21', 'Tue, Jan 26', 'Thu, Jan 28', 'Fri, Feb 19'],
+            17: ['Wed, Jan 27', 'Thu, Jan 28', 'Tue, Feb 2', 'Thu, Feb 4', 'Fri, Feb 26'],
+            18: ['Thu, Jan 28', 'Fri, Jan 29', 'Wed, Feb 3', 'Fri, Feb 5', 'Mon, Mar 1'],
+            27: ['Wed, Feb 10', 'Thu, Feb 11', 'Wed, Feb 17', 'Fri, Feb 19', 'Fri, Mar 12'],
+            87: ['Fri, May 7', 'Mon, May 10', 'Thu, May 13', 'Mon, May 17', 'Tue, Jun 8'],
+        };
+
+        //
+        // the call options a signed-in reader is shown under a buy call, a line each:
+        // the day to sell them, each stock's, and what one is for. None after a night
+        // without one, which has its options in the file all the same. May 7's, after
+        // 87, are the issue's
+        //
+        const PRICES = 'One call option is for 100 shares. The prices are from the night of the call.';
+        const LISTED = {
+            0: [],
+            2: [],
+            12: [],
+            17: [
+                'Or buy a call option on each, and sell them on Fri, Feb 26 (20 days):',
+                'Applied Materials: $310 call option, expiring Mar 19, 2027. $52.90 a share, $5,290 for one.',
+                'KLA: $130 call option, expiring Mar 19, 2027. $22.96 a share, $2,296 for one.',
+                'Lam Research: $185 call option, expiring Mar 19, 2027. $35.50 a share, $3,550 for one.',
+                'Teradyne: $112.50 call option, expiring Mar 19, 2027. $19.53 a share, $1,953 for one.',
+                PRICES,
+            ],
+            18: [
+                'Or buy a call option on each, and sell them on Mon, Mar 1 (20 days):',
+                'Applied Materials: $310 call option, expiring Apr 16, 2027. $61.40 a share, $6,140 for one.',
+                'KLA: $130 call option, expiring Apr 16, 2027. $24.79 a share, $2,479 for one.',
+                'Lam Research: $185 call option, expiring Apr 16, 2027. $40.90 a share, $4,090 for one.',
+                'Teradyne: $112.50 call option, expiring Apr 16, 2027. $23.36 a share, $2,336 for one.',
+                PRICES,
+            ],
+            27: [],
+            87: [
+                'Or buy a call option on each, and sell them on Tue, Jun 8 (20 days):',
+                'Applied Materials: $310 call option, expiring Jul 16, 2027. $58.20 a share, $5,820 for one.',
+                'KLA: $145 call option, expiring Jul 16, 2027. $27.40 a share, $2,740 for one.',
+                'Lam Research: $190 call option, expiring Jul 16, 2027. $38.10 a share, $3,810 for one.',
+                'Teradyne: no call option that night.',
+                PRICES,
+            ],
+        };
+
+        //
+        // the words of the cards on 20 days: when its first result comes in, what the
+        // call options' card is of, once a buy call has a result and before, and what
+        // the test on past years is
+        //
+        const FIRST_DAY = 'Its first result comes in on Thu, Jan 28.';
+        const OPTIONS_LINE = 'Average gain over 20 days of one call option on each stock, as a share of what it cost, on the buy calls and on every night.';
+        const OPTIONS_EVERY = 'Average gain over 20 days of one call option on each stock, as a share of what it cost, on every night.';
+        const SHARES_ONLY = 'A test on past years, not its own calls. It’s with the shares: there are no option prices from those years. 2 of 1,000 copies with the wrong dates did as well. The limit is 50.';
+
+        //
+        // how it's graded, with the paragraph on the call options after why it has more
+        // than one hold
+        //
+        const LONG_LEADS = ['What counts.', 'Why more than one hold.', 'Call options.', 'Why it never trains.'];
+        const LONG_GRADED = [
+            GRADED_LINES[0],
+            GRADED_LINES[1],
+            'Call options. On 20 days each call is also scored with a call option on each of the four, in place of its shares. The stock is already above the option’s strike, and the option has about two months left. It’s bought and sold at the same times as the shares, and its gain is a share of what it cost.',
+            GRADED_LINES[2],
+        ];
+
+        //
+        // the heads of the track record's numbers
+        //
+        const HEADS = ['Night', 'Buy call', 'The four, 3 days', 'The four, 5 days', 'The four, 20 days', 'Call options, 20 days'];
+
+        //
+        // tonight's call, its two sentences or that there is none, and the lines of the
+        // call options under it, none where there is no list
+        //
+        const callWords = () => textsOf('.model-chip-call', partOf(CALL)).join(' ');
+        const optionLines = () => textsOf('.model-chip-options p, .model-chip-options li', partOf(CALL));
+
+        //
+        // the rows of a card of bars, each as it is read aloud
+        //
+        const barsIn = (heading) => within(partOf(heading)).getAllByRole('img').map((row) => row.getAttribute('aria-label'));
+
+        //
+        // the track record's numbers, opened: its heads, and then a row a night
+        //
+        async function numbers() {
+            await userEvent.click(within(partOf(TRACK)).getByRole('button', { name: 'Show the numbers' }));
+
+            return [...partOf(TRACK).querySelectorAll('.model-numbers-table tr')].map((row) => [...row.children].map((cell) => cell.textContent));
+        }
+
+        describe('its hold picker', () => {
+            it.each(LONG_VIEWS)('offers 20 days after 3 and 5, opens on 3 and grays out none, after %i nights (%s)', async (nights) => {
+                chips({ nights: nights, format: 21 });
+                await open(NAME);
+
+                expect(choices('Hold')).toEqual(['3 days', '5 days', '20 days']);
+                expect(picked('Hold')).toEqual(['3 days']);
+                expect(grayed('Hold')).toEqual([]);
+                expect(grayed('Score')).toEqual([]);
+                expect(holdLine()).toBe(HOLD_LINES[3]);
+                expect(document.querySelector('.model-holds > .model-control-label')).toHaveAccessibleDescription('How long the four are held before they’re sold.');
+            });
+
+            it.each(LONG_VIEWS)('opens on the 20 days another model\'s page was left on, after %i nights (%s)', async (nights) => {
+                chips({ nights: nights, format: 21 });
+                await openWithStore({ hold: 20 });
+
+                expect(picked('Hold')).toEqual(['20 days']);
+                expect(grayed('Hold')).toEqual([]);
+                expect(holdLine()).toBe(HOLD_LINES[20]);
+            });
+
+            it('opens on the hold kept where it is one of the three, and on 3 for every other', async () => {
+                chips({ format: 21 });
+
+                for (const [hold, opened] of [[20, 20], [5, 5], [3, 3], [1, 3], [30, 3], ['combined', 3], ['3m', 3], ['15m', 3]]) {
+                    const view = await open(NAME, { hold: hold });
+
+                    expect([hold, picked('Hold'), holdLine()]).toEqual([hold, [`${opened} days`], HOLD_LINES[opened]]);
+                    view.unmount();
+                }
+            });
+
+            it('shares 20 days with the site\'s other pages, once it is picked here', async () => {
+                chips({ format: 21 });
+
+                const store = await openWithStore();
+
+                await choose('Hold', '20 days');
+
+                expect(picked('Hold')).toEqual(['20 days']);
+                expect(store.getState().model.hold).toBe(20);
+
+                await act(async () => store.dispatch(setModelHold(30)));
+
+                expect(picked('Hold')).toEqual(['3 days']);
+
+                await act(async () => store.dispatch(setModelHold(20)));
+
+                expect(picked('Hold')).toEqual(['20 days']);
+            });
+
+            it('switches every part of the hold to the one picked, with Call options on 20 days alone, and asks for nothing more', async () => {
+                chips({ format: 21, reader: true });
+                await openWithStore();
+
+                for (const hold of [20, 3, 5, 20]) {
+                    await choose('Hold', `${hold} days`);
+
+                    expect(picked('Hold')).toEqual([`${hold} days`]);
+                    expect(holdLine()).toBe(HOLD_LINES[hold]);
+                    expect(labels()).toEqual([`Gain per buy call, ${hold}-day hold`, 'Live version', 'Buy calls']);
+                    expect(lines('Buy calls')).toEqual(BUY_CALLS[hold]);
+                    expect(underTitle(TRACK)).toEqual([TRACK_LINES[hold]]);
+                    expect(nightLine()).toBe(NEWEST_NIGHTS[hold]);
+                    expect(underTitle(EACH)).toEqual([EACH_LINES[hold]]);
+                    expect(partOf(PAST)).toHaveTextContent(PAST_LINES[hold]);
+                    expect(callWords()).toBe(LONG_CALLS[87]);
+                    expect(optionLines()).toEqual(LISTED[87]);
+                    expect(whenText()).toBe(whenOn(LONG_DAYS[87]));
+                    expect(textsOf('.model-how-text', partOf(GRADED))).toEqual(LONG_GRADED);
+                    expect(parts()).toEqual(hold === 20 ? LONG_PARTS : PARTS);
+                }
+
+                expect(loadReport.mock.calls.map((call) => call.slice(0, 2))).toEqual([[NAME, 'track-record']]);
+                expect(loadSummary.mock.calls).toEqual([[NAME]]);
+                expect(loadChipPicks.mock.calls.map((call) => call[0])).toEqual([NAME]);
+                expect(loadOptionPicks).not.toHaveBeenCalled();
+            });
+
+            it('keeps the night picked in the track record on 20 days, and says when its 20 days end', async () => {
+                chips({ format: 21 });
+                await openWithStore();
+                await userEvent.click(within(partOf(TRACK)).getByRole('button', { name: '‹ Night before' }));
+                await choose('Hold', '20 days');
+
+                expect(nightLine()).toBe('Night of Fri, Apr 30: no buy call. Its 20 days end on Tue, Jun 1, and it’s scored that night.');
+            });
+        });
+
+        describe('its parts', () => {
+            //
+            // the headings of the cards that have what `selector` finds, a card that
+            // is folded by its title
+            //
+            const FOLDED = '.model-fold[aria-expanded="false"]';
+            const headed = (selector) => own().filter((part) => part.querySelector(selector)).map(headingOf);
+
+            it.each(LONG_VIEWS.flatMap((view) => [[...view, 'out'], [...view, 'in']]))(
+                'are in order on 20 days after %i nights (%s), signed %s, with Each stock and Call options left out while it waits for its first result',
+                async (nights, stage, signed) => {
+                    chips({ nights: nights, format: 21, reader: signed === 'in' });
+                    await open(NAME, { hold: 20 });
+
+                    expect(parts()).toEqual(stage === 'waiting' ? without(EACH, OPTIONS) : LONG_PARTS);
+                },
+            );
+
+            it.each(VIEWS)('are format 20\'s after %i nights on the %i-day hold (%s), with no Call options', async (nights, hold, stage) => {
+                chips({ nights: nights, format: 21, reader: true });
+                await open(NAME, { hold: hold });
+
+                expect(parts()).toEqual(PARTS.filter((part) => part !== EACH || stage !== 'waiting'));
+                expect(document.querySelector('.model-each-options')).toBeNull();
+                expect(textsOf('.model-past-copies', partOf(PAST))[0]).toMatch(/^A test on past years, not its own calls\. (11|62) of 1,000 copies /);
+            });
+
+            it.each(WAITING)('say when the first 20-day result comes in after %i nights, over the test on past years, which is with the shares', async (nights) => {
+                chips({ nights: nights, format: 21 });
+                await open(NAME, { hold: 20 });
+
+                expect(lines('Gain per buy call, no scored nights yet')).toEqual(['Gain per buy call, no scored nights yet', '–', FIRST_DAY, SCORED_LINE]);
+                expect(partOf(TRACK).textContent).toBe(`${TRACK}${FIRST_RESULTS[20]}`);
+                expect(within(partOf(TRACK)).queryByRole('img')).toBeNull();
+                expect([EACH, OPTIONS].map(partOf)).toEqual([undefined, undefined]);
+                expect(underTitle(PAST)).toEqual([PAST_LINES[20]]);
+                expect(textsOf('.model-past-copies', partOf(PAST))).toEqual([SHARES_ONLY]);
+            });
+
+            it('name the day of the first 20-day result through that day, Thu Jan 28, and none once it has gone by with nothing in', async () => {
+                chips({ nights: 17, format: 21 });
+
+                expect(mockToday).toBe('2027-01-28');
+
+                const view = await open(NAME, { hold: 20 });
+
+                expect(partOf(TRACK).textContent).toBe(`${TRACK}${FIRST_RESULTS[20]}`);
+
+                view.unmount();
+                mockToday = '2027-01-29';
+                await open(NAME, { hold: 20 });
+
+                expect(partOf(TRACK).textContent).toBe(`${TRACK}No nights scored yet.`);
+                expect(lines(labels()[0])).toEqual(['Gain per buy call, no scored nights yet', '–', SCORED_LINE]);
+                expect(page()).not.toHaveTextContent(/comes in on/);
+            });
+
+            it.each([
+                [18, 'Mon, Dec 28', '+4.7%', '+4.67%', '+21.09%'],
+                [27, 'Mon, Jan 11', '+5.7%', '+5.79%', '+25.88%'],
+            ])('have every night to show on 20 days, of the shares and of the call options, and no buy call yet after %i nights', async (nights, newest, made, shares, options) => {
+                chips({ nights: nights, format: 21 });
+                await open(NAME, { hold: 20 });
+
+                expect(underTitle(TRACK)).toEqual([TRACK_LINES[20]]);
+                expect(legendOf(TRACK)).toEqual(['No buy call', 'Not in yet']);
+                expect(nightLine()).toBe(`Night of ${newest}: no buy call. The four made ${made} over 20 days.`);
+                expect(underTitle(EACH)).toEqual(['Average gain over 20 days, on every night.']);
+                expect(legendOf(EACH)).toEqual(['On every night']);
+                expect(barsIn(EACH)[0]).toBe(`The four, averaged: ${shares} on every night`);
+                expect(underTitle(OPTIONS)).toEqual([OPTIONS_EVERY]);
+                expect(legendOf(OPTIONS)).toEqual(['On every night']);
+                expect(barsIn(OPTIONS)[0]).toBe(`The four, averaged: ${options} on every night`);
+                expect(underTitle(PAST)).toEqual([PAST_LINES[20]]);
+            });
+
+            it('are of 20 days once a buy call has a result on it, after 87 nights', async () => {
+                chips({ format: 21 });
+                await open(NAME, { hold: 20 });
+
+                expect(underTitle(TRACK)).toEqual([TRACK_LINES[20]]);
+                expect(legendOf(TRACK)).toEqual(['Buy call', 'No buy call', 'Not in yet']);
+                expect(nightLine()).toBe(NEWEST_NIGHTS[20]);
+                expect(underTitle(EACH)).toEqual([EACH_LINES[20]]);
+                expect(legendOf(EACH)).toEqual(['On the buy calls', 'On every night']);
+                expect(barsIn(EACH)).toEqual([
+                    'The four, averaged: +3.31% on the buy calls, +1.42% on every night',
+                    'Applied Materials: +2.88% on the buy calls, +1.21% on every night',
+                    'KLA: +4.36% on the buy calls, +1.56% on every night',
+                    'Lam Research: +2.74% on the buy calls, +1.63% on every night',
+                    'Teradyne: +3.26% on the buy calls, +1.28% on every night',
+                ]);
+                expect(underTitle(PAST)).toEqual([PAST_LINES[20]]);
+                expect(textsOf('.model-past-copies', partOf(PAST))).toEqual([SHARES_ONLY]);
+            });
+
+            it('are at each hold\'s own stage, as after 27 nights, when four buy calls have their 3 and 5-day results and none its 20-day one', async () => {
+                chips({ nights: 27, format: 21 });
+                await openWithStore();
+
+                for (const [hold, counted, called] of [[3, '4 of 27 nights', true], [5, '4 of 25 nights', true], [20, '0 of 10 nights', false]]) {
+                    await choose('Hold', `${hold} days`);
+
+                    expect(lines('Buy calls').slice(0, 2)).toEqual(['Buy calls', counted]);
+                    expect(lines(`Gain per buy call, ${hold}-day hold`).includes(NO_CALL)).toBe(!called);
+                    expect(legendOf(TRACK).includes('Buy call')).toBe(called);
+                    expect(legendOf(EACH).includes('On the buy calls')).toBe(called);
+                }
+            });
+
+            it.each([3, 5, 20])('have every night\'s numbers on all three holds, and then the call options\', under the track record\'s chart on the %i-day one', async (hold) => {
+                chips({ format: 21 });
+                await open(NAME, { hold: hold });
+
+                const [heads, ...rows] = await numbers();
+                const rowOf = (night) => rows.find((row) => row[0] === night);
+
+                expect(heads).toEqual(HEADS);
+                expect(rows).toHaveLength(87);
+                expect(rowOf('Mon, May 3')).toEqual(['Mon, May 3', 'No', '−0.3%', '–', '–', '–']);
+                expect(rowOf('Thu, Apr 8')).toEqual(['Thu, Apr 8', 'No', '+1.8%', '+5.6%', '+7.5%', '+33.3%']);
+                expect(rowOf('Thu, Apr 1')).toEqual(['Thu, Apr 1', 'Yes', '−1.8%', '−2.0%', '+9.9%', '+42.4%']);
+                expect(rows.filter((row) => row[4] === '–')).toHaveLength(17);
+                expect(rows.filter((row) => row[5] === '–')).toHaveLength(17);
+            });
+
+            it('fold each on its own, Call options too, which is still folded when 20 days is picked again', async () => {
+                chips({ format: 21, reader: true });
+                await openWithStore({ hold: 20 });
+
+                expect(headed('.model-fold')).toEqual([TRACK, EACH, OPTIONS, PAST, GRADED]);
+
+                await userEvent.click(within(partOf(OPTIONS)).getByRole('button', { name: OPTIONS }));
+
+                expect(partOf(OPTIONS).textContent).toBe(OPTIONS);
+                expect(headed(FOLDED)).toEqual([OPTIONS]);
+
+                await choose('Hold', '5 days');
+
+                expect(headed(FOLDED)).toEqual([]);
+
+                await choose('Hold', '20 days');
+
+                expect(partOf(OPTIONS).textContent).toBe(OPTIONS);
+                expect(parts()).toEqual(LONG_PARTS);
+            });
+
+            it.each([TRACK, EACH, OPTIONS, PAST])('keep %s folded for the next visit, and no other', async (heading) => {
+                chips({ format: 21 });
+
+                const view = await open(NAME, { hold: 20 });
+
+                await userEvent.click(within(partOf(heading)).getByRole('button', { name: heading }));
+                view.unmount();
+                await open(NAME, { hold: 20 });
+
+                expect(headed(FOLDED)).toEqual([heading]);
+            });
+        });
+
+        describe('its three cards on 20 days', () => {
+            it.each([
+                ['call_gain', 0, 'Gain per buy call, no scored nights yet', '–', FIRST_DAY],
+                ['call_gain', 17, 'Gain per buy call, no scored nights yet', '–', FIRST_DAY],
+                ['call_gain', 18, 'Gain per buy call, 20-day hold', '–', NO_CALL],
+                ['call_gain', 27, 'Gain per buy call, 20-day hold', '–', NO_CALL],
+                ['call_gain', 87, 'Gain per buy call, 20-day hold', '+3.31%', '▲ 1.89 pts better than every night, +1.42%'],
+                ['call_wins', 12, 'Buy calls that made money, no scored nights yet', '–', FIRST_DAY],
+                ['call_wins', 27, 'Buy calls that made money, 20-day hold', '–', NO_CALL],
+                ['call_wins', 87, 'Buy calls that made money, 20-day hold', '78.6%', '▲ 11.4 pts better than every night, 67.1%'],
+            ])('start with its score, %s, over the shares, after %i nights: %s, %s, %s', async (score, nights, label, figure, line) => {
+                chips({ nights: nights, format: 21 });
+                await open(NAME, { hold: 20, scores: { 'chip-moves': score } });
+
+                expect(labels()).toEqual([label, 'Live version', 'Buy calls']);
+                expect(lines(label)).toEqual([label, figure, line, SCORED_LINE]);
+                expect(within(cardOf(label)).getByText(label)).toHaveAccessibleDescription(SCORE_NOTES[score]);
+                expect(lines('Live version')).toEqual(['Live version', 'Dec 29', FORMULA]);
+            });
+
+            it.each([
+                [0, ['–']],
+                [17, ['–']],
+                [18, ['0 of 1 night']],
+                [27, ['0 of 10 nights']],
+                [87, ['14 of 70 nights', '2 separate trades']],
+            ])('count its buy calls with a 20-day result, after %i nights: %j', async (nights, counted) => {
+                chips({ nights: nights, format: 21 });
+                await open(NAME, { hold: 20 });
+
+                expect(lines('Buy calls')).toEqual(['Buy calls', ...counted]);
+            });
+
+            it('say which trades are separate on 20 days, from the count\'s name, or on a phone from its box\'s', async () => {
+                chips({ format: 21 });
+                await open(NAME, { hold: 20 });
+
+                expect(within(cardOf('Buy calls')).getByText('2 separate trades')).toHaveAccessibleDescription(TRADES_NOTES[20]);
+                expect(nameIn(boxes()[2])).toHaveAccessibleDescription(TRADES_NOTES[20]);
+            });
+
+            it.each([
+                [0, '–', '–', FIRST_DAY, []],
+                [17, '–', '–', FIRST_DAY, []],
+                [18, '–', '0 of 1', NO_CALL, []],
+                [27, '–', '0 of 10', NO_CALL, []],
+                [87, '+3.31%', '14 of 70', '▲ 1.89 pts better than every night, +1.42%', ['2 separate trades']],
+            ])('are three boxes over their other lines on a phone, after %i nights: %s and %s', async (nights, figure, counted, line, trades) => {
+                chips({ nights: nights, format: 21 });
+                await open(NAME, { hold: 20 });
+
+                expect(phoneBoxes()).toEqual([
+                    [expect.stringMatching(/^Gain per buy call/), figure],
+                    ['Live version', 'Dec 29'],
+                    ['Buy calls', counted],
+                ]);
+                expect(textsOf('.model-summary-details > *')).toEqual([line, SCORED_LINE, FORMULA, ...trades].map((words) => expect.stringContaining(words)));
+            });
+        });
+
+        describe('its Call options card', () => {
+            it('has the four averaged and then each stock on 20 days, on the buy calls and on every night, and says what a call option is', async () => {
+                chips({ format: 21 });
+                await open(NAME, { hold: 20 });
+
+                expect(underTitle(OPTIONS)).toEqual([OPTIONS_LINE]);
+                expect(within(partOf(OPTIONS)).getByText(OPTIONS_LINE)).toHaveAccessibleDescription('A call option costs less than its stock and moves much more, up and down. It can lose all it cost.');
+                expect(legendOf(OPTIONS)).toEqual(['On the buy calls', 'On every night']);
+                expect(barsIn(OPTIONS)).toEqual([
+                    'The four, averaged: +12.14% on the buy calls, +3.87% on every night',
+                    'Applied Materials: +10.51% on the buy calls, +3.02% on every night',
+                    'KLA: +16.29% on the buy calls, +4.18% on every night',
+                    'Lam Research: +9.87% on the buy calls, +4.55% on every night',
+                    'Teradyne: +11.89% on the buy calls, +3.73% on every night',
+                ]);
+            });
+
+            it('has a placeholder as tall as Each stock\'s, between that and Before it started\'s, while the summary is on its way, on 20 days alone', async () => {
+                chips({ format: 21, summary: new Promise(() => {}) });
+                await openWithStore({ hold: 20 });
+
+                const heightOf = (heading) => partOf(heading).querySelector('.model-chart-pending').style.height;
+
+                expect(parts()).toEqual(LONG_PARTS);
+                expect([EACH, OPTIONS, PAST].map((heading) => partOf(heading).getAttribute('aria-hidden'))).toEqual(['true', 'true', 'true']);
+                expect(heightOf(OPTIONS)).toBe('208px');
+                expect(heightOf(OPTIONS)).toBe(heightOf(EACH));
+
+                for (const hold of [3, 5]) {
+                    await choose('Hold', `${hold} days`);
+
+                    expect(parts()).toEqual(PARTS);
+                }
+            });
+
+            it.each(WAITING)('has no placeholder before the first 20-day result, as there will be no card, after %i nights', async (nights) => {
+                chips({ nights: nights, format: 21, summary: new Promise(() => {}) });
+                await open(NAME, { hold: 20 });
+
+                expect(parts()).toEqual(without(EACH, OPTIONS));
+            });
+
+            it.each([
+                ['the card', true, LONG_PARTS],
+                ['nothing where the summary has no call options', false, without(OPTIONS)],
+            ])('gives its placeholder\'s place to %s once the summary is in', async (what, options, after) => {
+                const summary = deferred();
+
+                chips({ format: 21, summary: summary.promise });
+                await open(NAME, { hold: 20 });
+
+                expect(partOf(OPTIONS).querySelector('.model-chart-pending')).not.toBeNull();
+
+                await act(async () => summary.resolve(chipSummaryOf({ format: 21, options: options })));
+
+                expect(parts()).toEqual(after);
+                expect(page().querySelector('.model-chart-pending, .graph-pending-bar')).toBeNull();
+            });
+        });
+
+        describe('tonight\'s call, and when it\'s bought and sold', () => {
+            it.each(LONG_VIEWS)('are the newest night\'s for a reader signed in, on every hold, with the call options under a buy call, after %i nights (%s)', async (nights) => {
+                chips({ nights: nights, format: 21, reader: true });
+                await openWithStore();
+
+                for (const hold of [3, 5, 20]) {
+                    await choose('Hold', `${hold} days`);
+
+                    expect(callWords()).toBe(LONG_CALLS[nights]);
+                    expect(optionLines()).toEqual(LISTED[nights]);
+                    expect(callText()).toBe([CALL, LONG_CALLS[nights], ...LISTED[nights]].join(''));
+                    expect(whenText()).toBe(whenOn(LONG_DAYS[nights]));
+                }
+            });
+
+            it.each([17, 87])('are the ways to sign in, and the same days, for a reader signed out, with no call options and nothing private asked for, after %i nights', async (nights) => {
+                chips({ nights: nights, format: 21 });
+                await open(NAME, { hold: 20 });
+
+                expect(callText()).toBe(`${CALL}${SIGN_IN}`);
+                expect(whenText()).toBe(whenOn(LONG_DAYS[nights]));
+                expect(loadChipPicks).not.toHaveBeenCalled();
+            });
+
+            it('are an older night\'s where the model has said nothing since, with no call options, as it is no buy call', async () => {
+                chips({ format: 21, reader: true, calls: chipPicksOf({ format: 21 }).filter((row) => row.day <= '2027-05-03') });
+                await open(NAME, { hold: 20 });
+
+                expect(callText()).toBe(`${CALL}${OLDER_CALL}`);
+                expect(whenText()).toBe(whenOn([...OLDER_DAYS, 'Wed, Jun 2']));
+            });
+
+            it('list each stock\'s call option in the summary\'s order, by the summary\'s names, and by its id where it has none', async () => {
+                const summary = chipSummaryOf({ format: 21 });
+                const [first, second, third, fourth] = summary.picks;
+
+                chips({ format: 21, reader: true, summary: { ...summary, picks: [fourth, { ...third, name: 'Lam' }, { id: second.id, name: null }, first] } });
+                await open(NAME);
+
+                expect(optionLines().slice(1, -1)).toEqual([
+                    'Teradyne: no call option that night.',
+                    'Lam: $190 call option, expiring Jul 16, 2027. $38.10 a share, $3,810 for one.',
+                    'KLAC: $145 call option, expiring Jul 16, 2027. $27.40 a share, $2,740 for one.',
+                    'Applied Materials: $310 call option, expiring Jul 16, 2027. $58.20 a share, $5,820 for one.',
+                ]);
+            });
+
+            it('hold a bar for each stock\'s name while the summary is on its way, and every other word is the same once it is in', async () => {
+                const summary = deferred();
+                const bars = () => partOf(CALL).querySelectorAll('.model-chip-options-name .graph-pending-bar');
+                const unnamed = LISTED[87].map((line) => line.replace(/^(Applied Materials|KLA|Lam Research|Teradyne)(?=:)/, ''));
+
+                chips({ format: 21, reader: true, summary: summary.promise });
+                await open(NAME);
+
+                expect(bars()).toHaveLength(4);
+                expect(optionLines()).toEqual(unnamed);
+
+                await act(async () => summary.resolve(chipSummaryOf({ format: 21 })));
+
+                expect(bars()).toHaveLength(0);
+                expect(optionLines()).toEqual(LISTED[87]);
+            });
+
+            it.each([
+                ['could not be had', () => null],
+                ['has no list of the stocks', () => ({ ...chipSummaryOf({ format: 21 }), picks: null })],
+                ['lists no stocks', () => ({ ...chipSummaryOf({ format: 21 }), picks: [] })],
+            ])('list each stock\'s call option by its id where the summary %s', async (why, summaryOf) => {
+                chips({ format: 21, reader: true, summary: summaryOf() });
+                await open(NAME);
+
+                expect(callWords()).toBe(LONG_CALLS[87]);
+                expect(optionLines()).toEqual([
+                    LISTED[87][0],
+                    'AMAT: $310 call option, expiring Jul 16, 2027. $58.20 a share, $5,820 for one.',
+                    'KLAC: $145 call option, expiring Jul 16, 2027. $27.40 a share, $2,740 for one.',
+                    'LRCX: $190 call option, expiring Jul 16, 2027. $38.10 a share, $3,810 for one.',
+                    'TER: no call option that night.',
+                    PRICES,
+                ]);
+            });
+
+            it('leave out what the call options cost, and the line on it, for a reader whose calls have no prices', async () => {
+                chips({ format: 21, reader: true, calls: chipPicksOf({ format: 21, prices: false }) });
+                await open(NAME);
+
+                expect(callWords()).toBe(LONG_CALLS[87]);
+                expect(optionLines()).toEqual([
+                    LISTED[87][0],
+                    'Applied Materials: $310 call option, expiring Jul 16, 2027.',
+                    'KLA: $145 call option, expiring Jul 16, 2027.',
+                    'Lam Research: $190 call option, expiring Jul 16, 2027.',
+                    'Teradyne: no call option that night.',
+                ]);
+            });
+
+            it.each([['in', true], ['out', false]])('are the days of its last night alone for a model that has retired, for a reader signed %s', async (signed, reader) => {
+                chips({ format: 21, reader: reader, listing: listingWith({ format: 21, retired: '2027-03-01' }), calls: 'none' });
+                await open(NAME, { hold: 20 });
+
+                expect(partOf(CALL)).toBeUndefined();
+                expect(whenText()).toBe(whenOn(['Fri, Feb 26', 'Mon, Mar 1', 'Thu, Mar 4', 'Mon, Mar 8', 'Tue, Mar 30']));
+            });
+        });
+
+        describe('how it\'s graded', () => {
+            it.each([[87, 3], [87, 5], [87, 20], [0, 3], [0, 20]])('has the call options after why there is more than one hold, word for word, after %i nights on the %i-day hold', async (nights, hold) => {
+                chips({ nights: nights, format: 21 });
+                await open(NAME, { hold: hold });
+
+                expect(textsOf('.model-how-text', partOf(GRADED))).toEqual(LONG_GRADED);
+                expect(textsOf('.model-how-text strong', partOf(GRADED))).toEqual(LONG_LEADS);
+                expect(page().lastElementChild.textContent).toBe(FOOT);
+            });
+
+            it('is three paragraphs for a model with 3 and 5 days or no holds, and those three with the call options\' third for one with 20', () => {
+                const [counts, holds, trains] = CHIP_GRADED;
+                const three = listedHolds(chipModelOf({ format: 21 }));
+
+                expect(three.map((hold) => hold.days)).toEqual([3, 5, 20]);
+                expect(chipGraded(three)).toEqual([counts, holds, OPTIONS_GRADED, trains]);
+                expect(chipGraded(listedHolds(chipModelOf()))).toEqual([counts, holds, trains]);
+                expect(chipGraded([])).toEqual([counts, holds, trains]);
+                expect(CHIP_GRADED.map((each) => each.key)).toEqual(['counts', 'holds', 'trains']);
+            });
+
+            it('keeps its apostrophes curly', () => {
+                expect(CHIP_GRADED.concat([OPTIONS_GRADED]).map((each) => `${each.lead} ${each.text}`).join(' ')).not.toMatch(/'/);
+            });
+        });
+
+        //
+        // a listing with the hold, and a report of its without the call options, or
+        // that couldn't be had: that part of the page is left out, and no other
+        //
+        // Note: setup.js fails a test that prints an error, so none here does
+        //
+        describe('where a report has less', () => {
+            const REPORTS = { summary: chipSummaryOf, track: chipTrackOf, calls: chipPicksOf };
+
+            it.each([
+                ['its card where the summary has none', ['summary']],
+                ['its column where the track record has none', ['track']],
+                ['its list where the calls have none', ['calls']],
+                ['all three where no report has any', ['summary', 'track', 'calls']],
+            ])('leaves out the call options\' part, %s, with the rest as it was and no error', async (what, less) => {
+                chips({
+                    format: 21,
+                    reader: true,
+                    ...Object.fromEntries(less.map((report) => [report, REPORTS[report]({ format: 21, options: false })])),
+                });
+                await open(NAME, { hold: 20 });
+
+                const [heads, ...rows] = await numbers();
+
+                expect(parts()).toEqual(less.includes('summary') ? without(OPTIONS) : LONG_PARTS);
+                expect(heads).toEqual(less.includes('track') ? HEADS.slice(0, 5) : HEADS);
+                expect(rows[17].slice(0, 5)).toEqual(['Thu, Apr 8', 'No', '+1.8%', '+5.6%', '+7.5%']);
+                expect(optionLines()).toEqual(less.includes('calls') ? [] : LISTED[87]);
+                expect(callWords()).toBe(LONG_CALLS[87]);
+                expect(whenText()).toBe(whenOn(LONG_DAYS[87]));
+                expect(lines('Buy calls')).toEqual(BUY_CALLS[20]);
+                expect(underTitle(EACH)).toEqual([EACH_LINES[20]]);
+                expect(textsOf('.model-past-copies', partOf(PAST))).toEqual([SHARES_ONLY]);
+                expect(textsOf('.model-how-text strong', partOf(GRADED))).toEqual(LONG_LEADS);
+            });
+
+            it.each([0, 18, 87])('draws only the parts it can on 20 days where its reports are from before that hold, with tonight\'s call and every sell day all the same, after %i nights', async (nights) => {
+                chips({
+                    nights: nights,
+                    format: 21,
+                    reader: true,
+                    ...Object.fromEntries(Object.entries(REPORTS).map(([report, build]) => [report, build({ nights: nights })])),
+                });
+                await open(NAME, { hold: 20 });
+
+                expect(parts()).toEqual(without(EACH, OPTIONS, PAST));
+                expect(callText()).toBe(`${CALL}${LONG_CALLS[nights]}`);
+                expect(whenText()).toBe(whenOn(LONG_DAYS[nights]));
+            });
+
+            it.each(LONG_VIEWS)('says once that its summary could not be had, in place of the cards drawn from it, on 20 days after %i nights (%s)', async (nights) => {
+                chips({ nights: nights, format: 21, summary: null });
+                await open(NAME, { hold: 20 });
+
+                const missing = textsOf('.model-status-empty', page());
+
+                expect(missing).toEqual(['The summary could not be loaded.']);
+                expect(parts()).toEqual([NAME, 'Score, Hold', CALL, 'Summary', TRACK, missing[0], 'When', GRADED, FOOT]);
+            });
+
+            it('says its track record could not be had, over the rest of the page on 20 days', async () => {
+                chips({ format: 21, track: null });
+                await open(NAME, { hold: 20 });
+
+                expect(parts()).toEqual(LONG_PARTS.map((part) => (part === TRACK ? 'The track record could not be loaded.' : part)));
+            });
+
+            it('leaves out the test on past years on 20 days where its summary has none, and keeps the call options', async () => {
+                chips({ format: 21, summary: { ...chipSummaryOf({ format: 21 }), check: null } });
+                await open(NAME, { hold: 20 });
+
+                expect(parts()).toEqual(without(PAST));
+            });
+        });
+
+        //
+        // a listing without the hold draws the page as format 20 has it, whatever is
+        // picked and whatever its reports have
+        //
+        describe('over a listing without it', () => {
+            //
+            // the page as it is drawn for a signed-in reader, with every table of
+            // numbers open: its text, and the tag and the classes of each of its parts
+            //
+            async function drawnWith(chosen, hold) {
+                chips({ ...chosen, reader: true });
+
+                const view = await open(NAME, { hold: hold });
+
+                for (const show of within(page()).getAllByRole('button', { name: 'Show the numbers' })) {
+                    await userEvent.click(show);
+                }
+
+                const drawn = {
+                    text: page().textContent,
+                    shape: [...page().querySelectorAll('*')].map((each) => `${each.tagName}.${each.getAttribute('class') || ''}`),
+                };
+
+                view.unmount();
+
+                return drawn;
+            }
+
+            it.each([[12, 5], [18, 3], [87, 3], [87, 5], [87, 20]])('is format 20\'s, with none of the 20-day hold and none of the call options its reports have, after %i nights, opened on %i days', async (nights, hold) => {
+                const before = await drawnWith({ nights: nights }, hold);
+                const after = await drawnWith({
+                    nights: nights,
+                    track: chipTrackOf({ nights: nights, format: 21 }),
+                    summary: chipSummaryOf({ nights: nights, format: 21 }),
+                    calls: chipPicksOf({ nights: nights, format: 21 }),
+                }, hold);
+
+                expect(after).toEqual(before);
+                expect(after.text).not.toMatch(/20 days|20-day|call option/i);
+                expect(after.shape.join(' ')).not.toMatch(/model-chip-track-more|model-chip-when-more|model-chip-options|model-each-options/);
+            });
+
+            it('opens on 3 days where another model\'s page was left on 20, offers no 20, and leaves the other pages on it', async () => {
+                chips();
+
+                const store = await openWithStore({ hold: 20 });
+
+                expect(choices('Hold')).toEqual(['3 days', '5 days']);
+                expect(picked('Hold')).toEqual(['3 days']);
+                expect(holdLine()).toBe(HOLD_LINES[3]);
+                expect(parts()).toEqual(PARTS);
+                expect(store.getState().model.hold).toBe(20);
+            });
+        });
+    });
 });
 
 describe('every other model\'s page beside the Chip equipment moves model, from format 20 (#393)', () => {
@@ -9473,6 +10270,14 @@ describe('every other model\'s page beside the Chip equipment moves model, from 
     it.each(PAGES.map(([name]) => name))('draws %s\'s page as format 16\'s listing does, asks for the same, and never for the chip equipment calls', async (name) => {
         const before = await drawnOver(format16ListingOf(), name);
         const after = await drawnOver(format20ListingOf(), name);
+
+        expect(after).toEqual(before);
+        expect(loadChipPicks).not.toHaveBeenCalled();
+    });
+
+    it.each(PAGES.map(([name]) => name))('draws %s\'s page from format 21, in which that model has a 20-day hold, as from format 20 (#395)', async (name) => {
+        const before = await drawnOver(format20ListingOf(), name);
+        const after = await drawnOver(format21ListingOf(), name);
 
         expect(after).toEqual(before);
         expect(loadChipPicks).not.toHaveBeenCalled();

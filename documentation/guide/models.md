@@ -280,11 +280,12 @@ Each night, formula-chip-equipment says whether to buy the stocks of four makers
 equipment on the next trading day: Applied Materials, KLA, Lam Research and Teradyne. It's
 one call for all four. When it says to buy them, that's a buy call.
 
-**Its holds:** 3 and 5 trading days. The four are bought at 9:40 AM at the ask, the price
-a buyer pays. They're sold 3 or 5 trading days later, at 3:40 PM at the bid, the price a
-seller gets. So each call has two results, and the buy calls are the same on both holds.
-The 3-day hold comes first on the model's page, because it held up better in the test on
-past years below.
+**Its holds:** 3, 5 and 20 trading days. The four are bought at 9:40 AM at the ask, the
+price a buyer pays. They're sold 3, 5 or 20 trading days later, at 3:40 PM at the bid, the
+price a seller gets. A call says when to buy, not when to sell, so each one has three
+results, and the buy calls are the same on every hold. The longer the hold, the fewer
+separate trades it has, and the longer it takes to judge. So the 3-day hold comes first on
+the model's page.
 
 **Its two scores,** worked out on each hold. Higher is better:
 
@@ -302,7 +303,17 @@ A trade counts as separate when it's bought after the last one counted was sold.
 
 **When a result comes in:** on the night of the sell day. For the model's first night,
 Monday, Dec 28, 2026, the buy day is Tuesday, Dec 29, and the sell days are Monday, Jan 4,
-and Wednesday, Jan 6, 2027. Weekends and market holidays aren't trading days.
+Wednesday, Jan 6, and Thursday, Jan 28, 2027. Weekends and market holidays aren't trading
+days.
+
+**Call options:** on 20 days, each call is also scored with a call option on each of the
+four, in place of its shares. The stock is already above the option's strike, and the
+option has about two months left. It's bought and sold at the same times as the shares,
+and its gain is a share of what it cost. A call option costs less than its stock and moves
+much more, up and down. It can lose all it cost. This is a second number beside the
+shares' result: the two scores above are the shares'. On 20 days the model's page also
+shows the average gain of one call option on each stock, on the buy calls and on every
+night.
 
 **Why it never trains:** it's a formula, so nothing in it is learned from data. It's never
 taken down, and it never gets a new version, so it has no alarm. A change to it would be a
@@ -313,11 +324,15 @@ own calls. For each hold, in all and by year, it shows how many separate trades 
 would have made, what each made on average after costs, and how many made money, beside
 buying the four every morning. It also sets the test beside copies of itself. A copy is
 the same test with its dates mixed up, so whatever it makes is luck. The page says how
-many copies did as well, and the limit: the fewer, the better. The test isn't part of the
+many copies did as well, and the limit: the fewer, the better. On every hold the test is
+with the shares: there are no option prices from those years. The test isn't part of the
 scores, and it can't say how the model's calls will do.
 
 The newest call is on the model's page, for signed-in readers: whether to buy the four,
-and if so, when to buy and sell them. Every call is the model's guess, not trading advice.
+and if so, when to buy and sell them. A buy call also comes with a call option on each of
+the four, to buy instead and hold 20 trading days: its strike and the day it expires, or
+that the stock has none that night. Only an admin sees what a call option costs. Every
+call is the model's guess, not trading advice.
 
 ## The home values model
 

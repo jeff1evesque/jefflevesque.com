@@ -51,6 +51,12 @@
  * with no buy call has a result all the same, its trend from the summary, and
  * that its model is compared with no other until its task has another.
  *
+ * From #395, their third hold, 20 days, which a listing has from format 21 on:
+ * offered where the listing and the record have it and nowhere else, its line,
+ * its stages, its days and the nights not in yet on it, that it is the one hold
+ * scored with call options too, and that every other task's holds are as they
+ * were.
+ *
  * The rule every chart and figure leans on is betterBy's: a difference is
  * positive where it is better, whichever way the score runs. Loss is lower-is-
  * better and the other three higher-is-better, so a sign written the wrong way
@@ -88,6 +94,7 @@ import {
     NEVER_TRAINS,
     NOAA_NAME,
     NOAA_NOTE,
+    OPTIONS_HOLD,
     OPTION_LOSS_PARTS,
     OWN_SCORES,
     PAGE_DASH,
@@ -162,6 +169,7 @@ import {
     formatTick,
     formulaOf,
     guessWords,
+    hasOptionsHold,
     hasScore,
     heldOut,
     holdKey,
@@ -304,6 +312,7 @@ import {
     format13Of,
     format14ListingOf,
     format20ListingOf,
+    format21ListingOf,
     heldListingOf,
     heldModelOf,
     heldTrackOf,
@@ -5627,11 +5636,26 @@ describe('a Refiner moves model\'s trend on Loss and Up/down AUC, from its summa
 const CHIP_MOMENTS = [0, 2, 12, 87];
 
 //
+// from format 21 on its listing, its record and its summary have a 20-day hold too
+// (#395), and two moments more tell its stages apart: 18, with its first 20-day
+// result, and 27, with 10 of them and none with a buy call, while 3 and 5 days
+// have some
+//
+const LONG_MOMENTS = [0, 2, 12, 18, 27, 87];
+
+//
+// the model's holds, by the format of its listing: without the 20-day hold, and
+// with it
+//
+const CHIP_FORMATS = [[20, [3, 5]], [21, [3, 5, 20]]];
+
+//
 // the lines its holds have, on /model and on its model's page alike, and its two
 // scores' notes, as the issue gives them
 //
 const THREE_LINE = '3-day hold: Applied Materials, KLA, Lam Research and Teradyne are each bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 3 trading days later, and their four gains averaged.';
 const FIVE_LINE = '5-day hold: Applied Materials, KLA, Lam Research and Teradyne are each bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 5 trading days later, and their four gains averaged.';
+const TWENTY_LINE = '20-day hold: Applied Materials, KLA, Lam Research and Teradyne are each bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid 20 trading days later, and their four gains averaged.';
 const GAIN_NOTE = 'The four’s average gain on the nights with a buy call, over every scored night since it started. Higher is better. It’s set beside buying the four every night.';
 const WINS_NOTE = 'The share of the nights with a buy call on which the four, averaged, made money, over every scored night since it started. Higher is better. It’s set beside buying the four every night.';
 
@@ -5743,9 +5767,9 @@ describe('the Chip equipment moves\' two scores (#393)', () => {
         expect(KNOWN_SCORES.filter((score) => formatScore(0.5, score.key).startsWith('+')).map((score) => score.key)).toEqual(['call_gain']);
     });
 
-    it('have one note each, the same on either hold or none, for the task or its model', () => {
-        [null, 3, 5].forEach((hold) => {
-            [CHIP_TASK, chipModelOf()].forEach((source) => {
+    it('have one note each, the same on every hold or none, for the task or its model', () => {
+        [null, 3, 5, 20].forEach((hold) => {
+            [CHIP_TASK, chipModelOf(), chipModelOf({ format: 21 })].forEach((source) => {
                 expect(noteOf('call_gain', source, hold)).toBe(GAIN_NOTE);
                 expect(noteOf('call_wins', source, hold)).toBe(WINS_NOTE);
             });
@@ -5753,10 +5777,11 @@ describe('the Chip equipment moves\' two scores (#393)', () => {
     });
 });
 
-describe('the Chip equipment moves\' holds, 3 days and 5 (#393)', () => {
-    it('are 3 days and then the stock models\' own 5, with no Combined', () => {
-        expect(CHIP_HOLDS).toEqual([{ days: 3, label: '3 days' }, { days: 5, label: '5 days' }]);
+describe('the Chip equipment moves\' holds: 3 days, 5 (#393) and 20 (#395)', () => {
+    it('are 3 days and then the stock models\' own 5 and 20, with no Combined', () => {
+        expect(CHIP_HOLDS).toEqual([{ days: 3, label: '3 days' }, { days: 5, label: '5 days' }, { days: 20, label: '20 days' }]);
         expect(CHIP_HOLDS[1]).toBe(HOLDS[1]);
+        expect(CHIP_HOLDS[2]).toBe(HOLDS[2]);
         expect(holdsFor(CHIP_TASK)).toBe(CHIP_HOLDS);
     });
 
@@ -5780,6 +5805,7 @@ describe('the Chip equipment moves\' holds, 3 days and 5 (#393)', () => {
         expect(NAMED_HOLDS).not.toContain(3);
         expect(CHIP_SCORES.map((key) => columnOf(key, 3))).toEqual(['call_gain_3d', 'call_wins_3d']);
         expect(CHIP_SCORES.map((key) => columnOf(key, 5))).toEqual(['call_gain_5d', 'call_wins_5d']);
+        expect(CHIP_SCORES.map((key) => columnOf(key, 20))).toEqual(['call_gain_20d', 'call_wins_20d']);
         expect(CHIP_SCORES.map((key) => columnOf(key))).toEqual(CHIP_SCORES);
     });
 
@@ -5792,42 +5818,95 @@ describe('the Chip equipment moves\' holds, 3 days and 5 (#393)', () => {
         expect(namedHold(1, true)).toBe('');
     });
 
-    it('are a model\'s from its listing, 3 days first at every moment, and stand between 1 day and 20 among every task\'s', () => {
-        CHIP_MOMENTS.forEach((nights) => expect(listedHolds(chipModelOf({ nights: nights }))).toEqual(CHIP_HOLDS));
-        expect(holdsAmong([chipModelOf(), heldModelOf()]).map((hold) => hold.days)).toEqual([1, 3, 5, 20, COMBINED]);
+    it('are a model\'s from its listing, 3 days first at every moment, and 20 days only where the listing gives it', () => {
+        CHIP_FORMATS.forEach(([format, holds]) => {
+            LONG_MOMENTS.forEach((nights) => {
+                const model = chipModelOf({ nights: nights, format: format });
+
+                expect(listedHolds(model)).toEqual(CHIP_HOLDS.filter((hold) => holds.includes(hold.days)));
+                expect(holdsAmong([model])).toEqual(listedHolds(model));
+            });
+        });
+    });
+
+    it('stand among every task\'s by their length, 3 days between 1 and 5', () => {
+        CHIP_FORMATS.forEach(([format]) => {
+            expect(holdsAmong([chipModelOf({ format: format }), heldModelOf()]).map((hold) => hold.days)).toEqual([1, 3, 5, 20, COMBINED]);
+        });
         expect(holdsAmong([heldModelOf()]).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
-        expect(holdsAmong(format20ListingOf().models).map((hold) => hold.days))
-            .toEqual([1, 3, 5, 20, 30, COMBINED, '1m', '3m', '12m', '5m', '15m', '30m', '2w']);
+        [format20ListingOf(), format21ListingOf()].forEach((listing) => {
+            expect(holdsAmong(listing.models).map((hold) => hold.days))
+                .toEqual([1, 3, 5, 20, 30, COMBINED, '1m', '3m', '12m', '5m', '15m', '30m', '2w']);
+        });
+    });
+
+    it('leave every other model\'s holds as they were, in a listing with the 20-day hold and in one without it (#395)', () => {
+        [format20ListingOf(), format21ListingOf()].forEach((listing) => {
+            const holdsOn = (task) => listing.models.filter((model) => model.task === task).map((model) => listedHolds(model).map((hold) => hold.days));
+
+            expect(holdsOn('next-day-move')).toContainEqual([1, 5, 20, COMBINED]);
+            [
+                ['option-picks', [1, 5, 20]],
+                [PAIRS, [20, 30]],
+                [REFINERS, [20]],
+                [MINUTE_MOVES, ['5m', '15m', '30m']],
+                [HOME_VALUES, ['1m', '3m', '12m']],
+                [WEATHER_ALERTS, ['2w']],
+            ].forEach(([task, holds]) => {
+                expect(holdsOn(task).length).toBeGreaterThan(0);
+                holdsOn(task).forEach((theirs) => expect(theirs).toEqual(holds));
+            });
+        });
     });
 
     it('have both scores each, and the listing\'s own are the 3-day hold\'s', () => {
-        const model = chipModelOf();
+        CHIP_FORMATS.forEach(([format, holds]) => {
+            const model = chipModelOf({ format: format });
 
-        CHIP_HOLDS.forEach((hold) => {
-            CHIP_SCORES.forEach((key) => {
-                expect(hasScore(model, key, hold.days)).toBe(true);
-                expect(scoreOnHold(key, hold.days)).toBe(key);
+            holds.forEach((hold) => {
+                CHIP_SCORES.forEach((key) => {
+                    expect(hasScore(model, key, hold)).toBe(true);
+                    expect(scoreOnHold(key, hold)).toBe(key);
+                });
             });
+            CHIP_SCORES.forEach((key) => {
+                expect(scoreIn(scoresOn(model, 3).score, key)).toBe(model.score[key]);
+                expect(scoreIn(scoresOn(model, 3).baseline, key)).toBe(model.baseline[key]);
+            });
+            expect([scoresOn(model, 3).days, scoresOn(model, 5).days, model.scored_days]).toEqual([87, 85, 87]);
+            expect(CHIP_SCORES.map((key) => formatScore(scoreIn(scoresOn(model, 5).score, key), key))).toEqual(['+1.35%', '61.1%']);
         });
-        CHIP_SCORES.forEach((key) => {
-            expect(scoreIn(scoresOn(model, 3).score, key)).toBe(model.score[key]);
-            expect(scoreIn(scoresOn(model, 3).baseline, key)).toBe(model.baseline[key]);
-        });
-        expect([scoresOn(model, 3).days, scoresOn(model, 5).days, model.scored_days]).toEqual([87, 85, 87]);
-        expect(CHIP_SCORES.map((key) => formatScore(scoreIn(scoresOn(model, 5).score, key), key))).toEqual(['+1.35%', '61.1%']);
     });
 
-    it('come in 4 and 6 trading days after the night, on their sell days', () => {
-        expect(CHIP_HOLDS.map((hold) => resultDays(CHIP_TASK, hold.days))).toEqual([4, 6]);
+    it('have scores of their own on 20 days, over fewer nights, and none on it without it in the listing (#395)', () => {
+        const on = scoresOn(chipModelOf({ format: 21 }), 20);
+
+        expect([on.hold, on.days]).toEqual([20, 70]);
+        expect(CHIP_SCORES.map((key) => formatScore(scoreIn(on.score, key), key))).toEqual(['+3.31%', '78.6%']);
+        expect(CHIP_SCORES.map((key) => formatScore(scoreIn(on.baseline, key), key))).toEqual(['+1.42%', '67.1%']);
+        expect(scoresOn(chipModelOf(), 20).hold).toBeNull();
+    });
+
+    it('come in 4, 6 and 21 trading days after the night, on their sell days', () => {
+        expect(CHIP_HOLDS.map((hold) => resultDays(CHIP_TASK, hold.days))).toEqual([4, 6, 21]);
         CHIP_HOLDS.forEach((hold) => {
             expect(tradingDaysAfter('2026-12-28', resultDays(CHIP_TASK, hold.days))).toBe(sellDay('2026-12-28', hold.days));
         });
     });
 
-    it('are a track record\'s by its 3-day columns, before its first 5-day result too, and never a stock model\'s 1 day, 20 or Combined', () => {
-        [2, 12, 87].forEach((nights) => expect(holdsOf(chipTrackOf({ nights: nights }))).toEqual(CHIP_HOLDS));
+    it('are a track record\'s by its 3-day columns, before its first 5-day result too, and never a stock model\'s 1 day or Combined', () => {
+        [2, 12, 87].forEach((nights) => expect(holdsOf(chipTrackOf({ nights: nights }))).toEqual(CHIP_HOLDS.slice(0, 2)));
         expect(holdsOf(chipTrackOf({ nights: 0 }))).toEqual([]);
         expect(holdsOf([{ day: '2026-12-28', score: { call_gain: null, call_gain_3d: null } }])).toEqual([CHIP_HOLDS[0]]);
+    });
+
+    it('are three in a record with 20-day columns, before its first 20-day result too, with the call options\' or without them (#395)', () => {
+        [2, 12, 87].forEach((nights) => {
+            [true, false].forEach((options) => {
+                expect(holdsOf(chipTrackOf({ nights: nights, format: 21, options: options }))).toEqual(CHIP_HOLDS);
+            });
+        });
+        expect(holdsOf(chipTrackOf({ nights: 0, format: 21 }))).toEqual([]);
     });
 
     it('leave every other record\'s holds as they were', () => {
@@ -5840,10 +5919,11 @@ describe('the Chip equipment moves\' holds, 3 days and 5 (#393)', () => {
     });
 
     it('say when the four are bought and sold, on /model and on the model\'s page alike', () => {
-        [CHIP_TASK, chipModelOf()].forEach((source) => {
+        [CHIP_TASK, chipModelOf(), chipModelOf({ format: 21 })].forEach((source) => {
             [holdLine, listLine].forEach((lineOf) => {
                 expect(lineOf(source, 3)).toBe(THREE_LINE);
                 expect(lineOf(source, 5)).toBe(FIVE_LINE);
+                expect(lineOf(source, 20)).toBe(TWENTY_LINE);
             });
         });
     });
@@ -5860,6 +5940,20 @@ describe('the Chip equipment moves\' holds, 3 days and 5 (#393)', () => {
         expect(holdNote(TASKS[0])).toBe('How long each stock is held before it’s sold. Combined is the average of the three.');
         expect(holdNote(OPTIONS_TASK)).toBe('How long each option is held before it’s sold.');
         expect(holdNote(PAIRS_TASK)).toBe('How long each pair is held before it’s sold.');
+    });
+});
+
+describe('hasOptionsHold, whether the holds have the one scored with call options too (#395)', () => {
+    it('is true of a model\'s holds where its listing gives it 20 days, before that hold\'s first result too', () => {
+        expect(OPTIONS_HOLD).toBe(20);
+        expect(hasOptionsHold(CHIP_HOLDS)).toBe(true);
+        LONG_MOMENTS.forEach((nights) => expect(hasOptionsHold(listedHolds(chipModelOf({ nights: nights, format: 21 })))).toBe(true));
+    });
+
+    it('is false of a model\'s without it, at every moment, and of no holds', () => {
+        LONG_MOMENTS.forEach((nights) => expect(hasOptionsHold(listedHolds(chipModelOf({ nights: nights })))).toBe(false));
+        expect(hasOptionsHold(CHIP_HOLDS.slice(0, 2))).toBe(false);
+        expect(hasOptionsHold([])).toBe(false);
     });
 });
 
@@ -5886,12 +5980,43 @@ describe('the stage a Chip equipment moves model is in, on each hold (#393)', ()
         expect(chipStage(chipModelOf({ holds: { '3d': lost, '5d': { days: 0, score: null, baseline: null } } }), 3)).toBe('scored');
     });
 
-    it('grays 5 days out of the list\'s picker until its first result, and never 3', () => {
-        const emptyAt = (nights) => emptyHolds(chipModelOf({ nights: nights }), undefined, CHIP_HOLDS);
+    it('is one of the three on 20 days too, and can be waiting or no call there while 3 and 5 days are ahead of it (#395)', () => {
+        const stages = LONG_MOMENTS.map((nights) => [3, 5, 20].map((hold) => chipStage(chipModelOf({ nights: nights, format: 21 }), hold)));
 
-        expect(CHIP_MOMENTS.map(emptyAt)).toEqual([[5], [5], [], []]);
-        CHIP_MOMENTS.forEach((nights) => {
-            expect(emptyHolds(chipModelOf({ nights: nights }), chipTrackOf({ nights: nights }), CHIP_HOLDS)).toEqual(emptyAt(nights));
+        expect(stages).toEqual([
+            ['waiting', 'waiting', 'waiting'],
+            ['no-call', 'waiting', 'waiting'],
+            ['no-call', 'no-call', 'waiting'],
+            ['no-call', 'no-call', 'no-call'],
+            ['scored', 'scored', 'no-call'],
+            ['scored', 'scored', 'scored'],
+        ]);
+        LONG_MOMENTS.forEach((nights, at) => expect(stages[at].slice(0, 2)).toEqual(stagesOf(nights)));
+    });
+
+    it('is the call options\' own by their numbers, handed as the hold\'s (#395)', () => {
+        const optionsStage = (nights) => {
+            const { options } = chipSummaryOf({ nights: nights, format: 21 }).averages.holds['20d'];
+
+            return chipStage({ holds: { '20d': options } }, OPTIONS_HOLD);
+        };
+
+        expect(LONG_MOMENTS.map(optionsStage)).toEqual(['waiting', 'waiting', 'waiting', 'no-call', 'no-call', 'scored']);
+    });
+
+    it('grays a hold past the first out of the list\'s picker until its first result, and never 3 days', () => {
+        const emptyAt = (nights, format, rows) => {
+            const model = chipModelOf({ nights: nights, format: format });
+
+            return emptyHolds(model, rows, listedHolds(model));
+        };
+
+        expect(LONG_MOMENTS.map((nights) => emptyAt(nights, 20))).toEqual([[5], [5], [], [], [], []]);
+        expect(LONG_MOMENTS.map((nights) => emptyAt(nights, 21))).toEqual([[5, 20], [5, 20], [20], [], [], []]);
+        CHIP_FORMATS.forEach(([format]) => {
+            LONG_MOMENTS.forEach((nights) => {
+                expect(emptyAt(nights, format, chipTrackOf({ nights: nights, format: format }))).toEqual(emptyAt(nights, format));
+            });
         });
     });
 });
@@ -5919,6 +6044,14 @@ describe('a Chip equipment moves model\'s counts and gains, in words (#393)', ()
 
         expect(buyCallsLine(averages.holds['3d'].call_nights, scoresOn(chipModelOf(), 3).days)).toBe('18 buy calls in 87 nights');
         expect(buyCallsLine(averages.holds['5d'].call_nights, scoresOn(chipModelOf(), 5).days)).toBe('18 buy calls in 85 nights');
+    });
+
+    it('says the same on 20 days, whose newest buy calls aren\'t in yet (#395)', () => {
+        const { averages } = chipSummaryOf({ format: 21 });
+        const model = chipModelOf({ format: 21 });
+
+        expect([3, 5, 20].map((hold) => buyCallsLine(averages.holds[holdKey(hold)].call_nights, scoresOn(model, hold).days)))
+            .toEqual(['18 buy calls in 87 nights', '18 buy calls in 85 nights', '14 buy calls in 70 nights']);
     });
 
     it('says no buy call is scored yet, and in how many nights', () => {
@@ -5963,6 +6096,12 @@ describe('a Chip equipment moves call\'s days (#393)', () => {
         expect(sellDay(null, 5)).toBe('');
     });
 
+    it('sell 20 trading days after the buy day on 20 days, passing over the holidays between them (#395)', () => {
+        expect(sellDay('2026-12-28', 20)).toBe('2027-01-28');
+        expect(sellDay('2027-05-07', 20)).toBe('2027-06-08');
+        expect(['2026-12-28', '2027-05-07'].map((night) => weekDay(sellDay(night, 20)))).toEqual(['Thu, Jan 28', 'Tue, Jun 8']);
+    });
+
     it('leave a Refiner moves call\'s sell day 21 trading days after its night, with no hold given', () => {
         ['2026-12-21', '2026-12-28', '2027-05-21'].forEach((night) => {
             expect(sellDay(night)).toBe(tradingDaysAfter(night, RESULT_NIGHTS));
@@ -5984,6 +6123,16 @@ describe('a Chip equipment moves call\'s days (#393)', () => {
         expect(firstCallResult({ task: CHIP_MOVES }, 3)).toBeNull();
     });
 
+    it('bring its first 20-day result in on Thu, Jan 28, at every moment (#395)', () => {
+        LONG_MOMENTS.forEach((nights) => {
+            const model = chipModelOf({ nights: nights, format: 21 });
+
+            expect(CHIP_HOLDS.map((hold) => firstCallResult(model, hold.days))).toEqual(['2027-01-04', '2027-01-06', '2027-01-28']);
+            expect(firstCallResult(model)).toBe('2027-01-04');
+        });
+        expect(firstCallResult({ task: CHIP_MOVES }, 20)).toBeNull();
+    });
+
     it('leave a Refiner moves model\'s first result as it was, whatever the hold', () => {
         [undefined, null, 3, 5, 20].forEach((hold) => expect(firstCallResult(refinerOf(), hold)).toBe('2027-01-22'));
     });
@@ -5996,6 +6145,19 @@ describe('a Chip equipment moves call\'s days (#393)', () => {
         expect(waitingOn(3)).toEqual(['2027-05-04', '2027-05-05', '2027-05-06', '2027-05-07']);
         expect(waitingOn(5)).toEqual(['2027-04-30', '2027-05-03'].concat(waitingOn(3)));
         [3, 5].forEach((hold) => waitingOn(hold).forEach((night) => expect(sellDay(night, hold) >= chipToday()).toBe(true)));
+    });
+
+    it('leave the newest 21 nights not in yet on 20 days, Fri, Apr 9 to Fri, May 7 (#395)', () => {
+        const rows = chipTrackOf({ format: 21 });
+        const lastOn = (hold) => rows.filter((row) => rowScored(row, 'call_gain', hold)).pop().day;
+        const waiting = nightsWaiting(lastOn(20), chipToday());
+
+        expect(lastOn(20)).toBe('2027-04-08');
+        expect(waiting).toHaveLength(21);
+        expect([waiting[0], waiting[20]]).toEqual(['2027-04-09', '2027-05-07']);
+        waiting.forEach((night) => expect(sellDay(night, 20) >= chipToday()).toBe(true));
+        expect(sellDay(lastOn(20), 20) < chipToday()).toBe(true);
+        expect([3, 5].map((hold) => nightsWaiting(lastOn(hold), chipToday()).length)).toEqual([4, 6]);
     });
 });
 
@@ -6018,6 +6180,20 @@ describe('rowScored, whether a day has a result for a score (#393)', () => {
             expect([null, 3, 5].map((hold) => rowScored(rowOf(day), 'call_gain', hold))).toEqual([true, true, false]);
         });
         expect(rowScored({ day: '2027-04-28', score: {}, baseline: { call_gain: null, call_gain_3d: null } }, 'call_gain', 3)).toBe(false);
+    });
+
+    it('is true on 20 days once the night\'s own are in, with a buy call or without one, and never in a record without them (#395)', () => {
+        const longRows = chipTrackOf({ format: 21 });
+        const scoredOn = (day, key) => [null, 3, 5, 20].map((hold) => rowScored(longRows.find((row) => row.day === day), key, hold));
+
+        CHIP_SCORES.forEach((key) => {
+            expect(scoredOn('2027-04-01', key)).toEqual([true, true, true, true]);
+            expect(scoredOn('2027-04-08', key)).toEqual([true, true, true, true]);
+            expect(scoredOn('2027-04-09', key)).toEqual([true, true, true, false]);
+            expect(scoredOn('2027-05-03', key)).toEqual([true, true, false, false]);
+            rows.forEach((row) => expect(rowScored(row, key, 20)).toBe(false));
+        });
+        expect(['2027-04-01', '2027-04-08'].map((day) => longRows.find((row) => row.day === day).call)).toEqual(['buy', null]);
     });
 
     it('goes by the day\'s own score on every other score, whatever its baseline has', () => {
@@ -6069,25 +6245,59 @@ describe('daysWaiting, on a Chip equipment moves model\'s record (#393)', () => 
             expect(daysWaiting(older, key, 5)).toEqual(['2027-05-03']);
         });
     });
+
+    it('are the record\'s newest 17 nights on 20 days, every one before its first result, and fewer after a night that came in with no gain (#395)', () => {
+        const rows = chipTrackOf({ format: 21 });
+        const newest = rows.slice(-17).map((row) => row.day);
+        const none = Object.fromEntries(CHIP_SCORES.map((key) => [columnOf(key, 20), null]));
+        const emptied = rows.map((row) => (row.day === '2027-04-09' ? { ...row, stocks_20d: 0, score: { ...row.score, ...none }, baseline: { ...row.baseline, ...none } } : row));
+
+        CHIP_SCORES.forEach((key) => {
+            expect(daysWaiting(rows, key, 20)).toEqual(newest);
+            expect(daysWaiting(rows, key, 5)).toEqual(['2027-04-30', '2027-05-03']);
+            expect(daysWaiting(rows, key, 3)).toEqual([]);
+            expect(daysWaiting(chipTrackOf({ nights: 12, format: 21 }), key, 20)).toHaveLength(12);
+            expect(daysWaiting(emptied, key, 20)).toEqual(newest.slice(1));
+        });
+        expect([newest[0], newest[16]]).toEqual(['2027-04-09', '2027-05-03']);
+    });
 });
 
 describe('a Chip equipment moves model\'s trend, from its summary (#393)', () => {
-    const trendOf = (nights, key, hold) => refinerTrend(chipSummaryOf({ nights: nights }), columnOf(key, hold));
+    const trendOf = (nights, key, hold, format = 20) => refinerTrend(chipSummaryOf({ nights: nights, format: format }), columnOf(key, hold));
+    const newestOn = { 3: '2027-05-03', 5: '2027-04-29', 20: '2027-04-08' };
 
     it('is each night\'s average since it started beside every night\'s, on the score and hold picked, ending on the listing\'s own', () => {
-        const model = chipModelOf();
+        CHIP_FORMATS.forEach(([format, holds]) => {
+            const model = chipModelOf({ format: format });
 
-        CHIP_SCORES.forEach((key) => {
-            CHIP_HOLDS.forEach((hold) => {
-                const column = columnOf(key, hold.days);
-                const last = trendOf(87, key, hold.days).filter((row) => scoreIn(row.baseline_average, column) !== null).pop();
+            CHIP_SCORES.forEach((key) => {
+                holds.forEach((hold) => {
+                    const column = columnOf(key, hold);
+                    const last = trendOf(87, key, hold, format).filter((row) => scoreIn(row.baseline_average, column) !== null).pop();
 
-                expect(scoreIn(last.average, column)).toBe(scoresOn(model, hold.days).score[key]);
-                expect(scoreIn(last.baseline_average, column)).toBe(scoresOn(model, hold.days).baseline[key]);
-                expect(last.day).toBe(hold.days === 3 ? '2027-05-03' : '2027-04-29');
+                    expect(scoreIn(last.average, column)).toBe(scoresOn(model, hold).score[key]);
+                    expect(scoreIn(last.baseline_average, column)).toBe(scoresOn(model, hold).baseline[key]);
+                    expect(last.day).toBe(newestOn[hold]);
+                });
             });
+            expect(trendOf(87, 'call_gain', 3, format)).toHaveLength(60);
         });
-        expect(trendOf(87, 'call_gain', 3)).toHaveLength(60);
+    });
+
+    it('has none on 20 days on the newest 17 nights, nor on any night without the hold (#395)', () => {
+        const has = (rows) => rows.map((row) => scoreIn(row.baseline_average, 'call_gain_20d') !== null);
+
+        expect(has(trendOf(87, 'call_gain', 20, 21))).toEqual(Array(43).fill(true).concat(Array(17).fill(false)));
+        expect(has(trendOf(87, 'call_gain', 20))).toEqual(Array(60).fill(false));
+    });
+
+    it('has the baseline\'s alone on 20 days while none of its buy calls is scored on it, and both on 3 (#395)', () => {
+        const rows = trendOf(27, 'call_gain', 20, 21).slice(0, 10);
+
+        expect(rows.map((row) => scoreIn(row.average, 'call_gain_20d'))).toEqual(Array(10).fill(null));
+        rows.forEach((row) => expect(scoreIn(row.baseline_average, 'call_gain_20d')).not.toBeNull());
+        expect(scoreIn(trendOf(27, 'call_gain', 3, 21).pop().average, 'call_gain_3d')).not.toBeNull();
     });
 
     it('has the baseline\'s alone while no buy call is scored, and no rows before a night is', () => {
@@ -6136,6 +6346,14 @@ describe('what a Chip equipment moves model can be compared with (#393)', () => 
             expect(compareBlocked(chips, [modelOf()], score, tasks, [modelOf()], models)).toBe(NONE);
             expect(compareBlocked(chips, [chips], score, tasks, [chips], models)).toBe(NONE);
         });
+    });
+
+    it('is nothing with a third hold either, which is another result of the same calls (#395)', () => {
+        const listing = format21ListingOf();
+        const three = listing.models.find((model) => model.task === CHIP_MOVES);
+
+        expect(listedHolds(three)).toHaveLength(3);
+        CHIP_SCORES.forEach((score) => expect(compareBlocked(three, [], score, listing.tasks, [], listing.models)).toBe(NONE));
     });
 
     it('is nothing where no models are given, and says so by the name the listing gives the task, or by its own', () => {

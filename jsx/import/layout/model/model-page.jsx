@@ -162,21 +162,32 @@
  *
  * From format 20, the one Chip equipment moves model says each night whether to
  * buy four makers of chip equipment on the next trading day (#393) -- see
- * scores.js's inChips, and chipPage. Each call has two results, what the four
- * made sold 3 trading days after the buy day, and 5, so its page is laid out as
- * a Refiner moves model's with an option pairs model's hold picker: 3 days and 5
- * beside its two scores, neither grayed out. Under them is tonight's call, for a
- * signed-in reader, the same on both holds, where a link to '#calls' lands -- see
- * calls-table.jsx. Then, on the hold picked, its three cards, its track record,
- * what each stock made, and a test on past years -- see chip-charts.jsx -- and
- * the days of its newest call, how it's graded in place of how it works, and a
- * foot. Each hold is in a stage of its own: before its first result, before its
- * first with a buy call, or after that -- see scores.js's chipStage. Its scores
- * are the listing's, over every buy call scored since it started, beside the same
- * over every night; how many buy calls it made, what each stock made and the test
- * on past years are its summary's, asked for beside its track record. It is a
- * formula, which never trains, so its page has no attempts and no bell, and its
- * history isn't asked for.
+ * scores.js's inChips, and chipPage. Each call has a result on each hold the
+ * listing gives the model: what the four made sold 3 trading days after the buy
+ * day, sold 5 after it, and from format 21 sold 20 after it (#395). So its page
+ * is laid out as a Refiner moves model's with an option pairs model's hold
+ * picker: those holds beside its two scores, none grayed out. Under them is
+ * tonight's call, for a signed-in reader, the same whichever hold is picked,
+ * where a link to '#calls' lands -- see calls-table.jsx. Then, on the hold
+ * picked, its three cards, its track record, what each stock made, and a test
+ * on past years -- see chip-charts.jsx -- and the days of its newest call, how
+ * it's graded in place of how it works, and a foot. Each hold is in a stage of
+ * its own: before its first result, before its first with a buy call, or after
+ * that -- see scores.js's chipStage. Its scores are the listing's, over every
+ * buy call scored since it started, beside the same over every night. How many
+ * buy calls it made, what each stock made and the test on past years are its
+ * summary's, asked for beside its track record. It is a formula, which never
+ * trains, so its page has no attempts and no bell, and its history isn't asked
+ * for.
+ *
+ * On 20 days each call is scored a second way, with a call option on each of
+ * the four in place of its shares (#395). The pickers, the three cards and the
+ * bars stay about the shares. The call options are in tonight's call, whichever
+ * hold is picked, in the track record's table, in a card of their own after
+ * what each stock made, on 20 days alone, and in a paragraph of how it's
+ * graded. A listing without that hold has none of them -- see scores.js's
+ * hasOptionsHold -- and where the api's answers have no call options, the part
+ * they'd be in is left out.
  *
  * Note: the model api is built after this page (#243). Until it answers, the
  *       page says it has no models to show, as /model does.
@@ -195,7 +206,7 @@ import { AttemptsByMonth, MONTH_TITLE, RefinerAttempts } from './night-panel.jsx
 import { AlarmBell, CategoryPill, FoldTitle, HoldPicker, PickPicker, ScorePicker, StatusPill, TypePill, gapWords, modelsHeld, partGap, useFolds } from './parts.jsx';
 import StatePicks from './states-table.jsx';
 import RefinerCalls, { ChipCall, ChipWhen } from './calls-table.jsx';
-import { ChipTrack, EACH_TITLE, EachStock, PAST_TITLE, PastYears } from './chip-charts.jsx';
+import { CallOptions, ChipTrack, EACH_TITLE, EachStock, OPTIONS_TITLE, PAST_TITLE, PastYears } from './chip-charts.jsx';
 import { PICKS_SIGNED_OUT, loadChipPicks, loadListing, loadReport, loadSummary } from './source.js';
 import { gainWords } from './picks-page.jsx';
 import { PendingChart, PendingLines, PendingPicker, PendingSummary, STAGGER } from './pending.jsx';
@@ -213,6 +224,7 @@ import {
     MONTH_HOLDS,
     NAMED_HOLDS,
     NEVER_TRAINS,
+    OPTIONS_HOLD,
     PAIR_HOLDS,
     PAIR_SCORES,
     RATES_CREDIT,
@@ -241,6 +253,7 @@ import {
     formatScore,
     formatStarted,
     formulaOf,
+    hasOptionsHold,
     hasScore,
     heldOut,
     holdKey,
@@ -361,12 +374,15 @@ const WEEKLY_ATTEMPTS_CARD = { title: WEEKLY_TITLE, height: ATTEMPTS_HEIGHT };
 const MONTH_ATTEMPTS_CARD = { title: MONTH_TITLE, height: ATTEMPTS_HEIGHT };
 
 //
-// the two cards a Chip equipment moves model's page draws from its summary, as
+// the cards a Chip equipment moves model's page draws from its summary, as
 // their placeholders draw them while it is on its way (#393) -- see
 // chip-charts.jsx: what each stock made, as tall as its five rows on a wide
-// screen, and its test on past years, as tall as its chart
+// screen, and its test on past years, as tall as its chart. Between the two, on
+// 20 days alone, what a call option on each stock made (#395), as tall as the
+// first, whose rows it has
 //
 const EACH_CARD = { title: EACH_TITLE, height: 208 };
+const OPTIONS_CARD = { title: OPTIONS_TITLE, height: 208 };
 const PAST_CARD = { title: PAST_TITLE, height: 250 };
 
 //
@@ -1504,7 +1520,7 @@ export function pairsHow(model) {
  * HOW_IT_WORKS -- or of `paragraphs`, an option-pairs model's, each after its
  * words in bold, `lead` (#365) -- see pairsHow. Its title folds it, as every
  * section of the page does: 'How it works', or the `title` a page gives it, as a
- * Chip equipment moves model's is 'How it’s graded' (#393) -- see CHIP_GRADED.
+ * Chip equipment moves model's is 'How it’s graded' (#393) -- see chipGraded.
  * Under either title it is the one section, so a reader who folds it on one page
  * finds it folded on the others.
  */
@@ -2003,9 +2019,9 @@ export function refinerAttemptRows(history) {
  * that comes in late says no day rather than one gone by, nor for a model with no
  * first night.
  *
- * A Chip equipment moves model's is the sell day of its first night on `hold`, 3
- * or 5 trading days (#393): 'Its first result comes in on Mon, Jan 4.' on 3 days,
- * and Wed, Jan 6 on 5.
+ * A Chip equipment moves model's is the sell day of its first night on `hold`, in
+ * trading days (#393): 'Its first result comes in on Mon, Jan 4.' on 3 days, Wed,
+ * Jan 6 on 5, and Thu, Jan 28 on 20 (#395).
  */
 export function firstCallLine(model, today, hold) {
     const day = firstCallResult(model, hold);
@@ -2061,10 +2077,11 @@ export function chipCounts(summary, hold) {
 }
 
 //
-// a Chip equipment moves model's last card's title and its three paragraphs
-// (#393), each after its words in bold, in place of the other pages' How it
-// works: which nights count, why each call has two results, and why there is
-// never a new version
+// a Chip equipment moves model's last card's title and the three paragraphs every
+// such page has (#393), each after its words in bold, in place of the other
+// pages' How it works: which nights count, why each call has more than one
+// result, and why there is never a new version. They are true of any number of
+// holds, as how many a model has is the listing's to say (#395)
 //
 export const GRADED_TITLE = 'How it’s graded';
 
@@ -2072,12 +2089,12 @@ export const CHIP_GRADED = [
     {
         key: 'counts',
         lead: 'What counts.',
-        text: 'Every night is scored on both sell days, with a buy call or without one: the four’s average gain on the nights with a call, and how many of those made money, each beside every night’s. Both count every night since it started, because buy calls can be few and far between. Nights next to each other share most of their days, so it also counts the separate trades.',
+        text: 'Every night is scored on each sell day, with a buy call or without one: the four’s average gain on the nights with a call, and how many of those made money, each beside every night’s. Both count every night since it started, because buy calls can be few and far between. Nights next to each other share most of their days, so it also counts the separate trades.',
     },
     {
         key: 'holds',
-        lead: 'Why two holds.',
-        text: 'A call says when to buy, and each one is scored both ways: sold 3 trading days later, and 5. In the test on past years 3 days held up better, so it comes first.',
+        lead: 'Why more than one hold.',
+        text: 'A call says when to buy, not when to sell, so each one is scored on more than one sell day. The longer the hold, the fewer separate trades it has, and the longer it takes to judge. So 3 days comes first.',
     },
     {
         key: 'trains',
@@ -2085,6 +2102,29 @@ export const CHIP_GRADED = [
         text: 'It’s a formula: nothing in it is learned from data. A change to it would be a new model with its own name.',
     },
 ];
+
+//
+// and the paragraph on the call options (#395), which the 20-day hold alone is
+// scored with too -- see scores.js's OPTIONS_HOLD: what each one is, when it's
+// bought and sold, and what its gain is a share of
+//
+export const OPTIONS_GRADED = {
+    key: 'options',
+    lead: 'Call options.',
+    text: 'On 20 days each call is also scored with a call option on each of the four, in place of its shares. The stock is already above the option’s strike, and the option has about two months left. It’s bought and sold at the same times as the shares, and its gain is a share of what it cost.',
+};
+
+/**
+ * the paragraphs of How it's graded for a Chip equipment moves model with these
+ * `holds`, as the listing gives them (#395): CHIP_GRADED, and right after why
+ * there is more than one hold, OPTIONS_GRADED, where the hold scored with call
+ * options is one of them -- see scores.js's hasOptionsHold.
+ */
+export function chipGraded(holds) {
+    return hasOptionsHold(holds)
+        ? CHIP_GRADED.flatMap((each) => (each.key === 'holds' ? [each, OPTIONS_GRADED] : [each]))
+        : CHIP_GRADED;
+}
 
 class ModelPage extends Component {
     static propTypes = {
@@ -2737,8 +2777,9 @@ class ModelPage extends Component {
     // hold the model doesn't predict is none of them, as no result of it ever
     // will (#361). A pairs model's page grays out neither of its holds (#365):
     // each says when its first result comes in, and how the model did on it
-    // before it went live. Nor does a Chip equipment moves model's (#393), for the
-    // same reasons: its test on past years is there to read on either
+    // before it went live. Nor does a Chip equipment moves model's gray out any of
+    // its own (#393), for the same reasons: its test on past years is there to
+    // read on each
     //
     holds(model, task) {
         const { track } = this.state;
@@ -3684,7 +3725,9 @@ class ModelPage extends Component {
     // Then its live version, by the date it went live, which never trains; and how
     // many of its scored nights had a buy call and how many separate trades those
     // make, from the summary's counts on the hold -- see chipCounts -- a bar while
-    // it is on its way, and a dash where it could not be had.
+    // it is on its way, and a dash where it could not be had. All three are about
+    // the shares on every hold, and the call options have a card of their own
+    // (#395) -- see chipResults.
     //
     // The hold is in one of three stages -- see scores.js's chipStage. Before its
     // first result, `waiting`, the score card says no night is scored and when the
@@ -3822,19 +3865,22 @@ class ModelPage extends Component {
     }
 
     //
-    // the two cards a Chip equipment moves model's page draws from its summary, on
-    // `hold` (#393): what each stock made, but before the hold's first result,
-    // `waiting`, and its test on past years, where the summary has one -- see
-    // chip-charts.jsx. While the summary is on its way, each one's placeholder,
-    // and where it could not be had, a line saying so, once for both
+    // the cards a Chip equipment moves model's page draws from its summary, on
+    // `hold` (#393) -- see chip-charts.jsx. What each stock made, and on 20 days
+    // what a call option on each made (#395), neither before the hold's first
+    // result, `waiting`. Then its test on past years, where the summary has one.
+    // While the summary is on its way, each one's placeholder, and where it could
+    // not be had, a line saying so, once for them all
     //
     chipResults(hold, waiting) {
         const { summary } = this.state;
+        const withOptions = !waiting && hold === OPTIONS_HOLD;
 
         if (!summary) {
             return (
                 <>
                     {this.report(summary, 'summary', waiting ? PAST_CARD : EACH_CARD)}
+                    {summary === undefined && withOptions ? <PendingChart {...OPTIONS_CARD} /> : null}
                     {summary === undefined && !waiting ? <PendingChart {...PAST_CARD} /> : null}
                 </>
             );
@@ -3843,6 +3889,7 @@ class ModelPage extends Component {
         return (
             <>
                 {waiting ? null : <EachStock averages={summary.averages} picks={summary.picks} hold={hold} />}
+                {withOptions ? <CallOptions averages={summary.averages} picks={summary.picks} hold={hold} /> : null}
                 {summary.check ? <PastYears check={summary.check} hold={hold} /> : null}
             </>
         );
@@ -3851,14 +3898,21 @@ class ModelPage extends Component {
     //
     // a Chip equipment moves model's page (#393) -- see the top of this file -- laid
     // out as a Refiner moves model's, with a hold picker as an option pairs model's
-    // has: its score picker and its two holds, neither grayed out, and the picked
-    // hold's line; tonight's call, for a signed-in reader, where /model's "See
-    // tonight's call ›" lands -- see calls-table.jsx; its cards; its track record;
-    // what each stock made and its test on past years; when its newest call was
-    // made, and is bought, sold and scored; then how it's graded and its foot. All
-    // but tonight's call and When are of the hold picked. Its description alone
-    // under its name, as its task's is over its list on /model. `task` stands in
-    // for a task the listing doesn't name, so its scores are still its own
+    // has. First its score picker and its holds, none grayed out, the picked hold's
+    // line, and tonight's call, for a signed-in reader, where /model's "See
+    // tonight's call ›" lands -- see calls-table.jsx. Then its cards, its track
+    // record, what each stock made, what a call option on each made where the hold
+    // has them (#395), and its test on past years. Last, when its newest call was
+    // made, and is bought, sold and scored, how it's graded, and its foot. All but
+    // tonight's call, When and how it's graded are of the hold picked. Its
+    // description alone under its name, as its task's is over its list on /model.
+    // `task` stands in for a task the listing doesn't name, so its scores are still
+    // its own
+    //
+    // Its holds are those the listing gives it, and each part that names every one
+    // of them is handed them (#395). Tonight's call names the stock each call option
+    // is on by the summary's `picks`: undefined while the summary is on its way, and
+    // null where it could not be had
     //
     // Nothing over tonight's call waits on a report, so the card is where it will
     // stay as soon as the page is drawn, and a link to it needn't wait for them, as
@@ -3866,10 +3920,11 @@ class ModelPage extends Component {
     //
     chipPage(model, listed) {
         const { scores, onScore, onHold } = this.props;
-        const { calls, reader, track } = this.state;
+        const { calls, reader, summary, track } = this.state;
         const task = listed || { id: model.task, scores: CHIP_SCORES };
         const score = chosenScore(scores, task, model);
         const { holds, hold } = this.holds(model, task);
+        const picks = summary && summary.picks;
         const today = newYorkToday();
 
         return (
@@ -3890,12 +3945,12 @@ class ModelPage extends Component {
                 </div>
                 <p className='model-hold-line'>{holdLine(task, hold)}</p>
                 {/* a retired model makes no calls, and its row has no link to one -- see model-row.jsx */}
-                {model.retired ? null : <ChipCall name={model.name} reader={reader} calls={calls} />}
+                {model.retired ? null : <ChipCall name={model.name} reader={reader} calls={calls} holds={holds} picks={picks} />}
                 {this.chipSummary(model, task, score, hold, today)}
-                {this.report(track, 'track record', TRACK_CARD, () => <ChipTrack rows={track} model={model} hold={hold} today={today} />)}
+                {this.report(track, 'track record', TRACK_CARD, () => <ChipTrack rows={track} model={model} hold={hold} holds={holds} today={today} />)}
                 {this.chipResults(hold, chipStage(model, hold) === 'waiting')}
-                <ChipWhen calls={calls} today={today} retired={model.retired} />
-                <HowItWorks paragraphs={CHIP_GRADED} title={GRADED_TITLE} />
+                <ChipWhen calls={calls} today={today} retired={model.retired} holds={holds} />
+                <HowItWorks paragraphs={chipGraded(holds)} title={GRADED_TITLE} />
                 <div className='model-zips-foot'>
                     <p>{REFINER_FOOT}</p>
                 </div>

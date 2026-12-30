@@ -8,7 +8,8 @@
  * asked as the pairs are (#370), a refiner model's summary, asked as a
  * weather model's is, and its calls, asked as the weather model's predictions
  * are (#376), and a chip equipment model's summary, track record and calls,
- * asked as a refiner model's are (#393).
+ * asked as a refiner model's are (#393), with its 20-day hold and its call
+ * options in each from format 21 on (#395).
  *
  * fetch is replaced, so each case says what the api answers. The worker is the
  * real one, run in this process: WorkerBuilder is replaced by a stand-in that
@@ -379,6 +380,29 @@ describe('a chip equipment model\'s summary (#393)', () => {
         expect(summary.averages.holds['5d']).toMatchObject({ days: 85, call_nights: 18, score: { call_gain: 0.0135, call_wins: 0.6111 } });
         expect(asked()).toEqual([`${MODEL}?Model=formula-chip-equipment&Report=summary`]);
     });
+
+    it('resolves from format 21 to its averages on 20 days too, and those of its call options, which no other hold has (#395)', async () => {
+        answers({ report: chipSummaryReport({ format: 21 }) });
+
+        const summary = await loadSummary(CHIP_MODEL);
+        const { holds } = summary.averages;
+
+        expect(summary).toEqual(chipSummaryOf({ format: 21 }));
+        expect([Object.keys(holds), Object.keys(summary.check.holds)]).toEqual([['3d', '5d', '20d'], ['3d', '5d', '20d']]);
+        expect(holds['20d']).toMatchObject({
+            days: 70,
+            call_nights: 14,
+            score: { call_gain: 0.0331, call_wins: 0.7857 },
+            baseline: { call_gain: 0.0142, call_wins: 0.6714 },
+            options: {
+                days: 70,
+                call_nights: 14,
+                score: { call_gain: 0.1214, call_wins: 0.7857 },
+                baseline: { call_gain: 0.0387, call_wins: 0.5571 },
+            },
+        });
+        expect([holds['3d'].options, holds['5d'].options]).toEqual([null, null]);
+    });
 });
 
 describe('a report', () => {
@@ -448,6 +472,19 @@ describe('a report', () => {
         expect([average.call_gain_5d, every.call_gain_5d].map((gain) => gain.toFixed(4))).toEqual(['0.0135', '0.0073']);
         expect(await loadReport(CHIP_MODEL, 'track-record', 2)).toEqual(rows);
         expect(asked()).toEqual(Array(2).fill(`${MODEL}?Model=formula-chip-equipment&Report=track-record`));
+    });
+
+    it('averages a chip equipment model\'s track record on 20 days too from format 21, over every night with a 20-day result, not the newest 20, each night with what its call options made (#395)', async () => {
+        answers({ report: chipTrackCsv({ format: 21 }) });
+
+        const rows = await loadReport(CHIP_MODEL, 'track-record', 20);
+        const scored = rows.filter((row) => row.stocks_20d !== null);
+        const newest = scored[scored.length - 1];
+
+        expect([rows.length, scored.length]).toEqual([87, 70]);
+        expect(newest).toMatchObject({ day: '2027-04-08', stocks_20d: 4, baseline_option_gain_20d: 0.3331 });
+        expect([newest.average, newest.baseline_average].map((average) => average.call_gain_20d.toFixed(4))).toEqual(['0.0331', '0.0142']);
+        expect(rows[86]).toMatchObject({ day: '2027-05-03', stocks_20d: null, baseline_option_gain_20d: null });
     });
 
     it('can be asked of another base', async () => {
@@ -1011,6 +1048,51 @@ describe('a chip equipment model\'s calls, for a signed-in reader (#393)', () =>
         });
         expect(rows[1]).toMatchObject({ call: null, gain_3d: -0.0033, won_3d: false, gain_5d: null, won_5d: null });
         expect(rows[2]).toMatchObject({ call: null, gain_3d: -0.012175, won_3d: false, gain_5d: -0.001525, won_5d: false });
+    });
+
+    it('resolve from format 21 to their 20-day sell day and result too, and to each stock\'s call option that night, none for a stock without one (#395)', async () => {
+        //
+        // the issue's columns, the older night first: April 1, 2027, a buy call
+        // with all three results in, and May 7, a buy call with none in yet, on
+        // which Teradyne has no call option
+        //
+        answers({
+            report: [
+                'day,buy_on,sell_on_3d,sell_on_5d,sell_on_20d,call,AMAT_gain_3d,KLAC_gain_3d,LRCX_gain_3d,TER_gain_3d,gain_3d,won_3d,AMAT_gain_5d,KLAC_gain_5d,LRCX_gain_5d,TER_gain_5d,gain_5d,won_5d,AMAT_gain_20d,KLAC_gain_20d,LRCX_gain_20d,TER_gain_20d,gain_20d,won_20d,AMAT_option_strike,AMAT_option_expiry,AMAT_option_last_ask,KLAC_option_strike,KLAC_option_expiry,KLAC_option_last_ask,LRCX_option_strike,LRCX_option_expiry,LRCX_option_last_ask,TER_option_strike,TER_option_expiry,TER_option_last_ask,AMAT_option_gain_20d,KLAC_option_gain_20d,LRCX_option_gain_20d,TER_option_gain_20d,option_gain_20d,option_won_20d',
+                '2027-04-01,2027-04-02,2027-04-07,2027-04-09,2027-04-30,buy,-0.0113,-0.0085,-0.0297,-0.0221,-0.0179,false,-0.0213,-0.0017,-0.0346,-0.0205,-0.019525,false,0.1226,0.1162,0.1117,0.0467,0.0993,true,280,2027-06-17,56.3,130,2027-06-17,24.92,180,2027-06-17,39.4,110,2027-06-17,22.36,0.5399,0.509,0.4908,0.1545,0.42355,true',
+                '2027-05-07,2027-05-10,2027-05-13,2027-05-17,2027-06-08,buy,,,,,,,,,,,,,,,,,,,310,2027-07-16,58.2,145,2027-07-16,27.4,190,2027-07-16,38.1,,,,,,,,,',
+            ].join('\n'),
+        });
+
+        const rows = await loadChipPicks('formula-chip-equipment');
+
+        expect(rows.map((row) => row.day)).toEqual(['2027-05-07', '2027-04-01']);
+        expect(rows[0]).toEqual({
+            day: '2027-05-07',
+            buy_on: '2027-05-10',
+            sell_on_3d: '2027-05-13',
+            sell_on_5d: '2027-05-17',
+            sell_on_20d: '2027-06-08',
+            call: 'buy',
+            gain_3d: null,
+            won_3d: null,
+            gain_5d: null,
+            won_5d: null,
+            gain_20d: null,
+            won_20d: null,
+            options: {
+                AMAT: { strike: 310, expiry: '2027-07-16', last_ask: 58.2 },
+                KLAC: { strike: 145, expiry: '2027-07-16', last_ask: 27.4 },
+                LRCX: { strike: 190, expiry: '2027-07-16', last_ask: 38.1 },
+                TER: null,
+            },
+        });
+        expect(rows[1]).toMatchObject({
+            sell_on_20d: '2027-04-30',
+            gain_20d: 0.0993,
+            won_20d: true,
+            options: { TER: { strike: 110, expiry: '2027-06-17', last_ask: 22.36 } },
+        });
     });
 
     it('are not asked for at all signed out, and are signed out where the api no longer takes the session', async () => {
