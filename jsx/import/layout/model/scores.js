@@ -53,14 +53,16 @@
  *
  * From format 20 the Chip equipment moves are a task of their own (#393): each
  * night, whether to buy four makers of chip equipment at the 9:40 AM ask on the
- * next trading day. Each call has two results, what the four made when sold at
- * the 3:40 PM bid 3 trading days later, and 5 -- see CHIP_HOLDS. Its two
- * scores, CHIP_SCORES, are the four's average gain on the nights with a buy
- * call, and the share of those nights that made money, each set beside buying
- * the four every night, EVERY_NIGHT, over every scored night since the model
- * started. Buy calls can be few and far between, so a hold can have nights
- * scored and no score yet -- see chipStage -- and a night with no buy call is
- * scored too -- see rowScored.
+ * next trading day. Each call has a result on each hold the listing gives the
+ * model, what the four made when sold at the 3:40 PM bid 3, 5 or 20 trading days
+ * later, the last from format 21 on (#395) -- see CHIP_HOLDS. Its two scores,
+ * CHIP_SCORES, are the four's average gain on the nights with a buy call, and
+ * the share of those nights that made money, each set beside buying the four
+ * every night, EVERY_NIGHT, over every scored night since the model started.
+ * Buy calls can be few and far between, so a hold can have nights scored and no
+ * score yet -- see chipStage -- and a night with no buy call is scored too --
+ * see rowScored. On 20 days each call is scored a second time, with a call
+ * option on each of the four in place of its shares -- see OPTIONS_HOLD.
  *
  * The api scores the stock models four ways, which a listing before format 3
  * gives every task:
@@ -545,9 +547,9 @@ const REFINER_HOLD = 20;
 //
 // the task of the Chip equipment moves models (#393): each night, whether to buy
 // four makers of chip equipment, Applied Materials, KLA, Lam Research and
-// Teradyne, at the 9:40 AM ask on the next trading day, with two results to each
-// call -- see CHIP_HOLDS. It is known by its id too -- see inChips -- and its
-// nights are trading days, so it counts days -- see periodOf
+// Teradyne, at the 9:40 AM ask on the next trading day, with a result to each
+// call on each hold -- see CHIP_HOLDS. It is known by its id too -- see inChips
+// -- and its nights are trading days, so it counts days -- see periodOf
 //
 export const CHIP_MOVES = 'chip-moves';
 
@@ -712,16 +714,33 @@ const FIVE_MINUTES = MINUTE_HOLDS[0].days;
 export const PAIR_HOLDS = HOLDS.filter((hold) => hold.days === 20).concat([{ days: 30, label: '30 days' }]);
 
 //
-// the Chip equipment moves' holds (#393): the two results each call has, the
-// four bought at the 9:40 AM ask on the next trading day and sold at the 3:40
-// PM bid 3 or 5 trading days later, with no Combined. The 3-day hold is the
-// first, and its scores are the listing's and a track record's plain ones, as
-// the option pairs' 20-day hold's are. It is no other task's, its columns
-// ending `_3d`, and the 5-day hold is the stock models' own
+// the Chip equipment moves' holds (#393): the results a call can have, the four
+// bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid
+// 3, 5 or 20 trading days later, the last from format 21 on (#395), with no
+// Combined. The 3-day hold is the first, and its scores are the listing's and a
+// track record's plain ones, as the option pairs' 20-day hold's are. It is no
+// other task's, its columns ending `_3d`, and the 5 and 20-day holds are the
+// stock models' own. A model has those the listing gives it -- see listedHolds
 //
-export const CHIP_HOLDS = [{ days: 3, label: '3 days' }].concat(HOLDS.filter((hold) => hold.days === 5));
+export const CHIP_HOLDS = [{ days: 3, label: '3 days' }].concat(HOLDS.filter((hold) => hold.days === 5 || hold.days === 20));
 
 const THREE_DAYS = CHIP_HOLDS[0].days;
+
+//
+// the one of the Chip equipment moves' holds whose results are scored with call
+// options too (#395), in trading days: what one call option on each of the four
+// made in place of its shares, bought and sold at the same times
+//
+export const OPTIONS_HOLD = 20;
+
+/**
+ * whether `holds`, a Chip equipment moves model's as listedHolds gives them, have
+ * the one whose results are scored with call options too, OPTIONS_HOLD (#395).
+ * False where the listing gives the model no 20-day hold, and for no holds.
+ */
+export function hasOptionsHold(holds) {
+    return holds.some((each) => each.days === OPTIONS_HOLD);
+}
 
 //
 // the weather task's one hold (#370): next week, the Monday-to-Sunday week that
@@ -749,8 +768,8 @@ const WEEKS_AHEAD = 1;
 // the hold each kind of task opens on, whose scores are the listing's own: 1 day,
 // 1 month (#350), 5 minutes (#361), next week (#370) or the Chip equipment moves'
 // 3 days (#393). The option pairs open on 20 days (#365), whose scores are their
-// listing's own too, but a stock model's 20 days are not, so a hold of 20 days is
-// always named
+// listing's own too, but a stock model's 20 days are not, nor are a Chip equipment
+// moves model's (#395), so a hold of 20 days is always named
 //
 const FIRST_HOLDS = [DEFAULT_HOLD, ONE_MONTH, FIVE_MINUTES, NEXT_WEEK, THREE_DAYS];
 
@@ -1196,7 +1215,8 @@ export function columnOf(key, hold = null) {
  *
  * A Chip equipment moves model's record (#393) has its 3-day hold in its own
  * columns and again ending `_3d`, and is told by those, which no other record
- * has: its holds are 3 and 5 days, never a stock model's 1 or 20 or Combined.
+ * has: its holds are 3 and 5 days, and 20 where it has columns ending `_20d`, as
+ * from format 21 on (#395), never a stock model's 1 day or Combined.
  */
 export function holdsOf(rows) {
     const first = Array.isArray(rows) && rows.length ? rows[0] : null;
@@ -1225,9 +1245,10 @@ export function holdsOf(rows) {
  * see worker/model/report.js -- or none for a listing before it. A home-values
  * model's are its months, '1m', '3m' and '12m' (#350), and those of 5-minute
  * moves its minutes, '5m', '15m' and '30m' (#361), and a Chip equipment moves
- * model's 3 and 5 days, '3d' and '5d' (#393). Only the holds the model predicts:
- * the listing gives tables-gnn-prices the holds of its task, and all but the
- * first will never have a score -- see PREDICTS_ONLY.
+ * model's 3 and 5 days, '3d' and '5d' (#393), and from format 21 on 20, '20d'
+ * (#395). Only the holds the model predicts: the listing gives tables-gnn-prices
+ * the holds of its task, and all but the first will never have a score -- see
+ * PREDICTS_ONLY.
  */
 export function listedHolds(model) {
     return model && model.holds ? holdsPredicted(model, ALL_HOLDS).filter((hold) => model.holds[holdKey(hold.days)]) : [];
@@ -1250,8 +1271,8 @@ export function holdsAmong(models) {
  * minutes (#361), which no task of days is offered. The option pairs' are their
  * 20 and 30 days (#365), with no Combined: they trade no options, and are no
  * stocks either. Weather alerts' is next week alone (#370), which its list
- * offers no picker for. The Chip equipment moves' are their 3 and 5 days (#393),
- * with no Combined either.
+ * offers no picker for. The Chip equipment moves' are their 3, 5 and 20 days
+ * (#393, #395), with no Combined either.
  */
 export function holdsFor(task) {
     if (inMonths(task)) {
@@ -1355,7 +1376,8 @@ export function scoreOnHold(score, hold) {
  * A weather model's come in by week (#370): 2 weeks after its prediction, on the
  * Monday night after the week it predicts -- see weekScored for the day. A Chip
  * equipment moves model's come in on its sell day (#393), 4 trading days after
- * its call on the 3-day hold and 6 on the 5-day -- see sellDay.
+ * its call on the 3-day hold, 6 on the 5-day and 21 on the 20-day (#395) -- see
+ * sellDay.
  */
 export function resultDays(task, hold) {
     if (hold === COMBINED) {
@@ -1940,9 +1962,9 @@ export function scoresOn(model, hold = null) {
 }
 
 /**
- * which stage a Chip equipment moves model is in on a hold (#393), 3 or 5 days,
- * each of which is in its own -- see scoresOn. Every page and row that reads
- * differently by stage asks it:
+ * which stage a Chip equipment moves model is in on a hold (#393), 3, 5 or 20
+ * days, each of which is in its own -- see scoresOn. Every page and row that
+ * reads differently by stage asks it:
  *
  *     'waiting'    no night is scored on the hold yet: its `score` and its
  *                  `baseline` are null
@@ -1951,6 +1973,8 @@ export function scoresOn(model, hold = null) {
  *     'scored'     at least one buy call has a result on the hold
  *
  * For no hold, the stage of the listing's own scores, which are the 3-day hold's.
+ * The 20-day hold's call options have a stage too (#395), by their own numbers in
+ * the summary, handed as the hold's -- see chip-charts.jsx's CallOptions.
  */
 export function chipStage(model, hold = null) {
     const { score, days } = scoresOn(model, hold);
@@ -2542,7 +2566,7 @@ export function orderTasks(tasks) {
  * note of its own too (#370) -- see WEATHER_LOSS_NOTE -- and so has each of the
  * Refiner moves' three scores, of calls over their picks (#376): REFINER_NOTE,
  * REFINER_LOSS_NOTE and REFINER_AUC_NOTE. The Chip equipment moves' two are no
- * other task's, so each has one note, the same on either hold (#393).
+ * other task's, so each has one note, the same on every hold (#393).
  */
 export function noteOf(key, task, hold = null, model = null) {
     const score = scoreOf(key);
@@ -3896,9 +3920,9 @@ export function buyDay(night) {
  * Jan 22, 2027, with Christmas, New Year's Day and Martin Luther King, Jr. Day
  * passed over. Nothing for no night.
  *
- * Or on a `hold` of another length, in trading days, as a Chip equipment moves
- * call has two (#393): one of Mon, Dec 28, 2026 is sold on Mon, Jan 4, 2027 on 3
- * days, and on Wed, Jan 6 on 5.
+ * Or on a `hold` given, in trading days, as a Chip equipment moves call is on
+ * each of its model's (#393): one of Mon, Dec 28, 2026 is sold on Mon, Jan 4,
+ * 2027 on 3 days, on Wed, Jan 6 on 5, and on Thu, Jan 28 on 20 (#395).
  */
 export function sellDay(night, hold = REFINER_HOLD) {
     return tradingDaysAfter(night, hold + 1);
@@ -3924,9 +3948,9 @@ export function firstNight(model) {
  * 2027 for a first night of Mon, Dec 21, 2026. Null where it has no first night.
  *
  * A Chip equipment moves model has one on each `hold` (#393): Mon, Jan 4, 2027
- * on 3 days, and for no hold, and Wed, Jan 6 on 5, for a first night of Mon,
- * Dec 28, 2026. A Refiner moves model's is the same whatever the `hold`: it has
- * the one.
+ * on 3 days, and for no hold, Wed, Jan 6 on 5, and Thu, Jan 28 on 20 (#395), for
+ * a first night of Mon, Dec 28, 2026. A Refiner moves model's is the same whatever
+ * the `hold`: it has the one.
  */
 export function firstCallResult(model, hold = null) {
     const night = firstNight(model);
@@ -3967,8 +3991,9 @@ export function newestNight(today) {
  * such nights, and where there is no night scored to count on from.
  *
  * For a Chip equipment moves model, `lastScored` is the newest night with a
- * result on the hold (#393). On 5 days that is not its record's last row: the
- * newest rows have a 3-day result alone.
+ * result on the hold (#393). On 5 and 20 days that is not its record's last row,
+ * which is written once the night's 3-day result is in: the newest 2 rows have no
+ * 5-day result yet, and the newest 17 no 20-day one (#395).
  */
 export function nightsWaiting(lastScored, today) {
     const newest = newestNight(today);
@@ -4181,8 +4206,8 @@ const ALONE = {
  * model's axis: 'weather alerts' where the listing names its task none.
  *
  * Nor is a Chip equipment moves model, while no other of `models`, the
- * listing's, is of its task (#393), as where a caller gives none: its two holds
- * are two results of the same calls, not two models. Once there is another, the
+ * listing's, is of its task (#393), as where a caller gives none: its holds are
+ * results of the same calls, not models of their own. Once there is another, the
  * two are ticked as any task's are, and still never beside another task's.
  *
  * A ticked model can be left out of the comparison (#361), while its list is on a
