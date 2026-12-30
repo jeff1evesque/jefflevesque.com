@@ -72,6 +72,7 @@ describe('choosing a worker', () => {
         ['sec'],
         ['housing'],
         ['rates'],
+        ['daily-close'],
     ])('builds a worker for %s', (stream) => {
         const page = setup();
 
@@ -94,15 +95,17 @@ describe('choosing a worker', () => {
         expect(global.__workers[0].script).toBe(global.__workers[1].script);
     });
 
-    it('gives the housing market and consumer rates the bls worker, whose shape they answer in (#344)', () => {
+    it('gives the housing market, consumer rates (#344) and daily closes (#397) the bls worker, whose shape they answer in', () => {
         const page = setup();
 
         page.callbackGetData({ stream: 'bls' });
         page.callbackGetData({ stream: 'housing' });
         page.callbackGetData({ stream: 'rates' });
+        page.callbackGetData({ stream: 'daily-close' });
 
         expect(global.__workers[1].script).toBe(global.__workers[0].script);
         expect(global.__workers[2].script).toBe(global.__workers[0].script);
+        expect(global.__workers[3].script).toBe(global.__workers[0].script);
     });
 
     it('gives a different stream a different worker script', () => {
@@ -524,6 +527,71 @@ describe('the housing market and consumer rates on the chart (#344)', () => {
     });
 });
 
+describe('the daily closes on the chart (#397)', () => {
+    //
+    // the page once the bls worker has answered a month of them: a row per price,
+    // keyed by 'series', each its one category's, and the trading days saved
+    //
+    function landed(closes, days) {
+        const page = setup();
+
+        page.callbackGetData({ stream: 'daily-close' });
+        deliver(global.__workers[0], {
+            selected_stream: 'daily-close',
+            aggregate_key: 'series',
+            records: Object.values(closes).reduce((sum, count) => sum + count, 0),
+            data_distribution: Object.entries(closes).map(([series, count]) => ({ series: series, close: count })),
+        });
+        deliver(global.__workers[0], { selected_stream: 'daily-close', count: days });
+
+        return page.treeFor('daily-close', 'light');
+    }
+
+    const bars = (tree) => Object.fromEntries(tree.groups.map((group) => [group.name, group.value]));
+
+    //
+    // its row of the listing, by column
+    //
+    function listed() {
+        const row = [...document.querySelectorAll('.listing-table tbody tr')]
+            .find((each) => each.querySelector('th').textContent === 'Daily Closes');
+
+        return Object.fromEntries([...row.querySelectorAll('td[data-label]')]
+            .map((cell) => [cell.dataset.label, cell.textContent.trim()]));
+    }
+
+    it('draws a bar for each price, named as /stream names it, all in one color', () => {
+        const tree = landed({ EWY: 21, $VIX: 21, $SPX: 21 }, 21);
+
+        expect(bars(tree)).toEqual({ EWY: 21, VIX: 21, 'S&P 500': 21 });
+        expect(tree.nested).toBe(false);
+        expect(new Set(tree.groups.map((group) => group.members[0].shade)).size).toBe(1);
+        expect(tree.groups[0].members.map((member) => member.name)).toEqual(['Closing price']);
+    });
+
+    it('lists what they cover, the records and trading days saved, and no RDF', () => {
+        landed({ EWY: 21, $VIX: 21, $SPX: 21 }, 21);
+
+        expect(listed()).toEqual(expect.objectContaining({
+            Coverage: 'EWY, VIX, S&P 500', Records: '63', Partitions: '21', RDF: 'None',
+        }));
+    });
+
+    it('draws the month the two indexes joined in, whose counts differ from EWY\'s', () => {
+        expect(bars(landed({ EWY: 20, $VIX: 18, $SPX: 18 }, 20))).toEqual({ EWY: 20, VIX: 18, 'S&P 500': 18 });
+        expect(listed()).toEqual(expect.objectContaining({ Records: '56', Partitions: '20' }));
+    });
+
+    it('shows a symbol it has no name for as the api sends it', () => {
+        expect(bars(landed({ EWY: 21, $NDX: 3 }, 21))).toEqual({ EWY: 21, $NDX: 3 });
+    });
+
+    it('draws no bar, and counts none, in a month with nothing saved', () => {
+        expect(landed({}, 0).groups).toEqual([]);
+        expect(listed()).toEqual(expect.objectContaining({ Records: '0', Partitions: '0' }));
+    });
+});
+
 describe('namedGroups', () => {
     it('names each row the names hold, as a copy, and leaves the rest as they came', () => {
         const rows = [{ series: 'rent', housing: 2 }, { series: 'other', housing: 1 }];
@@ -557,6 +625,7 @@ describe('the names the ring uses', () => {
         ['sec', 'forms', 'categories', 'filings'],
         ['housing', 'feeds', 'sources', 'records'],
         ['rates', 'sources', 'feeds', 'records'],
+        ['daily-close', 'prices', 'categories', 'records'],
         ['us-national-weather', 'severities', 'event types', 'events'],
     ])('names %s\'s groups, members and counts', (stream, groups, members, unit) => {
         const named = distributionNames(stream, 'ignored');
