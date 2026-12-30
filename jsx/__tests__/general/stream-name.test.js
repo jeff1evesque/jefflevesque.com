@@ -15,7 +15,7 @@ describe('streamName', () => {
     it('labels every stream it knows, by its id', () => {
         expect(streamName('stock-market')).toBe('S&P 500 Options');
         expect(streamName('stock-tickers')).toBe('S&P 500 Tickers');
-        expect(streamName('daily-close')).toBe('EWY Daily Close');
+        expect(streamName('daily-close')).toBe('Daily Closes');
         expect(streamName('stock-split')).toBe('Stock Splits');
         expect(streamName('us-national-weather')).toBe('US Weather Alerts');
         expect(streamName('bls')).toBe('Bureau of Labor Statistics');
@@ -54,7 +54,7 @@ describe('streamName', () => {
         expect(streamName('STOCKMARKET')).toBe('S&P 500 Options');
         expect(streamName('stocktickers')).toBe('S&P 500 Tickers');
         expect(streamName('StockTickers')).toBe('S&P 500 Tickers');
-        expect(streamName('dailyclose')).toBe('EWY Daily Close');
+        expect(streamName('dailyclose')).toBe('Daily Closes');
         expect(streamName('StockMarketStockSplit')).toBe('Stock Splits');
         expect(streamName('USNationalWeather')).toBe('US Weather Alerts');
     });
@@ -98,20 +98,23 @@ describe('streamName', () => {
 });
 
 describe('streamCoverage', () => {
-    it('states the universe for the three streams that need it', () => {
+    it('states the universe for the four streams that need it', () => {
         //
         // only the stock streams qualify: they sit adjacent in the listing, and
         // the split feed differs from the two S&P 500 streams precisely in
-        // scope, which the titles alone leave ambiguous.
+        // scope, which the titles alone leave ambiguous. The daily closes' title
+        // names none of the three prices it is (#397).
         //
         expect(streamCoverage('stock-market')).toBe('S&P 500');
         expect(streamCoverage('stock-tickers')).toBe('S&P 500');
+        expect(streamCoverage('daily-close')).toBe('EWY, VIX, S&P 500');
         expect(streamCoverage('stock-split')).toBe('Market-wide');
     });
 
     it('finds it under any name the stream has gone by, like the label', () => {
         expect(streamCoverage('StockMarket')).toBe('S&P 500');
         expect(streamCoverage('stockmarketstocksplit')).toBe('Market-wide');
+        expect(streamCoverage('dailyclose')).toBe('EWY, VIX, S&P 500');
     });
 
     it('returns null for a stream with no coverage note', () => {
@@ -123,11 +126,6 @@ describe('streamCoverage', () => {
         expect(streamCoverage('sec')).toBeNull();
         expect(streamCoverage('us-national-weather')).toBeNull();
         expect(streamCoverage('unknown')).toBeNull();
-    });
-
-    it('states none for EWY\'s daily close, whose label already names the fund (#388)', () => {
-        expect(streamName('daily-close')).toContain('EWY');
-        expect(streamCoverage('daily-close')).toBeNull();
     });
 
     it('states none for the housing market or consumer rates, whose feeds are a count, not a universe (#344)', () => {
