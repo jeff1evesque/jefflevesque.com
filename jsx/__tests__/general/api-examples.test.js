@@ -36,7 +36,8 @@ import { sourceNamespace } from '../../import/animation/encoding.js';
 import { loadArchiveListing, archiveFiles } from '../../import/general/archive-links.js';
 import { performanceUrl, datalakeUrl } from '../../import/general/api-url.js';
 import modelReport from '../../import/worker/model/report.js';
-import { LOSS_PARTS, MINUTE_LOSS_PARTS, SCORES, holdsOf, scoresFor, statusOf, tradesOptions } from '../../import/layout/model/scores.js';
+import { LOSS_PARTS, MINUTE_LOSS_PARTS, SCORES, holdsOf, listedHolds, scoresFor, statusOf, tradesOptions } from '../../import/layout/model/scores.js';
+import { chipModelOf, chipPicksCsv, chipSummaryOf, chipTrackCsv } from '../../test-support/model-fixtures.js';
 
 const OPENAPI = path.join(__dirname, '..', '..', '..', 'documentation', 'api', 'openapi');
 
@@ -830,9 +831,10 @@ describe('model, as /model and /model/:model read it (#243)', () => {
 
     //
     // format 20 (#393): the chip equipment model, each of whose calls has two
-    // results, 3 and 5 trading days on. Its buy calls can be few and far between,
-    // so its scores are over every scored night, not the last 20. Each example is
-    // read as the pages read it, but for its history, which none of them reads
+    // results in this format, 3 and 5 trading days on. Its buy calls can be few and
+    // far between, so its scores are over every scored night, not the last 20. Each
+    // example is read as the pages read it, but for its history, which none of them
+    // reads
     //
     describe('format 20: the chip equipment model, each call scored over 3 and 5 days (#393)', () => {
         const NAME = 'formula-chip-equipment';
@@ -922,15 +924,175 @@ describe('model, as /model and /model/:model read it (#243)', () => {
             });
         });
 
-        it('reads the calls the Model API page shows, the newest first: a buy call not scored yet, a night with its 3-day result alone, and one with both', () => {
+        it('reads calls with none of format 21\'s columns: a buy call not scored yet, a night with its 3-day result alone, and two with both, and no word of a third hold or of call options (#395)', () => {
             const page = fs.readFileSync(path.join(OPENAPI, '..', 'model.md'), 'utf8');
             const [, csv] = /```\n(day,buy_on,sell_on_3d,[^`]*)```/.exec(page);
+            const [header, ...rows] = csv.trim().split('\n').map((line) => line.split(','));
 
-            expect(read('chip-picks', { report: csv }, NAME).rows).toEqual([
+            //
+            // the page's calls are in format 21, so its columns are left out here
+            //
+            const isBefore = header.map((column) => !/_20d$|_option_/.test(column));
+            const before = [header, ...rows].map((cells) => cells.filter((cell, at) => isBefore[at]).join(',')).join('\n');
+
+            expect(read('chip-picks', { report: before }, NAME).rows).toStrictEqual([
                 { day: '2027-05-07', buy_on: '2027-05-10', sell_on_3d: '2027-05-13', sell_on_5d: '2027-05-17', call: 'buy', gain_3d: null, won_3d: null, gain_5d: null, won_5d: null },
                 { day: '2027-05-03', buy_on: '2027-05-04', sell_on_3d: '2027-05-07', sell_on_5d: '2027-05-11', call: null, gain_3d: -0.0033, won_3d: false, gain_5d: null, won_5d: null },
                 { day: '2027-04-29', buy_on: '2027-04-30', sell_on_3d: '2027-05-05', sell_on_5d: '2027-05-07', call: null, gain_3d: -0.012175, won_3d: false, gain_5d: -0.001525, won_5d: false },
+                { day: '2027-04-07', buy_on: '2027-04-08', sell_on_3d: '2027-04-13', sell_on_5d: '2027-04-15', call: null, gain_3d: 0.0213, won_3d: true, gain_5d: 0.051525, won_5d: true },
             ]);
+        });
+    });
+
+    //
+    // format 21 (#395): the same model's third result for each call, 20 trading
+    // days on, and beside it what one call option on each of its four stocks made
+    // over the same days. Its examples are format 20's with what the format adds
+    //
+    describe('format 21: its 20-day hold, and what one call option on each stock made over the same days (#395)', () => {
+        const NAME = 'formula-chip-equipment';
+        const CALL_SCORES = ['call_gain', 'call_wins'];
+        const HOLDS = ['3d', '5d', '20d'];
+        const [, calls] = /```\n(day,buy_on,sell_on_3d,[^`]*)```/.exec(fs.readFileSync(path.join(OPENAPI, '..', 'model.md'), 'utf8'));
+        const listed = read('list', media.examples['list-format-21'].value);
+        const [model] = listed.models;
+        const summaryOf = (example) => read('summary', media.examples[example].value, NAME).summary;
+        const track = read('track-record', media.examples['chip-track-record-20d'].value, NAME, 20).rows;
+
+        it('reads the listing: one model, with its two scores on each of its three holds, 3 days first, its own the 3-day hold\'s', () => {
+            expect(listed.format_version).toBe(21);
+            expect(listed.models.map((each) => each.name)).toEqual([NAME]);
+            expect(Object.keys(model.holds)).toEqual(HOLDS);
+            expect(listedHolds(model).map((hold) => hold.label)).toEqual(['3 days', '5 days', '20 days']);
+            expect([model.holds['3d'].score, model.holds['3d'].baseline]).toEqual([model.score, model.baseline]);
+            expect(HOLDS.map((hold) => model.holds[hold].days)).toEqual([87, 85, 70]);
+            HOLDS.forEach((hold) => CALL_SCORES.forEach((key) => {
+                expect(Number.isFinite(model.holds[hold].score[key])).toBe(true);
+                expect(Number.isFinite(model.holds[hold].baseline[key])).toBe(true);
+            }));
+        });
+
+        it('reads its summary: the listing\'s scores on each hold, what the call options made on the 20-day hold alone, and a trend whose newest 17 nights have no 20-day result', () => {
+            const { picks, averages, check, trend } = summaryOf('chip-summary-20d');
+            const { call_nights: callNights, trades, options } = averages.holds['20d'];
+
+            expect([Object.keys(averages.holds), Object.keys(check.holds)]).toEqual([HOLDS, HOLDS]);
+            HOLDS.forEach((hold) => {
+                const { days, score, baseline } = averages.holds[hold];
+
+                expect(model.holds[hold]).toMatchObject({ days: days, score: score, baseline: baseline });
+            });
+            expect([callNights, trades]).toEqual([14, 2]);
+            expect(['3d', '5d'].map((hold) => averages.holds[hold].options)).toEqual([null, null]);
+            expect(options).toMatchObject({ days: 70, call_nights: 14, score: { call_gain: 0.1214, call_wins: 0.7857 }, baseline: { call_gain: 0.0387, call_wins: 0.5571 } });
+            expect(Object.entries(options.picks).map(([id, { name }]) => ({ id: id, name: name }))).toEqual(picks);
+            expect(options.picks.KLAC).toEqual({ name: 'KLA', call_gain: 0.1629, gain: 0.0418 });
+            expect(check.holds['20d']).toMatchObject({ trades: 74, gain: 0.055474, copies_as_good: 0.002, years: [{ year: 2026, trades: 5 }] });
+            expect(trend.filter((night) => night.baseline_call_gain_20d === null).map((night) => night.day)).toEqual(track.slice(-17).map((row) => row.day));
+        });
+
+        it('reads its summary while it was New: no night has a 20-day result, so neither the shares nor the call options have a score, and the test on past years is there', () => {
+            const { averages, check, trend } = summaryOf('chip-summary-new-20d');
+            const none = { days: 0, call_nights: 0, score: null, baseline: null };
+
+            expect(averages.holds['20d']).toMatchObject({ ...none, trades: 0, options: none });
+            expect(check.holds['20d'].trades).toBe(74);
+            expect(trend.map((night) => night.baseline_call_gain_20d)).toEqual([null, null]);
+        });
+
+        it('reads its track record: how many stocks have a 20-day gain, what the shares and the call options made on every night with one, and averages that come to the listing\'s and the summary\'s', () => {
+            const { options } = summaryOf('chip-summary-20d').averages.holds['20d'];
+            const scored = track.slice(0, -17);
+            const newest = track[track.length - 1];
+
+            expect(track).toHaveLength(model.scored_days);
+            expect(holdsOf(track).map((hold) => hold.days)).toEqual([3, 5, 20]);
+            expect(scored).toHaveLength(model.holds['20d'].days);
+            scored.forEach((row) => {
+                expect({ day: row.day, stocks: row.stocks_20d, options: Number.isFinite(row.baseline_option_gain_20d) }).toEqual({ day: row.day, stocks: 4, options: true });
+                CALL_SCORES.forEach((key) => {
+                    expect(row.score[`${key}_20d`]).toBe(row.call === 'buy' ? row.baseline[`${key}_20d`] : null);
+                });
+            });
+            track.slice(-17).forEach((row) => {
+                expect(row).toMatchObject({ stocks_20d: null, baseline_option_gain_20d: null, baseline: { call_gain_20d: null, call_wins_20d: null } });
+            });
+            CALL_SCORES.forEach((key) => {
+                expect(newest.average[`${key}_20d`]).toBeCloseTo(model.holds['20d'].score[key], 4);
+                expect(newest.baseline_average[`${key}_20d`]).toBeCloseTo(model.holds['20d'].baseline[key], 4);
+            });
+            expect(scored.reduce((total, row) => total + row.baseline_option_gain_20d, 0) / scored.length).toBeCloseTo(options.baseline.call_gain, 4);
+        });
+
+        it('reads the calls the Model API page shows, the newest first: a buy call not scored yet, then a night with its 3-day result alone, one with its 5-day result too, and one with all three, each with its call options', () => {
+            //
+            // the page leaves out the last asking prices, as the api does for
+            // everyone but an admin, and Teradyne has no call option on two nights
+            //
+            const optionOf = (strike, expiry) => ({ strike: strike, expiry: expiry, last_ask: null });
+
+            expect(read('chip-picks', { report: calls }, NAME).rows).toEqual([
+                {
+                    day: '2027-05-07', buy_on: '2027-05-10', sell_on_3d: '2027-05-13', sell_on_5d: '2027-05-17', sell_on_20d: '2027-06-08', call: 'buy',
+                    gain_3d: null, won_3d: null, gain_5d: null, won_5d: null, gain_20d: null, won_20d: null,
+                    options: { AMAT: optionOf(310, '2027-07-16'), KLAC: optionOf(145, '2027-07-16'), LRCX: optionOf(190, '2027-07-16'), TER: null },
+                },
+                {
+                    day: '2027-05-03', buy_on: '2027-05-04', sell_on_3d: '2027-05-07', sell_on_5d: '2027-05-11', sell_on_20d: '2027-06-02', call: null,
+                    gain_3d: -0.0033, won_3d: false, gain_5d: null, won_5d: null, gain_20d: null, won_20d: null,
+                    options: { AMAT: optionOf(310, '2027-07-16'), KLAC: optionOf(145, '2027-07-16'), LRCX: optionOf(190, '2027-07-16'), TER: optionOf(112.5, '2027-07-16') },
+                },
+                {
+                    day: '2027-04-29', buy_on: '2027-04-30', sell_on_3d: '2027-05-05', sell_on_5d: '2027-05-07', sell_on_20d: '2027-05-28', call: null,
+                    gain_3d: -0.012175, won_3d: false, gain_5d: -0.001525, won_5d: false, gain_20d: null, won_20d: null,
+                    options: { AMAT: optionOf(300, '2027-07-16'), KLAC: optionOf(145, '2027-07-16'), LRCX: optionOf(195, '2027-07-16'), TER: optionOf(112.5, '2027-07-16') },
+                },
+                {
+                    day: '2027-04-07', buy_on: '2027-04-08', sell_on_3d: '2027-04-13', sell_on_5d: '2027-04-15', sell_on_20d: '2027-05-06', call: null,
+                    gain_3d: 0.0213, won_3d: true, gain_5d: 0.051525, won_5d: true, gain_20d: 0.0572, won_20d: true,
+                    options: { AMAT: optionOf(280, '2027-06-17'), KLAC: optionOf(130, '2027-06-17'), LRCX: optionOf(175, '2027-06-17'), TER: null },
+                },
+            ]);
+        });
+
+        it('still reads format 20\'s examples with two holds, and nothing of a third or of call options', () => {
+            const [before] = read('list', media.examples['list-format-20'].value).models;
+            const rows = read('track-record', media.examples['chip-track-record'].value, NAME, 20).rows;
+
+            expect(Object.keys(before.holds)).toEqual(['3d', '5d']);
+            ['chip-summary', 'chip-summary-new'].forEach((example) => {
+                const { averages, check, trend } = summaryOf(example);
+
+                expect([Object.keys(averages.holds), Object.keys(check.holds)]).toEqual([['3d', '5d'], ['3d', '5d']]);
+                expect(Object.values(averages.holds).map((hold) => hold.options)).toEqual([null, null]);
+                expect(trend.flatMap((night) => Object.keys(night)).filter((key) => key.endsWith('_20d'))).toEqual([]);
+            });
+            expect(holdsOf(rows).map((hold) => hold.days)).toEqual([3, 5]);
+            rows.forEach((row) => expect('stocks_20d' in row || 'baseline_option_gain_20d' in row).toBe(false));
+        });
+
+        it('has the numbers of the examples the pages\' own tests draw: the same scores, summaries and track record, and the same calls without their prices', () => {
+            const drawn = chipModelOf({ format: 21 });
+
+            //
+            // `summary` with its test on past years cut to the newest, as the
+            // documented ones are
+            //
+            const cut = (summary) => ({
+                ...summary,
+                check: {
+                    ...summary.check,
+                    holds: Object.fromEntries(Object.entries(summary.check.holds).map(([hold, tested]) => [hold, { ...tested, years: tested.years.slice(-1) }])),
+                },
+            });
+
+            ['description', 'started', 'scored_days', 'score', 'baseline', 'holds'].forEach((key) => {
+                expect({ key, value: model[key] }).toEqual({ key, value: drawn[key] });
+            });
+            expect(summaryOf('chip-summary-20d')).toEqual(cut(chipSummaryOf({ format: 21 })));
+            expect(summaryOf('chip-summary-new-20d')).toEqual(cut(chipSummaryOf({ nights: 2, format: 21 })));
+            expect(media.examples['chip-track-record-20d'].value.report.trim()).toBe(chipTrackCsv({ format: 21 }).trim());
+            expect(chipPicksCsv({ format: 21, prices: false }).split('\n')).toEqual(expect.arrayContaining(calls.trim().split('\n')));
         });
     });
 });
