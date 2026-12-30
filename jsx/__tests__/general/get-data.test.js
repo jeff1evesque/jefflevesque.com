@@ -379,11 +379,12 @@ describe('the feed streams\' sample data (#344)', () => {
     });
 });
 
-describe('the daily close\'s sample data (#388)', () => {
-    it('is two runs a weekday, one record each, the backup making up for a failed run', () => {
+describe('the daily closes\' sample data (#388)', () => {
+    it('is two runs a weekday, three records each, the backup making up for a run that lost one (#397)', () => {
         //
         // the week ending Wednesday 2026-12-02, which holds a weekend and a
-        // month's start. The failed run is Monday's, the third of its five days
+        // month's start. The run that saved two of the three is Monday's, the third
+        // of its five days
         //
         jest.useFakeTimers().setSystemTime(new Date(2026, 11, 2, 12, 0, 0));
         getData('daily-close-ingest', null, () => {});
@@ -391,16 +392,16 @@ describe('the daily close\'s sample data (#388)', () => {
 
         expect(papaParseCsv.mock.calls[0][0].split('\n')).toEqual([
             'group_by,window_start,total_success,total_fail,window_every',
-            'close,2026-11-26 16:20:00,1,0,1.days',
-            'close,2026-11-26 20:20:00,1,0,1.days',
-            'close,2026-11-27 16:20:00,1,0,1.days',
-            'close,2026-11-27 20:20:00,1,0,1.days',
-            'close,2026-11-30 16:20:00,0,1,1.days',
-            'close,2026-11-30 20:20:00,1,0,1.days',
-            'close,2026-12-01 16:20:00,1,0,1.days',
-            'close,2026-12-01 20:20:00,1,0,1.days',
-            'close,2026-12-02 16:20:00,1,0,1.days',
-            'close,2026-12-02 20:20:00,1,0,1.days',
+            'close,2026-11-26 16:20:00,3,0,1.days',
+            'close,2026-11-26 20:20:00,3,0,1.days',
+            'close,2026-11-27 16:20:00,3,0,1.days',
+            'close,2026-11-27 20:20:00,3,0,1.days',
+            'close,2026-11-30 16:20:00,2,1,1.days',
+            'close,2026-11-30 20:20:00,3,0,1.days',
+            'close,2026-12-01 16:20:00,3,0,1.days',
+            'close,2026-12-01 20:20:00,3,0,1.days',
+            'close,2026-12-02 16:20:00,3,0,1.days',
+            'close,2026-12-02 20:20:00,3,0,1.days',
             ',,,',
         ]);
     });
