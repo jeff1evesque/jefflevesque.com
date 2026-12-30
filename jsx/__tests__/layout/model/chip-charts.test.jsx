@@ -158,6 +158,18 @@ describe('chipPoints, the nights on the Track record (#393)', () => {
         expect(nightsOf(chipPoints(recordOf(110, RECORD_21), 20, TRADING_NIGHTS[114], true))).toEqual(TRADING_NIGHTS.slice(3, 93));
     });
 
+    it('are still 90 with a result over 3 and 5 days when the newest results are late, and only on 20 days make room for more not in yet (#395)', () => {
+        const rows = recordOf(95, RECORD_21);
+        const counted = (late) => [3, 5, 20].map((hold) => {
+            const points = chipPoints(rows, hold, TRADING_NIGHTS[99 + late]);
+
+            return [points.length, points.filter((point) => !point.waiting).length];
+        });
+
+        expect(counted(1)).toEqual([[95, 90], [97, 90], [96, 74]]);
+        expect(counted(4)).toEqual([[98, 90], [100, 90], [96, 71]]);
+    });
+
     it('keep the newest result however many nights after it aren\'t in yet (#395)', () => {
         const points = chipPoints(RECORD_21, 20, TRADING_NIGHTS[180]);
 
