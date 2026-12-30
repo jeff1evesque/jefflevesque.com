@@ -39,11 +39,13 @@ or down, not how far, and it reads new flood alerts in the counties where oil
 refineries are. From format 20, a chip equipment model says, each night, whether to buy
 four makers of chip equipment at the 9:40 AM ask on the next trading day: Applied
 Materials, KLA, Lam Research and Teradyne. Each call has two results: what the four made
-when sold at the 3:40 PM bid 3 trading days later, and 5. The api serves how those
-predictions score, and to a signed-in reader, each night's picks of an options model,
-the options it ranks best, a home-values model's newest predictions, an option-pairs
-model's newest pairs, a weather model's newest predictions for each state, and a refiner
-model's and a chip equipment model's calls for their newest 60 nights.
+when sold at the 3:40 PM bid 3 trading days later, and 5. From format 21 it has a third,
+20 trading days later, and beside that one, what one call option on each of the four
+made over the same days. The api serves how those predictions score, and to a signed-in
+reader, each night's picks of an options model, the options it ranks best, a home-values
+model's newest predictions, an option-pairs model's newest pairs, a weather model's
+newest predictions for each state, and a refiner model's and a chip equipment model's
+calls for their newest 60 nights.
 
 Each night the trainer builds a new version of every model, then scores it and the
 live version on the same held-out days. The new version goes live only if its loss is
@@ -285,22 +287,31 @@ The four:
 | Teradyne | `TER` |
 
 There is one chip equipment model, formula-chip-equipment. Each call is scored on two
-holds, each beside its own baseline:
+holds, and from format 21 on three, each beside its own baseline:
 
 | Hold | From 9:40 AM on the next trading day to | Its result comes in |
 |---|---|---|
 | `3d` | 3:40 PM 3 trading days later | 4 trading days after the night |
 | `5d` | 3:40 PM 5 trading days later | 6 trading days after the night |
+| `20d`, from format 21 | 3:40 PM 20 trading days later | 21 trading days after the night |
 
 Each of the four is bought at the ask and sold at the bid, and their four gains are
-averaged. It's one call, so the buy calls are the same on both holds. The 3-day hold is
+averaged. It's one call, so the buy calls are the same on every hold. The 3-day hold is
 the main one: the listing's own scores are that hold's. A night with no buy call is
 scored too, for the baseline.
 
+From format 21, each night is also scored on the 20-day hold with one call option on
+each of the four, in place of its shares. The stock is already above the option's strike,
+and the option has about two months left. It's bought and sold at the same times as the
+shares, and its gain is a share of what it cost: `-1` is all of it lost. This is a second
+number beside the shares' 20-day result, not one of the model's scores, and the listing
+doesn't give it. The summary, the track record and the calls do, each below.
+
 Both scores take in every scored night since the model started, not just its latest 20,
 as buy calls can be few and far between. Its first night is Mon, Dec 28, 2026. Its first
-3-day result comes in on Mon, Jan 4, 2027, and its first 5-day result on Wed, Jan 6. It
-has no `loss`, and `/model` compares it only with others of its task.
+3-day result comes in on Mon, Jan 4, 2027, its first 5-day result on Wed, Jan 6, and its
+first 20-day result, the call options' with it, on Thu, Jan 28. It has no `loss`, and
+`/model` compares it only with others of its task.
 
 A stock model's `loss` is not a single log loss. It is three scores added up, each
 lower-is-better:
@@ -437,11 +448,13 @@ Also from format 16, the weather task's `name` is "Alert counts". `/model` shows
 task's `name` as the listing gives it.
 
 From format 20, Chip equipment moves, `chip-moves`, comes first, and `/model` lists it
-after Refiner moves, before Home values. Its scores are `call_gain` and `call_wins`:
+after Refiner moves, before Home values. Its scores are `call_gain` and `call_wins`. From
+format 21 its `description` names all three holds, where format 20's says "3 or 5 trading
+days later":
 
 ```json
 {"id": "chip-moves", "name": "Chip equipment moves",
- "description": "When to buy four makers of chip equipment, Applied Materials, KLA, Lam Research and Teradyne: at the 9:40 AM ask on the next trading day, to sell at the 3:40 PM bid 3 or 5 trading days later. Called every night, and scored on each hold once its sell day’s prices are in.",
+ "description": "When to buy four makers of chip equipment, Applied Materials, KLA, Lam Research and Teradyne: at the 9:40 AM ask on the next trading day, to sell at the 3:40 PM bid 3, 5 or 20 trading days later. Called every night, and scored on each hold once its sell day’s prices are in.",
  "scores": ["call_gain", "call_wins"]}
 ```
 
@@ -461,7 +474,7 @@ A **model** has:
 | `attempts` | the rows of its history: `total`, and `went_live`, those that replaced the live version |
 | `score` | each score averaged over the last `average_days` rows of its track record, or all of them while it has fewer; `null` while it has none. `loss`, `auc_up`, `auc_beats` and `acc_up` are always there, `null` where its task has none of them, and from format 3 `profit_auc`, `top10_gain` and `top10_wins` where it has them, and from format 13 `top10_right`. An options model's are its 1-day hold's, and from format 5 a stock model's too. An option-pairs model's are its 20-day hold's. From format 20, a chip equipment model has `call_gain` and `call_wins`, its 3-day hold's, over every scored night since it started, below |
 | `baseline` | the baseline's scores averaged over the same days. A chip equipment model's take in every scored night, with a buy call or without one |
-| `holds` | from format 5, the model's scores on each hold: `1d`, `5d` and `20d`, and for a stock model `combined`. Each has `days`, how many scored days it has, and `score` and `baseline`: its task's scores averaged over its own latest `average_days` scored days, or all of them while it has fewer, and `null` before its first. `combined` has no top 10 scores. The model's own `score` and `baseline` are its `1d`'s. tables-gnn-prices has a stock model's four, but predicts the 1-day hold alone, so only its `1d` ever has scores. The 5-minute model's are `5m`, `15m` and `30m` instead, and its own `score` and `baseline` its `5m`'s. From format 12, a home-values model's are `1m`, `3m` and `12m` instead, below, and from format 13 an option-pairs model's `20d` and `30d`, below too. From format 14, a weather model's is `2w` alone, below, and from format 16 a refiner model's is `20d` alone, below too. From format 20, a chip equipment model's are `3d` and `5d`, over every scored night, below too |
+| `holds` | from format 5, the model's scores on each hold: `1d`, `5d` and `20d`, and for a stock model `combined`. Each has `days`, how many scored days it has, and `score` and `baseline`: its task's scores averaged over its own latest `average_days` scored days, or all of them while it has fewer, and `null` before its first. `combined` has no top 10 scores. The model's own `score` and `baseline` are its `1d`'s. tables-gnn-prices has a stock model's four, but predicts the 1-day hold alone, so only its `1d` ever has scores. The 5-minute model's are `5m`, `15m` and `30m` instead, and its own `score` and `baseline` its `5m`'s. From format 12, a home-values model's are `1m`, `3m` and `12m` instead, below, and from format 13 an option-pairs model's `20d` and `30d`, below too. From format 14, a weather model's is `2w` alone, below, and from format 16 a refiner model's is `20d` alone, below too. From format 20, a chip equipment model's are `3d` and `5d`, and from format 21 `20d` too, over every scored night, below as well |
 | `down` | `null` while its live version is live. Otherwise `since`, the night it was taken down, and the check that did it: `days`, 1 for each scored day on its own or 5 or 20 for an average over its latest scored days, and `in_a_row`, how many scored days in a row it was worse. From format 3, `hold`: for an options model, the hold the check ran on, in trading days, and from format 5 for a stock model too, and from format 13 for an option-pairs model, 20 or 30. From format 4, `reason`: `worse`, a check as above; `not_ahead`, its live version went live without beating the baseline; or `track_record`, its track record showed nothing better than the baseline. For the last two, no check did it, and `days` and `in_a_row` are `null`. From format 5, a take-down for `worse` or `track_record` names its `hold`, and one for `not_ahead` none, since an attempt is judged on the 1-day hold |
 | `behind` | one entry per check, as of the newest scored day: `days`; `in_a_row`, how many scored days in a row it has been worse, or `null` until it has enough days; and `limit`, the count that takes the live version down. From format 3, `hold`, as in `down`: an options model has every check for each hold, and from format 5 a stock model too, and from format 13 an option-pairs model, on its 20 and 30-day holds |
 | `rates` | from format 12, a rates model's: the three rates its newest predictions read, below. Left out until the model's live version reads the rates |
@@ -622,8 +635,9 @@ has. There is one, formula-chip-equipment, its `type` `formula` and its `categor
   `loss`, `auc_up`, `auc_beats` and `acc_up`, which are always `null`. The model's are
   over every scored night with a buy call since it started, and the baseline's over
   every scored night.
-- `holds` are `3d` and `5d`. Each has `days`, how many nights have a result on it, and
-  its own `score` and `baseline`, of `call_gain` and `call_wins` alone.
+- `holds` are `3d` and `5d`, and from format 21 `20d`. Each has `days`, how many nights
+  have a result on it, and its own `score` and `baseline`, of `call_gain` and
+  `call_wins` alone.
 - Before its first result, a hold is `{"days": 0, "score": null, "baseline": null}`.
   After that, until a night with a buy call has a result on it, its `score` is
   `{"call_gain": null, "call_wins": null}` while its `baseline` has numbers.
@@ -636,12 +650,12 @@ has. There is one, formula-chip-equipment, its `type` `formula` and its `categor
 - `attempts.total` and `attempts.went_live` are both 1.
 - `down` is always `null`, and `behind` is always empty: it is never taken down.
 
-formula-chip-equipment's entry, with made-up values, as it might be on the morning of
-Sat, May 8, 2027:
+formula-chip-equipment's entry in format 21, with made-up values, as it might be on the
+morning of Sat, May 8, 2027:
 
 ```json
 {"name": "formula-chip-equipment", "task": "chip-moves", "type": "formula", "category": "finance",
- "description": "Formula that says each night whether to buy four makers of chip equipment on the next trading day, scored over 3 and 5 trading days",
+ "description": "Formula that says when to buy four chip equipment stocks, to sell them 3, 5 or 20 trading days later",
  "started": "2026-12-28", "retired": null, "scored_days": 87, "down": null, "behind": [],
  "live": {"since": "2026-12-28", "went_live_on": "2026-12-29", "kind": "first"},
  "attempts": {"total": 1, "went_live": 1},
@@ -652,13 +666,17 @@ Sat, May 8, 2027:
  "holds": {"3d": {"days": 87, "score": {"call_gain": 0.0098, "call_wins": 0.6667},
                   "baseline": {"call_gain": 0.0050, "call_wins": 0.6207}},
            "5d": {"days": 85, "score": {"call_gain": 0.0135, "call_wins": 0.6111},
-                  "baseline": {"call_gain": 0.0073, "call_wins": 0.5647}}}}
+                  "baseline": {"call_gain": 0.0073, "call_wins": 0.5647}},
+           "20d": {"days": 70, "score": {"call_gain": 0.0331, "call_wins": 0.7857},
+                   "baseline": {"call_gain": 0.0142, "call_wins": 0.6714}}}}
 ```
 
 Its 87 nights with a 3-day result run from Dec 28, 2026, its `started`, to May 3, 2027,
-and the 85 with a 5-day result to Apr 29. 18 nights had a buy call. Over 3 days the four
-made money after 12 of those 18, 0.6667, and after 54 of all 87 nights, 0.6207. Over 5
-days they did after 11 of the 18, 0.6111, and after 48 of all 85, 0.5647.
+the 85 with a 5-day result to Apr 29, and the 70 with a 20-day result to Apr 8. 18 nights
+had a buy call. Over 3 days the four made money after 12 of those 18, 0.6667, and after 54
+of all 87 nights, 0.6207. Over 5 days they did after 11 of the 18, 0.6111, and after 48 of
+all 85, 0.5647. 14 of the 18 have a 20-day result. Over 20 days the four made money after
+11 of those 14, 0.7857, and after 47 of all 70, 0.6714.
 
 **`format_version`** is a whole number: the layout every model report follows. A listing
 without it is format 0.
@@ -684,6 +702,7 @@ without it is format 0.
 | 16 | the refiner task, `refiner-moves`: its models' entries, with the hold `20d` and `live`'s `held_out` with the `reason` `monthly_refit`, and their summary, with its `picks` and `averages.picks`; a history's `reason` `monthly_refit`, and `fitting_days` and `stopping_days` as counts; a track record's `picks` and each pick's columns, such as `VLO_chance`; and a refiner model's calls, for signed-in readers. Also the type `mlp`, with `types` listing only the types in use, and the weather task's `name`, "Alert counts" |
 | 19 | `live`'s `went_live_on`, the date the live version went live |
 | 20 | the chip equipment task, `chip-moves`: its model's entry, with the scores `call_gain` and `call_wins` and the holds `3d` and `5d`, and its summary, with its `picks`, `averages.holds` and `check`; a history's `kind` `first` and `reason` `fixed_rule`; a track record's `call`, and its `_3d` and `_5d` columns, each stock's among them, such as `KLAC_gain_3d`; and a chip equipment model's calls, for signed-in readers |
+| 21 | a chip equipment model's 20-day hold: `20d` in its entry's `holds` and in its summary's `averages.holds` and `check.holds`, `20d_days` in the summary's `averages`, and the names ending `_20d` in its summary, its track record and its calls. Over the same 20 days, also one call option on each of its four stocks: `options` in the summary's `averages.holds.20d`, columns such as `KLAC_option_gain_20d` in the track record and the calls, and columns such as `KLAC_option_strike` in the calls |
 
 It goes up with any change to the reports' keys or columns, or to what a value means,
 added columns included. A listing is published after every model's reports, so its
@@ -807,7 +826,7 @@ the model's entry in the listing, and:
 | `status` | `new` until it has 20 nights with a 3-day result, then `live`, or `retired` for a retired model |
 | `average_days` | `null`: its averages take in every scored night since it started |
 | `picks` | the four stocks, each an `id` and a `name`: `AMAT`, Applied Materials; `KLAC`, KLA; `LRCX`, Lam Research; and `TER`, Teradyne |
-| `averages` | `days` and `3d_days`, how many nights have a 3-day result, and `5d_days`, how many have a 5-day one; `model`, the model's scores, and `baseline`, the baseline's: `call_gain` and `call_wins`, the 3-day hold's, and each again for both holds, ending `_3d` and `_5d`; and `holds`, each hold's figures, keyed `3d` and `5d`, below |
+| `averages` | `days` and `3d_days`, how many nights have a 3-day result, `5d_days`, how many have a 5-day one, and from format 21 `20d_days`, how many have a 20-day one; `model`, the model's scores, and `baseline`, the baseline's: `call_gain` and `call_wins`, the 3-day hold's, and each again for every hold, ending `_3d`, `_5d` and from format 21 `_20d`; and `holds`, each hold's figures, keyed `3d`, `5d` and from format 21 `20d`, below |
 | `check` | a test on past years, before it started, below |
 | `trend` | one entry per night with a 3-day result, up to the newest 60: `day`, the night, and `score` and `baseline`, the model's and the baseline's scores, named as in `averages`. Each is averaged from the first scored night to that one |
 
@@ -819,18 +838,32 @@ Each hold in `averages.holds` has:
 | `call_nights` | how many of them had a buy call |
 | `trades` | how many separate trades those buy calls make: the next one counts once its buy day is after the last one's sell day |
 | `picks` | each stock's averages, keyed by its `id`: its `name`; `call_gain`, its average gain after a buy call; and `gain`, its average gain after every scored night |
+| `options` | from format 21, in `20d` alone: what one call option on each stock made over the same 20 days, below |
 
 Nights next to each other share most of their days, so `trades` counts the separate
-trades. What is `null`, and when:
+trades. Everything but `options` is about the shares. In `options`, a gain is a share of
+what the call option cost, so `-1` is all of it lost:
+
+| Key | What it is |
+|---|---|
+| `days` | how many nights have a result for the call options |
+| `call_nights` | how many of them had a buy call |
+| `score` | `call_gain`, the average gain of one call option on each of the four after a buy call, and `call_wins`, the share of those nights the four call options, averaged, made money |
+| `baseline` | the same two after every night with a result, with a buy call or without one |
+| `picks` | each stock's averages, keyed by its `id`: its `name`, `call_gain`, its call option's average gain after a buy call, and `gain`, its average gain after every night with a result |
+
+What is `null`, and when:
 
 - `averages` is there from the first night. Before a hold's first result, its counts are
   0, and its scores and each stock's gains are `null`.
 - After that, until a night with a buy call has a result on it, `call_nights` and
   `trades` are 0, and the model's scores and each stock's `call_gain` are `null`. The
   baseline's scores and each stock's `gain` are numbers.
+- `options` goes the same way, by its own `days` and `call_nights`.
 - `trend` is empty before the first 3-day result. The numbers in its `score` are `null`
-  until a night with a buy call has a result, and its `_5d` numbers are `null` on a
-  night with no 5-day result yet, as the newest two are.
+  until a night with a buy call has a result. Its `_5d` numbers are `null` on a night
+  with no 5-day result yet, as the newest two are, and from format 21 its `_20d` numbers
+  on a night with no 20-day result yet, as the newest 17 are.
 
 `check` is a test on past years, not the model's own calls:
 
@@ -838,7 +871,7 @@ trades. What is `null`, and when:
 |---|---|
 | `first`, `last` | the first and the last day it covers |
 | `copies` | how many copies of the test were made. A copy is the same test with its dates mixed up, so whatever it makes is luck |
-| `holds` | how the test did on each hold, keyed `3d` and `5d`, below |
+| `holds` | how the test did on each hold, keyed `3d`, `5d` and from format 21 `20d`, below |
 
 Each hold in `check.holds` has:
 
@@ -851,11 +884,12 @@ Each hold in `check.holds` has:
 | `copies_as_good` | the share of its copies that made as much: `0.011` is 11 of 1,000. The fewer, the better |
 | `years` | one entry per year: `year`, and that year's `trades`, `gain`, `wins` and `baseline_gain` |
 
-`check` also has `passes` and `recent`, which nothing on the site reads.
+On every hold the test is with the shares: there are no option prices from those years.
+Each hold also has `passes` and `recent`, which nothing on the site reads.
 
-formula-chip-equipment's summary, with the same nights as its entry in the listing
-above. Its values are made up, but for `check`'s, which may differ a little from the
-api's. The fields from its entry are left out here, and so are `passes` and `recent`.
+formula-chip-equipment's summary in format 21, with the same nights as its entry in the
+listing above. Its values are made up, but for `check`'s, which may differ a little from
+the api's. The fields from its entry are left out here, and so are `passes` and `recent`.
 Each `years` is cut to the newest, and `trend`, which has 60 entries, Feb 5 to May 3,
 2027, to the newest three:
 
@@ -863,11 +897,13 @@ Each `years` is cut to the newest, and `trend`, which has 60 entries, Feb 5 to M
 {"status": "live", "average_days": null,
  "picks": [{"id": "AMAT", "name": "Applied Materials"}, {"id": "KLAC", "name": "KLA"},
            {"id": "LRCX", "name": "Lam Research"}, {"id": "TER", "name": "Teradyne"}],
- "averages": {"days": 87, "3d_days": 87, "5d_days": 85,
+ "averages": {"days": 87, "3d_days": 87, "5d_days": 85, "20d_days": 70,
               "model": {"call_gain": 0.0098, "call_wins": 0.6667, "call_gain_3d": 0.0098,
-                        "call_wins_3d": 0.6667, "call_gain_5d": 0.0135, "call_wins_5d": 0.6111},
+                        "call_wins_3d": 0.6667, "call_gain_5d": 0.0135, "call_wins_5d": 0.6111,
+                        "call_gain_20d": 0.0331, "call_wins_20d": 0.7857},
               "baseline": {"call_gain": 0.0050, "call_wins": 0.6207, "call_gain_3d": 0.0050,
-                           "call_wins_3d": 0.6207, "call_gain_5d": 0.0073, "call_wins_5d": 0.5647},
+                           "call_wins_3d": 0.6207, "call_gain_5d": 0.0073, "call_wins_5d": 0.5647,
+                           "call_gain_20d": 0.0142, "call_wins_20d": 0.6714},
               "holds": {"3d": {"days": 87, "call_nights": 18, "trades": 5,
                                "picks": {"AMAT": {"name": "Applied Materials", "call_gain": 0.0081, "gain": 0.0052},
                                          "KLAC": {"name": "KLA", "call_gain": 0.0139, "gain": 0.0036},
@@ -877,7 +913,19 @@ Each `years` is cut to the newest, and `trend`, which has 60 entries, Feb 5 to M
                                "picks": {"AMAT": {"name": "Applied Materials", "call_gain": 0.0112, "gain": 0.0081},
                                          "KLAC": {"name": "KLA", "call_gain": 0.0223, "gain": 0.0047},
                                          "LRCX": {"name": "Lam Research", "call_gain": 0.0096, "gain": 0.0088},
-                                         "TER": {"name": "Teradyne", "call_gain": 0.0109, "gain": 0.0076}}}}},
+                                         "TER": {"name": "Teradyne", "call_gain": 0.0109, "gain": 0.0076}}},
+                        "20d": {"days": 70, "call_nights": 14, "trades": 2,
+                                "picks": {"AMAT": {"name": "Applied Materials", "call_gain": 0.0288, "gain": 0.0121},
+                                          "KLAC": {"name": "KLA", "call_gain": 0.0436, "gain": 0.0156},
+                                          "LRCX": {"name": "Lam Research", "call_gain": 0.0274, "gain": 0.0163},
+                                          "TER": {"name": "Teradyne", "call_gain": 0.0326, "gain": 0.0128}},
+                                "options": {"days": 70, "call_nights": 14,
+                                            "score": {"call_gain": 0.1214, "call_wins": 0.7857},
+                                            "baseline": {"call_gain": 0.0387, "call_wins": 0.5571},
+                                            "picks": {"AMAT": {"name": "Applied Materials", "call_gain": 0.1051, "gain": 0.0302},
+                                                      "KLAC": {"name": "KLA", "call_gain": 0.1629, "gain": 0.0418},
+                                                      "LRCX": {"name": "Lam Research", "call_gain": 0.0987, "gain": 0.0455},
+                                                      "TER": {"name": "Teradyne", "call_gain": 0.1189, "gain": 0.0373}}}}}},
  "check": {"first": "2016-01-04", "last": "2026-12-24", "copies": 1000,
            "holds": {"3d": {"trades": 294, "gain": 0.008834, "wins": 0.598639, "baseline_trades": 2758,
                             "baseline_gain": 0.003363, "baseline_wins": 0.548949, "copies_as_good": 0.011,
@@ -886,29 +934,43 @@ Each `years` is cut to the newest, and `trend`, which has 60 entries, Feb 5 to M
                      "5d": {"trades": 203, "gain": 0.011253, "wins": 0.600985, "baseline_trades": 2756,
                             "baseline_gain": 0.006202, "baseline_wins": 0.578737, "copies_as_good": 0.062,
                             "years": ["...", {"year": 2026, "trades": 15, "gain": 0.011465, "wins": 0.6,
-                                              "baseline_gain": 0.00276}]}}},
+                                              "baseline_gain": 0.00276}]},
+                     "20d": {"trades": 74, "gain": 0.055474, "wins": 0.662162, "baseline_trades": 2741,
+                             "baseline_gain": 0.027333, "baseline_wins": 0.622036, "copies_as_good": 0.002,
+                             "years": ["...", {"year": 2026, "trades": 5, "gain": 0.15427, "wins": 0.8,
+                                               "baseline_gain": 0.010049}]}}},
  "trend": ["...",
            {"day": "2027-04-29",
             "score": {"call_gain": 0.0098, "call_wins": 0.6667, "call_gain_3d": 0.0098,
-                      "call_wins_3d": 0.6667, "call_gain_5d": 0.0135, "call_wins_5d": 0.6111},
+                      "call_wins_3d": 0.6667, "call_gain_5d": 0.0135, "call_wins_5d": 0.6111,
+                      "call_gain_20d": null, "call_wins_20d": null},
             "baseline": {"call_gain": 0.0055, "call_wins": 0.6353, "call_gain_3d": 0.0055,
-                         "call_wins_3d": 0.6353, "call_gain_5d": 0.0073, "call_wins_5d": 0.5647}},
+                         "call_wins_3d": 0.6353, "call_gain_5d": 0.0073, "call_wins_5d": 0.5647,
+                         "call_gain_20d": null, "call_wins_20d": null}},
            {"day": "2027-04-30",
             "score": {"call_gain": 0.0098, "call_wins": 0.6667, "call_gain_3d": 0.0098,
-                      "call_wins_3d": 0.6667, "call_gain_5d": null, "call_wins_5d": null},
+                      "call_wins_3d": 0.6667, "call_gain_5d": null, "call_wins_5d": null,
+                      "call_gain_20d": null, "call_wins_20d": null},
             "baseline": {"call_gain": 0.0051, "call_wins": 0.6279, "call_gain_3d": 0.0051,
-                         "call_wins_3d": 0.6279, "call_gain_5d": null, "call_wins_5d": null}},
+                         "call_wins_3d": 0.6279, "call_gain_5d": null, "call_wins_5d": null,
+                         "call_gain_20d": null, "call_wins_20d": null}},
            {"day": "2027-05-03",
             "score": {"call_gain": 0.0098, "call_wins": 0.6667, "call_gain_3d": 0.0098,
-                      "call_wins_3d": 0.6667, "call_gain_5d": null, "call_wins_5d": null},
+                      "call_wins_3d": 0.6667, "call_gain_5d": null, "call_wins_5d": null,
+                      "call_gain_20d": null, "call_wins_20d": null},
             "baseline": {"call_gain": 0.0050, "call_wins": 0.6207, "call_gain_3d": 0.0050,
-                         "call_wins_3d": 0.6207, "call_gain_5d": null, "call_wins_5d": null}}]}
+                         "call_wins_3d": 0.6207, "call_gain_5d": null, "call_wins_5d": null,
+                         "call_gain_20d": null, "call_wins_20d": null}}]}
 ```
 
-Its 18 nights with a buy call make 5 separate trades on each hold. On the 3-day hold,
-KLA made 1.39% on average after a buy call, against 0.36% after every night. The newest
-two nights, Apr 30 and May 3, have no 5-day result yet. In the test on past years, 11 of
-the 1,000 copies made as much on the 3-day hold, and 62 on the 5-day hold.
+Its 18 nights with a buy call make 5 separate trades on the 3 and the 5-day hold, and the
+14 of them with a 20-day result make 2 on that one. On the 3-day hold, KLA made 1.39% on
+average after a buy call, against 0.36% after every night. On the 20-day hold, the four
+made 3.31% on average after a buy call, against 1.42% after every night, and one call
+option on each of them made 12.14%, against 3.87%. In `trend`, the newest two nights, Apr
+30 and May 3, have no 5-day result yet, and none of the three here has a 20-day one. In
+the test on past years, 11 of the 1,000 copies made as much on the 3-day hold, 62 on the
+5-day hold and 2 on the 20-day hold.
 
 ## Response: a history
 
@@ -1258,7 +1320,8 @@ day,version,picks,acc_up,baseline_acc_up,VLO_chance,VLO_chance_none,VLO_return,V
 From format 20, a chip equipment model's track record has a row per night, oldest first,
 with a buy call or without one. A night's row is written by the run on its 3-day sell
 day, 4 trading days after the night, and its `_5d` cells fill in 2 trading days later.
-Its columns:
+From format 21, each row ends with 18 more, its `_20d` cells: nine for the shares, then
+nine for the call options. They fill in 21 trading days after the night. Its columns:
 
 | Columns | |
 |---|---|
@@ -1268,23 +1331,31 @@ Its columns:
 | `stocks` | how many of the four have a gain. One without is left out of the average |
 | `call_gain`, `call_wins` | what the four made, averaged, as a share, and `1` where that made money, else `0`. Both are empty on a night without a buy call |
 | `baseline_call_gain`, `baseline_call_wins` | the same two, with a buy call or without one |
-| the last five again, each ending `_3d`, and again `_5d` | each hold's own. The plain ones repeat the 3-day hold's |
-| `<stock>_gain_3d`, `<stock>_gain_5d` | what each stock made on each hold: `0.0261` is +2.61%. `<stock>` is `AMAT`, `KLAC`, `LRCX` or `TER`. Empty where it has no gain |
+| the last five again, each ending `_3d`, again `_5d`, and from format 21 again `_20d` | each hold's own. The plain ones repeat the 3-day hold's |
+| `<stock>_gain_3d`, `<stock>_gain_5d`, and from format 21 `<stock>_gain_20d` | what each stock made on each hold: `0.0261` is +2.61%. `<stock>` is `AMAT`, `KLAC`, `LRCX` or `TER`. Empty where it has no gain |
+| `options_20d` | from format 21, how many of the four call options have a gain. One without is left out of the average |
+| `option_gain_20d`, `option_wins_20d` | from format 21, what one call option on each of the four made over the same 20 days, averaged, as a share of what it cost, and `1` where that made money, else `0`. Both are empty on a night without a buy call |
+| `baseline_option_gain_20d`, `baseline_option_wins_20d` | from format 21, the same two, with a buy call or without one |
+| `<stock>_option_gain_20d` | from format 21, what each stock's call option made: `-1` is all of its cost lost. Empty where it has no gain, as for a stock with no call option that night |
 
 A night's `_5d` cells are empty until its 5-day result is in, as the newest two rows'
-are. A night with no gain for any of the four keeps its row, with no scores, and isn't
-counted. Now and then the model says nothing for a night, which then has no row here or
-in its calls, below. The record has no `down_days` or `down_in_a_row`.
+are, and its `_20d` cells until its 20-day result is, as the newest 17 rows' are. A night
+with no gain for any of the four keeps its row, with no scores, and isn't counted. Now
+and then the model says nothing for a night, which then has no row here or in its calls,
+below. The record has no `down_days` or `down_in_a_row`.
 
-formula-chip-equipment's rows for three nights, with made-up values, as they are after
-the run on Fri, May 7, 2027. Apr 19 has a buy call, and the other two have none. May 3's
-row was written by that run, so it has no 5-day result yet:
+formula-chip-equipment's rows in format 21 for four nights, with made-up values, as they
+are after the run on Fri, May 7, 2027. Apr 1 has a buy call, and the other three have
+none. Apr 1 and Apr 7 have a result on every hold, and Apr 29 has no 20-day one yet. May
+3's row was written by that run, so it has its 3-day result alone. Teradyne had no call
+option on the night of Apr 7, so that night's `options_20d` is 3:
 
 ```
-day,version,call,stocks,call_gain,call_wins,baseline_call_gain,baseline_call_wins,stocks_3d,call_gain_3d,call_wins_3d,baseline_call_gain_3d,baseline_call_wins_3d,AMAT_gain_3d,KLAC_gain_3d,LRCX_gain_3d,TER_gain_3d,stocks_5d,call_gain_5d,call_wins_5d,baseline_call_gain_5d,baseline_call_wins_5d,AMAT_gain_5d,KLAC_gain_5d,LRCX_gain_5d,TER_gain_5d
-2027-04-19,20261228_formula-chip-equipment,buy,4,0.018,1,0.018,1,4,0.018,1,0.018,1,0.0082,0.0261,0.0174,0.0203,4,0.04635,1,0.04635,1,0.0362,0.0646,0.0279,0.0567
-2027-04-29,20261228_formula-chip-equipment,,4,,,-0.012175,0,4,,,-0.012175,0,-0.0096,-0.0044,-0.0305,-0.0042,4,,,-0.001525,0,0.0069,0.0063,-0.0341,0.0148
-2027-05-03,20261228_formula-chip-equipment,,4,,,-0.0033,0,4,,,-0.0033,0,0.0011,0.0037,-0.0188,0.0008,,,,,,,,,
+day,version,call,stocks,call_gain,call_wins,baseline_call_gain,baseline_call_wins,stocks_3d,call_gain_3d,call_wins_3d,baseline_call_gain_3d,baseline_call_wins_3d,AMAT_gain_3d,KLAC_gain_3d,LRCX_gain_3d,TER_gain_3d,stocks_5d,call_gain_5d,call_wins_5d,baseline_call_gain_5d,baseline_call_wins_5d,AMAT_gain_5d,KLAC_gain_5d,LRCX_gain_5d,TER_gain_5d,stocks_20d,call_gain_20d,call_wins_20d,baseline_call_gain_20d,baseline_call_wins_20d,AMAT_gain_20d,KLAC_gain_20d,LRCX_gain_20d,TER_gain_20d,options_20d,option_gain_20d,option_wins_20d,baseline_option_gain_20d,baseline_option_wins_20d,AMAT_option_gain_20d,KLAC_option_gain_20d,LRCX_option_gain_20d,TER_option_gain_20d
+2027-04-01,20261228_formula-chip-equipment,buy,4,-0.0179,0,-0.0179,0,4,-0.0179,0,-0.0179,0,-0.0113,-0.0085,-0.0297,-0.0221,4,-0.019525,0,-0.019525,0,-0.0213,-0.0017,-0.0346,-0.0205,4,0.0993,1,0.0993,1,0.1226,0.1162,0.1117,0.0467,4,0.42355,1,0.42355,1,0.5399,0.509,0.4908,0.1545
+2027-04-07,20261228_formula-chip-equipment,,4,,,0.0213,1,4,,,0.0213,1,-0.0028,0.0217,0.0497,0.0166,4,,,0.051525,1,0.0302,0.0784,0.0973,0.0002,4,,,0.0572,1,0.0824,0.0963,0.0406,0.0095,3,,,0.3275,1,0.3904,0.4566,0.1355,
+2027-04-29,20261228_formula-chip-equipment,,4,,,-0.012175,0,4,,,-0.012175,0,-0.0096,-0.0044,-0.0305,-0.0042,4,,,-0.001525,0,0.0069,0.0063,-0.0341,0.0148,,,,,,,,,,,,,,,,,,
+2027-05-03,20261228_formula-chip-equipment,,4,,,-0.0033,0,4,,,-0.0033,0,0.0011,0.0037,-0.0188,0.0008,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ```
 
 The pages work out each day's average themselves, over the model's own last
@@ -1513,12 +1584,13 @@ From format 20, the same request answers a chip equipment model's calls, with no
 `Ticker`, as for a refiner model: `Model=formula-chip-equipment&Report=picks`. A CSV
 string with a header row, of its newest 60 nights, a row per night, the newest first.
 Now and then the model says nothing for a night, which then has no row here or in the
-track record. Each row is one night's call on the four stocks, the same call for both
-holds:
+track record. Each row is one night's call on the four stocks, the same call for every
+hold:
 
 - `day`, the night the call was made, as in a track record;
-- `buy_on`, the day a buy call buys the four, at the 9:40 AM ask, and `sell_on_3d` and
-  `sell_on_5d`, the days it sells them, at the 3:40 PM bid, on the 3 and the 5-day hold;
+- `buy_on`, the day a buy call buys the four, at the 9:40 AM ask, and `sell_on_3d`,
+  `sell_on_5d` and from format 21 `sell_on_20d`, the days it sells them, at the 3:40 PM
+  bid, on the 3, the 5 and the 20-day hold;
 - `call`, `buy` for a buy call, and empty on a night without one;
 - `AMAT_gain_3d`, `KLAC_gain_3d`, `LRCX_gain_3d` and `TER_gain_3d`, what each stock made
   on the 3-day hold, as a share: `0.0011` is +0.11%;
@@ -1527,19 +1599,37 @@ holds:
 - `AMAT_gain_5d`, `KLAC_gain_5d`, `LRCX_gain_5d`, `TER_gain_5d`, `gain_5d` and `won_5d`,
   the same on the 5-day hold.
 
-A night without a buy call has its days and its gains too. A hold's six columns are
-empty until the night is scored on it, on that hold's sell day, so the newest nights'
-are always empty.
+From format 21, each row has more columns at its end, all for the 20-day hold:
 
-Days are `YYYY-MM-DD`. formula-chip-equipment's calls for three of its 60 nights after
-the run on Fri, May 7, 2027, with made-up values. May 7's is a buy call, not scored yet
-on either hold. May 3's has its 3-day result alone, and Apr 29's has both:
+| Columns | |
+|---|---|
+| `AMAT_gain_20d`, `KLAC_gain_20d`, `LRCX_gain_20d`, `TER_gain_20d`, `gain_20d`, `won_20d` | what the shares made, as on the other two holds |
+| `<stock>_option_strike`, `<stock>_option_expiry`, `<stock>_option_last_ask` | each stock's call option that night: its strike, in dollars, the day it expires, and the night's last asking price, in dollars a share, sent only to an admin. One call option is for 100 shares, so at `58.2` it costs $5,820. A stock's three cells stand together, and are empty when it has no call option that night |
+| `AMAT_option_gain_20d`, `KLAC_option_gain_20d`, `LRCX_option_gain_20d`, `TER_option_gain_20d` | what each call option made, bought and sold at the same times as the shares, as a share of what it cost: `-1` is all of it lost |
+| `option_gain_20d`, `option_won_20d` | the average of those four, and `true` where that made money, else `false` |
+
+For everyone but an admin, the four `<stock>_option_last_ask` columns are left out,
+headings and all, not sent empty, so a script should read columns by name, not by
+position.
+
+A night without a buy call has its days and its gains too, and from format 21 its call
+options, for the baseline. A hold's six columns are empty until the night is scored on it,
+on that hold's sell day, so the newest nights' are always empty. What the call options
+made comes in on the 20-day hold's sell day.
+
+Days are `YYYY-MM-DD`. formula-chip-equipment's calls in format 21 for four of its 60
+nights after the run on Fri, May 7, 2027, with made-up values, and without the
+`<stock>_option_last_ask` columns. May 7's is a buy call, not scored yet on any hold. May
+3's has its 3-day result alone, Apr 29's its 3 and its 5-day ones, and Apr 7's all three.
+Teradyne has no call option on May 7 or on Apr 7, so its cells for one are empty, and Apr
+7's `option_gain_20d` is the average of the other three:
 
 ```
-day,buy_on,sell_on_3d,sell_on_5d,call,AMAT_gain_3d,KLAC_gain_3d,LRCX_gain_3d,TER_gain_3d,gain_3d,won_3d,AMAT_gain_5d,KLAC_gain_5d,LRCX_gain_5d,TER_gain_5d,gain_5d,won_5d
-2027-05-07,2027-05-10,2027-05-13,2027-05-17,buy,,,,,,,,,,,,
-2027-05-03,2027-05-04,2027-05-07,2027-05-11,,0.0011,0.0037,-0.0188,0.0008,-0.0033,false,,,,,,
-2027-04-29,2027-04-30,2027-05-05,2027-05-07,,-0.0096,-0.0044,-0.0305,-0.0042,-0.012175,false,0.0069,0.0063,-0.0341,0.0148,-0.001525,false
+day,buy_on,sell_on_3d,sell_on_5d,sell_on_20d,call,AMAT_gain_3d,KLAC_gain_3d,LRCX_gain_3d,TER_gain_3d,gain_3d,won_3d,AMAT_gain_5d,KLAC_gain_5d,LRCX_gain_5d,TER_gain_5d,gain_5d,won_5d,AMAT_gain_20d,KLAC_gain_20d,LRCX_gain_20d,TER_gain_20d,gain_20d,won_20d,AMAT_option_strike,AMAT_option_expiry,KLAC_option_strike,KLAC_option_expiry,LRCX_option_strike,LRCX_option_expiry,TER_option_strike,TER_option_expiry,AMAT_option_gain_20d,KLAC_option_gain_20d,LRCX_option_gain_20d,TER_option_gain_20d,option_gain_20d,option_won_20d
+2027-05-07,2027-05-10,2027-05-13,2027-05-17,2027-06-08,buy,,,,,,,,,,,,,,,,,,,310,2027-07-16,145,2027-07-16,190,2027-07-16,,,,,,,,
+2027-05-03,2027-05-04,2027-05-07,2027-05-11,2027-06-02,,0.0011,0.0037,-0.0188,0.0008,-0.0033,false,,,,,,,,,,,,,310,2027-07-16,145,2027-07-16,190,2027-07-16,112.5,2027-07-16,,,,,,
+2027-04-29,2027-04-30,2027-05-05,2027-05-07,2027-05-28,,-0.0096,-0.0044,-0.0305,-0.0042,-0.012175,false,0.0069,0.0063,-0.0341,0.0148,-0.001525,false,,,,,,,300,2027-07-16,145,2027-07-16,195,2027-07-16,112.5,2027-07-16,,,,,,
+2027-04-07,2027-04-08,2027-04-13,2027-04-15,2027-05-06,,-0.0028,0.0217,0.0497,0.0166,0.0213,true,0.0302,0.0784,0.0973,0.0002,0.051525,true,0.0824,0.0963,0.0406,0.0095,0.0572,true,280,2027-06-17,130,2027-06-17,175,2027-06-17,,,0.3904,0.4566,0.1355,,0.3275,true
 ```
 
 They are the model's guesses, not trading advice.
@@ -1651,8 +1741,10 @@ for a model the listing names. A 404 means only that no model has that name.
   Its alarm can go off only on a go-live whose `live.held_out` gives a `replaced_loss`,
   which format 16 leaves `null`.
 - From format 20, Chip equipment moves is a list of its own, after Refiner moves and
-  before Home values. The list and the page offer both scores, `call_gain` first, and
-  both holds, 3 days first. On the list, 5 days can't be picked until it has a result.
+  before Home values. The list and the page offer both scores, `call_gain` first, and the
+  holds the listing gives the model: 3 days first, then 5 days, then, from format 21, 20
+  days. On the list, 5 and 20 days can't be picked until each has a result. On the page
+  they can.
 - A chip equipment model's row and page give the picked score on the picked hold beside
   its baseline, from the listing's `holds`. Both read its summary and its track record,
   and neither reads its history. Its trend line is the summary's `trend`, and how many
@@ -1661,12 +1753,22 @@ for a model the listing names. A 404 means only that no model has that name.
   `check`, and what the four made after each night, from the track record.
 - It is New until it has 20 nights with a 3-day result, "New · day 5 of 20". Before a
   hold's first result, its row and page say when that comes in: 4 trading days after its
-  first night, its `started`, for the 3-day hold, and 6 for the 5-day hold. Until a
-  night with a buy call has a result, they say no buy call is scored yet.
+  first night, its `started`, for the 3-day hold, 6 for the 5-day hold and 21 for the
+  20-day hold. Until a night with a buy call has a result, they say no buy call is scored
+  yet.
 - Its newest call, on its page, is for signed-in readers. A signed-out reader sees a
   line asking them to sign in, and no request is made. Its page also names the call's
-  night, its buy day and both sell days, from its `buy_on`, `sell_on_3d` and
-  `sell_on_5d`, or from the calendar of trading days where there are no calls to read.
+  night, its buy day and each hold's sell day, from its `buy_on`, `sell_on_3d`,
+  `sell_on_5d` and `sell_on_20d`, or from the calendar of trading days where there are no
+  calls to read.
+- From format 21, its page shows the call options in three places. Under a buy call, a
+  signed-in reader sees all four stocks, in the order of the summary's `picks`, each with
+  its call option's strike and expiration, from the calls, or that it has none that night.
+  An admin also sees what each one costs, from `<stock>_option_last_ask`. The list is left
+  out on a night when none of the four has one. On 20 days, a card gives the averages in
+  the summary's `options`. The track record's table has a column of
+  `baseline_option_gain_20d`. Each is left out where its report has no call options, and
+  all three where the listing gives no `20d`.
 - It has no bell, as a formula has none. It can't be compared while no other model has
   its task.
 
