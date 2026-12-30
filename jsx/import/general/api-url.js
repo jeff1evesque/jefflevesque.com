@@ -48,6 +48,7 @@
 
 import {
     STOCK_MARKET,
+    DAILY_CLOSE,
     STOCK_SPLIT,
     BLS,
     SEC,
@@ -125,15 +126,17 @@ const TERMS = `${DOCUMENTATION}/terms/`;
 // the weather stream's dataset is 'us-weather-alert' -- and the datalake's names
 // are its own, so they are not assumed to stay alike.
 //
-// Note: the stock tickers have no dataset yet (#314), nor does EWY's daily close
-//       (#388), so /data does not list them, and /stream does
+// Note: the stock tickers have no dataset yet (#314), so /data does not list
+//       them, and /stream does
 //
 // Note: the housing market and consumer rates datasets (#344) are named as their
 //       streams are. Both answer in the bls dataset's shape, a row per category
-//       and series, counted by the day each row was stored
+//       and series, counted by the day each row was stored. So do the daily
+//       closes (#397), whose series are the three prices
 //
 const DATASETS = {
     [STOCK_MARKET]: 'stock-market',
+    [DAILY_CLOSE]: 'daily-close',
     [STOCK_SPLIT]: 'stock-split',
     [BLS]: 'bls',
     [SEC]: 'sec',
@@ -238,11 +241,10 @@ export function performanceArchiveUrl(base = ENDPOINTS.performanceArchive) {
 /**
  * one dataset's record distribution, and its partition count, for a month.
  *
- * Note: `data` is a DATASET name -- 'stock-market', 'stock-split', 'bls', 'sec',
- *       'sec-companyfacts', 'housing', 'rates', 'us-weather-alert' -- not a
- *       stream id. Read it from
- *       DATASETS: the two differ for the weather stream, and the api answers a
- *       name it does not know with a 400.
+ * Note: `data` is a DATASET name -- 'stock-market', 'daily-close', 'stock-split',
+ *       'bls', 'sec', 'sec-companyfacts', 'housing', 'rates', 'us-weather-alert'
+ *       -- not a stream id. Read it from DATASETS: the two differ for the weather
+ *       stream, and the api answers a name it does not know with a 400.
  */
 export function datalakeUrl(data, year, month, base = ENDPOINTS.datalake) {
     return withParams(base, {
