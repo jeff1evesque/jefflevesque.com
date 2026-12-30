@@ -3,8 +3,9 @@
  * /model's lists (#243).
  *
  * From format 20 models of Chip equipment moves are compared over every scored
- * night, not the newest 20 (#393). The listing has one of them, so the second is
- * made up here, from the first's track record with buy calls of its own -- see
+ * night, not the newest 20 (#393), on their 3 and 5-day holds, and from format 21
+ * on their 20-day one (#395). The listing has one of them, so the second is made
+ * up here, from the first's track record with buy calls of its own -- see
  * secondChipTrack. Every other task's comparison reads as it did.
  *
  * Note: recharts is drawn for real, in a container given a size -- see
@@ -913,20 +914,21 @@ describe('a comparison of Refiner moves models, each scored over its own picks (
 //
 // a second model of Chip equipment moves, made up for these tests (#393), with
 // buy calls of its own on four of the first's nights alone, two of which made
-// money on each hold
+// money on 3 days and on 5, and three on 20 (#395)
 //
 const SECOND_CHIP = 'second-chip-equipment';
 const SECOND_CALLS = ['2027-01-20', '2027-01-21', '2027-03-17', '2027-03-24'];
 
 //
-// its track record, as the page gets it: the first's csv with its buy calls moved
-// to SECOND_CALLS, read by the real worker, run in this process as
-// worker/model-report.test.js runs it, so its averages are the worker's own. A
-// night with a buy call scores what its baseline made on each hold, and a night
-// without one has no scores
+// its track record, as the page gets it: the first's csv of a listing's `format`,
+// with its buy calls moved to SECOND_CALLS, read by the real worker, run in this
+// process as worker/model-report.test.js runs it, so its averages are the
+// worker's own. A night with a buy call scores what its baseline made on each
+// hold, with the shares and with the call options (#395), and a night without one
+// has no scores
 //
-function secondChipTrack() {
-    const [columns, ...nights] = chipTrackCsv().split('\n').map((line) => line.split(','));
+function secondChipTrack(format = 20) {
+    const [columns, ...nights] = chipTrackCsv({ format: format }).split('\n').map((line) => line.split(','));
     const moved = nights.map((cells) => {
         const buys = SECOND_CALLS.includes(cells[columns.indexOf('day')]);
 
@@ -935,7 +937,7 @@ function secondChipTrack() {
                 return buys ? 'buy' : '';
             }
 
-            if (/^call_(gain|wins)/.test(columns[at])) {
+            if (/^(call|option)_(gain|wins)/.test(columns[at])) {
                 return buys ? cells[columns.indexOf(`baseline_${columns[at]}`)] : '';
             }
 
@@ -968,15 +970,29 @@ function secondChipTrack() {
 describe('a comparison of Chip equipment moves models, over every scored night (#393)', () => {
     const FIRST_TRACK = chipTrackOf();
     const SECOND_TRACK = secondChipTrack();
-    const NOT_IN = `${CHIP_MODEL}: its 5-day result is not in yet · ${SECOND_CHIP}: its 5-day result is not in yet`;
+
+    //
+    // both their track records, by the format of the listing they come with: 21's
+    // have the 20-day hold too (#395)
+    //
+    const TRACKS = {
+        20: [FIRST_TRACK, SECOND_TRACK],
+        21: [chipTrackOf({ format: 21 }), secondChipTrack(21)],
+    };
+
+    //
+    // what the panel says of a night neither has a result for on `hold` yet
+    //
+    const notIn = (hold) => `${CHIP_MODEL}: its ${hold}-day result is not in yet · ${SECOND_CHIP}: its ${hold}-day result is not in yet`;
 
     //
     // the two as their list hands them, on Gain per buy call and the 3-day hold,
-    // over 87 nights, Mon Dec 28, 2026 to Mon May 3, 2027
+    // over 87 nights, Mon Dec 28, 2026 to Mon May 3, 2027, from a format 20
+    // listing, or on 20 days from the first that has it, format 21's (#395)
     //
-    function chips({ hold = 3, first = FIRST_TRACK, second = SECOND_TRACK, ...props } = {}) {
+    function chips({ hold = 3, format = hold === 20 ? 21 : 20, first = TRACKS[format][0], second = TRACKS[format][1], ...props } = {}) {
         return draw({
-            picks: [{ model: chipModelOf(), slot: 0, hold: hold }, { model: chipModelOf({ name: SECOND_CHIP }), slot: 1, hold: hold }],
+            picks: [CHIP_MODEL, SECOND_CHIP].map((name, slot) => ({ model: chipModelOf({ name: name, format: format }), slot: slot, hold: hold })),
             records: { [CHIP_MODEL]: first, [SECOND_CHIP]: second },
             score: 'call_gain',
             task: CHIP_TASK,
@@ -1039,6 +1055,8 @@ describe('a comparison of Chip equipment moves models, over every scored night (
         ['call_wins', 3, '', '2027-05-03', 'Mon, May 3, 2027', ['66.7%', '50.0%', '62.1%']],
         ['call_gain', 5, ', 5-day hold', '2027-04-29', 'Thu, Apr 29, 2027', ['+1.35%', '+0.46%', '+0.73%']],
         ['call_wins', 5, ', 5-day hold', '2027-04-29', 'Thu, Apr 29, 2027', ['61.1%', '50.0%', '56.5%']],
+        ['call_gain', 20, ', 20-day hold', '2027-04-08', 'Thu, Apr 8, 2027', ['+3.31%', '+0.80%', '+1.42%']],
+        ['call_wins', 20, ', 20-day hold', '2027-04-08', 'Thu, Apr 8, 2027', ['78.6%', '75.0%', '67.1%']],
     ])('draws each on %s over the %i-day hold, the better first, beside its own baseline', (score, hold, named, night, title, figures) => {
         const { container, unmount } = chips({ score: score, hold: hold });
         const legend = [...screen.getByRole('list', { name: 'Legend' }).querySelectorAll('li')].map((item) => item.textContent);
@@ -1051,7 +1069,7 @@ describe('a comparison of Chip equipment moves models, over every scored night (
         expect(panelOn(night, { score: score, hold: hold })).toEqual({ title: title, rows: rowsOf(...figures), foot: null });
     });
 
-    it.each([['call_gain', 3], ['call_wins', 3], ['call_gain', 5], ['call_wins', 5]])(
+    it.each([['call_gain', 3], ['call_wins', 3], ['call_gain', 5], ['call_wins', 5], ['call_gain', 20], ['call_wins', 20]])(
         'says under its title that each line averages every scored night, beside buying every night, on %s over the %i-day hold',
         (score, hold) => {
             const { container } = chips({ score: score, hold: hold });
@@ -1113,8 +1131,8 @@ describe('a comparison of Chip equipment moves models, over every scored night (
     });
 
     it('says the newest two nights\' 5-day results are not in yet, and leaves both off the lines and blank in the table', async () => {
-        expect(panelOn('2027-05-03', { hold: 5 })).toEqual({ title: 'Mon, May 3, 2027', rows: [], foot: NOT_IN });
-        expect(panelOn('2027-04-30', { hold: 5 })).toEqual({ title: 'Fri, Apr 30, 2027', rows: [], foot: NOT_IN });
+        expect(panelOn('2027-05-03', { hold: 5 })).toEqual({ title: 'Mon, May 3, 2027', rows: [], foot: notIn(5) });
+        expect(panelOn('2027-04-30', { hold: 5 })).toEqual({ title: 'Fri, Apr 30, 2027', rows: [], foot: notIn(5) });
 
         expect(pointsOf(chips({ hold: 5 }).container)).toEqual([85, 85, 65, 70]);
         expect(await newestRows(3)).toEqual([
@@ -1124,10 +1142,36 @@ describe('a comparison of Chip equipment moves models, over every scored night (
         ]);
     });
 
+    it('says the newest 17 nights\' 20-day results are not in yet, from format 21, and leaves them off the lines and blank in the table (#395)', async () => {
+        expect(panelOn('2027-05-03', { hold: 20 })).toEqual({ title: 'Mon, May 3, 2027', rows: [], foot: notIn(20) });
+        expect(panelOn('2027-04-09', { hold: 20 })).toEqual({ title: 'Fri, Apr 9, 2027', rows: [], foot: notIn(20) });
+
+        expect(pointsOf(chips({ hold: 20 }).container)).toEqual([70, 70, 50, 55]);
+
+        const rows = await newestRows(18);
+
+        expect([rows[0][0], rows[16][0]]).toEqual(['May 3', 'Apr 9']);
+        rows.slice(0, 17).forEach((cells) => expect(cells.slice(1)).toEqual(['', '', '', '']));
+        expect(rows[17]).toEqual(['Apr 8', '+3.31%', '+0.80%', '+1.42%', '+1.42%']);
+    });
+
+    it.each([3, 5])('draws them on %i days from format 21\'s records as from format 20\'s, which have no 20-day hold (#395)', (hold) => {
+        const drawn = (format) => {
+            const { container, unmount } = chips({ hold: hold, format: format });
+            const markup = container.innerHTML.replace(/recharts\d+-clip/g, 'recharts-clip');
+
+            unmount();
+
+            return markup;
+        };
+
+        expect(drawn(21)).toBe(drawn(20));
+    });
+
     it('says so of every night while none has a 5-day result', () => {
         const two = chipTrackOf({ nights: 2 });
 
-        expect(panelOn('2026-12-28', { hold: 5, first: two, second: two })).toEqual({ title: 'Mon, Dec 28, 2026', rows: [], foot: NOT_IN });
+        expect(panelOn('2026-12-28', { hold: 5, first: two, second: two })).toEqual({ title: 'Mon, Dec 28, 2026', rows: [], foot: notIn(5) });
         expect(panelOn('2026-12-28', { first: two, second: two }).foot).toBeNull();
     });
 
