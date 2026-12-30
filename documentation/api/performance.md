@@ -44,17 +44,20 @@ the stocks it got a price for, and its `total_fail` the rest. It does not poll o
 NYSE holiday, and on a day the market closes early, at 13:00, it polls nothing from
 13:00 on.
 
-## EWY's daily close
+## The daily closes
 
-The `daily-close` stream saves the closing price of EWY, a US-listed fund of Korean
-stocks. It runs twice a day, Monday to Friday, NYSE holidays included: at 16:20 Eastern,
-and again at 20:20 as a backup. `/stream` draws it as a row of its own, EWY Daily Close,
-right after S&P 500 Tickers.
+The `daily-close` stream saves three closing prices: the VIX, the S&P 500 index, and EWY,
+a US-listed fund of Korean stocks. It runs twice a day, Monday to Friday, NYSE holidays
+included: at 16:20 Eastern, and again at 20:20 as a backup. `/stream` draws it as one
+row, Daily Closes, right after S&P 500 Tickers.
 
-A `daily-close` run writes one row, in one series, `close`, and counts one record, the
-latest closing price: a run that saved it has a `total_success` of 1, and one that
-failed has a `total_fail` of 1. So a good day's bucket counts 2, and a day whose first
-run failed and whose backup worked counts one of each.
+A `daily-close` run writes one row, in one series, `close`, and counts three records, one
+for each price: its `total_success` is the prices it saved, and its `total_fail` the ones
+it didn't. So a good day's bucket counts 6. The count is for all three together, so a run
+that saved two doesn't say which one it lost.
+
+The stream began with EWY alone, and a run then counted one record. A good day from then
+counts 2.
 
 ## The sec stream's two feeds
 
