@@ -16,7 +16,7 @@ The routes are declared in
     [`jsx/import/general/stream-id.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/general/stream-id.js).
     The S&P 500's two streams are `stock-market`, the S&P 500 Options, and
     `stock-tickers`, the S&P 500 Tickers. `/data` lists neither `stock-tickers` nor
-    `daily-close`, EWY Daily Close: they have no dataset. The same id is what the site
+    `daily-close`, the Daily Closes: they have no dataset. The same id is what the site
     sends the performance api, but for `sec-companyfacts`, the SEC's company facts,
     which it asks for as a series of `sec`.
 
