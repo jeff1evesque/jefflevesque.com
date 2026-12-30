@@ -93,11 +93,11 @@ describe('the listing', () => {
         expect(screen.getByText('Consumer Rates')).toBeInTheDocument();
     });
 
-    it('lists no stream without a dataset, such as the stock tickers (#314) and EWY\'s daily close (#388)', () => {
+    it('lists no stream without a dataset, such as the stock tickers (#314) and the daily closes (#388)', () => {
         setup();
 
         expect(screen.queryByText('S&P 500 Tickers')).toBeNull();
-        expect(screen.queryByText('EWY Daily Close')).toBeNull();
+        expect(screen.queryByText('Daily Closes')).toBeNull();
     });
 
     it('never leaks a raw stream id to the screen', () => {
