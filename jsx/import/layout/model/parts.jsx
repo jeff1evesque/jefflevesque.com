@@ -140,8 +140,8 @@ const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)
  * model's three, and from format 5 a stock model's and Combined (#300), a
  * home-values model's 1, 3 and 12 months (#350), the 5, 15 and 30 minutes of
  * 5-minute moves (#361), or, with no Combined, an option-pairs model's 20 and 30
- * days (#365) or a Chip equipment moves model's 3 and 5 (#393). It hands a hold
- * up as its number of days, or as it is
+ * days (#365) or a Chip equipment moves model's 3 and 5 (#393), and 20 from
+ * format 21 on (#395). It hands a hold up as its number of days, or as it is
  * where it is kept by a name: 'combined', '3m' or '15m'. Those `disabled` have no
  * result yet, and are offered grayed out until one comes in (#300) -- see
  * scores.js's emptyHolds. With a `note`, its name has the info icon after it
