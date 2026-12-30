@@ -1,6 +1,6 @@
 /**
- * get-data-distribution-samples.test.js: the housing market and consumer rates
- * samples, read by the real parser (#344).
+ * get-data-distribution-samples.test.js: the housing market, consumer rates (#344)
+ * and daily closes (#397) samples, read by the real parser.
  *
  * get-data-distribution.test.js mocks the parser, so it can say which sample the
  * bls loader hands it, but not what that sample parses to. This parses each, as
@@ -90,5 +90,20 @@ describe('the consumer rates sample', () => {
         ]);
         expect(distribution.records).toBe(431);
         expect(partitions.count).toBe(4);
+    });
+});
+
+describe('the daily closes sample (#397)', () => {
+    it('charts as a bar per price, each saved on all of the month\'s trading days', async () => {
+        const [distribution, partitions] = work(await sample('daily-close'));
+
+        expect(distribution.aggregate_key).toBe('series');
+        expect(distribution.data_distribution).toEqual([
+            { series: 'EWY', close: 21 },
+            { series: '$VIX', close: 21 },
+            { series: '$SPX', close: 21 },
+        ]);
+        expect(distribution.records).toBe(63);
+        expect(partitions.count).toBe(21);
     });
 });
