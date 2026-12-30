@@ -84,11 +84,12 @@ describe('choosing a loader per stream', () => {
         ['sec-companyfacts', () => getSecCompanyFacts],
         ['housing', () => getBls],
         ['rates', () => getBls],
+        ['daily-close', () => getBls],
     ])('%s downloads through its own loader', (stream, expected) => {
         //
         // the two stock streams share one loader; the other four each have their own.
-        // The housing market and consumer rates answer in the bls dataset's shape,
-        // so they download through its loader (#344).
+        // The housing market, consumer rates (#344) and daily closes (#397) answer in
+        // the bls dataset's shape, so they download through its loader.
         // Getting this wrong would query the wrong table and quietly chart another
         // stream's rows.
         //
