@@ -33,7 +33,11 @@
  * after, on each hold; a track record whose averages take in every scored night
  * so far, with nights of no buy call, of no 5-day result yet and of none of the
  * four's gains, and with a trading day it has no row for; and a file of its
- * calls.
+ * calls. From format 21 it has a third hold, 20 trading days, and beside that
+ * hold's result, what one call option on each of the four made over the same
+ * days (#395). Its entry, its summary, its track record and its calls are read
+ * with that hold and without it, and all but its entry with the call options and
+ * without them. A stock with no call option on a night has none, not one of $0.
  *
  * Most of the cases below drive the imported function in this process, the way
  * the stream workers' tests do: it assigns self.onmessage, and the handler is
@@ -55,6 +59,7 @@ import { builtText, runBuilt } from '../../test-support/built-worker.js';
 import {
     CHIP_MODEL,
     CHIP_TASK,
+    CHIP_TASK_21,
     chipEntry,
     chipPicksCsv,
     chipSummaryReport,
@@ -5780,7 +5785,8 @@ const FOUR_STOCKS = [
 
 //
 // one hold's averages before any night has a result on it: each count 0, and
-// each gain and share null
+// each gain and share null. Its `options` are null too, as only the 20-day hold
+// has any, from format 21 (#395)
 //
 const HOLD_UNSCORED = {
     days: 0,
@@ -5789,6 +5795,7 @@ const HOLD_UNSCORED = {
     score: null,
     baseline: null,
     picks: Object.fromEntries(FOUR_STOCKS.map(({ id, name }) => [id, { name: name, call_gain: null, gain: null }])),
+    options: null,
 };
 
 //
@@ -5809,27 +5816,31 @@ const CHIP_RECORD = [
 ].join('\n');
 
 //
-// a longer record of it, from `nights`, each [the night, its call, what the four
-// made over 3 days, and over 5]. A gain is a share, null where the result is not
-// in yet, or 'none' where it is in and none of the four has one. Each stock's own
-// gains, which the worker does not read, are left out
+// a night's cells on one hold of its record, from its call and what the four made
+// on it. A gain is a share, null where the result is not in yet, or 'none' where it
+// is in and none of the four has one. Each stock's own gains, which the worker does
+// not read, are left out
 //
 const CHIP_HOLD_COLUMNS = ['stocks', 'call_gain', 'call_wins', 'baseline_call_gain', 'baseline_call_wins'];
 
+function chipCells(call, gain) {
+    if (gain === null || gain === 'none') {
+        return [gain === null ? '' : 0, '', '', '', ''];
+    }
+
+    const made = [gain, gain > 0 ? 1 : 0];
+
+    return [4, ...(call === 'buy' ? made : ['', '']), ...made];
+}
+
+//
+// a longer record of it, from `nights`, each [the night, its call, what the four
+// made over 3 days, and over 5] -- see chipCells
+//
 function chipRecordOf(nights) {
-    const cells = (call, gain) => {
-        if (gain === null || gain === 'none') {
-            return [gain === null ? '' : 0, '', '', '', ''];
-        }
-
-        const made = [gain, gain > 0 ? 1 : 0];
-
-        return [4, ...(call === 'buy' ? made : ['', '']), ...made];
-    };
-
     return csv(
         ['day', 'version', 'call', ...['', '_3d', '_5d'].flatMap((end) => CHIP_HOLD_COLUMNS.map((column) => `${column}${end}`))],
-        nights.map(([day, call, three, five]) => [day, CHIP_VERSION, call, ...cells(call, three), ...cells(call, three), ...cells(call, five)]),
+        nights.map(([day, call, three, five]) => [day, CHIP_VERSION, call, ...chipCells(call, three), ...chipCells(call, three), ...chipCells(call, five)]),
     );
 }
 
@@ -5942,7 +5953,7 @@ describe('the chip equipment model, from format 20 on (#393)', () => {
             }]);
         });
 
-        it('reads its holds in its 3 and 5 days alone, and a 3d on any other task\'s model as none of its holds', () => {
+        it('reads its holds in its 3, 5 and 20 days alone, and a 3d on any other task\'s model as none of its holds', () => {
             const held = { days: 5, score: null, baseline: null };
             const all = { '1d': held, '3d': held, '5d': held, '20d': held, '30d': held, combined: held, '2w': held, '1m': held, '3m': held, '5m': held, '30m': held };
             const models = twenty([
@@ -5957,7 +5968,7 @@ describe('the chip equipment model, from format 20 on (#393)', () => {
             ]).models;
 
             expect(models.map((model) => [model.name, Object.keys(model.holds)])).toEqual([
-                [CHIP_MODEL, ['3d', '5d']],
+                [CHIP_MODEL, ['3d', '5d', '20d']],
                 ['tables-gnn', ['1d', '5d', '20d', 'combined']],
                 ['tables-options', ['1d', '5d', '20d', 'combined']],
                 ['tables-pairs', ['20d', '30d']],
@@ -5966,7 +5977,7 @@ describe('the chip equipment model, from format 20 on (#393)', () => {
                 ['tables-housing', ['1m', '3m']],
                 ['tables-minutes', ['5m', '30m']],
             ]);
-            expect(twenty([{ ...chipEntry(), holds: { '1d': held, '20d': held, combined: held } }]).models[0]).not.toHaveProperty('holds');
+            expect(twenty([{ ...chipEntry(), holds: { '1d': held, '30d': held, combined: held } }]).models[0]).not.toHaveProperty('holds');
         });
 
         it('reads a stock, a pairs, a refiner and a weather model beside it exactly as a listing without it does', () => {
@@ -6031,6 +6042,7 @@ describe('the chip equipment model, from format 20 on (#393)', () => {
                         score: { call_gain: 0.0098, call_wins: 0.6667 },
                         baseline: { call_gain: 0.005, call_wins: 0.6207 },
                         picks: SCORED.averages.holds['3d'].picks,
+                        options: null,
                     },
                     '5d': {
                         days: 85,
@@ -6039,6 +6051,7 @@ describe('the chip equipment model, from format 20 on (#393)', () => {
                         score: { call_gain: 0.0135, call_wins: 0.6111 },
                         baseline: { call_gain: 0.0073, call_wins: 0.5647 },
                         picks: SCORED.averages.holds['5d'].picks,
+                        options: null,
                     },
                 },
             });
@@ -6172,12 +6185,12 @@ describe('the chip equipment model, from format 20 on (#393)', () => {
             ['gives no averages', undefined],
             ['gives them as null', null],
             ['gives them as text', 'none'],
-            ['gives none of either hold', { holds: {} }],
+            ['gives none of its holds', { holds: {} }],
             ['gives its holds as null', { holds: null }],
             ['gives its holds as a list', { holds: [87, 85] }],
             ['gives each hold as something other than an object', { holds: { '3d': 87, '5d': null } }],
-        ])('has both holds, with nothing known of either, for one that %s', (name, averages) => {
-            const nothing = { days: null, call_nights: null, trades: null, score: null, baseline: null, picks: {} };
+        ])('has its 3-day and its 5-day hold, with nothing known of either, and no 20-day one, for one that %s', (name, averages) => {
+            const nothing = { days: null, call_nights: null, trades: null, score: null, baseline: null, picks: {}, options: null };
 
             expect(averagesOf(averages)).toEqual({ days: null, holds: { '3d': nothing, '5d': nothing } });
         });
@@ -6485,9 +6498,9 @@ describe('the chip equipment model, from format 20 on (#393)', () => {
             ['-1', null],
             ['four', null],
         ])('reads how many of the four have a gain, %p, as %p, on each hold', (cell, read) => {
-            const [row] = recordOf(`day,stocks,stocks_3d,stocks_5d,baseline_call_gain\n2027-04-19,${cell},${cell},${cell},0.018`);
+            const [row] = recordOf(`day,stocks,stocks_3d,stocks_5d,stocks_20d,baseline_call_gain\n2027-04-19,${cell},${cell},${cell},${cell},0.018`);
 
-            expect([row.stocks, row.stocks_3d, row.stocks_5d]).toEqual([read, read, read]);
+            expect([row.stocks, row.stocks_3d, row.stocks_5d, row.stocks_20d]).toEqual([read, read, read, read]);
         });
 
         it('says what it does not have of a night\'s call and counts as none, and keeps the later row of a night written twice', () => {
@@ -6500,13 +6513,13 @@ describe('the chip equipment model, from format 20 on (#393)', () => {
         });
 
         it('gives a night a call and its counts only where the record has a baseline_call_gain, so a stock, a pairs and a refiner model\'s read as before, over their newest 20 days', () => {
-            const header = ['day', 'call', 'stocks', 'stocks_3d', 'stocks_5d', 'loss', 'loss_5d', 'baseline_loss', 'baseline_loss_5d'];
-            const stock = recordOf(csv(header, weekdaysFrom(25).map((day, at) => [day, 'buy', 503, 503, 503, at + 1, at < 22 ? at + 101 : '', 1.7, 1.7])));
+            const header = ['day', 'call', 'stocks', 'stocks_3d', 'stocks_5d', 'stocks_20d', 'baseline_option_gain_20d', 'loss', 'loss_5d', 'baseline_loss', 'baseline_loss_5d'];
+            const stock = recordOf(csv(header, weekdaysFrom(25).map((day, at) => [day, 'buy', 503, 503, 503, 503, 0.01, at + 1, at < 22 ? at + 101 : '', 1.7, 1.7])));
             const pairs = recordOf(PAIRS_RECORD);
             const refiner = recordOf(RECORD_17);
 
             [stock, pairs, refiner].forEach((rows) => rows.forEach((row) => {
-                ['call', 'stocks', 'stocks_3d', 'stocks_5d'].forEach((key) => expect(row).not.toHaveProperty(key));
+                ['call', 'stocks', 'stocks_3d', 'stocks_5d', 'stocks_20d', 'baseline_option_gain_20d'].forEach((key) => expect(row).not.toHaveProperty(key));
             }));
             expect(Object.keys(stock[24]).sort()).toEqual([
                 'average', 'average_counts', 'baseline', 'baseline_average', 'baseline_average_counts', 'day', 'down_days', 'down_hold', 'down_in_a_row', 'score',
@@ -6569,9 +6582,9 @@ describe('the chip equipment model, from format 20 on (#393)', () => {
             ['n/a', null],
             ['Infinity', null],
         ])('reads what the four made, %p, as %p, on each hold', (cell, read) => {
-            const [row] = callsOf(`day,call,gain_3d,gain_5d\n2027-04-19,buy,${cell},${cell}`);
+            const [row] = callsOf(`day,call,gain_3d,gain_5d,gain_20d\n2027-04-19,buy,${cell},${cell},${cell}`);
 
-            expect([row.gain_3d, row.gain_5d]).toEqual([read, read]);
+            expect([row.gain_3d, row.gain_5d, row.gain_20d]).toEqual([read, read, read]);
         });
 
         it.each([
@@ -6584,9 +6597,9 @@ describe('the chip equipment model, from format 20 on (#393)', () => {
             ['', null],
             ['yes', null],
         ])('reads whether that was money made, %p, as %p, on each hold', (cell, read) => {
-            const [row] = callsOf(`day,call,won_3d,won_5d\n2027-04-19,buy,${cell},${cell}`);
+            const [row] = callsOf(`day,call,won_3d,won_5d,won_20d\n2027-04-19,buy,${cell},${cell},${cell}`);
 
-            expect([row.won_3d, row.won_5d]).toEqual([read, read]);
+            expect([row.won_3d, row.won_5d, row.won_20d]).toEqual([read, read, read]);
         });
 
         it.each([
@@ -6627,6 +6640,749 @@ describe('the chip equipment model, from format 20 on (#393)', () => {
         it('leaves a refiner model\'s calls as they were, a row per night and pick', () => {
             expect(run({ kind: 'call-picks', name: MLP, report: CALLS_FILE }).rows[0]).toEqual(VLO_CALL);
             expect(run({ kind: 'call-picks', name: MLP, report: CHIP_CALLS }).rows).toBeNull();
+        });
+    });
+});
+
+//
+// a set of the chip equipment model's scores as format 21 gives one (#395):
+// `three` over 3 days, plain and again ending _3d, `five` over 5, ending _5d, and
+// `twenty` over 20, ending _20d, each [gain, wins], or none
+//
+const scoreSet = (three = NO_SCORES, five = NO_SCORES, twenty = NO_SCORES) => ({
+    call_gain: three[0],
+    call_wins: three[1],
+    call_gain_3d: three[0],
+    call_wins_3d: three[1],
+    call_gain_5d: five[0],
+    call_wins_5d: five[1],
+    call_gain_20d: twenty[0],
+    call_wins_20d: twenty[1],
+});
+
+//
+// the same as its track record gives a night's, with every score it never has
+// null
+//
+const nightSet = (three, five, twenty) => ({ ...NO_CALLS, ...scoreSet(three, five, twenty) });
+
+//
+// each of the four stocks' averages on one hold, by its id, from its two gains:
+// on the nights with a buy call, and on every night
+//
+const stocksOf = (...gains) => Object.fromEntries(FOUR_STOCKS.map(({ id, name }, at) => [id, { name: name, call_gain: gains[at][0], gain: gains[at][1] }]));
+
+//
+// what one call option on each of the four made over 20 days, as its summary
+// gives it in that hold (#395): how many nights have a result, how many of those
+// have a buy call, the four's average gain and the share of nights they made
+// money, on the buy calls and on every night, and each stock's. A gain is a share
+// of what the call option cost
+//
+const CALL_OPTIONS = {
+    days: 70,
+    call_nights: 14,
+    score: { call_gain: 0.1214, call_wins: 0.7857 },
+    baseline: { call_gain: 0.0387, call_wins: 0.5571 },
+    picks: stocksOf([0.1051, 0.0302], [0.1629, 0.0418], [0.0987, 0.0455], [0.1189, 0.0373]),
+};
+
+//
+// its test on past years on the 20-day hold (#395), with three of its years
+//
+const CHECK_20D = {
+    trades: 74,
+    gain: 0.055474,
+    wins: 0.662162,
+    baseline_trades: 2741,
+    baseline_gain: 0.027333,
+    baseline_wins: 0.622036,
+    copies_as_good: 0.002,
+    years: [
+        { year: 2018, trades: 9, gain: -0.016351, wins: 0.333333, baseline_gain: -0.022003 },
+        { year: 2025, trades: 11, gain: 0.07257, wins: 0.727273, baseline_gain: 0.068081 },
+        { year: 2026, trades: 5, gain: 0.15427, wins: 0.8, baseline_gain: 0.010049 },
+    ],
+};
+
+//
+// its summary as format 21 answers it (#395): 87 nights with a 3-day result, 85
+// with a 5-day one and 70 with a 20-day one, 14 of those with a buy call. Its
+// trend is three of its nights: Thu Apr 8, 2027, the newest with a 20-day result,
+// Thu Apr 29, the newest with a 5-day one, and Mon May 3, with a 3-day one alone
+//
+const SUMMARY_21 = {
+    task: 'chip-moves',
+    status: 'live',
+    average_days: null,
+    picks: FOUR_STOCKS,
+    averages: {
+        days: 87,
+        '3d_days': 87,
+        '5d_days': 85,
+        '20d_days': 70,
+        model: scoreSet([0.0098, 0.6667], [0.0135, 0.6111], [0.0331, 0.7857]),
+        baseline: scoreSet([0.005, 0.6207], [0.0073, 0.5647], [0.0142, 0.6714]),
+        holds: {
+            '3d': { days: 87, call_nights: 18, trades: 5, picks: stocksOf([0.0081, 0.0052], [0.0139, 0.0036], [0.0094, 0.0061], [0.0078, 0.0051]) },
+            '5d': { days: 85, call_nights: 18, trades: 5, picks: stocksOf([0.0112, 0.0081], [0.0223, 0.0047], [0.0096, 0.0088], [0.0109, 0.0076]) },
+            '20d': {
+                days: 70,
+                call_nights: 14,
+                trades: 2,
+                picks: stocksOf([0.0288, 0.0121], [0.0436, 0.0156], [0.0274, 0.0163], [0.0326, 0.0128]),
+                options: CALL_OPTIONS,
+            },
+        },
+    },
+    check: {
+        first: '2016-01-04',
+        last: '2026-12-24',
+        copies: 1000,
+        passes: 3,
+        holds: {
+            '3d': { trades: 294, gain: 0.008834, wins: 0.598639, baseline_trades: 2758, baseline_gain: 0.003363, baseline_wins: 0.548949, copies_as_good: 0.011, years: [] },
+            '5d': { trades: 203, gain: 0.011253, wins: 0.600985, baseline_trades: 2756, baseline_gain: 0.006202, baseline_wins: 0.578737, copies_as_good: 0.062, years: [] },
+            '20d': { ...CHECK_20D, passes: true, recent: { first: '2022-01-03', trades: 35, gain: 0.072419 } },
+        },
+    },
+    trend: [
+        { day: '2027-04-08', score: scoreSet([0.0025, 0.5714], [0.004, 0.5], [0.0331, 0.7857]), baseline: scoreSet([0.0032, 0.6], [0.0047, 0.5286], [0.0142, 0.6714]) },
+        { day: '2027-04-29', score: scoreSet([0.0098, 0.6667], [0.0135, 0.6111]), baseline: scoreSet([0.0055, 0.6353], [0.0073, 0.5647]) },
+        { day: '2027-05-03', score: scoreSet([0.0098, 0.6667]), baseline: scoreSet([0.005, 0.6207]) },
+    ],
+};
+
+//
+// its track record as format 21 writes it (#395), with 18 columns after format
+// 20's: nine of the shares over 20 days, and nine of the call options over the
+// same days, all empty until the 20-day result is in. Tue Feb 16, 2027's buy call
+// has one, and so has Thu Mar 18, with no buy call, and with a call option on three
+// of the four. CHIP_RECORD's three nights have none yet, Apr 19's buy call among
+// them
+//
+const CHIP_TRACK_HEADER_21 = CHIP_TRACK_HEADER
+    + ',stocks_20d,call_gain_20d,call_wins_20d,baseline_call_gain_20d,baseline_call_wins_20d,AMAT_gain_20d,KLAC_gain_20d,LRCX_gain_20d,TER_gain_20d'
+    + ',options_20d,option_gain_20d,option_wins_20d,baseline_option_gain_20d,baseline_option_wins_20d'
+    + ',AMAT_option_gain_20d,KLAC_option_gain_20d,LRCX_option_gain_20d,TER_option_gain_20d';
+const NOT_IN_20D = ','.repeat(18);
+const CHIP_RECORD_21 = [
+    CHIP_TRACK_HEADER_21,
+    `2027-02-16,${CHIP_VERSION},buy,4,-0.0033,0,-0.0033,0,4,-0.0033,0,-0.0033,0,-0.0167,-0.0282,0.0017,0.03,4,-0.006725,0,-0.006725,0,-0.0058,-0.0205,-0.0378,0.0372`
+        + ',4,0.0425,1,0.0425,1,0.0575,0.0699,-0.0011,0.0437,4,0.145975,1,0.145975,1,0.2344,0.2905,-0.0912,0.1502',
+    `2027-03-18,${CHIP_VERSION},,4,,,0.01155,1,4,,,0.01155,1,0.0219,-0.0313,0.0197,0.0359,4,,,-0.014525,0,-0.0067,-0.0346,-0.0242,0.0074`
+        + ',4,,,-0.01135,0,0.0096,0.0093,-0.0039,-0.0604,3,,,-0.109233,0,0.0029,0.0031,,-0.3337',
+    ...CHIP_RECORD.split('\n').slice(1).map((line) => `${line}${NOT_IN_20D}`),
+].join('\n');
+
+//
+// a longer record of it, from `nights`, as chipRecordOf's, each with two more: what
+// the four made over 20 days, and what one call option on each made (#395)
+//
+const CHIP_OPTION_COLUMNS = ['options', 'option_gain', 'option_wins', 'baseline_option_gain', 'baseline_option_wins'];
+
+function chipRecord21Of(nights) {
+    return csv(
+        ['day', 'version', 'call', ...['', '_3d', '_5d', '_20d'].flatMap((end) => CHIP_HOLD_COLUMNS.map((column) => `${column}${end}`)), ...CHIP_OPTION_COLUMNS.map((column) => `${column}_20d`)],
+        nights.map(([day, call, three, five, twenty, option]) => [day, CHIP_VERSION, call, ...[three, three, five, twenty, option].flatMap((gain) => chipCells(call, gain))]),
+    );
+}
+
+//
+// CHIP_THIRTY's 30 nights as format 21 writes them (#395). The oldest 13 have a
+// 20-day result, two of them with a buy call: the four made 0.02 more each night,
+// from 0.02, and one call option on each 0.1 more, from -1, all of what it cost
+// lost
+//
+const CHIP_THIRTY_21 = chipRecord21Of(weekdaysFrom(30, '2026-12-28').map((day, at) => [
+    day,
+    CHIP_CALL_NIGHTS.includes(at) ? 'buy' : '',
+    (at + 1) / 1000,
+    at < 28 ? (at + 1) / 100 : null,
+    at < 13 ? (at + 1) / 50 : null,
+    at < 13 ? (at - 10) / 10 : null,
+]));
+
+//
+// its calls as format 21 answers them (#395): the day the four are sold after 20
+// trading days, what they made by then, and each one's call option that night, its
+// strike, the day it expires and its last asking price, there before any result is
+// in. May 7's is a buy call with no result yet, and with no call option on
+// Teradyne. May 3's has its 3-day result alone, and Apr 1's, a buy call, all three
+//
+const CHIP_CALLS_HEADER_21 = 'day,buy_on,sell_on_3d,sell_on_5d,sell_on_20d,call'
+    + ',AMAT_gain_3d,KLAC_gain_3d,LRCX_gain_3d,TER_gain_3d,gain_3d,won_3d,AMAT_gain_5d,KLAC_gain_5d,LRCX_gain_5d,TER_gain_5d,gain_5d,won_5d'
+    + ',AMAT_gain_20d,KLAC_gain_20d,LRCX_gain_20d,TER_gain_20d,gain_20d,won_20d'
+    + ',AMAT_option_strike,AMAT_option_expiry,AMAT_option_last_ask,KLAC_option_strike,KLAC_option_expiry,KLAC_option_last_ask'
+    + ',LRCX_option_strike,LRCX_option_expiry,LRCX_option_last_ask,TER_option_strike,TER_option_expiry,TER_option_last_ask'
+    + ',AMAT_option_gain_20d,KLAC_option_gain_20d,LRCX_option_gain_20d,TER_option_gain_20d,option_gain_20d,option_won_20d';
+const CHIP_CALLS_21 = [
+    CHIP_CALLS_HEADER_21,
+    '2027-05-07,2027-05-10,2027-05-13,2027-05-17,2027-06-08,buy,,,,,,,,,,,,,,,,,,,310,2027-07-16,58.2,145,2027-07-16,27.4,190,2027-07-16,38.1,,,,,,,,,',
+    '2027-05-03,2027-05-04,2027-05-07,2027-05-11,2027-06-02,,0.0011,0.0037,-0.0188,0.0008,-0.0033,false,,,,,,,,,,,,,310,2027-07-16,58.7,145,2027-07-16,27.28,190,2027-07-16,42,112.5,2027-07-16,23.22,,,,,,',
+    '2027-04-01,2027-04-02,2027-04-07,2027-04-09,2027-04-30,buy,-0.0113,-0.0085,-0.0297,-0.0221,-0.0179,false,-0.0213,-0.0017,-0.0346,-0.0205,-0.019525,false'
+        + ',0.1226,0.1162,0.1117,0.0467,0.0993,true,280,2027-06-17,56.3,130,2027-06-17,24.92,180,2027-06-17,39.4,110,2027-06-17,22.36,0.5399,0.509,0.4908,0.1545,0.42355,true',
+].join('\n');
+
+//
+// the same as the pages get them
+//
+const CHIP_CALLS_21_READ = [
+    {
+        day: '2027-05-07', buy_on: '2027-05-10', sell_on_3d: '2027-05-13', sell_on_5d: '2027-05-17', sell_on_20d: '2027-06-08',
+        call: 'buy', gain_3d: null, won_3d: null, gain_5d: null, won_5d: null, gain_20d: null, won_20d: null,
+        options: {
+            AMAT: { strike: 310, expiry: '2027-07-16', last_ask: 58.2 },
+            KLAC: { strike: 145, expiry: '2027-07-16', last_ask: 27.4 },
+            LRCX: { strike: 190, expiry: '2027-07-16', last_ask: 38.1 },
+            TER: null,
+        },
+    },
+    {
+        day: '2027-05-03', buy_on: '2027-05-04', sell_on_3d: '2027-05-07', sell_on_5d: '2027-05-11', sell_on_20d: '2027-06-02',
+        call: null, gain_3d: -0.0033, won_3d: false, gain_5d: null, won_5d: null, gain_20d: null, won_20d: null,
+        options: {
+            AMAT: { strike: 310, expiry: '2027-07-16', last_ask: 58.7 },
+            KLAC: { strike: 145, expiry: '2027-07-16', last_ask: 27.28 },
+            LRCX: { strike: 190, expiry: '2027-07-16', last_ask: 42 },
+            TER: { strike: 112.5, expiry: '2027-07-16', last_ask: 23.22 },
+        },
+    },
+    {
+        day: '2027-04-01', buy_on: '2027-04-02', sell_on_3d: '2027-04-07', sell_on_5d: '2027-04-09', sell_on_20d: '2027-04-30',
+        call: 'buy', gain_3d: -0.0179, won_3d: false, gain_5d: -0.019525, won_5d: false, gain_20d: 0.0993, won_20d: true,
+        options: {
+            AMAT: { strike: 280, expiry: '2027-06-17', last_ask: 56.3 },
+            KLAC: { strike: 130, expiry: '2027-06-17', last_ask: 24.92 },
+            LRCX: { strike: 180, expiry: '2027-06-17', last_ask: 39.4 },
+            TER: { strike: 110, expiry: '2027-06-17', last_ask: 22.36 },
+        },
+    },
+];
+
+//
+// `report`, a csv, without the columns `dropped` picks out by their names, as one
+// written without them
+//
+function withoutColumns(report, dropped) {
+    const [header, ...lines] = report.split('\n').map((line) => line.split(','));
+    const kept = (cells) => cells.filter((cell, at) => !dropped(header[at]));
+
+    return csv(kept(header), lines.map(kept));
+}
+
+describe('the chip equipment model from format 21 on: its 20-day hold, and what one call option on each of the four made over it (#395)', () => {
+    describe('in the listing', () => {
+        const { '3d': three, '5d': five } = chipEntry().holds;
+
+        //
+        // the model as a listing of `format` gives it, with `holds`
+        //
+        const listed = (holds, format = 21) => run({
+            kind: 'list',
+            report: { format_version: format, average_days: 20, ...listingOf([{ ...chipEntry(), holds: holds }], [CHIP_TASK]) },
+        }).models[0];
+
+        it.each([
+            ['before its first result: no nights, and no scores', { days: 0, score: null, baseline: null }, { days: 0, score: null, baseline: null }],
+            [
+                'once nights have a 20-day result, none with a buy call: its two scores null beside every night\'s',
+                { days: 10, score: { call_gain: null, call_wins: null }, baseline: { call_gain: 0.0579, call_wins: 1 } },
+                { days: 10, score: NO_CALLS, baseline: callScores(0.0579, 1) },
+            ],
+            [
+                'once buy calls have a 20-day result: its two scores beside every night\'s',
+                { days: 70, score: { call_gain: 0.0331, call_wins: 0.7857 }, baseline: { call_gain: 0.0142, call_wins: 0.6714 } },
+                { days: 70, score: callScores(0.0331, 0.7857), baseline: callScores(0.0142, 0.6714) },
+            ],
+        ])('reads its 20-day hold after the other two, and all else as without it, %s', (name, given, read) => {
+            const without = listed({ '3d': three, '5d': five });
+            const model = listed({ '20d': given, '3d': three, '5d': five });
+
+            expect(model).toEqual({ ...without, holds: { ...without.holds, '20d': read } });
+            expect(Object.keys(model.holds)).toEqual(['3d', '5d', '20d']);
+        });
+
+        it('has no 20-day hold where the listing gives none, as a format 20 one does not', () => {
+            [20, 21].forEach((format) => {
+                expect(Object.keys(listed({ '3d': three, '5d': five }, format).holds)).toEqual(['3d', '5d']);
+                expect(Object.keys(listed({ '3d': three, '5d': five, '20d': null }, format).holds)).toEqual(['3d', '5d']);
+            });
+        });
+    });
+
+    describe('its summary', () => {
+        const summaryOf = (report) => run({ kind: 'summary', name: CHIP_MODEL, report: report }).summary;
+
+        //
+        // the summary with `averages` over its own
+        //
+        const averaging = (averages) => ({ ...SUMMARY_21, averages: { ...SUMMARY_21.averages, ...averages } });
+
+        //
+        // what it reads of its 20-day hold with `hold` in place of the summary's,
+        // and of that hold's call options with `options`
+        //
+        const holdOf = (hold) => summaryOf(averaging({ holds: { ...SUMMARY_21.averages.holds, '20d': hold } })).averages.holds['20d'];
+        const optionsOf = (options) => holdOf({ ...SUMMARY_21.averages.holds['20d'], options: options }).options;
+
+        //
+        // the keys of the holds its averages have, of those its test on past years
+        // has, and of the 20-day scores a night of its trend has
+        //
+        const holdsIn = (report) => {
+            const { averages, check, trend } = summaryOf(report);
+
+            return [Object.keys(averages.holds), Object.keys(check.holds), Object.keys(trend[0]).filter((score) => score.endsWith('_20d'))];
+        };
+
+        //
+        // a night of its trend as the pages get it, from the model's set of scores
+        // and the baseline's -- see scoreSet
+        //
+        const pointOf = (day, score, baseline) => ({
+            day: day,
+            ...score,
+            ...Object.fromEntries(Object.entries(baseline).map(([name, value]) => [`baseline_${name}`, value])),
+        });
+
+        it('reads its 20-day hold after the other two: its nights, buy calls, trades and scores beside every night\'s, each stock\'s, and what the call options made, which no other hold has', () => {
+            const { averages, check, trend, ...rest } = summaryOf(SUMMARY_21);
+            const { '3d': three, '5d': five, '20d': twenty } = SUMMARY_21.averages.holds;
+
+            expect(rest).toEqual({ status: 'live', average_days: null, picks: FOUR_STOCKS });
+            expect(averages).toEqual({
+                days: 87,
+                holds: {
+                    '3d': { ...three, score: { call_gain: 0.0098, call_wins: 0.6667 }, baseline: { call_gain: 0.005, call_wins: 0.6207 }, options: null },
+                    '5d': { ...five, score: { call_gain: 0.0135, call_wins: 0.6111 }, baseline: { call_gain: 0.0073, call_wins: 0.5647 }, options: null },
+                    '20d': { ...twenty, score: { call_gain: 0.0331, call_wins: 0.7857 }, baseline: { call_gain: 0.0142, call_wins: 0.6714 }, options: CALL_OPTIONS },
+                },
+            });
+            expect(Object.keys(averages.holds)).toEqual(['3d', '5d', '20d']);
+            expect(averages.holds['20d'].picks.KLAC).toEqual({ name: 'KLA', call_gain: 0.0436, gain: 0.0156 });
+            expect(averages.holds['20d'].options.picks.KLAC).toEqual({ name: 'KLA', call_gain: 0.1629, gain: 0.0418 });
+        });
+
+        it('reads its test on past years on the 20-day hold as on the other two, with none of what the pages do not draw', () => {
+            expect(summaryOf(SUMMARY_21).check).toEqual({
+                first: '2016-01-04',
+                last: '2026-12-24',
+                copies: 1000,
+                holds: { '3d': SUMMARY_21.check.holds['3d'], '5d': SUMMARY_21.check.holds['5d'], '20d': CHECK_20D },
+            });
+        });
+
+        it('reads each night of its trend with its 20-day scores and the baseline\'s, null on a night with a 3 and a 5-day result and no 20-day one yet', () => {
+            const { trend } = summaryOf(SUMMARY_21);
+
+            expect(trend).toHaveLength(3);
+            expect(trend[0]).toEqual({
+                day: '2027-04-08',
+                call_gain: 0.0025,
+                call_wins: 0.5714,
+                call_gain_3d: 0.0025,
+                call_wins_3d: 0.5714,
+                call_gain_5d: 0.004,
+                call_wins_5d: 0.5,
+                call_gain_20d: 0.0331,
+                call_wins_20d: 0.7857,
+                baseline_call_gain: 0.0032,
+                baseline_call_wins: 0.6,
+                baseline_call_gain_3d: 0.0032,
+                baseline_call_wins_3d: 0.6,
+                baseline_call_gain_5d: 0.0047,
+                baseline_call_wins_5d: 0.5286,
+                baseline_call_gain_20d: 0.0142,
+                baseline_call_wins_20d: 0.6714,
+            });
+            expect(trend[1]).toEqual(pointOf('2027-04-29', scoreSet([0.0098, 0.6667], [0.0135, 0.6111]), scoreSet([0.0055, 0.6353], [0.0073, 0.5647])));
+            expect(trend[2]).toEqual(pointOf('2027-05-03', scoreSet([0.0098, 0.6667]), scoreSet([0.005, 0.6207])));
+        });
+
+        it('reads a 20-day score of its trend that is not a number, or not given, as none, and a 0 as 0', () => {
+            const trend = [
+                { day: '2027-04-08', score: { call_gain_20d: '0.0331', call_wins_20d: Infinity }, baseline: { call_gain_20d: 0, call_wins_20d: 1 } },
+                { day: '2027-04-09', score: { call_gain_5d: 0.0072 }, baseline: null },
+            ];
+
+            expect(summaryOf({ ...SUMMARY_21, trend: trend }).trend).toEqual([
+                pointOf('2027-04-08', scoreSet(), scoreSet(NO_SCORES, NO_SCORES, [0, 1])),
+                pointOf('2027-04-09', scoreSet(NO_SCORES, [0.0072, null]), scoreSet()),
+            ]);
+        });
+
+        it('reads it before its first 20-day result: no nights on that hold, each count 0 and each gain and share null, for the shares and for the call options, and its test on past years there already', () => {
+            const { picks } = HOLD_UNSCORED;
+            const none = { call_gain: null, call_wins: null };
+            const options = { days: 0, call_nights: 0, score: none, baseline: none, picks: picks };
+            const { averages, check, trend } = summaryOf({
+                ...averaging({
+                    '20d_days': 0,
+                    model: scoreSet([0.0098, 0.6667], [0.0135, 0.6111]),
+                    baseline: scoreSet([0.005, 0.6207], [0.0073, 0.5647]),
+                    holds: { ...SUMMARY_21.averages.holds, '20d': { days: 0, call_nights: 0, trades: 0, picks: picks, options: options } },
+                }),
+                trend: SUMMARY_21.trend.slice(1),
+            });
+
+            expect(averages.holds).toEqual({
+                ...summaryOf(SUMMARY_21).averages.holds,
+                '20d': { ...HOLD_UNSCORED, options: { days: 0, call_nights: 0, score: null, baseline: null, picks: picks } },
+            });
+            expect(check.holds['20d']).toEqual(CHECK_20D);
+            trend.forEach((point) => expect(point).toMatchObject({ call_gain_20d: null, baseline_call_gain_20d: null }));
+        });
+
+        it('reads it before a buy call has a 20-day result: every night\'s scores and each stock\'s gains there, and none of its own, for the shares and for the call options', () => {
+            const picks = stocksOf([null, 0.1062], [null, -0.0515], [null, 0.0959], [null, 0.0809]);
+            const optionPicks = stocksOf([null, 0.4945], [null, -0.2844], [null, 0.4472], [null, 0.378]);
+            const options = { days: 10, call_nights: 0, score: { call_gain: null, call_wins: null }, baseline: { call_gain: 0.2588, call_wins: 1 }, picks: optionPicks };
+            const { averages } = summaryOf(averaging({
+                '20d_days': 10,
+                model: scoreSet([0.0098, 0.6667], [0.0135, 0.6111]),
+                baseline: scoreSet([0.005, 0.6207], [0.0073, 0.5647], [0.0579, 1]),
+                holds: { ...SUMMARY_21.averages.holds, '20d': { days: 10, call_nights: 0, trades: 0, picks: picks, options: options } },
+            }));
+
+            expect(averages.holds['20d']).toEqual({
+                days: 10,
+                call_nights: 0,
+                trades: 0,
+                score: null,
+                baseline: { call_gain: 0.0579, call_wins: 1 },
+                picks: picks,
+                options: { days: 10, call_nights: 0, score: null, baseline: { call_gain: 0.2588, call_wins: 1 }, picks: optionPicks },
+            });
+        });
+
+        it('has the 20-day hold in its averages and its trend only where its averages give one, and in its test on past years only where that does, so a format 20 summary has none', () => {
+            const { '20d': averaged, ...averagedHolds } = SUMMARY_21.averages.holds;
+            const { '20d': checked, ...checkedHolds } = SUMMARY_21.check.holds;
+            const averagesWithout = averaging({ holds: averagedHolds });
+            const checkWithout = { ...SUMMARY_21.check, holds: checkedHolds };
+            const two = ['3d', '5d'];
+            const three = ['3d', '5d', '20d'];
+            const scores = ['call_gain_20d', 'call_wins_20d', 'baseline_call_gain_20d', 'baseline_call_wins_20d'];
+
+            expect(holdsIn(SUMMARY_21)).toEqual([three, three, scores]);
+            expect(holdsIn(averagesWithout)).toEqual([two, three, []]);
+            expect(holdsIn({ ...SUMMARY_21, check: checkWithout })).toEqual([three, two, scores]);
+            expect(holdsIn({ ...averagesWithout, check: checkWithout })).toEqual([two, two, []]);
+            expect(holdsIn(chipSummaryReport())).toEqual([two, two, []]);
+        });
+
+        it.each([
+            ['null', null],
+            ['text', '20d'],
+            ['a number', 70],
+            ['a list', [CHECK_20D]],
+        ])('has no 20-day hold where its averages and its test on past years give one as %s', (name, given) => {
+            const report = {
+                ...averaging({ holds: { ...SUMMARY_21.averages.holds, '20d': given } }),
+                check: { ...SUMMARY_21.check, holds: { ...SUMMARY_21.check.holds, '20d': given } },
+            };
+
+            expect(holdsIn(report)).toEqual([['3d', '5d'], ['3d', '5d'], []]);
+        });
+
+        it.each([
+            ['left out', undefined],
+            ['null', null],
+            ['text', 'none'],
+            ['a number', 14],
+            ['a list', [CALL_OPTIONS]],
+        ])('has no call options on its 20-day hold, and all else of it, where they are %s', (name, options) => {
+            const { options: given, ...hold } = SUMMARY_21.averages.holds['20d'];
+
+            expect(holdOf(options === undefined ? hold : { ...hold, options: options })).toEqual({ ...summaryOf(SUMMARY_21).averages.holds['20d'], options: null });
+        });
+
+        it.each([
+            [14, 14],
+            [0, 0],
+            [5.5, null],
+            [-1, null],
+            ['14', null],
+            [null, null],
+            [undefined, null],
+        ])('reads a count of %p, of the call options\' nights and of those with a buy call, as %p', (count, read) => {
+            expect(optionsOf({ ...CALL_OPTIONS, days: count, call_nights: count })).toEqual({ ...CALL_OPTIONS, days: read, call_nights: read });
+        });
+
+        it.each([
+            [{ call_gain: 0.1214, call_wins: 0.7857 }, { call_gain: 0.1214, call_wins: 0.7857 }],
+            [{ call_gain: -1, call_wins: 0 }, { call_gain: -1, call_wins: 0 }],
+            [{ call_gain: 0, call_wins: null }, { call_gain: 0, call_wins: null }],
+            [{ call_wins: 1 }, { call_gain: null, call_wins: 1 }],
+            [{ call_gain: 0.1214, call_wins: 0.7857, loss: 1.6 }, { call_gain: 0.1214, call_wins: 0.7857 }],
+            [{ call_gain: null, call_wins: null }, null],
+            [{ call_gain: '0.1214', call_wins: Infinity }, null],
+            [{ call_gain_20d: 0.1214, call_wins_20d: 0.7857 }, null],
+            [{}, null],
+            [null, null],
+            [undefined, null],
+            [[0.1214], null],
+            ['0.1214', null],
+        ])('reads the call options\' scores of %p as %p, on the buy calls and on every night alike, -1 as all they cost lost', (given, read) => {
+            ['score', 'baseline'].forEach((set) => {
+                expect(optionsOf({ ...CALL_OPTIONS, [set]: given })).toEqual({ ...CALL_OPTIONS, [set]: read });
+            });
+        });
+
+        it('keeps what each stock\'s call option made, by the stock\'s id, -1 as all it cost lost and one that is not a number as none, passing over those that are not an object', () => {
+            const picks = {
+                TER: { name: ' Teradyne ', call_gain: -1, gain: 0 },
+                AMAT: { name: 7, call_gain: '0.1051', gain: Infinity, strike: 310 },
+                KLAC: null,
+                LRCX: [0.0987],
+                XYZ: {},
+            };
+
+            expect(optionsOf({ ...CALL_OPTIONS, picks: picks }).picks).toEqual({
+                TER: { name: 'Teradyne', call_gain: -1, gain: 0 },
+                AMAT: { name: null, call_gain: null, gain: null },
+                XYZ: { name: null, call_gain: null, gain: null },
+            });
+            [undefined, null, 'none', [picks]].forEach((given) => expect(optionsOf({ ...CALL_OPTIONS, picks: given }).picks).toEqual({}));
+        });
+
+        it('reads call options with nothing in them as nothing known, rather than failing', () => {
+            expect(optionsOf({})).toEqual({ days: null, call_nights: null, score: null, baseline: null, picks: {} });
+        });
+    });
+
+    describe('in the track record', () => {
+        const recordOf = (report) => run({ kind: 'track-record', name: CHIP_MODEL, average_days: 20, report: report }).rows;
+
+        //
+        // how many nights an average takes in on each hold, of what the four made and
+        // of the share of nights they made money
+        //
+        const countsOf = (counts) => ['_3d', '_5d', '_20d'].map((end) => [counts[`call_gain${end}`], counts[`call_wins${end}`]]);
+
+        it('reads a night with a 20-day result: how many of the four have a gain on that hold, what they made, as its own scores and the baseline\'s, and what one call option on each made', () => {
+            const [row] = recordOf(CHIP_RECORD_21);
+            const made = nightSet([-0.0033, 0], [-0.006725, 0], [0.0425, 1]);
+            const counted = Object.fromEntries(Object.keys(made).map((score) => [score, made[score] === null ? 0 : 1]));
+
+            expect(row).toEqual({
+                day: '2027-02-16',
+                version: '20261228_formula-chip-equipment',
+                call: 'buy',
+                stocks: 4,
+                stocks_3d: 4,
+                stocks_5d: 4,
+                stocks_20d: 4,
+                baseline_option_gain_20d: 0.145975,
+                score: made,
+                baseline: made,
+                down_days: null,
+                down_in_a_row: null,
+                down_hold: null,
+                average: made,
+                average_counts: counted,
+                baseline_average: made,
+                baseline_average_counts: counted,
+            });
+        });
+
+        it('reads a night with no buy call with none of its own scores over 20 days, beside what the four made and what one call option on each made', () => {
+            const [, row] = recordOf(CHIP_RECORD_21);
+
+            expect(row).toMatchObject({ day: '2027-03-18', call: null, stocks_20d: 4, baseline_option_gain_20d: -0.109233 });
+            expect(row.score).toEqual(nightSet());
+            expect(row.baseline).toEqual(nightSet([0.01155, 1], [-0.014525, 0], [-0.01135, 0]));
+            expect(row.average).toEqual(nightSet([-0.0033, 0], [-0.006725, 0], [0.0425, 1]));
+            expect(countsOf(row.average_counts)).toEqual([[1, 1], [1, 1], [1, 1]]);
+            expect(countsOf(row.baseline_average_counts)).toEqual([[2, 2], [2, 2], [2, 2]]);
+            expect(row.baseline_average.call_gain_20d).toBeCloseTo((0.0425 - 0.01135) / 2, 10);
+            expect(row.baseline_average.call_wins_20d).toBe(0.5);
+        });
+
+        it('reads a night with a 3 and a 5-day result and no 20-day one yet, a buy call\'s included, and one with a 3-day result alone, with nothing on that hold, and leaves them out of its averages', () => {
+            const [, before, ...rows] = recordOf(CHIP_RECORD_21);
+
+            expect(rows.map((row) => [row.day, row.call, row.stocks_3d, row.stocks_5d, row.stocks_20d, row.baseline_option_gain_20d])).toEqual([
+                ['2027-04-19', 'buy', 4, 4, null, null], ['2027-04-29', null, 4, 4, null, null], ['2027-05-03', null, 4, null, null, null],
+            ]);
+            expect(rows.map((row) => row.score)).toEqual([nightSet([0.018, 1], [0.04635, 1]), nightSet(), nightSet()]);
+            expect(rows.map((row) => row.baseline)).toEqual([nightSet([0.018, 1], [0.04635, 1]), nightSet([-0.012175, 0], [-0.001525, 0]), nightSet([-0.0033, 0])]);
+            expect(rows.map((row) => countsOf(row.average_counts))).toEqual(Array(3).fill([[2, 2], [2, 2], [1, 1]]));
+            expect(rows.map((row) => countsOf(row.baseline_average_counts))).toEqual([[[3, 3], [3, 3], [2, 2]], [[4, 4], [4, 4], [2, 2]], [[5, 5], [4, 4], [2, 2]]]);
+            rows.forEach((row) => ['average', 'baseline_average'].forEach((set) => ['call_gain_20d', 'call_wins_20d'].forEach((score) => {
+                expect(row[set][score]).toBe(before[set][score]);
+            })));
+        });
+
+        it('averages its 20-day hold over every night with a 20-day result, its own scores over the buy calls among them, and reads all else as without the hold', () => {
+            const rows = recordOf(CHIP_THIRTY_21);
+            const before = recordOf(CHIP_THIRTY);
+            const last = rows[29];
+
+            expect(countsOf(last.baseline_average_counts)).toEqual([[30, 30], [28, 28], [13, 13]]);
+            expect(countsOf(last.average_counts)).toEqual([[3, 3], [2, 2], [2, 2]]);
+            expect(last.baseline_average.call_gain_20d).toBeCloseTo(0.14, 10);
+            expect(last.average.call_gain_20d).toBeCloseTo(0.13, 10);
+            expect([last.baseline_average.call_wins_20d, last.average.call_wins_20d]).toEqual([1, 1]);
+            rows.forEach((row, at) => {
+                const nights = Math.min(at + 1, 13);
+
+                expect(row.baseline_average_counts.call_gain_20d).toBe(nights);
+                expect(row.baseline_average.call_gain_20d).toBeCloseTo((nights + 1) / 100, 10);
+                expect(row).toMatchObject(before[at]);
+            });
+        });
+
+        it('says what one call option on each of the four made after each night with a 20-day result, from -1, all of what it cost lost, and none after that', () => {
+            expect(recordOf(CHIP_THIRTY_21).map((row) => row.baseline_option_gain_20d)).toEqual([
+                -1, -0.9, -0.8, -0.7, -0.6, -0.5, -0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, ...Array(17).fill(null),
+            ]);
+        });
+
+        it('reads a night none of the four has a 20-day gain for as 0 of them, counted in no average, and one with no call option on any of them by its shares alone', () => {
+            const rows = recordOf(chipRecord21Of([
+                ['2027-01-27', 'buy', 0.01, 0.02, 0.05, -1],
+                ['2027-01-28', 'buy', 0.01, 0.02, 'none', 'none'],
+                ['2027-01-29', '', 0.03, 0.06, 0.07, 'none'],
+                ['2027-02-01', '', 0.03, 0.06, null, null],
+            ]));
+
+            expect(rows.map((row) => [row.stocks_20d, row.baseline.call_gain_20d, row.baseline_option_gain_20d])).toEqual([
+                [4, 0.05, -1], [0, null, null], [4, 0.07, null], [null, null, null],
+            ]);
+            expect(rows.map((row) => row.baseline_average_counts.call_gain_20d)).toEqual([1, 1, 2, 2]);
+            expect(rows[3].baseline_average.call_gain_20d).toBeCloseTo(0.06, 10);
+            expect(rows[3].average.call_gain_20d).toBe(0.05);
+        });
+
+        it('reads a record whose 20-day cells are all empty, as before the first 20-day result, with nothing on that hold and an average of it over no nights, and all else as without the hold', () => {
+            const before = recordOf(CHIP_RECORD);
+            const rows = recordOf([CHIP_TRACK_HEADER_21, ...CHIP_RECORD.split('\n').slice(1).map((line) => `${line}${NOT_IN_20D}`)].join('\n'));
+
+            expect(rows).toHaveLength(3);
+            rows.forEach((row, at) => {
+                expect(row).toMatchObject({ ...before[at], stocks_20d: null, baseline_option_gain_20d: null });
+                [row.score, row.baseline, row.average, row.baseline_average].forEach((set) => expect(set).toMatchObject({ call_gain_20d: null, call_wins_20d: null }));
+                [row.average_counts, row.baseline_average_counts].forEach((counts) => expect(countsOf(counts)[2]).toEqual([0, 0]));
+            });
+        });
+
+        it('gives a night stocks_20d, its 20-day scores and baseline_option_gain_20d each only where the record has its column, so a format 20 record has none of them', () => {
+            const rows = recordOf(CHIP_RECORD_21);
+            const shares = recordOf(withoutColumns(CHIP_RECORD_21, (column) => column.includes('option')));
+
+            expect(shares).toEqual(rows.map(({ baseline_option_gain_20d, ...rest }) => rest));
+            shares.forEach((row) => expect(row).not.toHaveProperty('baseline_option_gain_20d'));
+            recordOf(CHIP_RECORD).forEach((row) => {
+                [row, row.score, row.baseline, row.average, row.average_counts, row.baseline_average, row.baseline_average_counts].forEach((read) => {
+                    expect(Object.keys(read).filter((key) => key.endsWith('_20d'))).toEqual([]);
+                });
+            });
+        });
+
+        it.each([
+            ['0.145975', 0.145975],
+            ['-0.109233', -0.109233],
+            ['-1', -1],
+            ['0', 0],
+            ['', null],
+            ['n/a', null],
+            ['Infinity', null],
+        ])('reads what one call option on each of the four made, %p, as %p, a share of what it cost', (cell, read) => {
+            const [row] = recordOf(`day,baseline_call_gain,baseline_option_gain_20d\n2027-04-01,0.018,${cell}`);
+
+            expect(row.baseline_option_gain_20d).toBe(read);
+        });
+    });
+
+    describe('its calls, the chip-picks kind', () => {
+        const callsOf = (report) => run({ kind: 'chip-picks', name: CHIP_MODEL, report: report }).rows;
+
+        it('reads each night\'s third sell day, what the four made by it, and the call option on each of them that night, with a buy call or without one', () => {
+            const answer = run({ kind: 'chip-picks', name: CHIP_MODEL, report: CHIP_CALLS_21 });
+
+            expect(answer).toEqual({ kind: 'chip-picks', name: CHIP_MODEL, rows: CHIP_CALLS_21_READ });
+            answer.rows.forEach((row) => {
+                expect(Object.keys(row).sort()).toEqual([
+                    'buy_on', 'call', 'day', 'gain_20d', 'gain_3d', 'gain_5d', 'options', 'sell_on_20d', 'sell_on_3d', 'sell_on_5d', 'won_20d', 'won_3d', 'won_5d',
+                ]);
+                expect(Object.keys(row.options)).toEqual(['AMAT', 'KLAC', 'LRCX', 'TER']);
+            });
+        });
+
+        it('has a null for a stock with no call option that night, not one of $0, and for each of the four on a night with none at all', () => {
+            const [row] = callsOf(`${CHIP_CALLS_HEADER_21}\n2027-05-07,2027-05-10,2027-05-13,2027-05-17,2027-06-08,buy`);
+
+            expect(callsOf(CHIP_CALLS_21)[0].options.TER).toBeNull();
+            expect(row).toEqual({ ...CHIP_CALLS_21_READ[0], options: { AMAT: null, KLAC: null, LRCX: null, TER: null } });
+        });
+
+        it.each([
+            ['310,2027-07-16,58.2', { strike: 310, expiry: '2027-07-16', last_ask: 58.2 }],
+            ['92.5,2027-07-16,0', { strike: 92.5, expiry: '2027-07-16', last_ask: 0 }],
+            ['310,2027-07-16,', { strike: 310, expiry: '2027-07-16', last_ask: null }],
+            ['310,2027-07-16,n/a', { strike: 310, expiry: '2027-07-16', last_ask: null }],
+            ['310,,58.2', { strike: 310, expiry: null, last_ask: 58.2 }],
+            ['310,2027-13-01,58.2', { strike: 310, expiry: null, last_ask: 58.2 }],
+            [',,', null],
+            [',2027-07-16,58.2', null],
+            ['n/a,2027-07-16,58.2', null],
+        ])('reads a call option\'s strike, expiration and last asking price of %p as %p', (cells, read) => {
+            const [row] = callsOf(`day,call,KLAC_option_strike,KLAC_option_expiry,KLAC_option_last_ask\n2027-05-07,buy,${cells}`);
+
+            expect(row.options).toEqual({ KLAC: read });
+        });
+
+        it('gives each call option a last_ask of null in a file with no _option_last_ask columns, and reads all else as with them', () => {
+            const rows = callsOf(withoutColumns(CHIP_CALLS_21, (column) => column.endsWith('_option_last_ask')));
+
+            expect(rows).toEqual(CHIP_CALLS_21_READ.map((row) => ({
+                ...row,
+                options: Object.fromEntries(Object.entries(row.options).map(([id, option]) => [id, option && { ...option, last_ask: null }])),
+            })));
+            expect(rows[0].options).toEqual({
+                AMAT: { strike: 310, expiry: '2027-07-16', last_ask: null },
+                KLAC: { strike: 145, expiry: '2027-07-16', last_ask: null },
+                LRCX: { strike: 190, expiry: '2027-07-16', last_ask: null },
+                TER: null,
+            });
+        });
+
+        it('names the stocks by the columns ending _option_strike, in the file\'s order, and none by any other column', () => {
+            const [row] = callsOf('day,TER_option_strike,_option_strike,AMAT_option_strike,AMAT_option_expiry,KLAC_option_last_ask,LRCX_option_strikes\n2027-05-07,95,10,310,2027-07-16,27.4,190');
+
+            expect(Object.keys(row.options)).toEqual(['TER', 'AMAT']);
+            expect(row.options).toEqual({
+                TER: { strike: 95, expiry: null, last_ask: null },
+                AMAT: { strike: 310, expiry: '2027-07-16', last_ask: null },
+            });
+        });
+
+        it('has no call options for a night in a file without their columns, and reads all else as with them', () => {
+            const rows = callsOf(withoutColumns(CHIP_CALLS_21, (column) => column.includes('option')));
+
+            expect(rows).toEqual(CHIP_CALLS_21_READ.map(({ options, ...rest }) => rest));
+            rows.forEach((row) => expect(row).not.toHaveProperty('options'));
+        });
+
+        it('reads a format 20 file with no third sell day, no 20-day result and no call options, and all else the same', () => {
+            const format20 = withoutColumns(CHIP_CALLS_21, (column) => column.endsWith('_20d') || column.includes('option'));
+            const rows = callsOf(format20);
+
+            expect(format20.split('\n')[0]).toBe(CHIP_CALLS_HEADER);
+            expect(rows).toEqual(CHIP_CALLS_21_READ.map(({ sell_on_20d, gain_20d, won_20d, options, ...rest }) => rest));
+            rows.forEach((row) => ['sell_on_20d', 'gain_20d', 'won_20d', 'options'].forEach((key) => expect(row).not.toHaveProperty(key)));
+        });
+
+        it.each([
+            ['2027-06-08', '2027-06-08'],
+            [' 2027-06-08 ', '2027-06-08'],
+            ['', null],
+            ['soon', null],
+            ['2027-02-30', null],
+        ])('reads a third sell day of %p as %p', (cell, read) => {
+            expect(callsOf(`day,call,sell_on_20d\n2027-05-07,buy,${cell}`)[0].sell_on_20d).toBe(read);
         });
     });
 });
@@ -7214,5 +7970,66 @@ describe('the worker as the bundle builds it', () => {
         expect(record.rows).toHaveLength(87);
         expect(record.rows[86]).toMatchObject({ stocks_5d: null, baseline_average_counts: { call_gain_3d: 87, call_gain_5d: 85 }, average_counts: { call_gain_5d: 18 } });
         expect(calls.rows).toEqual(CHIP_CALLS_READ);
+    });
+
+    it('reads format 21 from its text alone, as the imported function does: the chip equipment model\'s 20-day hold in the listing, its summary, its track record and its calls, and what the call options made (#395)', () => {
+        const moments = [0, 12, 27, 87];
+        const { '20d': hold } = SUMMARY_21.averages.holds;
+        const messages = [
+            {
+                kind: 'list',
+                report: {
+                    format_version: 21,
+                    average_days: 20,
+                    types: REFINER_TYPES,
+                    categories: MODEL_CATEGORIES,
+                    ...listingOf([
+                        ...moments.map((nights) => ({ ...chipEntry({ nights: nights, format: 21 }), name: `after ${nights}` })),
+                        refinerEntry(),
+                    ], [CHIP_TASK_21, ...SIXTEEN_TASKS]),
+                },
+            },
+            { kind: 'summary', name: CHIP_MODEL, report: SUMMARY_21 },
+            { kind: 'track-record', name: CHIP_MODEL, average_days: 20, report: CHIP_RECORD_21 },
+            { kind: 'chip-picks', name: CHIP_MODEL, report: CHIP_CALLS_21 },
+            ...moments.map((nights) => ({ kind: 'summary', name: CHIP_MODEL, report: chipSummaryReport({ nights: nights, format: 21 }) })),
+            {
+                kind: 'summary',
+                report: {
+                    ...SUMMARY_21,
+                    averages: { holds: { '20d': { ...hold, options: { days: 2.5, score: { call_gain: -1 }, baseline: [0.1], picks: { KLAC: null, TER: { gain: '0.1' } } } } } },
+                    check: { holds: { '20d': 4 } },
+                },
+            },
+            { kind: 'summary', report: { ...SUMMARY_21, averages: { holds: { '20d': { options: [CALL_OPTIONS] } } }, check: null } },
+            ...moments.map((nights) => ({ kind: 'track-record', name: CHIP_MODEL, average_days: 20, report: chipTrackCsv({ nights: nights, format: 21 }) })),
+            { kind: 'track-record', name: CHIP_MODEL, average_days: 3, report: CHIP_THIRTY_21 },
+            ...moments.map((nights) => ({ kind: 'chip-picks', name: CHIP_MODEL, report: chipPicksCsv({ nights: nights, format: 21 }) })),
+            { kind: 'chip-picks', report: withoutColumns(CHIP_CALLS_21, (column) => column.endsWith('_option_last_ask')) },
+            { kind: 'chip-picks', report: withoutColumns(CHIP_CALLS_21, (column) => column.includes('option')) },
+            { kind: 'chip-picks', report: `${CHIP_CALLS_HEADER_21}\n2027-05-07,,,,soon,buy` },
+        ];
+
+        messages.forEach((data) => {
+            expect(runBuilt(SOURCE, data)[0]).toEqual(run(data));
+        });
+
+        const [listed, summarized, record, calls] = messages.slice(0, 4).map((data) => runBuilt(SOURCE, data)[0]);
+        const { averages, check, trend } = summarized.summary;
+
+        expect(listed.models.map((model) => [model.name, Object.keys(model.holds), model.holds['20d'].days])).toEqual([
+            ['after 0', ['3d', '5d', '20d'], 0],
+            ['after 12', ['3d', '5d', '20d'], 0],
+            ['after 27', ['3d', '5d', '20d'], 10],
+            ['after 87', ['3d', '5d', '20d'], 70],
+            [MLP, ['20d'], MLP_READ.holds['20d'].days],
+        ]);
+        expect(averages.holds['20d']).toEqual({ ...hold, score: { call_gain: 0.0331, call_wins: 0.7857 }, baseline: { call_gain: 0.0142, call_wins: 0.6714 } });
+        expect(check.holds['20d']).toEqual(CHECK_20D);
+        expect(trend.map((night) => night.call_gain_20d)).toEqual([0.0331, null, null]);
+        expect(record.rows.map((row) => [row.stocks_20d, row.baseline_option_gain_20d, row.average_counts.call_gain_20d, row.baseline_average_counts.call_gain_20d])).toEqual([
+            [4, 0.145975, 1, 1], [4, -0.109233, 1, 2], [null, null, 1, 2], [null, null, 1, 2], [null, null, 1, 2],
+        ]);
+        expect(calls.rows).toEqual(CHIP_CALLS_21_READ);
     });
 });
