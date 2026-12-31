@@ -285,7 +285,7 @@ describe('the page body', () => {
     it.each([
         ['a computer', false],
         ['a phone', true],
-    ])('says on %s which three closing prices are saved, a record each, under a figure of a window a day (#397)', (_, phone) => {
+    ])('says on %s which four closing prices are saved, a record each, under a figure of a window a day (#397, #404)', (_, phone) => {
         mockPhone = phone;
         renderAlarm('daily-close');
 
@@ -293,10 +293,10 @@ describe('the page body', () => {
 
         expect(text).toContain(
             'The Daily Closes ingest stream runs daily at 4:20pm and 8:20pm ET (M-F). '
-            + 'It saves three closing prices: the VIX, the S&P 500 index, and EWY, a US-listed fund of Korean stocks. '
+            + 'It saves four closing prices: the VIX, the VVIX, the S&P 500 index, and EWY, a US-listed fund of Korean stocks. '
             + 'The 8:20pm run is a backup.'
         );
-        expect(screen.getByText('Each run saves three records, one for each price')).toBeInTheDocument();
+        expect(screen.getByText('Each run saves four records, one for each price')).toBeInTheDocument();
         expect(screen.getByText('1day')).toBeInTheDocument();
         expect(text).not.toContain('null');
     });
