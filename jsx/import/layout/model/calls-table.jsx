@@ -1031,6 +1031,8 @@ const VIX_ROW = PropTypes.shape({
     ends_on_20d: PropTypes.string,
     call_20d: PropTypes.string,
     chance_20d: PropTypes.number,
+    size_5d: PropTypes.number,
+    size_20d: PropTypes.number,
 });
 
 const VIX_CALLS = PropTypes.oneOfType([PropTypes.string, PropTypes.arrayOf(VIX_ROW)]);
@@ -1054,11 +1056,40 @@ function chanceOf(chance) {
 }
 
 //
+// points to a tenth, as a VIX model's expected move is given (#403): '2.6'
+//
+export function formatPoints(points) {
+    return points.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+//
+// the line under a hold's call, for a model that gives an expected move (#403):
+// 'Expected move: about 2.6 points, either way.' None where the row has none, as
+// before format 23 and for the formula
+//
+function SizeLine({ row, hold }) {
+    const size = row[columnOf('size', hold.days)];
+
+    if (!Number.isFinite(size)) {
+        return null;
+    }
+
+    return <span className='model-vix-size'>{`Expected move: about ${formatPoints(size)} points, either way.`}</span>;
+}
+
+SizeLine.propTypes = {
+    row: VIX_ROW.isRequired,
+    hold: PropTypes.shape({
+        days: PropTypes.number.isRequired,
+    }).isRequired,
+};
+
+//
 // a VIX moves model's call on one hold (#398), in bold which way, then the chance
 // that the VIX closes higher, whichever way it's called, and the day the hold ends:
 // '5 days: up. A 53.4% chance that it closes higher than that on Fri, May 14.' A model
 // that gives no chance says which way alone: '5 days: up, higher than that on Fri, May
-// 14.'
+// 14.' Under it, for a model that gives one, its expected move -- see SizeLine
 //
 function HoldCall({ row, hold }) {
     const call = row[columnOf('call', hold.days)];
@@ -1076,6 +1107,7 @@ function HoldCall({ row, hold }) {
                 {` ${call === 'up' ? 'higher' : 'lower'} than that on `}
                 {ends}
                 .
+                <SizeLine row={row} hold={hold} />
             </li>
         );
     }
@@ -1086,6 +1118,7 @@ function HoldCall({ row, hold }) {
             {` ${chanceOf(chance)} that it closes higher than that on `}
             {ends}
             .
+            <SizeLine row={row} hold={hold} />
         </li>
     );
 }
