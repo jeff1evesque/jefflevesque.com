@@ -23,6 +23,11 @@
  * model without the floods, as its pages name it, and every other model's page
  * reads with a format 16 listing as with a format 14 one (#376).
  *
+ * A VIX moves model's page says why it has no alarm: for the two that are trained,
+ * that whether a new version beat the one before it isn't measured, and for the
+ * formula, that it is one. Every other model's page reads with a format 22 listing as
+ * with a format 21 one (#398).
+ *
  * Note: 'general/account-api.js' is mocked, as alarm.test.jsx mocks it, and each call
  *       is pending by default -- so a case that does not care sees the page as it
  *       first draws, and a case that does answers the calls it is about. The model
@@ -57,11 +62,12 @@ import {
 import { loadListing } from '../../../import/layout/model/source.js';
 import { TERMS, TERMS_VERSION } from '../../../import/general/notice-terms.jsx';
 import ModelAlarmRoute, { ModelAlarm } from '../../../import/layout/model/model-alarm.jsx';
-import { inPairs, inRefiners, inWeeks } from '../../../import/layout/model/scores.js';
+import { inPairs, inRefiners, inVix, inWeeks } from '../../../import/layout/model/scores.js';
 import { HOUSING_TASK, format12ListingOf, listingOf, modelOf, pricesListingOf } from '../../../test-support/model-fixtures.js';
 import { format12Of, format13ListingOf } from '../../../test-support/model-fixtures.js';
 import { format13Of, format14ListingOf } from '../../../test-support/model-fixtures.js';
 import { REFINER_MODELS, format16ListingOf, refinerModelOf } from '../../../test-support/model-fixtures.js';
+import { FORMULA_VIX, MLP_VIX, TREES_VIX, VIX_MODELS, format21ListingOf, format22ListingOf } from '../../../test-support/model-fixtures.js';
 
 //
 // a call that never answers: the default, so the page stays as it first draws
@@ -898,6 +904,121 @@ describe('every other model with a format 16 listing (#376)', () => {
         const after = await pageOf(format16ListingOf(), name);
 
         expect(after).toBe(before);
+    });
+});
+
+describe('the VIX moves models, from format 22, which have no alarm (#398)', () => {
+    const TRAINED = [TREES_VIX, MLP_VIX];
+    const FORMULA = 'formula-vix is a formula, so it never gets a new version, and its alarm can’t be subscribed to.';
+    const unmeasured = (name) => `${name} has no alarm. An alarm says that a new version beat the one before it, and that isn’t measured for this model.`;
+    const WHY = TRAINED.map((name) => [name, unmeasured(name)]).concat([[FORMULA_VIX, FORMULA]]);
+
+    const said = () => document.querySelector('.model-alarm .model-status').textContent;
+
+    //
+    // format 22's listing with the three retired
+    //
+    function retiredOn(day) {
+        const listing = format22ListingOf();
+
+        return { ...listing, models: listing.models.map((model) => (inVix(model) ? { ...model, retired: day } : model)) };
+    }
+
+    beforeEach(() => {
+        loadListing.mockResolvedValue(format22ListingOf());
+    });
+
+    it.each(WHY)('say why, under the heading and the name of %s, with no terms, no switch, and nothing on what sets it off', async (name, why) => {
+        signedIn.mockResolvedValue(false);
+
+        await openAlarm(name);
+
+        expect(screen.getByRole('heading', { level: 4, name: 'Model Alarms' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: `‹ ${name}` })).toHaveAttribute('href', `/model/${name}`);
+        expect(said()).toBe(why);
+        expect(document.querySelector('.agreement')).toBeNull();
+        expect(screen.queryByRole('checkbox')).toBeNull();
+        expect(screen.queryByRole('region', { name: 'What sets it off' })).toBeNull();
+    });
+
+    it.each(WHY)('say the same before the first result and while a model is New: %s', async (name, why) => {
+        for (const nights of [0, 2, 12]) {
+            loadListing.mockResolvedValue(format22ListingOf({ nights: nights }));
+
+            const { unmount } = await openAlarm(name);
+
+            expect(said()).toBe(why);
+            unmount();
+        }
+    });
+
+    it.each(TRAINED)('say %s is retired once it is, and that it is no longer trained', async (name) => {
+        loadListing.mockResolvedValue(retiredOn('2027-07-01'));
+
+        await openAlarm(name);
+
+        expect(said()).toBe(`${name} retired Jul 1. It is no longer trained, so it can’t go live again, and its alarm can’t be subscribed to.`);
+    });
+
+    it('say the formula is one once retired too, as "no longer trained" is no formula\'s', async () => {
+        loadListing.mockResolvedValue(retiredOn('2027-07-01'));
+
+        await openAlarm(FORMULA_VIX);
+
+        expect(said()).toBe(FORMULA);
+    });
+
+    it.each(VIX_MODELS)('ask for no alarms of %s signed in, since it has none to switch, and offer nothing to a reader who holds none of its', async (name) => {
+        await openSignedIn({ name: name, held: [HELD] });
+
+        expect(listSubscriptions).toHaveBeenCalled();
+        expect(modelAlarms).not.toHaveBeenCalled();
+        expect(screen.queryByRole('checkbox')).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Unsubscribe' })).toBeNull();
+    });
+
+    it('ask the account api nothing signed out', async () => {
+        signedIn.mockResolvedValue(false);
+
+        await openAlarm(TREES_VIX);
+
+        expect(signedIn).toHaveBeenCalled();
+        expect(listSubscriptions).not.toHaveBeenCalled();
+        expect(modelAlarms).not.toHaveBeenCalled();
+    });
+
+    it.each(VIX_MODELS)('offer an Unsubscribe to a reader who holds one of %s, as a retired model\'s page does', async (name) => {
+        unsubscribeModel.mockResolvedValue(true);
+
+        await openSignedIn({ name: name, held: [{ ...HELD, model: name }] });
+
+        expect(await screen.findByText('You still hold its live alarm.')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Unsubscribe' }));
+
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Unsubscribe' })).toBeNull());
+        expect(unsubscribeModel).toHaveBeenCalledWith(name, 'live');
+        expect(subscribeModel).not.toHaveBeenCalled();
+    });
+});
+
+describe('every other model with a format 22 listing (#398)', () => {
+    //
+    // format 22's models that are no VIX moves model's, each of whose alarm pages reads
+    // as with format 21's listing, whose models they are
+    //
+    const OTHERS = format22ListingOf().models.filter((model) => !inVix(model)).map((model) => model.name);
+
+    it('are format 21\'s', () => {
+        expect(OTHERS).toEqual(format21ListingOf().models.map((model) => model.name));
+    });
+
+    it.each(OTHERS)('reads as it does with a format 21 listing: %s', async (name) => {
+        const before = await pageOf(format21ListingOf(), name);
+        const after = await pageOf(format22ListingOf(), name);
+
+        expect(after).toBe(before);
+        expect(after).not.toContain('has no alarm');
     });
 });
 
