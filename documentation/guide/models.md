@@ -7,12 +7,14 @@ linear-flood-alerts predicts how many flood alerts each state will have in the w
 starts the following Monday. Each night, two refiner models predict whether oil refiners'
 stocks go up over the next 20 trading days, from flood alerts where the refineries are.
 Each night, formula-chip-equipment says whether to buy the stocks of four makers of chip
-equipment on the next trading day. [/model](https://www.jefflevesque.com/model) shows how
-well they do it.
+equipment on the next trading day. After each trading day, three VIX models say whether
+the VIX will close higher 5 and 20 trading days later.
+[/model](https://www.jefflevesque.com/model) shows how well they do it.
 
-Each model is one of five types: a graph neural network, a recurrent neural network, a
-linear regression, a formula or an MLP, a plain neural network. Most are graph neural
-networks. On /model, the Model type filter shows or hides each type's models.
+Each model is one of six types: a graph neural network, a recurrent neural network, a
+linear regression, a formula, an MLP, which is a plain neural network, or boosted trees.
+There are more graph neural networks than any other type. On /model, the Model type filter
+shows or hides each type's models.
 
 Each model also has a category, Finance or Weather, shown in a badge after its type.
 linear-flood-alerts is the one Weather model. On /model, the Category filter shows or
@@ -334,6 +336,53 @@ the four, to buy instead and hold 20 trading days: its strike and the day it exp
 that the stock has none that night. Only an admin sees what a call option costs. Every
 call is the model's guess, not trading advice.
 
+## The VIX models
+
+The VIX measures how much the S&P 500 is expected to move, up or down, over the next 30
+days. After each trading day, three models each say whether the VIX will close higher 5
+and 20 trading days later than it closed that day:
+
+- **trees-vix** and **mlp-vix** say up or down every night, each with its chance that the
+  VIX closes higher.
+- **formula-vix** says up on some nights, about 29 a year on past years, and makes no call
+  on the others. It never says down, and it gives no chance.
+
+**Their holds:** 5 and 20 trading days, counted from the night of the call, as nothing is
+bought. Each hold is scored on its own. The 5-day one is judged sooner, so it comes first
+on the models' pages.
+
+**Their score,** up/down accuracy: the share of a model's calls that were right, over
+every scored night since it started, not just the last 20. Higher is better. A night the
+VIX closes exactly where it was doesn't count, nor does a night without a call.
+
+**Their baseline,** the numbers they're compared against: one simple guess, the same for
+all three models, scored on the same nights.
+
+**When a result comes in:** on the night the hold ends. For the models' first night,
+Monday, Jan 4, 2027, that's Monday, Jan 11, and Tuesday, Feb 2. Weekends and market
+holidays aren't trading days.
+
+**Comparing them:** each model's score is over its own calls, and formula-vix makes far
+fewer. So a comparison on /model counts only the nights when every model in it made a
+call. Under the chart, it sets them side by side on past years too.
+
+**When they're retrained:** trees-vix and mlp-vix are built from scratch on the first night
+of each month, and the new version always goes live. formula-vix is a formula, so nothing
+in it is learned from data, and it never trains. None of the three is ever taken down, and
+none has an alarm.
+
+**"Before it started":** this part of each model's page is a test on past years, 1996 to
+2026, not the model's own calls. For each hold, in all and by year, it shows the share of
+calls that were right, beside the baseline's. For trees-vix and mlp-vix, each month was
+called by a version that had learned only from the months before it. The test isn't part of
+the scores, and it can't say how the models' calls will do.
+
+Nights next to each other share most of their days. On 20 days, only about 12 results a
+year don't overlap, so it takes years to tell a good model from a lucky one.
+
+The newest night's calls are on each model's page, for signed-in readers. They're the
+model's guesses, not trading advice.
+
 ## The home values model
 
 Once a month, tables-housing predicts how much each ZIP code's home value will change.
@@ -448,16 +497,17 @@ carried forward.
 
 ## How a new version is trained
 
-Each night the trainer makes a new version of every model but nine:
+Each night the trainer makes a new version of every model but twelve:
 [tables-gnn-prices](#the-prices-model) and two of the [pairs models](#the-pairs-models)
 get one a week, [linear-flood-alerts](#the-weather-model) one each Monday night,
-tables-housing and the two [refiner models](#the-refiner-models) one a month, and two
-formulas, tables-pairs and [formula-chip-equipment](#the-chip-equipment-model), none. Each
-version but a pairs model's, linear-flood-alerts', a refiner model's or
-formula-chip-equipment's is tested on the newest 3 days with results, or the newest 3
-months for tables-housing, and never trains on them. A version that beats the baseline on
-them goes live and makes the next predictions. Where a model's page shows its attempts,
-the panel under them says how each version started.
+tables-housing, the two [refiner models](#the-refiner-models) and two of the
+[VIX models](#the-vix-models) one a month, and three formulas, tables-pairs,
+[formula-chip-equipment](#the-chip-equipment-model) and formula-vix, none. Each version
+but a pairs model's, linear-flood-alerts', a refiner model's, formula-chip-equipment's or
+a VIX model's is tested on the newest 3 days with results, or the newest 3 months for
+tables-housing, and never trains on them. A version that beats the baseline on them goes
+live and makes the next predictions. Where a model's page shows its attempts, the panel
+under them says how each version started.
 
 **Nightly update** ("Started from the version that took over Thu Oct 29."): most nights.
 It starts with the live version's weights, the numbers that version learned, and keeps
@@ -503,6 +553,10 @@ It goes live if its loss on its test weeks beats its baseline.
 **The refiner models' monthly versions:** each is built from scratch on the first night of
 each month, and goes live at once, with no test to pass. It's never fine-tuned.
 
+**The VIX models' monthly versions:** trees-vix and mlp-vix each get one, built from
+scratch on the first night of each month. It always goes live, with no test to pass.
+formula-vix never gets a new version.
+
 ## When a model is taken down
 
 Every night the trainer checks each stock, options and pairs model against its baseline,
@@ -524,7 +578,8 @@ track record shows nothing better than the baseline. A model's page says which o
 took it down.
 
 tables-housing is never taken down, because these checks count trading days. Nor are
-linear-flood-alerts, the two refiner models and formula-chip-equipment.
+linear-flood-alerts, the two refiner models, formula-chip-equipment and the three VIX
+models.
 
 ## New models
 
@@ -533,6 +588,9 @@ A model is New until it has 20 graded days, and its pill counts them: "New · da
 
 formula-chip-equipment is New until it has 20 nights with a 3-day result, though its
 scores always take in every scored night.
+
+Each VIX model is New until it has 20 nights with a 5-day result, with a call or without
+one. Its score always takes in every scored night too.
 
 tables-housing is New until it has 12 graded months, and its pill counts them: "New ·
 month 5 of 12".
