@@ -96,7 +96,7 @@ describe('the consumer rates sample', () => {
     });
 });
 
-describe('the daily closes sample (#397)', () => {
+describe('the daily closes sample (#397, #404)', () => {
     it('charts as a bar per price, each saved on all of the month\'s trading days', async () => {
         const [distribution, partitions] = work(await sample('daily-close'));
 
@@ -104,9 +104,10 @@ describe('the daily closes sample (#397)', () => {
         expect(distribution.data_distribution).toEqual([
             { series: 'EWY', close: 21 },
             { series: '$VIX', close: 21 },
+            { series: '$VVIX', close: 21 },
             { series: '$SPX', close: 21 },
         ]);
-        expect(distribution.records).toBe(63);
+        expect(distribution.records).toBe(84);
         expect(partitions.count).toBe(21);
     });
 });
