@@ -9071,3 +9071,72 @@ describe('the worker as the bundle builds it', () => {
         expect(calls.rows).toEqual(VIX_CALLS_READ);
     });
 });
+
+describe('the VIX models\' expected move, from format 23 (#403)', () => {
+    const SIZED_HEADER = `${VIX_CALLS_HEADER},size_5d,moved_5d,size_20d,moved_20d`;
+    const callsOf = (report) => run({ kind: 'vix-picks', name: TREES_VIX, report: report }).rows;
+    const holdsOf = (holds) => run({ kind: 'summary', name: TREES_VIX, report: { ...VIX_SUMMARY, averages: { ...VIX_SUMMARY.averages, holds: holds } } })
+        .summary.averages.holds;
+
+    it('keeps each hold\'s expected move, and once it is over how far the VIX moved, beside what it read before', () => {
+        const [newest, older] = callsOf([
+            SIZED_HEADER,
+            '2027-05-07,16.20,2027-05-14,up,0.534,,,2027-06-07,down,0.439,,,2.6,,4.1,',
+            '2027-04-09,17.42,2027-04-16,down,0.398,16.80,true,2027-05-07,down,0.412,16.20,true,1.8,0.62,3.3,1.22',
+        ].join('\n'));
+
+        expect(newest).toEqual({ ...VIX_CALLS_READ[0], size_5d: 2.6, moved_5d: null, size_20d: 4.1, moved_20d: null });
+        expect(older).toEqual({ ...VIX_CALLS_READ[2], size_5d: 1.8, moved_5d: 0.62, size_20d: 3.3, moved_20d: 1.22 });
+    });
+
+    it('reads an empty cell, text, or a number below 0 as none, and 0 as 0', () => {
+        const [row] = callsOf(`${SIZED_HEADER}\n2027-05-07,16.20,2027-05-14,up,0.534,,,2027-06-07,down,0.439,,,0,-1,soon,`);
+
+        expect(row).toMatchObject({ size_5d: 0, moved_5d: null, size_20d: null, moved_20d: null });
+    });
+
+    it('gives the formula\'s empty cells as none, and a format 22 file no such fields at all', () => {
+        const [formula] = callsOf(vixPicksCsv({ name: FORMULA_VIX, sized: true }));
+        const [older] = callsOf(VIX_CALLS);
+
+        expect(formula).toMatchObject({ size_5d: null, moved_5d: null, size_20d: null, moved_20d: null });
+        ['size_5d', 'moved_5d', 'size_20d', 'moved_20d'].forEach((field) => expect(older).not.toHaveProperty(field));
+    });
+
+    it('reads the made-up story\'s, each night\'s move being how far the VIX closed from that night\'s close', () => {
+        callsOf(vixPicksCsv({ name: TREES_VIX, sized: true })).forEach((row) => {
+            ['5d', '20d'].forEach((hold) => {
+                expect(row[`size_${hold}`]).toBeGreaterThan(0);
+                expect(row[`moved_${hold}`]).toBe(row[`close_${hold}`] === null
+                    ? null
+                    : Math.round(Math.abs(row[`close_${hold}`] - row.close) * 100) / 100);
+            });
+        });
+    });
+
+    it('keeps a hold\'s average miss and the usual move\'s, in points', () => {
+        const holds = holdsOf({
+            '5d': { ...VIX_SUMMARY.averages.holds['5d'], size_miss: 1.2, usual_size_miss: 1.5 },
+            '20d': VIX_SUMMARY.averages.holds['20d'],
+        });
+
+        expect(holds['5d']).toEqual({ ...VIX_SUMMARY_READ.averages.holds['5d'], size_miss: 1.2, usual_size_miss: 1.5 });
+        expect(holds['20d']).toEqual(VIX_SUMMARY_READ.averages.holds['20d']);
+    });
+
+    it.each([[0, 0], [-1, null], ['1.2', null], [null, null], [Infinity, null]])('reads a miss of %p as %p', (given, read) => {
+        const holds = holdsOf({ '5d': { ...VIX_SUMMARY.averages.holds['5d'], size_miss: given, usual_size_miss: given } });
+
+        expect(holds['5d']).toMatchObject({ size_miss: read, usual_size_miss: read });
+    });
+
+    it('reads the made-up story\'s on both holds once a night is over on them, and none for the formula', () => {
+        const read = (name, nights) => run({ kind: 'summary', name: name, report: vixSummaryReport({ name: name, nights: nights, sized: true }) })
+            .summary.averages.holds;
+
+        expect(read(TREES_VIX, 81)['5d'].size_miss).toBeGreaterThan(0);
+        expect(read(TREES_VIX, 81)['20d'].usual_size_miss).toBeGreaterThan(0);
+        expect(read(TREES_VIX, 0)['5d']).not.toHaveProperty('size_miss');
+        expect(read(FORMULA_VIX, 81)['5d']).not.toHaveProperty('size_miss');
+    });
+});
