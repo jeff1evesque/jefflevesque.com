@@ -1731,6 +1731,57 @@ describe('tonight’s call, on a VIX moves model’s page (#398)', () => {
     });
 });
 
+describe('tonight’s expected move, on a VIX moves model’s page, from format 23 (#403)', () => {
+    const sizes = () => [...callsCard().querySelectorAll('.model-vix-size')].map((line) => line.textContent);
+
+    it('says under each hold’s call how far the VIX is expected to move, either way, to a tenth of a point', () => {
+        render(vixCall({ calls: vixPicksOf({ sized: true }) }));
+
+        expect(sizes()).toEqual(['Expected move: about 3.0 points, either way.', 'Expected move: about 4.0 points, either way.']);
+        expect(vixLines().slice(1)).toEqual([
+            `${TREES_CALL[1]}Expected move: about 3.0 points, either way.`,
+            `${TREES_CALL[2]}Expected move: about 4.0 points, either way.`,
+        ]);
+    });
+
+    it('rounds to a tenth, and says 0 as 0.0', () => {
+        const row = vixPicksOf({ sized: true })[0];
+
+        render(vixCall({ calls: [{ ...row, size_5d: 2.649, size_20d: 0 }] }));
+
+        expect(sizes()).toEqual(['Expected move: about 2.6 points, either way.', 'Expected move: about 0.0 points, either way.']);
+    });
+
+    it('says it under a call with no chance, and not on a hold with no call or no expected move', () => {
+        const row = vixPicksOf({ sized: true })[0];
+
+        const { unmount } = render(vixCall({ calls: [{ ...row, chance_5d: null, call_20d: null, chance_20d: null }] }));
+        expect(sizes()).toEqual(['Expected move: about 3.0 points, either way.']);
+        unmount();
+
+        render(vixCall({ calls: [{ ...row, size_5d: null }] }));
+        expect(sizes()).toEqual(['Expected move: about 4.0 points, either way.']);
+    });
+
+    it('says nothing of it for a format 22 file, or for the formula, whose lines read as they did', () => {
+        expect(vixLinesOf({})).toEqual(TREES_CALL);
+
+        const { unmount } = render(vixCall({ calls: vixPicksOf() }));
+        expect(sizes()).toEqual([]);
+        unmount();
+
+        render(vixCall({ name: FORMULA_VIX, calls: vixPicksOf({ name: FORMULA_VIX, tonight: 'up', sized: true }) }));
+        expect(callsCard().querySelectorAll('.model-vix-call li')).toHaveLength(2);
+        expect(sizes()).toEqual([]);
+    });
+
+    it('stands on a line of its own under the call', () => {
+        const scss = fs.readFileSync(path.resolve(__dirname, '../../../../scss/_model.scss'), 'utf8');
+
+        expect(scss).toMatch(/\.model-vix-call \.model-vix-size \{\s*display: block;/);
+    });
+});
+
 describe('the When card, on a VIX moves model’s page (#398)', () => {
     //
     // the days of May 7's calls, the 20-day hold's past Memorial Day, and of the first
