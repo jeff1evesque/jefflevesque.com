@@ -823,7 +823,7 @@ describe('model.json, formats 11 and 12 (#350)', () => {
         // refiner models' (#376), 20 trading days, and a seventh since the chip
         // equipment model's (#393), 3 and 5 trading days, and 20 (#395)
         //
-        expect(holds.anyOf).toHaveLength(7);
+        expect(holds.anyOf).toHaveLength(8);
         expect(months.required).toEqual(['1m', '3m', '12m']);
         expect(Object.keys(months.properties)).toEqual(['1m', '3m', '12m']);
         Object.values(months.properties).forEach((each) => expect(each.required).toEqual(['days', 'score', 'baseline']));
@@ -1162,10 +1162,10 @@ describe('model.json, format 13: the option-pairs models, and each model\'s type
         //
         // and from format 16, mlp, the refiner models' new type (#376)
         //
-        expect(types.items.properties.id.enum).toEqual([...TYPES, 'mlp']);
-        expect(type.enum).toEqual([...TYPES, 'mlp']);
+        expect(types.items.properties.id.enum).toEqual([...TYPES, 'mlp', 'trees']);
+        expect(type.enum).toEqual([...TYPES, 'mlp', 'trees']);
         [types, type].forEach((each) => expect(each.description).toMatch(/^From format 13/));
-        expect(page).toContain('"types": [{"id": "gnn", "name": "Graph neural network"}, {"id": "rnn", "name": "Recurrent neural network"}, {"id": "linear", "name": "Linear regression"}, {"id": "formula", "name": "Formula"}, {"id": "mlp", "name": "MLP"}]');
+        expect(page).toContain('"types": [{"id": "gnn", "name": "Graph neural network"}, {"id": "rnn", "name": "Recurrent neural network"}, {"id": "linear", "name": "Linear regression"}, {"id": "formula", "name": "Formula"}, {"id": "mlp", "name": "MLP"}, {"id": "trees", "name": "Boosted trees"}]');
         expect(page).toContain('| `type` | from format 13, what type of model it is: one of the `id`s in `types`');
     });
 
@@ -1425,7 +1425,7 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
     // model's and any other model's (#376), and from format 20 the chip
     // equipment model's after it (#393)
     //
-    const [listing, summary, , , anySummary] = media.schema.properties.report.anyOf;
+    const [listing, summary, , , , anySummary] = media.schema.properties.report.anyOf;
     const model = listing.properties.models.items;
     const report = media.examples['list-format-14'].value.report;
     const weather = report.models.find((each) => each.name === 'linear-flood-alerts');
@@ -1600,7 +1600,7 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         expect(model.properties.score.description).toMatch(/From format 14, a weather model's are its 2w hold's: loss alone, the other three null, averaged over its latest 13 scored weeks, whatever average_days says\. /);
         expect(model.properties.baseline.description).toMatch(/A weather model's is the better of its two simple guesses each week, the one with the lower loss: the usual count for that week of the year, or last week's count carried forward\. /);
         expect(live.kind.description).toMatch(/From format 14, a weather model's is first, then weekly, for the version made on a Monday night\. /);
-        expect(live.days.description).toMatch(/From format 14, a weather model's count weeks, and its first and last are each a week's Monday, YYYY-MM-DD\.$/);
+        expect(live.days.description).toMatch(/From format 14, a weather model's count weeks, and its first and last are each a week's Monday, YYYY-MM-DD\./);
         expect(live.held_out.description).toContain('From format 14, a weather model\'s days are the weeks it was tested on, each its Monday, and its baseline_loss the baseline\'s.');
         expect(model.properties.holds.description).toMatch(/From format 14, a weather model has 2w alone, .*; its own score and baseline are its 2w's\. Here w means weeks\. /);
         expect(model.properties.down.description).toContain('Always null for a home-values model, which is never taken down, and from format 14 for a weather model, which is never taken down either.');
@@ -1610,7 +1610,7 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         expect(page).toContain('`live.held_out.days` are the weeks the version was tested on, each its Monday.');
         expect(page).toContain('- `holds` has its one hold, `2w`, whose `days` counts its scored weeks.');
         expect(page).toContain('- `down` is always `null`, and `behind` is always empty: it is never taken down.');
-        expect(page).toContain('From format 14, a weather model\'s is `2w` alone, below, and from format 16 a refiner model\'s is `20d` alone, below too. From format 20, a chip equipment model\'s are `3d` and `5d`, and from format 21 `20d` too, over every scored night, below as well |');
+        expect(page).toContain('From format 14, a weather model\'s is `2w` alone, below, and from format 16 a refiner model\'s is `20d` alone, below too. From format 20, a chip equipment model\'s are `3d` and `5d`, and from format 21 `20d` too, over every scored night, below as well.');
     });
 
     it('documents the 2w hold, a fifth shape of holds, and refuses one without its scores or under another name', () => {
@@ -1623,7 +1623,7 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         // and a sixth since the refiner models' (#376), and a seventh since
         // the chip equipment model's (#393)
         //
-        expect(holds.anyOf).toHaveLength(7);
+        expect(holds.anyOf).toHaveLength(8);
         expect(weekly.title).toBe('A weather model\'s hold, from format 14');
         expect(weekly.required).toEqual(['2w']);
         expect(Object.keys(weekly.properties)).toEqual(['2w']);
@@ -1721,8 +1721,8 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         expect(validate({ ...summarized, averages: { ...summarized.averages, model: { loss: 0.912, loss_2w: 0.912 } } })).toBe(false);
         expect(validate({ ...summarized, trend: [{ day: '2026-11-16', score: { loss: 0.981 } }] })).toBe(false);
         expect(anySummary).toEqual({ type: 'object', description: 'Asked with Model and Report=summary, of any other model: its summary. No page reads it, so its fields are not listed here.' });
-        expect(page).toContain('`report` is an object: one model\'s summary. From format 14, `/model` and a weather model\'s page read a weather model\'s summary, from format 16, `/model` and a refiner model\'s page read a refiner model\'s, and from format 20, `/model` and a chip equipment model\'s page read a chip equipment model\'s, all below. No page reads any other model\'s, so its fields are not listed here.');
-        expect(page).toContain('| `Report` | `summary`, `history`, `track-record` | `summary` for a weather model\'s row on `/model` and its page, from format 16 a refiner model\'s, and from format 20 a chip equipment model\'s;');
+        expect(page).toContain('`report` is an object: one model\'s summary. From format 14, `/model` and a weather model\'s page read a weather model\'s summary, from format 16, `/model` and a refiner model\'s page read a refiner model\'s, from format 20, `/model` and a chip equipment model\'s page read a chip equipment model\'s, and from format 22, `/model` and a VIX model\'s page read a VIX model\'s, all below. No page reads any other model\'s, so its fields are not listed here.');
+        expect(page).toContain('| `Report` | `summary`, `history`, `track-record` | `summary` for a weather model\'s row on `/model` and its page, from format 16 a refiner model\'s, from format 20 a chip equipment model\'s, and from format 22 a VIX model\'s;');
     });
 
     it('shows linear-flood-alerts\' format 14 summary, held to its schema: New, with none of NOAA\'s fields, as the page shows it', () => {
@@ -1918,7 +1918,7 @@ describe('model.json, formats 14 and 15: the weather model by week, its summary,
         const application = flat(text.slice(text.indexOf('## In the application'), text.indexOf('## Try it')));
 
         expect(application).toContain('which refuses `Model` without `summary`, `history` or `track-record`, the reports the pages read');
-        expect(application).toContain('Fetched by `loadListing`, `loadSummary`, `loadReport`, `loadOptionPicks`, `loadZipPicks`, `loadPairPicks`, `loadStatePicks`, `loadCallPicks` and `loadChipPicks`');
+        expect(application).toContain('Fetched by `loadListing`, `loadSummary`, `loadReport`, `loadOptionPicks`, `loadZipPicks`, `loadPairPicks`, `loadStatePicks`, `loadCallPicks`, `loadChipPicks` and `loadVixPicks`');
         expect(application).toContain('"New \u00b7 week 4 of 13", the 13 read from its summary\'s `average_days`.');
         expect(application).toContain('Its row\'s trend line is its summary\'s `trend`.');
         expect(application).toContain('Its page\'s table of the states, from the predictions, is for signed-in readers, and shows the newest week\'s rows alone. A signed-out reader sees a line asking them to sign in, and no request is made.');
@@ -2213,17 +2213,17 @@ describe('model.md, format 16: the refiner listing and summary (#376)', () => {
         expect(page).toContain('Each refiner model also trains a copy of itself with every flood number set to 0: its no-floods copy.');
         expect(page).toContain('A refiner model\'s new version is built from scratch on the first night of each month instead, and goes live at once, with no test.');
         expect(page).toContain('Its loss on its validation days, which it never trained on, is reported beside its no-floods copy\'s, but there\'s no test it has to pass first.');
-        expect(page).toContain('a weather model\'s predictions for each state, and a refiner model\'s and a chip equipment model\'s nightly calls: see');
+        expect(page).toContain('a weather model\'s predictions for each state, and a refiner model\'s, a chip equipment model\'s and a VIX model\'s nightly calls: see');
     });
 
-    it('documents the refiner task, sorted by id between option-picks and weather-alerts, the type mlp last among the types in use, and the weather task named Alert counts', () => {
+    it('documents the refiner task, sorted by id between option-picks and weather-alerts, the type mlp after the four before it, and the weather task named Alert counts', () => {
         const ids = ['weather-alerts', task.id, 'option-picks'];
 
         expect(task).toEqual({ id: 'refiner-moves', name: 'Refiner moves', description: expect.any(String), scores: ['acc_up'] });
         expect(task.description).toMatch(/^Whether Valero’s stock, and five refiners’ stocks averaged, go up from the 9:40 AM ask on the next trading day to the 3:40 PM bid 20 trading days later\./);
         expect([...ids].sort()).toEqual(['option-picks', 'refiner-moves', 'weather-alerts']);
-        expect(page).toContain('From format 16 it lists only the types in use, in this order, with the new `mlp`, "MLP", last:');
-        expect(page).toContain('| `type` | from format 13, what type of model it is: one of the `id`s in `types`, `gnn`, `rnn`, `linear` or `formula`, or from format 16 `mlp` |');
+        expect(page).toContain('From format 16 it lists only the types in use, in this order, with the new `mlp`, "MLP", last, and from format 22 `trees`, "Boosted trees", after it:');
+        expect(page).toContain('| `type` | from format 13, what type of model it is: one of the `id`s in `types`, `gnn`, `rnn`, `linear` or `formula`, from format 16 `mlp`, or from format 22 `trees` |');
         expect(page).toContain('From format 16, Refiner moves, `refiner-moves`, comes between Option picks, `option-picks`, and the weather task, `weather-alerts`, and `/model` lists it after Option picks, before Home values.');
         expect(page).toContain('Also from format 16, the weather task\'s `name` is "Alert counts". `/model` shows each task\'s `name` as the listing gives it.');
     });
@@ -2254,7 +2254,7 @@ describe('model.md, format 16: the refiner listing and summary (#376)', () => {
         expect(page).toContain('- `attempts.total` always equals `attempts.went_live`: each monthly version goes live.');
         expect(page).toContain('- `down` is `null`, and `behind` is empty.');
         expect(page).toContain('The `held_out` days are cut short here: the listing gives all 250, May 4, 2026 to Apr 30, 2027.');
-        expect(page).toContain('From format 16, a refiner model\'s is `monthly_refit`, below |');
+        expect(page).toContain('From format 16, a refiner model\'s is `monthly_refit`, below.');
     });
 
     it('shows mlp-refinery-floods\' summary: its two picks, the averages its entry has, each pick\'s figures over every scored night adding up, and a trend of its last 60 nights', () => {
@@ -2313,7 +2313,7 @@ describe('model.json, format 16: the Refiner moves models (#376)', () => {
     // from format 20 the chip equipment model's summary comes between a refiner
     // model's and any other model's (#393)
     //
-    const [listing, , refiner, , anySummary, csv] = media.schema.properties.report.anyOf;
+    const [listing, , refiner, , , anySummary, csv] = media.schema.properties.report.anyOf;
     const model = listing.properties.models.items;
     const live = model.properties.live.properties;
     const holds = model.properties.holds;
@@ -2392,15 +2392,15 @@ describe('model.json, format 16: the Refiner moves models (#376)', () => {
         expect(listed).toContain('its history, a row per monthly attempt, with fitting_days and stopping_days as counts; its track record, with picks and each pick\'s columns; and its calls, for signed-in readers.');
     });
 
-    it('documents mlp, the new type, last among the types, and Refiner moves\' place among the tasks, with the weather task named Alert counts', () => {
+    it('documents mlp, a type of its own, after the four before it, and Refiner moves\' place among the tasks, with the weather task named Alert counts', () => {
         const types = listing.properties.types;
         const tasks = listing.properties.tasks;
 
-        expect(types.items.properties.id.enum.slice(-1)).toEqual(['mlp']);
-        expect(model.properties.type.enum.slice(-1)).toEqual(['mlp']);
-        expect(types.items.properties.id.description).toMatch(/; or from format 16, mlp, a multilayer perceptron\.$/);
-        expect(types.items.properties.name.description).toMatch(/Formula or, from format 16, MLP\.$/);
-        expect(types.description).toContain('It lists only the types its models use, in this order: gnn, rnn, linear, formula and, from format 16, mlp. Left out before format 13.');
+        expect(types.items.properties.id.enum.slice(-2)).toEqual(['mlp', 'trees']);
+        expect(model.properties.type.enum.slice(-2)).toEqual(['mlp', 'trees']);
+        expect(types.items.properties.id.description).toMatch(/; from format 16, mlp, a multilayer perceptron; or from format 22, trees, boosted trees\.$/);
+        expect(types.items.properties.name.description).toMatch(/Formula, from format 16, MLP or, from format 22, Boosted trees\.$/);
+        expect(types.description).toContain('It lists only the types its models use, in this order: gnn, rnn, linear, formula, from format 16, mlp, and from format 22, trees. Left out before format 13.');
         //
         // followed by Chip equipment moves' place, from format 20 (#393)
         //
@@ -2421,7 +2421,7 @@ describe('model.json, format 16: the Refiner moves models (#376)', () => {
         expect(live.kind.description).toMatch(/From format 16, a refiner model's is first, then monthly, for the version made on the first night of a month\. /);
         expect(live.version).toMatchObject({ type: 'string' });
         expect(model.properties.live.required).not.toContain('version');
-        expect(heldOut.description).toMatch(/From format 16, a refiner model's days are its validation days, those its live\.days counts as stopping, which decide nothing: it goes live on schedule\. Its baseline_loss is its no-floods copy's, the same model trained with every flood number set to 0, and its replaced_loss is null\.$/);
+        expect(heldOut.description).toMatch(/From format 16, a refiner model's days are its validation days, those its live\.days counts as stopping, which decide nothing: it goes live on schedule\. Its baseline_loss is its no-floods copy's, the same model trained with every flood number set to 0, and its replaced_loss is null\./);
         expect(heldOut.properties.reason.enum.slice(-1)).toEqual(['monthly_refit']);
         expect(heldOut.properties.reason.description).toContain('From format 16, monthly_refit: a refiner model\'s monthly version, which goes live on schedule, whatever its scores. Left out before format 11.');
         expect(model.properties.attempts.description).toContain('A refiner model\'s went_live always equals its total: each of its monthly attempts goes live.');
@@ -2673,7 +2673,7 @@ describe('model.json, format 20: the Chip equipment moves model (#393)', () => {
     const operation = document.paths['/model'].get;
     const media = operation.responses['200'].content['application/json'];
     const said = operation.responses['200'].description;
-    const [listing, , , chip, anySummary] = media.schema.properties.report.anyOf;
+    const [listing, , , chip, , anySummary] = media.schema.properties.report.anyOf;
     const model = listing.properties.models.items;
     const live = model.properties.live.properties;
     const holds = model.properties.holds;
@@ -2798,7 +2798,7 @@ describe('model.json, format 20: the Chip equipment moves model (#393)', () => {
     });
 
     it('documents Chip equipment moves\' place among the tasks: first by id in the listing, and after Refiner moves on /model', () => {
-        expect(listing.properties.tasks.description).toMatch(/From format 20, Chip equipment moves, chip-moves, comes first, before Home values\. \/model lists it after Refiner moves, before Home values\.$/);
+        expect(listing.properties.tasks.description).toMatch(/From format 20, Chip equipment moves, chip-moves, comes first, before Home values\. \/model lists it after Refiner moves, before Home values\./);
         expect(['home-values', 'chip-moves'].sort()).toEqual(['chip-moves', 'home-values']);
     });
 
@@ -2813,20 +2813,20 @@ describe('model.json, format 20: the Chip equipment moves model (#393)', () => {
             });
         });
         SCORES.forEach((score) => expect(model.properties.score.properties[score].description).toMatch(/Null until its first scored buy call\.$/));
-        expect(model.properties.score.description).toMatch(/From format 20, a chip equipment model's are its 3d hold's: call_gain and call_wins, the four stock scores null, over every scored night since it started, not its latest average_days\. Both are null too until its first scored buy call, while its baseline already has numbers\.$/);
-        expect(model.properties.baseline.description).toMatch(/A chip equipment model's is its own two scores over every scored night, with a buy call or without one\.$/);
-        expect(listing.properties.average_days.description).toMatch(/From format 20, a chip equipment model averages every scored night since it started instead, so its summary's average_days is null\. It still needs this many, 20 nights with a 3-day result, before it is no longer New\.$/);
-        expect(model.properties.scored_days.description).toMatch(/From format 20, a chip equipment model's are its nights with a 3-day result, with a buy call or without one\. A night when none of its four stocks has a result keeps its row, but isn't counted\.$/);
-        expect(live.kind.description).toMatch(/From format 20, a chip equipment model's is always first: it never trains, so its first version is its only one\.$/);
+        expect(model.properties.score.description).toMatch(/From format 20, a chip equipment model's are its 3d hold's: call_gain and call_wins, the four stock scores null, over every scored night since it started, not its latest average_days\. Both are null too until its first scored buy call, while its baseline already has numbers\./);
+        expect(model.properties.baseline.description).toMatch(/A chip equipment model's is its own two scores over every scored night, with a buy call or without one\./);
+        expect(listing.properties.average_days.description).toMatch(/From format 20, a chip equipment model averages every scored night since it started instead, so its summary's average_days is null\. It still needs this many, 20 nights with a 3-day result, before it is no longer New\./);
+        expect(model.properties.scored_days.description).toMatch(/From format 20, a chip equipment model's are its nights with a 3-day result, with a buy call or without one\. A night when none of its four stocks has a result keeps its row, but isn't counted\./);
+        expect(live.kind.description).toMatch(/From format 20, a chip equipment model's is always first: it never trains, so its first version is its only one\./);
         expect(live.days.description).toContain('null for tables-pairs, a formula, which learns from nothing, and from format 20, null or left out for formula-chip-equipment, a formula too.');
         expect(live.held_out.description).toContain('null for a version with no row in its history, and from format 20, null or left out for a chip equipment model, which has no go-live check.');
-        expect(model.properties.attempts.description).toMatch(/A chip equipment model's are both 1: it never trains, so no attempt follows its first\.$/);
-        expect(model.properties.down.description).toMatch(/From format 20, always null for a chip equipment model too\.$/);
-        expect(model.properties.behind.description).toMatch(/From format 20, always empty for a chip equipment model too\.$/);
+        expect(model.properties.attempts.description).toMatch(/A chip equipment model's are both 1: it never trains, so no attempt follows its first\./);
+        expect(model.properties.down.description).toMatch(/From format 20, always null for a chip equipment model too\./);
+        expect(model.properties.behind.description).toMatch(/From format 20, always empty for a chip equipment model too\./);
     });
 
-    it('documents its 3 and 5-day holds, a seventh shape of holds, put last, and refuses a set that is not whole, or a hold without both its scores', () => {
-        const shape = holds.anyOf[holds.anyOf.length - 1];
+    it('documents its 3 and 5-day holds, a seventh shape of holds, and refuses a set that is not whole, or a hold without both its scores', () => {
+        const shape = holds.anyOf[6];
         const valid = ajv().compile(holds);
         const none = { days: 0, score: null, baseline: null };
         const [three, five] = HOLDS.map((hold) => ISSUE_HOLDS[hold]);
@@ -3098,7 +3098,7 @@ describe('model.json, format 20: the Chip equipment moves model (#393)', () => {
         expect(parameter.schema.enum).toEqual(['summary', 'history', 'track-record']);
         expect(parameter.description).toContain('From format 20, a chip equipment model\'s history has one row, and its track record a row per night.');
         expect(operation.description).toContain('A chip equipment model\'s history has one row, and its track record a row per night, once its 3-day hold is over.');
-        expect(operation.description).toMatch(/From format 20, so are a chip equipment model's calls\.$/);
+        expect(operation.description).toMatch(/From format 20, so are a chip equipment model's calls\./);
         expect(document.info.description).toContain('From format 20, a chip equipment model, a formula, says each night whether to buy the stocks of four makers of chip equipment at the 9:40 AM ask on the next trading day');
         expect(document.info.description).toContain('From format 20, so are a chip equipment model\'s calls.');
     });
@@ -3190,7 +3190,7 @@ describe('model.json, format 20: the Chip equipment moves model (#393)', () => {
         }
 
         it('names format 21, and what it added', () => {
-            expect(listing.properties.format_version.description).toContain(' 21: a chip equipment model\'s third hold, 20d, in its listing entry, in its summary\'s averages, check and trend, in its track record\'s _20d columns and in its calls. Also what one call option on each of its four stocks made over the same 20 trading days: options in its summary\'s averages.holds.20d, nine columns at the end of its track record, options_20d the first of them, and each stock\'s call option in its calls. It goes up with any change');
+            expect(listing.properties.format_version.description).toContain(' 21: a chip equipment model\'s third hold, 20d, in its listing entry, in its summary\'s averages, check and trend, in its track record\'s _20d columns and in its calls. Also what one call option on each of its four stocks made over the same 20 trading days: options in its summary\'s averages.holds.20d, nine columns at the end of its track record, options_20d the first of them, and each stock\'s call option in its calls. 22: ');
         });
 
         it('documents its 20-day hold beside the other two, which a listing can leave out, and refuses one without both its scores', () => {
@@ -3203,7 +3203,7 @@ describe('model.json, format 20: the Chip equipment moves model (#393)', () => {
             expect(hold.description).toMatch(/Its scores are the stocks' own: what call options on them made is in the model's summary and track record\. Left out before format 21\.$/);
             expect(tradingDaysAfter('2026-12-28', SOLD[LONG])).toBe('2027-01-28');
             expect(SOLD[LONG] - SOLD['3d']).toBe(17);
-            expect(holds.description).toMatch(/From format 21, it has 20d too, held 20 trading days\. Left out before format 5\.$/);
+            expect(holds.description).toMatch(/From format 21, it has 20d too, held 20 trading days\./);
 
             //
             // with no 20-day hold, before its first result, before its first buy call
@@ -3436,6 +3436,408 @@ describe('model.json, format 20: the Chip equipment moves model (#393)', () => {
 });
 
 //
+// the issue's VIX moves models (#398), as format 22 gives them: formula-vix's entry
+// in the listing, cut to the scores it has, what its summary adds to that, and rows
+// of trees-vix's track record and of its own. They're made up, on the morning of
+// Sat, May 8, 2027, but for the test on past years, with the one year it gives
+//
+const VIX_ENTRY = {
+    name: 'formula-vix', task: 'vix-moves', type: 'formula', category: 'finance', scored_days: 81,
+    live: { since: '2027-01-04', went_live_on: '2027-01-05', kind: 'first' }, attempts: { total: 1, went_live: 1 },
+    score: { loss: null, auc_up: null, auc_beats: null, acc_up: 0.6667 }, baseline: { loss: null, auc_up: null, auc_beats: null, acc_up: 0.5556 },
+    holds: {
+        '5d': { days: 81, score: { acc_up: 0.6667 }, baseline: { acc_up: 0.5556 } },
+        '20d': { days: 67, score: { acc_up: 0.7143 }, baseline: { acc_up: 0.5714 } },
+    },
+};
+const VIX_SUMMARY = {
+    status: 'live', average_days: null,
+    averages: {
+        days: 81, '5d_days': 81, '20d_days': 67,
+        model: { acc_up: 0.6667, acc_up_5d: 0.6667, acc_up_20d: 0.7143 },
+        baseline: { acc_up: 0.5556, acc_up_5d: 0.5556, acc_up_20d: 0.5714 },
+        holds: { '5d': { days: 81, call_nights: 9 }, '20d': { days: 67, call_nights: 7 } },
+    },
+    check: {
+        first: '1996-01-02', last: '2026-12-29',
+        holds: {
+            '5d': {
+                nights: 899, acc_up: 0.686318, baseline_acc_up: 0.63515, years_ahead: 11, years_behind: 6,
+                years: [{ year: 2026, nights: 28, acc_up: 0.642857, baseline_acc_up: 0.75 }],
+                shared: { nights: 899, acc_up: 0.686318, baseline_acc_up: 0.63515 },
+            },
+            '20d': {
+                nights: 898, acc_up: 0.738307, baseline_acc_up: 0.63029, years_ahead: 12, years_behind: 2,
+                years: [{ year: 2026, nights: 28, acc_up: 0.607143, baseline_acc_up: 0.607143 }],
+                shared: { nights: 898, acc_up: 0.738307, baseline_acc_up: 0.63029 },
+            },
+        },
+    },
+};
+const VIX_TREND = {
+    day: '2027-04-30',
+    score: { acc_up: 0.6667, acc_up_5d: 0.6667, acc_up_20d: null },
+    baseline: { acc_up: 0.5556, acc_up_5d: 0.5556, acc_up_20d: null },
+};
+const VIX_TRACK = 'day,version,close,acc_up,baseline_acc_up,call_5d,close_5d,acc_up_5d,baseline_acc_up_5d,call_20d,close_20d,acc_up_20d,baseline_acc_up_20d';
+const VIX_ROWS = {
+    'trees-vix': [
+        '2027-04-09,20270401_trees-vix,17.42,1,0,down,16.80,1,0,down,16.20,1,1',
+        '2027-04-29,20270401_trees-vix,16.05,,,up,16.05,,,,,,',
+        '2027-04-30,20270401_trees-vix,15.90,0,1,down,16.20,0,1,,,,',
+    ],
+    'formula-vix': [
+        '2027-04-09,20270104_formula-vix,17.42,,,,16.80,,,,16.20,,',
+        '2027-04-30,20270104_formula-vix,15.90,1,1,up,16.20,1,1,,,,',
+    ],
+};
+
+//
+// the columns of a VIX moves model's history (#398)
+//
+const VIX_HISTORY = 'day,kind,went_live,reason,attempt,fitting_days,started,training_seconds,total_seconds';
+
+//
+// words that would say what a VIX moves model reads or how it decides, which no page
+// or document says (#398): each says only what was called, when, and how it turned out
+//
+const VIX_SAYS_HOW = /\binputs?\b|\bfeatures?\b|\breads\b|\bthresholds?\b|\brules?\b|\blooks at\b|\bbased on\b|\bdecides\b/i;
+
+//
+// a row of a VIX moves model's track record on `hold`, by the reading table (#398)
+//
+function vixReading(row, hold) {
+    const has = ['close', 'call', 'acc_up'].map((column) => (row[`${column}_${hold}`] === '' ? 'empty' : 'there')).join(', ');
+
+    return {
+        'empty, empty, empty': 'not in yet',
+        'there, empty, empty': 'no call',
+        'there, there, empty': 'exactly where it was',
+        'there, there, there': 'right or wrong',
+    }[has];
+}
+
+//
+// model.json's VIX moves models, from format 22 (#398): three, each saying after
+// each trading day whether the VIX will close higher 5 and 20 trading days later
+// than it closed that day. The examples are formula-vix and trees-vix on the morning
+// of Sat, May 8, 2027: 82 nights have a 5-day result, Jan 4 to Apr 30, 2027, and 81
+// of them count, as on Apr 29 the VIX closed exactly where it was. 67 have a 20-day
+// one, to Apr 9. The New one is formula-vix on Thu, Jan 28, with 12 nights scored
+//
+describe('model.json, format 22: the VIX moves models (#398)', () => {
+    const document = documentOf('model');
+    const operation = document.paths['/model'].get;
+    const media = operation.responses['200'].content['application/json'];
+    const said = operation.responses['200'].description;
+    const [listing, , , , vix, anySummary] = media.schema.properties.report.anyOf;
+    const model = listing.properties.models.items;
+    const live = model.properties.live.properties;
+    const holds = model.properties.holds;
+    const report = media.examples['list-format-22'].value.report;
+    const summarized = media.examples['vix-summary'].value.report;
+    const summarizedNew = media.examples['vix-summary-new'].value.report;
+    const everyNight = media.examples['vix-summary-every-night'].value.report;
+    const HOLDS = { '5d': 5, '20d': 20 };
+    const TRACKS = { 'trees-vix': 'vix-track-record', 'formula-vix': 'vix-track-record-some-nights' };
+    const rowsOf = (name) => csvRowsOf(media.examples[TRACKS[name]].value.report);
+
+    //
+    // the nights of `rows` that count on `hold`: its result is in, and the VIX
+    // didn't close exactly where it was
+    //
+    function counted(rows, hold) {
+        return rows.filter((row) => row[`close_${hold}`] !== '' && row[`close_${hold}`] !== row.close);
+    }
+
+    //
+    // whether `value`, to 4 places, is the share of `rows` with a 1 in `column`,
+    // of those with a 1 or a 0, or null where none has either
+    //
+    function isShare(value, rows, column) {
+        const cells = rows.map((row) => row[column]).filter((cell) => cell !== '');
+
+        return cells.length
+            ? value !== null && Math.abs(value - cells.filter((cell) => cell === '1').length / cells.length) < 0.000051
+            : value === null;
+    }
+
+    it('names format 22, and what it added', () => {
+        expect(listing.properties.format_version.description).toContain(' 22: the VIX task, vix-moves: its models\' listing entries, with the holds 5d and 20d and the score acc_up; their summary, with each hold\'s averages and check, a test on past years; their history, with fitting_days and no stopping_days; their track record, with close, and call_5d, close_5d, call_20d and close_20d; and their calls, for signed-in readers. Also the type trees. It goes up with any change');
+    });
+
+    it('documents trees, the new type, last among the types, and VIX moves\' place among the tasks', () => {
+        const types = listing.properties.types;
+
+        expect(types.items.properties.id.enum.slice(-1)).toEqual(['trees']);
+        expect(model.properties.type.enum.slice(-1)).toEqual(['trees']);
+        expect(types.description).toContain('It lists only the types its models use, in this order: gnn, rnn, linear, formula, from format 16, mlp, and from format 22, trees.');
+        expect(listing.properties.tasks.description).toMatch(/From format 22, VIX moves, vix-moves, comes between Refiner moves and weather-alerts\. \/model lists it after Chip equipment moves, before Home values\.$/);
+        expect(['weather-alerts', 'vix-moves', 'refiner-moves'].sort()).toEqual(['refiner-moves', 'vix-moves', 'weather-alerts']);
+    });
+
+    it('documents a VIX model\'s entry: one score over every scored night, the same nights for its baseline, no go-live check, and never taken down', () => {
+        expect(listing.properties.average_days.description).toMatch(/From format 22, a VIX model averages every scored night since it started too\. It needs this many, 20 nights with a 5-day result, with a call or without one, before it is no longer New\.$/);
+        expect(model.properties.scored_days.description).toMatch(/From format 22, a VIX model's are its nights with a 5-day result, with a call or without one\. A night the VIX closed exactly where it was keeps its row, but isn't counted\.$/);
+        expect(model.properties.score.description).toMatch(/From format 22, a VIX model's are its 5d hold's: acc_up alone, the other three null, the share of its calls that were right, over every scored night since it started, not its latest average_days\. It is null until the first of its calls has a result\.$/);
+        expect(model.properties.baseline.description).toMatch(/A VIX model's is one simple guess, the same for all three models, scored on the same nights as the model: its acc_up is null while the model's is\.$/);
+        expect(live.kind.description).toMatch(/From format 22, a VIX model's is first, then monthly, for the version made on the first night of a month\. formula-vix's is always first, as it never trains\.$/);
+        expect(live.days.description).toMatch(/From format 22, null for formula-vix, a formula, and the other two VIX models have no stopping\.$/);
+        expect(live.days.required).toEqual(['training', 'first', 'last']);
+        expect(live.held_out.description).toMatch(/From format 22, null for a VIX model, which has no go-live check\.$/);
+        expect(model.properties.attempts.description).toMatch(/So does a VIX model's: each of its versions goes live, and formula-vix has one\.$/);
+        expect(model.properties.down.description).toMatch(/From format 22, always null for a VIX model too\.$/);
+        expect(model.properties.behind.description).toMatch(/From format 22, always empty for a VIX model too\.$/);
+    });
+
+    it('documents its 5 and 20-day holds, an eighth shape of holds, put last, and refuses a set that is not whole, or a hold without its score', () => {
+        const shape = holds.anyOf[7];
+        const valid = ajv().compile({ type: 'object', ...shape });
+        const [five, twenty] = Object.keys(HOLDS).map((hold) => VIX_ENTRY.holds[hold]);
+
+        expect(holds.anyOf).toHaveLength(8);
+        expect(shape.title).toBe('A VIX model\'s holds, from format 22');
+        expect(shape.required).toEqual(Object.keys(HOLDS));
+        expect(valid(VIX_ENTRY.holds)).toBe(true);
+        expect(valid({ '5d': { days: 12, score: { acc_up: null }, baseline: { acc_up: null } }, '20d': { days: 0, score: null, baseline: null } })).toBe(true);
+        expect(valid({ '5d': five })).toBe(false);
+        expect(valid({ '20d': twenty })).toBe(false);
+        expect(valid({ '5d': five, '20d': { ...twenty, score: {} } })).toBe(false);
+        expect(valid({ '5d': { score: five.score, baseline: five.baseline }, '20d': twenty })).toBe(false);
+        expect(shape.properties['5d'].description).toMatch(/A night's result comes in 5 trading days after it, on the night the hold ends: Jan 11 for the night of Jan 4, 2027\.$/);
+        expect(shape.properties['20d'].description).toMatch(/A night's result comes in 20 trading days after it, on the night the hold ends: Feb 2 for the night of Jan 4, 2027\.$/);
+        expect(holds.description).toMatch(/From format 22, a VIX model has 5d and 20d instead\. Nothing is bought, so each is counted from the night of the call; its own score and baseline are its 5d's, acc_up alone\. Left out before format 5\.$/);
+    });
+
+    it('shows a format 22 listing, held to its schema: the task, the types and the category in use, and the three models, formula-vix as the issue gives it', () => {
+        const validate = ajv().compile(listing);
+        const valid = validate(report);
+        const [trees, mlp, formula] = report.models;
+
+        expect({ errors: valid ? null : validate.errors }).toEqual({ errors: null });
+        expect([report.format_version, report.average_days]).toEqual([22, 20]);
+        expect(report.tasks).toEqual([{ id: 'vix-moves', name: 'VIX moves', description: expect.stringMatching(/^Whether the VIX will close higher 5 and 20 trading days later than it closed that day\./), scores: ['acc_up'] }]);
+        expect(report.types).toEqual([{ id: 'formula', name: 'Formula' }, { id: 'mlp', name: 'MLP' }, { id: 'trees', name: 'Boosted trees' }]);
+        expect(report.categories).toEqual([{ id: 'finance', name: 'Finance' }]);
+        expect(report.models.map(({ name, type }) => [name, type])).toEqual([['trees-vix', 'trees'], ['mlp-vix', 'mlp'], ['formula-vix', 'formula']]);
+        expect(formula).toMatchObject({ ...VIX_ENTRY, started: '2027-01-04', retired: null });
+        expect(formula.live).toMatchObject({ days: null, held_out: null });
+        [trees, mlp].forEach((trained) => {
+            expect(trained.live).toMatchObject({ since: '2027-05-03', went_live_on: '2027-05-04', kind: 'monthly', held_out: null });
+            expect(Object.keys(trained.live.days)).toEqual(['training', 'first', 'last']);
+            expect(trained.attempts).toEqual({ total: 5, went_live: 5 });
+        });
+        report.models.forEach((entry) => {
+            expect(entry).toMatchObject({ category: 'finance', scored_days: entry.holds['5d'].days, down: null, behind: [] });
+            [['score', entry.score], ['baseline', entry.baseline]].forEach(([side, set]) => {
+                expect(set).toEqual({ loss: null, auc_up: null, auc_beats: null, ...entry.holds['5d'][side] });
+            });
+        });
+    });
+
+    it('documents a VIX model\'s summary, before any other model\'s, which /model and its page read: its averages on each hold, its test on past years and its trend', () => {
+        const validate = ajv().compile(vix);
+        const { check } = summarized;
+
+        expect(vix.description).toMatch(/^Asked with Model and Report=summary, from format 22, of a VIX model: its summary, which \/model reads for the model's row, and the model's page reads too\./);
+        expect(vix.required).toEqual(['status', 'average_days', 'averages', 'check', 'trend']);
+        expect(vix.properties.check.description).toMatch(/^A test on past years, before the model started, not its own calls: /);
+        expect(vix.properties.trend).toMatchObject({ type: 'array', maxItems: 60 });
+        expect(anySummary.description).toMatch(/of any other model: its summary\. No page reads it/);
+        ['chip-summary-20d', 'refiner-summary', 'weather-summary'].forEach((name) => expect({ name, valid: validate(media.examples[name].value.report) }).toEqual({ name, valid: false }));
+        expect(validate({ ...summarized, status: 'down' })).toBe(false);
+        expect(validate({ ...summarized, check: { ...check, holds: { '5d': check.holds['5d'] } } })).toBe(false);
+        expect(validate({ ...summarized, check: { ...check, holds: { ...check.holds, '20d': { ...check.holds['20d'], shared: undefined } } } })).toBe(false);
+    });
+
+    it('shows its summary while it was New, first, as the status list opens on new: 12 nights without a call, so neither it nor the baseline has a score, and nothing yet on the 20-day hold', () => {
+        const validate = ajv().compile(vix);
+        const valid = validate(summarizedNew);
+        const none = { acc_up: null, acc_up_5d: null, acc_up_20d: null };
+
+        expect({ errors: valid ? null : validate.errors }).toEqual({ errors: null });
+        expect(summarizedNew.status).toBe(vix.properties.status.enum[0]);
+        expect(summarizedNew).toMatchObject({ name: 'formula-vix', scored_days: 12, average_days: null });
+        expect([summarizedNew.score.acc_up, summarizedNew.baseline.acc_up]).toEqual([null, null]);
+        expect(summarizedNew.holds).toEqual({
+            '5d': { days: 12, score: { acc_up: null }, baseline: { acc_up: null } },
+            '20d': { days: 0, score: null, baseline: null },
+        });
+        expect(summarizedNew.averages).toEqual({
+            days: 12, '5d_days': 12, '20d_days': 0, model: none, baseline: none,
+            holds: { '5d': { days: 12, call_nights: 0 }, '20d': { days: 0, call_nights: 0 } },
+        });
+        expect(summarizedNew.trend).toEqual(rowsOf('formula-vix').slice(0, 12).map((row) => ({ day: row.day, score: none, baseline: none })));
+        expect(summarizedNew.check).toEqual(VIX_SUMMARY.check);
+    });
+
+    it('shows its summary with 81 scored nights, held to its schema: the listing\'s fields, and the issue\'s averages, test on past years and newest night', () => {
+        const validate = ajv().compile(vix);
+
+        [[summarized, 'formula-vix'], [everyNight, 'trees-vix']].forEach(([shown, name]) => {
+            const valid = validate(shown);
+            const listed = report.models.find((entry) => entry.name === name);
+
+            expect({ name, errors: valid ? null : validate.errors }).toEqual({ name, errors: null });
+            Object.entries(listed).forEach(([key, value]) => expect({ name, key, value: shown[key] }).toEqual({ name, key, value }));
+            expect(shown.trend).toHaveLength(60);
+        });
+        expect(summarized).toMatchObject(VIX_SUMMARY);
+        expect(summarized.trend[59]).toEqual(VIX_TREND);
+
+        //
+        // trees-vix has a call every night, so its test is over every night, and
+        // `shared` sets it beside formula-vix on formula-vix's nights, where the
+        // baseline is the same
+        //
+        Object.keys(HOLDS).forEach((hold) => {
+            const { nights, shared } = everyNight.check.holds[hold];
+            const theirs = VIX_SUMMARY.check.holds[hold].shared;
+
+            expect({ hold, more: nights > theirs.nights }).toEqual({ hold, more: true });
+            expect({ hold, nights: shared.nights, baseline: shared.baseline_acc_up }).toEqual({ hold, nights: theirs.nights, baseline: theirs.baseline_acc_up });
+        });
+        expect(everyNight.check.holds['5d'].nights).toBe(7776);
+    });
+
+    it('averages the track record\'s nights to each summary\'s averages, counts and trend: every night since it started, on each hold', () => {
+        [[summarized, 'formula-vix'], [everyNight, 'trees-vix']].forEach(([{ averages, trend }, name]) => {
+            const rows = rowsOf(name);
+
+            Object.keys(HOLDS).forEach((hold) => {
+                const nights = counted(rows, hold);
+
+                expect({ name, hold, days: averages[`${hold}_days`], ...averages.holds[hold] })
+                    .toEqual({ name, hold, days: nights.length, call_nights: nights.filter((row) => row[`call_${hold}`] !== '').length });
+                [['model', 'acc_up'], ['baseline', 'baseline_acc_up']].forEach(([set, column]) => {
+                    expect({ name, hold, set, share: isShare(averages[set][`acc_up_${hold}`], nights, `${column}_${hold}`) }).toEqual({ name, hold, set, share: true });
+                });
+
+                //
+                // each entry's averages end with its own night, and are null on
+                // a hold that night has no result on yet
+                //
+                trend.forEach((entry) => {
+                    const upTo = nights.some((row) => row.day === entry.day) ? nights.filter((row) => row.day <= entry.day) : [];
+
+                    [['score', 'acc_up'], ['baseline', 'baseline_acc_up']].forEach(([set, column]) => {
+                        expect({ name, day: entry.day, hold, set, share: isShare(entry[set][`acc_up_${hold}`], upTo, `${column}_${hold}`) }).toEqual({ name, day: entry.day, hold, set, share: true });
+                    });
+                });
+            });
+            expect(trend.map((entry) => entry.day)).toEqual(counted(rows, '5d').slice(-60).map((row) => row.day));
+            [averages.model, averages.baseline, ...trend.flatMap((entry) => [entry.score, entry.baseline])].forEach((set) => expect(set.acc_up).toBe(set.acc_up_5d));
+        });
+    });
+
+    it('shows its track records: a row per night, with a call or without one, the plain columns the 5-day hold\'s, and the issue\'s rows', () => {
+        const [trees, formula] = ['trees-vix', 'formula-vix'].map(rowsOf);
+
+        ['trees-vix', 'formula-vix'].forEach((name) => {
+            const lines = media.examples[TRACKS[name]].value.report.split('\n');
+            const rows = rowsOf(name);
+
+            expect(lines[0]).toBe(VIX_TRACK);
+            VIX_ROWS[name].forEach((line) => expect({ name, line, shown: lines.includes(line) }).toEqual({ name, line, shown: true }));
+            expect([rows.length, rows[0].day, rows[81].day]).toEqual([82, '2027-01-04', '2027-04-30']);
+            rows.forEach((row, at) => {
+                expect({ day: row.day, plain: [row.acc_up, row.baseline_acc_up] }).toEqual({ day: row.day, plain: [row.acc_up_5d, row.baseline_acc_up_5d] });
+
+                Object.entries(HOLDS).forEach(([hold, days]) => {
+                    const [close, call, right, baseline] = ['close', 'call', 'acc_up', 'baseline_acc_up'].map((column) => row[`${column}_${hold}`]);
+                    const then = rows[at + days];
+
+                    //
+                    // the VIX closed where it did on the night the hold ended, and the
+                    // call was right where it said which way that was
+                    //
+                    if (then && close !== '') {
+                        expect({ day: row.day, hold, close }).toEqual({ day: row.day, hold, close: then.close });
+                    }
+
+                    expect({ day: row.day, hold, known: vixReading(row, hold) !== undefined, baseline: baseline !== '' }).toEqual({ day: row.day, hold, known: true, baseline: right !== '' });
+
+                    if (right !== '') {
+                        expect({ day: row.day, hold, right }).toEqual({ day: row.day, hold, right: (Number(close) > Number(row.close)) === (call === 'up') ? '1' : '0' });
+                    } else if (call !== '') {
+                        expect({ day: row.day, hold, close }).toEqual({ day: row.day, hold, close: row.close });
+                    }
+                });
+            });
+        });
+
+        //
+        // the three models' nights and closes are the same, and so is the baseline on
+        // the nights two of them are scored on. Only trees-vix says down
+        //
+        trees.forEach((row, at) => {
+            const same = formula[at];
+
+            expect([same.day, same.close, same.close_5d, same.close_20d]).toEqual([row.day, row.close, row.close_5d, row.close_20d]);
+            Object.keys(HOLDS).filter((hold) => same[`acc_up_${hold}`] !== '').forEach((hold) => {
+                expect({ day: row.day, hold, baseline: same[`baseline_acc_up_${hold}`] }).toEqual({ day: row.day, hold, baseline: row[`baseline_acc_up_${hold}`] });
+            });
+        });
+        expect([...new Set(trees.map((row) => row.call_5d))].sort()).toEqual(['down', 'up']);
+        expect([...new Set(formula.map((row) => row.call_5d))].sort()).toEqual(['', 'up']);
+    });
+
+    it('documents its track record: when a row is written, each hold\'s four columns, and how to read the empty ones', () => {
+        expect(said).toContain('From format 22, a VIX model\'s track record has a row per night, with a call or without one, written once its 5-day hold is over, 5 trading days after the night.');
+        expect(said).toContain('The same four come again for the 20-day hold, ending _20d, empty until it is over, 15 trading days after the row is written.');
+        expect(said).toContain('A hold with no close isn\'t over yet. One with a close and no call had no call that night. One with both and no acc_up is a night the VIX closed exactly where it was, which doesn\'t count. The baseline\'s acc_up is there only where the model\'s is.');
+    });
+
+    it('shows its history: a row per version, each live on schedule, the newest of them the live one, with no scores', () => {
+        const history = media.examples['vix-history'].value.report;
+        const rows = csvRowsOf(history);
+        const [trees] = report.models;
+
+        expect(history.split('\n')[0]).toBe(VIX_HISTORY);
+        expect(rows).toHaveLength(trees.attempts.total);
+        expect(rows.map((row) => row.kind)).toEqual(['first', 'monthly', 'monthly', 'monthly', 'monthly']);
+        rows.forEach((row) => expect(row).toMatchObject({ went_live: 'true', reason: 'monthly_refit', attempt: `${row.day.replace(/-/g, '')}_trees-vix` }));
+        expect(rows[4]).toMatchObject({ day: trees.live.since, kind: trees.live.kind, fitting_days: String(trees.live.days.training) });
+        expect(rows.map((row) => row.attempt)).toEqual(expect.arrayContaining([...new Set(rowsOf('trees-vix').map((row) => row.version))]));
+        expect(said).toContain('From format 22, a VIX model\'s history has a row per version, oldest first: its first, then for trees-vix and mlp-vix, one on the first night of each month. formula-vix never trains, so it has one row.');
+        expect(said).toContain('From format 22, trees-vix\'s and mlp-vix\'s versions have monthly_refit too, and formula-vix\'s one version fixed_rule.');
+    });
+
+    it('says what a VIX model calls and how it is scored, and that its calls are served to signed-in readers alone', () => {
+        const parameter = operation.parameters.find((each) => each.name === 'Report');
+        const paragraph = said.split('\n\n').find((each) => each.startsWith('From format 22, a VIX model, of the task vix-moves, '));
+
+        expect(paragraph).toContain('says after each trading day whether the VIX will close higher 5 and 20 trading days later than it closed that day.');
+        expect(paragraph).toContain('Nothing is bought, so each is counted from the night of the call, and a night\'s results come in 5 and 20 trading days after it.');
+        expect(paragraph).toContain('A night the VIX closes exactly where it was doesn\'t count, nor does a night without a call. The baseline is one simple guess, the same for all three models, scored on the same nights as the model.');
+        expect(parameter.schema.enum).toEqual(['summary', 'history', 'track-record']);
+        expect(parameter.description).toContain('From format 22, a VIX model\'s history has a row per version, and its track record a row per night.');
+        expect(operation.description).toContain('A VIX model\'s history has a row per version, and its track record a row per night, once its 5-day hold is over.');
+        expect(operation.description).toMatch(/From format 22, so are a VIX model's calls\.$/);
+        expect(document.info.description).toContain('From format 22, three VIX models say, after each trading day, whether the VIX will close higher 5 and 20 trading days later than it closed that day.');
+        expect(document.info.description).toContain('From format 22, so are a VIX model\'s calls.');
+        expect(paragraph).not.toMatch(VIX_SAYS_HOW);
+    });
+
+    it('starts each of its examples\' summaries with what sets it apart, the listing and the summaries right after the chip equipment model\'s, the New one first, and each report right after its', () => {
+        const names = Object.keys(media.examples);
+
+        [
+            ['list-format-22', 'chip-summary-20d', /^Format 22 listing: /],
+            ['vix-summary-new', 'list-format-22', /^Format 22 summary, New: formula-vix /],
+            ['vix-summary', 'vix-summary-new', /^formula-vix summary: Live /],
+            ['vix-summary-every-night', 'vix-summary', /^trees-vix summary: Live /],
+            ['vix-history', 'chip-history', /^trees-vix history: /],
+            ['vix-track-record', 'chip-track-record-20d', /^trees-vix track record: /],
+            ['vix-track-record-some-nights', 'vix-track-record', /^formula-vix track record: /],
+        ].forEach(([name, before, start]) => {
+            expect({ name, at: names.indexOf(name) }).toEqual({ name, at: names.indexOf(before) + 1 });
+            expect(media.examples[name].summary).toMatch(start);
+        });
+    });
+});
+
+//
 // the refiner models' reports and calls (#376): a history with a row per
 // monthly attempt, a track record with a row per night once its 20-day hold has
 // sold, and the calls a signed-in reader is served, and how the pages read
@@ -3550,7 +3952,7 @@ describe('model.md, format 16: the refiner history, track record and calls (#376
         expect(flat(history)).toContain('Here `fitting_days` and `stopping_days` are counts, not lists: a refiner model\'s history lists no days. The listing\'s `live.held_out.days` lists the live version\'s validation days.');
         expect(flat(history)).toContain('It is the baseline in the history alone: in the listing and the track record, the baseline is always calling up. The history has no `live_loss`, and no `acc_up`');
         expect(flat(history)).toContain('It trained on 4,612 days and was validated on 250, and its loss on them, 0.6874, was below its no-floods copy\'s, 0.6921:');
-        expect(page).toContain('| `monthly_refit` | from format 16, a refiner model\'s: went live on schedule, as each monthly version does, with no test to pass |');
+        expect(page).toContain('| `monthly_refit` | from format 16, a refiner model\'s, and from format 22, trees-vix\'s and mlp-vix\'s: went live on schedule, as each monthly version does, with no test to pass |');
         expect(page).toContain('or from format 12, `monthly`, a home-values model\'s monthly retrain, as from format 16 a refiner model\'s monthly attempt is, or from format 13, `check`');
     });
 
@@ -4045,15 +4447,16 @@ describe('the guard itself', () => {
 describe('guide/models.md: the chip equipment model, and the lines on every model (#393)', () => {
     const guide = fs.readFileSync(path.join(OPENAPI, '..', '..', 'guide', 'models.md'), 'utf8');
     const page = guide.replace(/\s+/g, ' ');
-    const words = guide.slice(guide.indexOf('## The chip equipment model'), guide.indexOf('## The home values model')).replace(/\s+/g, ' ');
+    const words = guide.slice(guide.indexOf('## The chip equipment model'), guide.indexOf('## The VIX models')).replace(/\s+/g, ' ');
 
-    it('comes right after the refiner models, and before the home values model', () => {
+    it('comes right after the refiner models, and before the VIX models and the home values model', () => {
         const headings = guide.match(/^## .+$/gm);
         const first = headings.indexOf('## The refiner models');
 
-        expect(headings.slice(first, first + 3)).toEqual([
+        expect(headings.slice(first, first + 4)).toEqual([
             '## The refiner models',
             '## The chip equipment model',
+            '## The VIX models',
             '## The home values model',
         ]);
     });
@@ -4087,9 +4490,9 @@ describe('guide/models.md: the chip equipment model, and the lines on every mode
     });
 
     it('keeps the lines on every model true of it: no new version, never taken down, and New until 20 nights have a 3-day result', () => {
-        expect(page).toContain('Each night the trainer makes a new version of every model but nine:');
-        expect(page).toContain('and two formulas, tables-pairs and [formula-chip-equipment](#the-chip-equipment-model), none.');
-        expect(page).toContain('tables-housing is never taken down, because these checks count trading days. Nor are linear-flood-alerts, the two refiner models and formula-chip-equipment.');
+        expect(page).toContain('Each night the trainer makes a new version of every model but twelve:');
+        expect(page).toContain('and three formulas, tables-pairs, [formula-chip-equipment](#the-chip-equipment-model) and formula-vix, none.');
+        expect(page).toContain('tables-housing is never taken down, because these checks count trading days. Nor are linear-flood-alerts, the two refiner models, formula-chip-equipment and the three VIX models.');
         expect(page).toContain('formula-chip-equipment is New until it has 20 nights with a 3-day result, though its scores always take in every scored night.');
     });
 });
@@ -4247,11 +4650,11 @@ describe('model.md, formats 20 and 21: the chip equipment model\'s entry, summar
     const task = shownJson('{"id": "chip-moves"');
     const entry = shownJson('{"name": "formula-chip-equipment"');
     const summary = shownJson('{"status": "live", "average_days": null');
-    const listed = flat(sectionOf('From format 20, a **chip equipment model**\'s entry', '**`format_version`** is a whole number'));
-    const summarized = flat(sectionOf('From format 20, a chip equipment model\'s summary', '## Response: a history'));
-    const history = sectionOf('From format 20, a chip equipment model\'s history', '## Response: a track record');
-    const track = sectionOf('From format 20, a chip equipment model\'s track record', 'The pages work out each day\'s average themselves');
-    const calls = sectionOf('### A chip equipment model\'s calls', '### Answers');
+    const listed = flat(sectionOf('From format 20, a **chip equipment model**\'s entry', 'From format 22, a **VIX model**\'s entry'));
+    const summarized = flat(sectionOf('From format 20, a chip equipment model\'s summary', 'From format 22, a VIX model\'s summary'));
+    const history = sectionOf('From format 20, a chip equipment model\'s history', 'From format 22, a VIX model\'s history');
+    const track = sectionOf('From format 20, a chip equipment model\'s track record', 'From format 22, a VIX model\'s track record');
+    const calls = sectionOf('### A chip equipment model\'s calls', '### A VIX model\'s calls');
     const answers = sectionOf('### Answers', '## Errors');
     const application = flat(sectionOf('## In the application', '## Try it'));
 
@@ -4297,7 +4700,7 @@ describe('model.md, formats 20 and 21: the chip equipment model\'s entry, summar
 
     it('says it never trains, so it has no new version and no go-live check, and that it is never taken down', () => {
         expect(page).toContain('A chip equipment model is a formula too: nothing in it is learned from data. It never trains or gets a new version, and it has no go-live check. A change to it would be a new model, with its own name.');
-        expect(page).toContain('A home-values model is never taken down, and neither is a weather model, a refiner model or a chip equipment model.');
+        expect(page).toContain('A home-values model is never taken down, and neither is a weather model, a refiner model, a chip equipment model or a VIX model.');
     });
 
     it('documents the chip equipment task, the first by id in the listing, and after Refiner moves on /model', () => {
@@ -4492,8 +4895,8 @@ describe('model.md, formats 20 and 21: the chip equipment model\'s entry, summar
         expect(rows.map((row) => [row.day, row.kind])).toEqual([[entry.live.since, entry.live.kind]]);
         expect(rows).toHaveLength(entry.attempts.total);
         expect(flat(history)).toContain('From format 20, a chip equipment model\'s history has one row, its one version\'s, since it never trains. Its `day` is the model\'s first night, its `kind` `first`, its `went_live` `true` and its `reason` `fixed_rule`. Its scores are in the track record. No page of the site reads this history.');
-        expect(page).toContain('or from format 20, `first`, a chip equipment model\'s one version;');
-        expect(page).toContain('| `fixed_rule` | from format 20, a chip equipment model\'s: its one version, a formula that never trains, went live with no go-live check |');
+        expect(page).toContain('or from format 20, `first`, a chip equipment model\'s one version, as from format 22 a VIX model\'s first is');
+        expect(page).toContain('| `fixed_rule` | from format 20, a chip equipment model\'s, and from format 22, formula-vix\'s: its one version, a formula that never trains, went live with no go-live check |');
     });
 
     it('documents its track record: a row per night once its 3-day hold has sold, its own scores on a buy call alone, its 5-day columns filled in 2 trading days later, and its 20-day ones, the call options\' with them, 21 after the night', () => {
@@ -4595,8 +4998,8 @@ describe('model.md, formats 20 and 21: the chip equipment model\'s entry, summar
         expect(flat(calls)).toContain('Each row is one night\'s call on the four stocks, the same call for every hold:');
         expect(flat(calls)).toContain('A night without a buy call has its days and its gains too, and from format 21 its call options, for the baseline. A hold\'s six columns are empty until the night is scored on it, on that hold\'s sell day, so the newest nights\' are always empty. What the call options made comes in on the 20-day hold\'s sell day.');
         expect(flat(calls)).toContain('They are the model\'s guesses, not trading advice.');
-        expect(page).toContain('From format 20, so are a chip equipment model\'s.');
-        expect(answers).toMatch(/\| 404 \| .*; a chip equipment model before its first call; .*\|/);
+        expect(page).toContain('From format 20, so are a chip equipment model\'s, and from format 22, a VIX model\'s.');
+        expect(answers).toMatch(/\| 404 \| .*; a chip equipment model or a VIX model before its first call; .*\|/);
     });
 
     it('documents each stock\'s call option in its calls: its strike and expiration, empty for a stock with none that night, its last asking price for an admin alone, and what it made (#395)', () => {
@@ -4632,14 +5035,14 @@ describe('model.md, formats 20 and 21: the chip equipment model\'s entry, summar
     });
 
     it('says how the pages read it: its row and its page its summary and track record, neither its history, its newest call for signed-in readers, and no bell', () => {
-        expect(application).toContain('A home-values model\'s predictions, an option-pairs model\'s pairs, a weather model\'s predictions for each state and a refiner model\'s calls are the same request, with no `Ticker`. So are a chip equipment model\'s calls.');
-        expect(application).toContain('From format 20 it reads a chip equipment model\'s too, and works out its averages over every scored night.');
+        expect(application).toContain('A home-values model\'s predictions, an option-pairs model\'s pairs, a weather model\'s predictions for each state and a refiner model\'s calls are the same request, with no `Ticker`. So are a chip equipment model\'s calls, and a VIX model\'s.');
+        expect(application).toContain('From format 20 it reads a chip equipment model\'s too, and works out its averages over every scored night, and from format 22 a VIX model\'s.');
         expect(application).toContain('From format 20, Chip equipment moves is a list of its own, after Refiner moves and before Home values. The list and the page offer both scores, `call_gain` first, and the holds the listing gives the model: 3 days first, then 5 days, then, from format 21, 20 days. On the list, 5 and 20 days can\'t be picked until each has a result. On the page they can.');
         expect(application).toContain('A chip equipment model\'s row and page give the picked score on the picked hold beside its baseline, from the listing\'s `holds`. Both read its summary and its track record, and neither reads its history.');
         expect(application).toContain('It is New until it has 20 nights with a 3-day result, "New \u00b7 day 5 of 20". Before a hold\'s first result, its row and page say when that comes in: 4 trading days after its first night, its `started`, for the 3-day hold, 6 for the 5-day hold and 21 for the 20-day hold.');
         expect(application).toContain('Its newest call, on its page, is for signed-in readers. A signed-out reader sees a line asking them to sign in, and no request is made. Its page also names the call\'s night, its buy day and each hold\'s sell day, from its `buy_on`, `sell_on_3d`, `sell_on_5d` and `sell_on_20d`, or from the calendar of trading days where there are no calls to read.');
         expect(application).toContain('It has no bell, as a formula has none. It can\'t be compared while no other model has its task.');
-        expect(page).toContain('`history` for every model\'s page but a chip equipment model\'s;');
+        expect(page).toContain('`history` for every model\'s page but a chip equipment model\'s and a VIX model\'s;');
         expect(page).toContain('A chip equipment model\'s are worked out over every row so far, whatever `average_days` says: the model\'s over those with a buy call, the baseline\'s over them all, and each hold\'s over those with its result in. Its row\'s trend line is its summary\'s `trend` too.');
     });
 
@@ -4664,5 +5067,247 @@ describe('model.md, formats 20 and 21: the chip equipment model\'s entry, summar
         expect(application).toContain('From format 21, its page shows the call options in three places. Under a buy call, a signed-in reader sees all four stocks, in the order of the summary\'s `picks`, each with its call option\'s strike and expiration, from the calls, or that it has none that night.');
         expect(application).toContain('An admin also sees what each one costs, from `<stock>_option_last_ask`. The list is left out on a night when none of the four has one.');
         expect(application).toContain('On 20 days, a card gives the averages in the summary\'s `options`. The track record\'s table has a column of `baseline_option_gain_20d`. Each is left out where its report has no call options, and all three where the listing gives no `20d`.');
+    });
+});
+
+//
+// model.md's VIX moves models (#398), from format 22: the task, the type trees, their
+// score and holds, formula-vix's entry and summary, a row of each kind of history,
+// both models' track records with how to read their empty cells, and trees-vix's
+// calls, and how the pages read them. All of it is the issue's, and the same as the
+// OpenAPI document's examples
+//
+describe('model.md, format 22: the VIX models\' entry, summary, history, track record and calls (#398)', () => {
+    const text = fs.readFileSync(path.join(OPENAPI, '..', 'model.md'), 'utf8');
+    const flat = (value) => value.replace(/\s+/g, ' ');
+    const page = flat(text);
+    const { examples } = documentOf('model').paths['/model'].get.responses['200'].content['application/json'];
+
+    //
+    // the page from `from` up to the next `to` after it
+    //
+    function sectionOf(from, to) {
+        const start = text.indexOf(from);
+
+        return text.slice(start, text.indexOf(to, start));
+    }
+
+    //
+    // the JSON the page shows in the ```json block that starts with `start`
+    //
+    function shownJson(start) {
+        const from = text.indexOf(`\`\`\`json\n${start}`) + '```json\n'.length;
+
+        return JSON.parse(text.slice(from, text.indexOf('```', from)));
+    }
+
+    //
+    // the lines of each ``` block of `section`
+    //
+    function blocksOf(section) {
+        return [...section.matchAll(/```\n([^`]*)```/g)].map(([, csv]) => csv.trim().split('\n'));
+    }
+
+    const scored = flat(sectionOf('A VIX model\'s, from format 22, is `acc_up` alone', 'A stock model\'s `loss` is not a single log loss.'));
+    const listed = sectionOf('From format 22, a **VIX model**\'s entry', '**`format_version`** is a whole number');
+    const summarized = sectionOf('From format 22, a VIX model\'s summary', '## Response: a history');
+    const history = sectionOf('From format 22, a VIX model\'s history', '## Response: a track record');
+    const track = sectionOf('From format 22, a VIX model\'s track record', 'The pages work out each day\'s average themselves');
+    const calls = sectionOf('### A VIX model\'s calls', '### Answers');
+    const answers = sectionOf('### Answers', '## Errors');
+    const application = flat(sectionOf('- From format 22, VIX moves is a list of its own', '## Try it'));
+    const entry = shownJson('{"name": "formula-vix"');
+    const summary = shownJson('{"status": "live", "average_days": null,\n "averages": {"days": 81');
+
+    it('documents the VIX task, sorted by id between refiner-moves and weather-alerts, and the type trees, last', () => {
+        const { tasks, types } = examples['list-format-22'].value.report;
+
+        expect([shownJson('{"id": "vix-moves"')]).toEqual(tasks);
+        expect(page).toContain('From format 22, VIX moves, `vix-moves`, comes between Refiner moves, `refiner-moves`, and the weather task, `weather-alerts`, and `/model` lists it after Chip equipment moves, before Home values. Its one score is `acc_up`:');
+        expect(page).toContain('| 22 | the VIX task, `vix-moves`: its models\' entries, with the score `acc_up` and the holds `5d` and `20d`, and their summary, with its `averages.holds` and `check`;');
+        expect(page).toContain('Also the type `trees` | It goes up with any change to the reports\' keys or columns');
+        expect(types.map(({ id, name }) => page.includes(`{"id": "${id}", "name": "${name}"}`))).toEqual([true, true, true]);
+    });
+
+    it('says what each model calls, its one score, the baseline\'s, and when each hold\'s result comes in, counted from the night itself', () => {
+        expect(page).toContain('From format 22, a VIX model says, after each trading day, whether the VIX will close higher 5 and 20 trading days later than it closed that day. Nothing is bought or sold.');
+        expect(scored).toContain('the share of its calls that were right. Higher is better. Its baseline is one simple guess, the same for all three models, scored on the same nights.');
+        expect(scored).toContain('| trees-vix, mlp-vix | up or down every night, each with its chance that the VIX closes higher |');
+        expect(scored).toContain('| formula-vix | up on some nights, about 29 a year on past years, and no call on the others. It never says down, and gives no chance |');
+        expect(scored).toContain('| `5d` | whether the VIX closes higher 5 trading days later than it closed that day | 5 trading days after the night |');
+        expect(scored).toContain('| `20d` | the same, 20 trading days later | 20 trading days after the night |');
+        expect(scored).toContain('A night the VIX closes exactly where it was doesn\'t count, nor does a night without a call. The models\' first night is Mon, Jan 4, 2027. Its 5-day result comes in on Mon, Jan 11, and its 20-day result on Tue, Feb 2.');
+    });
+
+    it('says trees-vix and mlp-vix are built again each month and always go live, formula-vix never trains, and none is ever taken down', () => {
+        expect(page).toContain('Two of the three VIX models, trees-vix and mlp-vix, are built from scratch on the first night of each month instead, and the new version always goes live, with no test. The third, formula-vix, is a formula, and never trains.');
+        expect(page).toContain('From format 22, a VIX model averages every scored night too, and is New until it has 20 nights with a 5-day result, with a call or without one.');
+        expect(flat(listed)).toContain('- `down` is always `null`, and `behind` is always empty: it is never taken down.');
+    });
+
+    it('shows formula-vix\'s entry as the issue gives it, as the OpenAPI listing does, and what is null before a first result and before a first call', () => {
+        const documented = examples['list-format-22'].value.report.models.find((each) => each.name === 'formula-vix');
+
+        expect(entry).toMatchObject(VIX_ENTRY);
+        expect(documented).toMatchObject(entry);
+        expect(flat(listed)).toContain('Before its first result, a hold is `{"days": 0, "score": null, "baseline": null}`. After that, until a call of its own has a result, its `score` and its `baseline` are both `{"acc_up": null}`.');
+        expect(flat(listed)).toContain('`live.held_out` is `null` for all three: there\'s no go-live check.');
+
+        //
+        // the words under it: 6 and 5 of its 9 calls right, and 5 and 4 of its 7
+        //
+        expect(flat(listed)).toContain('It was right on 6 of those 9, 0.6667, and the baseline on 5, 0.5556. On 20 days, 7 of the 67 did. It was right on 5 of those 7, 0.7143, and the baseline on 4, 0.5714.');
+        [[6, 9, entry.score], [5, 9, entry.baseline], [5, 7, entry.holds['20d'].score], [4, 7, entry.holds['20d'].baseline]].forEach(([right, of, { acc_up: share }]) => {
+            expect(Number((right / of).toFixed(4))).toBe(share);
+        });
+    });
+
+    it('shows formula-vix\'s summary as the issue gives it, as the OpenAPI example does but for the years and nights cut here', () => {
+        const documented = examples['vix-summary'].value.report;
+        const { check, trend, ...rest } = summary;
+        const holds = Object.fromEntries(Object.entries(check.holds).map(([hold, { years, ...held }]) => [hold, { ...held, years: years.slice(1) }]));
+
+        expect({ ...rest, check: { ...check, holds } }).toEqual(VIX_SUMMARY);
+        Object.entries(rest).forEach(([key, value]) => expect({ key, value: documented[key] }).toEqual({ key, value }));
+        expect(documented.check).toEqual({ ...check, holds });
+        expect(trend.slice(1)).toEqual([VIX_TREND]);
+        expect(documented.trend.slice(-1)).toEqual(trend.slice(1));
+        expect(documented.trend[0].day).toBe('2027-02-03');
+        expect(documented.trend.filter((each) => each.score.acc_up_20d === null)).toHaveLength(14);
+        expect(flat(summarized)).toContain('Its `acc_up_20d` is `null` on a night with no 20-day result yet, as on the newest 14 below.');
+        expect(flat(summarized)).toContain('`check` is a test on past years, not the model\'s own calls:');
+        expect(flat(summarized)).toContain('For trees-vix and mlp-vix, each month of the test was called by a version that had learned only from the months before it.');
+    });
+
+    it('documents its history: a row per version, each live with no test, formula-vix\'s one, and no page that reads it', () => {
+        const [[header, trees], [formula]] = blocksOf(history);
+
+        expect(header).toBe(VIX_HISTORY);
+        expect(examples['vix-history'].value.report.split('\n')).toEqual(expect.arrayContaining([header, trees]));
+        expect(csvRowsOf(`${header}\n${formula}`)).toEqual([expect.objectContaining({ day: entry.live.since, kind: 'first', went_live: 'true', reason: 'fixed_rule', fitting_days: '', training_seconds: '' })]);
+        expect(flat(history)).toContain('formula-vix never trains, so it has one row.');
+        expect(flat(history)).toContain('It has no scores: they\'re in the track record. No page of the site reads this history.');
+    });
+
+    it('shows both kinds of track record as the issue gives them, and how to read a hold\'s empty cells', () => {
+        const [trees, formula] = blocksOf(track);
+        const rows = csvRowsOf(trees.concat(formula).join('\n'));
+
+        expect(trees).toEqual([VIX_TRACK, ...VIX_ROWS['trees-vix']]);
+        expect(formula).toEqual(VIX_ROWS['formula-vix']);
+        expect(rows.map((row) => [vixReading(row, '5d'), vixReading(row, '20d')])).toEqual([
+            ['right or wrong', 'right or wrong'],
+            ['exactly where it was', 'not in yet'],
+            ['right or wrong', 'not in yet'],
+            ['no call', 'no call'],
+            ['right or wrong', 'not in yet'],
+        ]);
+        [
+            '| empty | empty | empty | not in yet |',
+            '| there | empty | empty | no call that night |',
+            '| there | there | empty | the VIX closed exactly where it was, so the night doesn\'t count |',
+            '| there | there | `1` or `0` | right or wrong |',
+        ].forEach((line) => expect(track.split('\n')).toContain(line));
+        expect(flat(track)).toContain('`baseline_acc_up_5d` is there only where `acc_up_5d` is.');
+        expect(page).toContain('A VIX model\'s are worked out over every row so far as well, each hold\'s over those with its `acc_up`, the baseline\'s over the same ones, and its row\'s trend line is its summary\'s `trend`.');
+    });
+
+    it('documents its calls for signed-in readers: no Ticker, a row per night, the newest first, a chance that is always of closing higher, and results empty until a hold ends', () => {
+        const [lines] = blocksOf(calls);
+        const rows = csvRowsOf(lines.join('\n'));
+        const tracked = csvRowsOf(examples['vix-track-record'].value.report);
+
+        expect(lines).toEqual([
+            'day,close,ends_on_5d,call_5d,chance_5d,close_5d,right_5d,ends_on_20d,call_20d,chance_20d,close_20d,right_20d',
+            '2027-05-07,16.20,2027-05-14,up,0.534,,,2027-06-07,down,0.439,,',
+            '2027-04-30,15.90,2027-05-07,down,0.472,16.20,false,2027-05-28,up,0.551,,',
+            '2027-04-09,17.42,2027-04-16,down,0.398,16.80,true,2027-05-07,down,0.412,16.20,true',
+        ]);
+
+        //
+        // the same calls and results as the track record's, where a night is in both
+        //
+        rows.slice(1).forEach((row) => {
+            const same = tracked.find((each) => each.day === row.day);
+
+            expect([row.close, row.call_5d, row.close_5d, { true: '1', false: '0' }[row.right_5d]]).toEqual([same.close, same.call_5d, same.close_5d, same.acc_up_5d]);
+        });
+        rows.forEach((row) => ['5d', '20d'].forEach((hold) => {
+            expect({ day: row.day, hold, call: row[`call_${hold}`] }).toEqual({ day: row.day, hold, call: Number(row[`chance_${hold}`]) > 0.5 ? 'up' : 'down' });
+        }));
+        expect(flat(calls)).toContain('with no `Ticker`, as for a chip equipment model: `Model=trees-vix&Report=picks`.');
+        expect(flat(calls)).toContain('- `chance_5d`, its chance that the VIX closes higher, even on a night it says down: `0.472` is 47.2%;');
+        expect(flat(calls)).toContain('A night without a call has no `call`, `chance` or `right`, but has its days, and its closes once they\'re in. formula-vix never has a `chance`.');
+        expect(flat(calls)).toContain('They are the model\'s guesses, not trading advice.');
+        expect(answers).toMatch(/\| 404 \| .* or a VIX model before its first call; .*\|/);
+        expect(page).toContain('A chip equipment model\'s own page shows its newest call, and a VIX model\'s its newest night\'s.');
+    });
+
+    it('says how the pages read it: its summary and track record, not its history, a comparison on the nights every model in it made a call, and no bell', () => {
+        expect(application).toContain('after Chip equipment moves and before Home values, its rows in the listing\'s order, not best first: each model\'s score is over its own calls.');
+        expect(application).toContain('On the list, 20 days can\'t be picked until it has a result. On a model\'s page it can.');
+        expect(application).toContain('Both read its summary and its track record, and neither reads its history.');
+        expect(application).toContain('formula-vix\'s count, "9 calls in 81 nights", is `call_nights` and `days`, in `averages.holds`.');
+        expect(application).toContain('A comparison of VIX models counts only the nights when every model in it made a call that has a result on the hold, worked out from their track records.');
+        expect(application).toContain('"On past years", under the chart, is from each summary\'s `check`: `shared` where formula-vix is one of them, and every night where it isn\'t.');
+        expect(application).toContain('A signed-out reader sees a line asking them to sign in, and no request is made.');
+        expect(application).toContain('It has no bell: a bell says a new version was ahead of the one before it, and that isn\'t measured here.');
+        expect(page).toContain('`loadCallPicks`, `loadChipPicks` and `loadVixPicks`, in');
+    });
+
+    it('never says what a VIX model reads or how it decides', () => {
+        const said = [scored, listed, summarized, track, calls].map(flat);
+
+        said.forEach((section) => {
+            expect(section.length).toBeGreaterThan(500);
+            expect(section).not.toMatch(VIX_SAYS_HOW);
+        });
+    });
+});
+
+//
+// the guide's VIX models (#398): what they call, how they're graded, when they're
+// retrained, how they're compared, and the lines on every model, three of which are
+// now theirs too
+//
+describe('guide/models.md: the VIX models, and the lines on every model (#398)', () => {
+    const guide = fs.readFileSync(path.join(OPENAPI, '..', '..', 'guide', 'models.md'), 'utf8');
+    const page = guide.replace(/\s+/g, ' ');
+    const words = guide.slice(guide.indexOf('## The VIX models'), guide.indexOf('## The home values model')).replace(/\s+/g, ' ');
+
+    it('comes right after the chip equipment model, and before the home values model', () => {
+        const headings = guide.match(/^## .+$/gm);
+        const at = headings.indexOf('## The VIX models');
+
+        expect(headings.slice(at - 1, at + 2)).toEqual(['## The chip equipment model', '## The VIX models', '## The home values model']);
+    });
+
+    it('says what the VIX is and what each model calls, and that formula-vix makes no call on most nights', () => {
+        expect(words).toContain('The VIX measures how much the S&P 500 is expected to move, up or down, over the next 30 days. After each trading day, three models each say whether the VIX will close higher 5 and 20 trading days later than it closed that day:');
+        expect(words).toContain('- **trees-vix** and **mlp-vix** say up or down every night, each with its chance that the VIX closes higher.');
+        expect(words).toContain('- **formula-vix** says up on some nights, about 29 a year on past years, and makes no call on the others. It never says down, and it gives no chance.');
+    });
+
+    it('says how a call is graded: the share right over every scored night, beside one simple guess, on the night each hold ends', () => {
+        expect(words).toContain('**Their score,** up/down accuracy: the share of a model\'s calls that were right, over every scored night since it started, not just the last 20. Higher is better. A night the VIX closes exactly where it was doesn\'t count, nor does a night without a call.');
+        expect(words).toContain('one simple guess, the same for all three models, scored on the same nights.');
+        expect(words).toContain('on the night the hold ends. For the models\' first night, Monday, Jan 4, 2027, that\'s Monday, Jan 11, and Tuesday, Feb 2.');
+        expect(words).toContain('So a comparison on /model counts only the nights when every model in it made a call.');
+    });
+
+    it('says when they\'re retrained, that none is ever taken down or has an alarm, that "Before it started" is a test, and that their calls aren\'t advice', () => {
+        expect(words).toContain('trees-vix and mlp-vix are built from scratch on the first night of each month, and the new version always goes live. formula-vix is a formula, so nothing in it is learned from data, and it never trains. None of the three is ever taken down, and none has an alarm.');
+        expect(words).toContain('this part of each model\'s page is a test on past years, 1996 to 2026, not the model\'s own calls.');
+        expect(words).toContain('On 20 days, only about 12 results a year don\'t overlap, so it takes years to tell a good model from a lucky one.');
+        expect(words).toContain('They\'re the model\'s guesses, not trading advice.');
+        expect(words).not.toMatch(VIX_SAYS_HOW);
+    });
+
+    it('keeps the lines on every model true of them: six types, a version a month or none, never taken down, and New until 20 nights have a 5-day result', () => {
+        expect(page).toContain('Each model is one of six types: a graph neural network, a recurrent neural network, a linear regression, a formula, an MLP, which is a plain neural network, or boosted trees.');
+        expect(page).toContain('the two [refiner models](#the-refiner-models) and two of the [VIX models](#the-vix-models) one a month, and three formulas,');
+        expect(page).toContain('**The VIX models\' monthly versions:** trees-vix and mlp-vix each get one, built from scratch on the first night of each month. It always goes live, with no test to pass. formula-vix never gets a new version.');
+        expect(page).toContain('Nor are linear-flood-alerts, the two refiner models, formula-chip-equipment and the three VIX models.');
+        expect(page).toContain('Each VIX model is New until it has 20 nights with a 5-day result, with a call or without one.');
     });
 });
