@@ -52,9 +52,18 @@
  * Note: a call here is the model's, for a night, so an option is always a call
  *       option, in full (#395).
  *
- * Note: now and then the model says nothing for a night, which then has no row,
- *       so its newest call may be of an older night than the newest trading day.
- *       Both cards then show that call, with its own days.
+ * From format 22 so is a VIX moves model's (#398), as its page hands it over -- see
+ * source.js's loadVixPicks:
+ *
+ *     Tonight's call   which way it calls the VIX on each of its holds, 5 and 20
+ *                      trading days, and the day each one ends, for signed-in
+ *                      readers, in the same card -- see VixCall
+ *     When             the night of the call, and the day each hold ends and is
+ *                      scored, for everyone -- see VixWhen
+ *
+ * Note: now and then a model says nothing for a night, which then has no row, so its
+ *       newest call may be of an older night than the newest trading day. Both cards
+ *       then show that call, with its own days.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -64,7 +73,21 @@ import { signedIn } from '../../general/account-api.js';
 import { PendingLines, STAGGER } from './pending.jsx';
 import { PendingBar } from '../graph/pending.jsx';
 import { PICKS_FAILED, PICKS_SIGNED_OUT, loadCallPicks } from './source.js';
-import { OPTIONS_HOLD, buyDay, columnOf, hasOptionsHold, holdName, newestNight, sellDay, weekDay, yearDay } from './scores.js';
+import {
+    OPTIONS_HOLD,
+    VIX_SCORE,
+    buyDay,
+    columnOf,
+    formatClose,
+    formatScore,
+    hasOptionsHold,
+    holdEnd,
+    holdName,
+    newestNight,
+    sellDay,
+    weekDay,
+    yearDay,
+} from './scores.js';
 import { chanceWords, dollarsOf, eachOf, strikeOf } from './pairs-page.jsx';
 
 //
@@ -492,12 +515,12 @@ RefinerCalls.propTypes = {
 };
 
 //
-// the newest of a Chip equipment moves model's calls (#393): the row of its
-// newest night, as it has one a night -- see newestCalls -- or undefined where
-// there is none: calls on their way, none yet, or what source.js answers in
-// their place
+// the newest of a Chip equipment moves model's calls (#393), or a VIX moves model's
+// (#398): the row of its newest night, as it has one a night -- see newestCalls --
+// or undefined where there is none: calls on their way, none yet, or what source.js
+// answers in their place
 //
-function newestChip(calls) {
+function newestCall(calls) {
     return Array.isArray(calls) ? newestCalls(calls)[0] : undefined;
 }
 
@@ -747,37 +770,28 @@ CallWords.propTypes = {
 //
 function PendingCall() {
     return (
-        <>
-            <p className='visually-hidden' role='status'>Loading the calls&hellip;</p>
-            <p className='model-chip-call' aria-hidden='true'>
-                <PendingLines widths={['20rem']} />
-            </p>
-        </>
+        <p className='model-chip-call' aria-hidden='true'>
+            <PendingLines widths={['20rem']} />
+        </p>
     );
 }
 
 /**
- * a Chip equipment moves model's newest call, on its page (#393), under 'Tonight's
- * call': 'Buy the four on Mon, May 10 at 9:40 AM. Sell them at 3:40 PM on Thu, May
- * 13 (3 days) or Mon, May 17 (5 days).', with a day for each of the model's
- * `holds`, or 'No buy call for Tue, Dec 29.', by the `call` of its newest night. It
- * is one call, so it reads the same whichever hold the page is on.
+ * the card of a model's newest call, 'Tonight's call', on its page (#393): a Chip
+ * equipment moves model's -- see ChipCall -- and a VIX moves model's (#398) -- see
+ * VixCall. The model's calls are drawn by `children`, a function handed the row of
+ * the newest night, and until they are in, `pending` stands in their place.
  *
- * Where the model has the 20-day hold, which is scored with call options too, a buy
- * call then lists the call option to buy on each stock of the summary's `picks`
- * (#395) -- see ChipOptions.
- *
- * It loads nothing: the page hands it whether a reader is signed in, the calls, the
- * holds and the stocks. A reader signed out, or one whose session the api no longer
- * takes, is shown the ways to sign in and up, and where a signed-in reader has
- * none, the card says why as RefinerCalls does: none yet, or that they could not be
- * read. A bar stands in its place while the session is looked at and the calls are
- * on their way.
+ * It loads nothing: the page hands it whether a reader is signed in, `reader`, and the
+ * calls. A reader signed out, or one whose session the api no longer takes, is shown
+ * the ways to sign in and up, and where a signed-in reader has none, the card says why
+ * as RefinerCalls does: none yet, or that they could not be read. `pending` stands
+ * there while the session is looked at and the calls are on their way.
  *
  * Once the card is what it will stay, a link to '#calls' lands on it -- see the
  * file's notes.
  */
-export function ChipCall({ name, reader = null, calls, holds, picks }) {
+function NewestCall({ name, reader, calls, pending, children }) {
     //
     // the card, which a link to '#calls' lands on
     //
@@ -801,11 +815,16 @@ export function ChipCall({ name, reader = null, calls, holds, picks }) {
         }
     }, [drawn]);
 
-    const newest = newestChip(calls);
+    const newest = newestCall(calls);
     let body;
 
     if (!drawn) {
-        body = <PendingCall />;
+        body = (
+            <>
+                <p className='visually-hidden' role='status'>Loading the calls&hellip;</p>
+                {pending}
+            </>
+        );
     } else if (out) {
         body = (
             <Message title='Sign in to see tonight’s call'>
@@ -829,7 +848,7 @@ export function ChipCall({ name, reader = null, calls, holds, picks }) {
             </Message>
         );
     } else {
-        body = <CallWords row={newest} holds={holds} picks={picks} />;
+        body = children(newest);
     }
 
     return (
@@ -839,6 +858,49 @@ export function ChipCall({ name, reader = null, calls, holds, picks }) {
             </div>
             {body}
         </section>
+    );
+}
+
+NewestCall.propTypes = {
+    //
+    // the model's name, as the listing gives it
+    //
+    name: PropTypes.string.isRequired,
+    //
+    // whether a reader is signed in: null while the session is looked at
+    //
+    reader: PropTypes.bool,
+    //
+    // the calls: undefined while they are on their way, their rows, or what
+    // source.js says in their place
+    //
+    calls: PropTypes.oneOfType([PropTypes.string, PropTypes.arrayOf(PropTypes.object)]),
+    //
+    // what stands in for the call until it is in, and what draws the newest one
+    //
+    pending: PropTypes.node.isRequired,
+    children: PropTypes.func.isRequired,
+};
+
+/**
+ * a Chip equipment moves model's newest call, on its page (#393), under 'Tonight's
+ * call': 'Buy the four on Mon, May 10 at 9:40 AM. Sell them at 3:40 PM on Thu, May
+ * 13 (3 days) or Mon, May 17 (5 days).', with a day for each of the model's
+ * `holds`, or 'No buy call for Tue, Dec 29.', by the `call` of its newest night. It
+ * is one call, so it reads the same whichever hold the page is on.
+ *
+ * Where the model has the 20-day hold, which is scored with call options too, a buy
+ * call then lists the call option to buy on each stock of the summary's `picks`
+ * (#395) -- see ChipOptions.
+ *
+ * What stands in its place, for a reader signed out and for one signed in with no
+ * calls, is NewestCall's.
+ */
+export function ChipCall({ name, reader = null, calls, holds, picks }) {
+    return (
+        <NewestCall name={name} reader={reader} calls={calls} pending={<PendingCall />}>
+            {(newest) => <CallWords row={newest} holds={holds} picks={picks} />}
+        </NewestCall>
     );
 }
 
@@ -903,7 +965,7 @@ ChipCall.propTypes = {
  * retired -- see whenOf.
  */
 export function ChipWhen({ calls, today, retired = null, holds }) {
-    const row = newestChip(calls) || { day: whenOf([], today, retired).night };
+    const row = newestCall(calls) || { day: whenOf([], today, retired).night };
     const { buy, sells } = chipDays(row, holds);
     const lines = [
         { key: 'call', name: 'Call', day: row.day, time: 'made that night' },
@@ -950,6 +1012,247 @@ ChipWhen.propTypes = {
     retired: PropTypes.string,
     //
     // the model's holds, from the listing, each with a sell day (#395)
+    //
+    holds: LISTED_HOLDS.isRequired,
+};
+
+//
+// a row of a VIX moves model's calls, as the worker reads it (#398) -- see
+// worker/model/report.js's vix-picks: the night, where the VIX closed on it, and for
+// each hold the day it ends, 'YYYY-MM-DD', which way it was called, 'up' or 'down',
+// and the chance that the VIX closes higher. Null where the file has none
+//
+const VIX_ROW = PropTypes.shape({
+    day: PropTypes.string.isRequired,
+    close: PropTypes.number,
+    ends_on_5d: PropTypes.string,
+    call_5d: PropTypes.string,
+    chance_5d: PropTypes.number,
+    ends_on_20d: PropTypes.string,
+    call_20d: PropTypes.string,
+    chance_20d: PropTypes.number,
+});
+
+const VIX_CALLS = PropTypes.oneOfType([PropTypes.string, PropTypes.arrayOf(VIX_ROW)]);
+
+//
+// the day a VIX moves call ends on a hold (#398), the one the file gives, or where it
+// gives none, the trading day the hold falls on -- see scores.js's holdEnd
+//
+function endOf(row, hold) {
+    return row[columnOf('ends_on', hold)] || holdEnd(row.day, hold);
+}
+
+//
+// a chance with its article (#398), to a tenth of a percent: 'A 53.4% chance', and
+// 'An' before a number that starts with a vowel when it's read out, 8, 11, 18 and 80
+//
+function chanceOf(chance) {
+    const printed = formatScore(chance, VIX_SCORE);
+
+    return `${/^(8|11\.|18\.)/.test(printed) ? 'An' : 'A'} ${printed} chance`;
+}
+
+//
+// a VIX moves model's call on one hold (#398), in bold which way, then the chance
+// that the VIX closes higher, whichever way it's called, and the day the hold ends:
+// '5 days: up. A 53.4% chance that it closes higher than that on Fri, May 14.' A model
+// that gives no chance says which way alone: '5 days: up, higher than that on Fri, May
+// 14.'
+//
+function HoldCall({ row, hold }) {
+    const call = row[columnOf('call', hold.days)];
+    const chance = row[columnOf('chance', hold.days)];
+    const ends = <Kept>{weekDay(endOf(row, hold.days))}</Kept>;
+
+    if (!call) {
+        return <li><strong>{`${hold.label}: no call.`}</strong></li>;
+    }
+
+    if (!Number.isFinite(chance)) {
+        return (
+            <li>
+                <strong>{`${hold.label}: ${call},`}</strong>
+                {` ${call === 'up' ? 'higher' : 'lower'} than that on `}
+                {ends}
+                .
+            </li>
+        );
+    }
+
+    return (
+        <li>
+            <strong>{`${hold.label}: ${call}.`}</strong>
+            {` ${chanceOf(chance)} that it closes higher than that on `}
+            {ends}
+            .
+        </li>
+    );
+}
+
+HoldCall.propTypes = {
+    row: VIX_ROW.isRequired,
+    hold: PropTypes.shape({
+        days: PropTypes.number.isRequired,
+        label: PropTypes.string.isRequired,
+    }).isRequired,
+};
+
+//
+// a VIX moves model's call in words (#398): where the VIX closed that night, which
+// each of its lines, one a hold, is set against. Or for a night without a call, that
+// there is none, and for a model that makes one only on some nights, `few`, that
+//
+function VixWords({ row, holds, few }) {
+    if (!holds.some((hold) => row[columnOf('call', hold.days)])) {
+        return (
+            <div className='model-vix-none'>
+                <p className='model-chip-call'>No call for <Kept>{weekDay(row.day)}</Kept>.</p>
+                {few ? <p>It makes one only on some nights.</p> : null}
+            </div>
+        );
+    }
+
+    return (
+        <div className='model-vix-call'>
+            <p>The VIX closed at <Kept>{formatClose(row.close)}</Kept> on <Kept>{weekDay(row.day)}</Kept>.</p>
+            <ul>
+                {holds.map((hold) => <HoldCall key={hold.days} row={row} hold={hold} />)}
+            </ul>
+        </div>
+    );
+}
+
+VixWords.propTypes = {
+    row: VIX_ROW.isRequired,
+    holds: LISTED_HOLDS.isRequired,
+    few: PropTypes.bool.isRequired,
+};
+
+//
+// the call before it is in (#398): bars as wide as its words, where the VIX closed and
+// a line for each hold, or for a model that makes a call only on some nights, `few`,
+// the two lines of a night without one, as most are. Hidden from a screen reader as
+// PendingCall's is
+//
+function PendingVix({ few }) {
+    if (few) {
+        return (
+            <div className='model-vix-none' aria-hidden='true'>
+                <p className='model-chip-call'><PendingLines widths={['15rem']} /></p>
+                <p><PendingLines widths={['14rem']} /></p>
+            </div>
+        );
+    }
+
+    return (
+        <div className='model-vix-call' aria-hidden='true'>
+            <p><PendingLines widths={['16rem']} /></p>
+            <ul>
+                <li><PendingLines widths={['31rem']} /></li>
+                <li><PendingLines widths={['32rem']} /></li>
+            </ul>
+        </div>
+    );
+}
+
+PendingVix.propTypes = {
+    few: PropTypes.bool.isRequired,
+};
+
+/**
+ * a VIX moves model's newest call, on its page (#398), under 'Tonight's call': where
+ * the VIX closed that night, and a line for each of the model's `holds`, 5 and 20
+ * trading days, with which way it's called and the day the hold ends -- see HoldCall.
+ * It is the same whichever hold the page is on. A night without a call says so, and for
+ * a model that makes one only on some nights, `few`, says that too.
+ *
+ * What stands in its place, for a reader signed out and for one signed in with no
+ * calls, is NewestCall's.
+ */
+export function VixCall({ name, reader = null, calls, holds, few = false }) {
+    return (
+        <NewestCall name={name} reader={reader} calls={calls} pending={<PendingVix few={few} />}>
+            {(newest) => <VixWords row={newest} holds={holds} few={few} />}
+        </NewestCall>
+    );
+}
+
+VixCall.propTypes = {
+    //
+    // the model's name, as the listing gives it
+    //
+    name: PropTypes.string.isRequired,
+    //
+    // whether a reader is signed in: null while the session is looked at
+    //
+    reader: PropTypes.bool,
+    //
+    // the calls, or what stands in their place -- see source.js's loadVixPicks
+    //
+    calls: VIX_CALLS,
+    //
+    // the model's holds, from the listing, each with a line of the call
+    //
+    holds: LISTED_HOLDS.isRequired,
+    //
+    // whether the model makes a call only on some nights
+    //
+    few: PropTypes.bool,
+};
+
+/**
+ * the When card of a VIX moves model (#398), for every reader, laid out as ChipWhen
+ * is: the night its newest call was made, and the day each of its `holds` ends on,
+ * and is scored that night.
+ *
+ * They are the newest night's of a signed-in reader's `calls` once those are in, and
+ * until then, and where there are none, those of the newest trading day before
+ * `today`, or for a model `retired` before then, of the last trading day before the
+ * day it retired -- see whenOf.
+ */
+export function VixWhen({ calls, today, retired = null, holds }) {
+    const row = newestCall(calls) || { day: whenOf([], today, retired).night };
+    const lines = [
+        { key: 'call', name: 'Call', day: row.day, time: 'made that night' },
+        ...holds.map((hold) => ({ key: `ends-${hold.days}`, name: hold.label, day: endOf(row, hold.days), time: 'scored that night' })),
+    ];
+
+    return (
+        <div className='model-stat model-picks-when model-chip-when model-vix-when'>
+            <div className='model-stat-head'>
+                <span className='model-stat-label'>When</span>
+                <div className='model-picks-when-rows'>
+                    {lines.map((line) => (
+                        <div key={line.key} className='model-picks-when-row'>
+                            <span className='model-picks-when-name'>{line.name}</span>
+                            <span className='model-picks-when-day'><WhenDay day={line.day} /></span>
+                            <span className='model-picks-when-time'>{line.time}</span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+VixWhen.propTypes = {
+    //
+    // the calls, or what stands in their place, whose newest night the days are of
+    // once they are in
+    //
+    calls: VIX_CALLS,
+    //
+    // today in New York, 'YYYY-MM-DD' -- see scores.js's newYorkToday
+    //
+    today: PropTypes.string.isRequired,
+    //
+    // the day the model retired, as the listing gives it, 'YYYY-MM-DD', or null for a
+    // model still running
+    //
+    retired: PropTypes.string,
+    //
+    // the model's holds, from the listing, each with the day it ends
     //
     holds: LISTED_HOLDS.isRequired,
 };
