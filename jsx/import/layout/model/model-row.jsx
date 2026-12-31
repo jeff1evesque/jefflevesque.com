@@ -96,6 +96,16 @@
  * Its 20-day results are scored with call options too, which only its page shows
  * (#395).
  *
+ * From format 22 a VIX moves model's row (#398) is on its 5 or 20-day hold, laid out
+ * as the Chip equipment moves model's: the share of its calls that were right, set
+ * beside the baseline's on the same nights; in the days' place, how many nights that
+ * is of, or for the one that makes a call only on some, '9 calls in 81 nights'; under
+ * its description, a link to tonight's call on its page; and the trend line of its
+ * summary on the hold, each night's average since it started. Before a hold's first
+ * result it says when that comes in, and until a call has one, 'No call scored yet' --
+ * see scores.js's vixStage. Its foot says how its live version came to be, 'a monthly
+ * retrain', or that it never trains, and it has no bell -- see parts.jsx's AlarmBell.
+ *
  * Note: the trend line is drawn on the axis the list hands every row: the last
  *       60 days any model was scored on. A model that started a fortnight ago
  *       draws a fortnight at the right of it, and one retired before them draws
@@ -127,13 +137,16 @@ import {
     MONTHS,
     NAMED_HOLDS,
     NEVER_TRAINS,
+    NO_CALL_SCORED,
     TREND_DAYS,
     TREND_MONTHS,
     TREND_WEEKS,
+    VIX_SCORE,
     WINDOW,
     averageDays,
     betterBy,
     buyCallsLine,
+    callsLine,
     chartColors,
     checkWords,
     chipStage,
@@ -149,6 +162,7 @@ import {
     inMonths,
     inPairs,
     inRefiners,
+    inVix,
     inWeeks,
     isFormula,
     isOwnPart,
@@ -159,6 +173,7 @@ import {
     namedHold,
     newYorkToday,
     nightName,
+    nightsWords,
     noCallLine,
     noaaWords,
     noteOf,
@@ -178,6 +193,7 @@ import {
     statusOf,
     takenDown,
     tradesOptions,
+    vixStage,
     weekDay,
     weekSpan,
     weeksSpan,
@@ -211,6 +227,10 @@ const HOLD = PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)
 // every night, a point a scored night, oldest first. Its 20-day hold is in both
 // only from format 21 on (#395)
 //
+// From format 22 a VIX moves model's too (#398): how many of its scored nights had a
+// call on each of its holds, and the trend of the share of its calls that were right
+// on each, averaged since it started, beside the baseline's on the same nights
+//
 const SUMMARY = PropTypes.shape({
     average_days: PropTypes.number,
     averages: PropTypes.object,
@@ -239,6 +259,10 @@ const SUMMARY = PropTypes.shape({
         baseline_call_wins_5d: PropTypes.number,
         baseline_call_gain_20d: PropTypes.number,
         baseline_call_wins_20d: PropTypes.number,
+        acc_up_5d: PropTypes.number,
+        acc_up_20d: PropTypes.number,
+        baseline_acc_up_5d: PropTypes.number,
+        baseline_acc_up_20d: PropTypes.number,
     })),
 });
 
@@ -370,9 +394,9 @@ export function weeklySpan(days, weeks) {
 }
 
 //
-// what a Chip equipment moves model's trend line spans (#393), whatever the days
-// on the axis: each of its points averages every night scored up to it, not the
-// last 20
+// what a Chip equipment moves model's trend line spans (#393), and a VIX moves
+// model's (#398), whatever the days on the axis: each of its points averages every
+// night scored up to it, not the last 20
 //
 const SINCE_STARTED = 'Average since it started';
 
@@ -380,16 +404,16 @@ const SINCE_STARTED = 'Average since it started';
 // what a row's trend line spans, as its title says it over the line: a day's
 // average and the days of the axis, or a home-values model's months (#350), or
 // a weather model's weeks of its own trend, `rows`, rather than of the axis
-// (#370), or SINCE_STARTED for a Chip equipment moves model (#393). `source` is
-// the model's task, or the model itself, and `days` how many days, or weeks,
-// each point's average takes in
+// (#370), or SINCE_STARTED for a Chip equipment moves model (#393) and a VIX moves
+// one (#398). `source` is the model's task, or the model itself, and `days` how many
+// days, or weeks, each point's average takes in
 //
 function spanOf(axis, source, days, rows) {
     if (inWeeks(source)) {
         return weeklySpan(Array.isArray(rows) ? rows.map((row) => row.day) : [], days);
     }
 
-    if (inChips(source)) {
+    if (inChips(source) || inVix(source)) {
         return SINCE_STARTED;
     }
 
@@ -457,16 +481,17 @@ function monthDomain(data) {
 // the axis of days. A Chip equipment moves model's (#393), no night scored on the
 // hold yet, or nights scored but none with a buy call, by the `stage` the listing
 // has it in there, with its summary or without it -- see scores.js's chipStage --
-// its summary could not be had, or none on the axis of days. `task` is the
-// model's task, or the model itself
+// its summary could not be had, or none on the axis of days. So is a VIX moves
+// model's (#398), by its own stage -- see vixStage. `task` is the model's task, or the
+// model itself
 //
 function noTrendWhy(rows, task, scored, stage) {
-    if (inChips(task) && stage === 'waiting') {
+    if (stage === 'waiting') {
         return 'No night scored yet';
     }
 
-    if (inChips(task) && stage === 'no-call') {
-        return 'No buy call scored yet';
+    if (stage === 'no-call') {
+        return inVix(task) ? NO_CALL_SCORED : 'No buy call scored yet';
     }
 
     if (!rows) {
@@ -528,11 +553,17 @@ function noTrendWhy(rows, task, scored, stage) {
  * newest night with a result on the hold, before those still waiting for one:
  * the newest 2 on 5 days, and the newest 17 on 20 (#395).
  *
+ * So is a VIX moves model's (#398): the share of its calls that were right from its
+ * first scored night to each night since, on the hold its list is on, beside the
+ * baseline's on the same nights, dashed. A model that makes a call only on some nights
+ * has neither line until one of them counts, and each has a dot while it is one point.
+ *
  * `rows` is the model's track record: undefined while it is on its way, null
  * where it could not be had -- or a weather model's summary's trend, as
  * weekRows makes it rows, as a track record's (#370), or a refiner model's, as
  * scores.js's refinerTrend makes it rows (#376), or a Chip equipment moves
- * model's, made rows the same way, of its score's column on the hold (#393).
+ * model's, made rows the same way, of its score's column on the hold (#393), as a
+ * VIX moves model's is (#398).
  */
 export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null, task = undefined, stage = null }) {
     const { theme } = useContext(ThemeModeContext);
@@ -543,13 +574,14 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
     const months = inMonths(task);
     const weeks = inWeeks(task);
     const chips = inChips(task);
+    const vix = inVix(task);
 
     //
     // whether the rows are of a summary's trend that gives each night's averages
-    // and no scores of its own: a refiner model's (#376), or a Chip equipment
-    // moves model's (#393)
+    // and no scores of its own: a refiner model's (#376), a Chip equipment moves
+    // model's (#393), or a VIX moves model's (#398)
     //
-    const averaged = inRefiners(task) || chips;
+    const averaged = inRefiners(task) || chips || vix;
 
     //
     // a line of months, or of weeks (#370), has a dot on each point, and keeps
@@ -565,9 +597,9 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
     // the hold the line is on: the list's, where the record has its columns,
     // and the score's own otherwise, as one before format 5 has (#300) -- and
     // always the list's for a Chip equipment moves model, whose rows are made
-    // for it (#393)
+    // for it (#393), and a VIX moves one (#398)
     //
-    const on = hold && (chips || holdsOf(rows).some((each) => each.days === hold)) ? hold : null;
+    const on = hold && (chips || vix || holdsOf(rows).some((each) => each.days === hold)) ? hold : null;
     const column = columnOf(score, on);
     const byDay = {};
 
@@ -592,7 +624,8 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
         // model's on its score alone, whose rows carry their averages and nothing
         // else, and before format 17 Up/down accuracy alone of them (#376) -- and
         // a Chip equipment moves model's, whose rows do too, none until a buy
-        // call has a result on the hold (#393)
+        // call has a result on the hold (#393), and a VIX moves model's, none until
+        // a call does (#398)
         //
         const scoredOn = (row) => (averaged ? scoreIn(row.average, column) !== null : !on || scoreIn(row.score, column) !== null);
         const scored = Array.isArray(rows) && rows.some(scoredOn);
@@ -608,25 +641,27 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
 
     //
     // a home-values model's guess with a single month on the line (#350), or a
-    // weather model's baseline with a single week (#370): a dot in its color,
-    // where its dashed line would draw nothing, and recharts, on an axis of one
-    // point, a dot of its own filled in white
+    // weather model's baseline with a single week (#370), or a VIX moves model's with
+    // a single night (#398): a dot in its color, where its dashed line would draw
+    // nothing, and recharts, on an axis of one point, a dot of its own filled in white
     //
-    const lone = dotted && data.filter((point) => point.baseline !== null).length === 1;
+    const lone = (dotted || vix) && data.filter((point) => point.baseline !== null).length === 1;
 
     //
     // a Chip equipment moves model's line on its first night with a buy call
     // scored (#393): one point, at the end of every night's dashed line, so it
-    // has a dot, where a line of one point draws nothing
+    // has a dot, where a line of one point draws nothing. So does a VIX moves
+    // model's on its first night with a call scored (#398)
     //
-    const begun = chips && data.filter((point) => point.value !== null).length === 1;
+    const begun = (chips || vix) && data.filter((point) => point.value !== null).length === 1;
 
     //
     // what the box over the line names a point by, and the dashed line: a day
     // and the baseline, a month and the better simple guess (#350), a week,
     // Monday to Sunday, and the baseline (#370), or a night and the refiner
     // baseline of its score, always calling up or the same model without the
-    // floods (#376), or a night and buying the four every night (#393)
+    // floods (#376), or a night and buying the four every night (#393). A VIX moves
+    // model's are a night and the baseline (#398)
     //
     let pointName = shortDay;
     let besideName = 'Baseline';
@@ -636,7 +671,7 @@ export function TrendLine({ name, rows, axis, score, days = WINDOW, hold = null,
         besideName = 'Better simple guess';
     } else if (weeks) {
         pointName = weekSpan;
-    } else if (averaged) {
+    } else if (averaged && !vix) {
         const baseline = chips ? EVERY_NIGHT : refinerBaseline(score);
 
         besideName = `${baseline.charAt(0).toUpperCase()}${baseline.slice(1)}`;
@@ -788,16 +823,17 @@ TrendLine.propTypes = {
     // home-values model's line by month (#350) -- see scores.js's inMonths --
     // and a weather model's by week (#370) -- see inWeeks -- and names a
     // refiner model's dashed line always up (#376) -- see inRefiners -- and a
-    // Chip equipment moves model's every night (#393) -- see inChips
+    // Chip equipment moves model's every night (#393) -- see inChips -- and draws a
+    // VIX moves model's averages (#398) -- see inVix
     //
     task: PropTypes.shape({
         id: PropTypes.string,
         task: PropTypes.string,
     }),
     //
-    // how far a Chip equipment moves model has come on the hold (#393), for the
-    // title of the dash it has until there is a line to draw -- see scores.js's
-    // chipStage. None for any other model
+    // how far a Chip equipment moves model has come on the hold (#393), or a VIX
+    // moves one (#398), for the title of the dash it has until there is a line to draw
+    // -- see scores.js's chipStage and vixStage. None for any other model
     //
     stage: PropTypes.oneOf(['waiting', 'no-call', 'scored']),
 };
@@ -808,7 +844,8 @@ TrendLine.propTypes = {
 // firstCallResult -- until today in New York is past it, as an option-pairs
 // model's first result is said (#365). Null once the day has gone by, and for
 // a model with no first night. A Chip equipment moves model's on `hold`, as each
-// of its holds has a sell day of its own (#393)
+// of its holds has a sell day of its own (#393), and a VIX moves one's on `hold`, the
+// day the hold ends (#398)
 //
 function firstCall(model, hold = null) {
     const day = firstCallResult(model, hold);
@@ -915,16 +952,24 @@ function daysLabel(model, hold, rows) {
 // A formula makes no attempts (#365): it is checked, not trained, so its line
 // counts the go-live checks it passed, '1 of 1 go-live checks passed'. A Chip
 // equipment moves formula has no such checks (#393): its line says that it never
-// trains, and it has one version, so when it went live names no kind of it
+// trains, and it has one version, so when it went live names no kind of it. So does
+// the VIX moves' formula's (#398). The other VIX moves models' new versions always go
+// live, so in place of how many did, theirs says how the live one came to be, as
+// their pages do -- 'a monthly retrain', or 'its first version'
 //
 function sinceOf(model, status) {
-    const alone = inChips(model) && isFormula(model);
+    const vix = inVix(model);
+    const alone = (inChips(model) || vix) && isFormula(model);
     let went = `${model.attempts.went_live} of ${model.attempts.total} attempts went live`;
 
     if (alone) {
         went = NEVER_TRAINS;
     } else if (isFormula(model)) {
         went = `${model.attempts.went_live} of ${model.attempts.total} go-live checks passed`;
+    } else if (vix && status !== 'retired') {
+        const named = liveKind(model.live.kind);
+
+        went = named && model.live.kind !== 'first' ? `a ${named}` : 'its first version';
     }
 
     if (status === 'retired') {
@@ -937,7 +982,7 @@ function sinceOf(model, status) {
         return { since: takenDown(model.down.since), went: went, why: `${why.charAt(0).toUpperCase()}${why.slice(1)}.` };
     }
 
-    const kind = alone ? '' : liveKind(model.live.kind);
+    const kind = alone || vix ? '' : liveKind(model.live.kind);
     const on = wentLiveOn(model);
 
     return {
@@ -1310,8 +1355,9 @@ WeekScore.propTypes = {
 
 //
 // how many of a Chip equipment moves model's nights scored on `hold` had a buy
-// call (#393), from its summary, or null where it could not be had, or gives
-// nothing on the hold, as one before format 21 on 20 days (#395)
+// call (#393), or of a VIX moves one's a call (#398), from its summary, or null where
+// it could not be had, or gives nothing on the hold, as one before format 21 on 20
+// days (#395)
 //
 function callNights(summary, hold) {
     const holds = summary && summary.averages ? summary.averages.holds : null;
@@ -1390,6 +1436,70 @@ ChipScore.propTypes = {
     hold: HOLD,
 };
 
+/**
+ * a VIX moves model's score, in a score's place (#398): the share of its calls that
+ * were right on the hold the list is on, how many nights that is of, and how it stands
+ * against the baseline on the same nights, on the line every row has, '▲ 2.5 pts
+ * better than baseline, 58.0%'. The one that makes a call only on some nights says how
+ * many it made, '9 calls in 81 nights': the nights are the listing's and the 9 its
+ * summary's, so a bar holds their place while that is on its way.
+ *
+ * Before the hold's first result it has a dash and says when that comes in, 'Its first
+ * result comes in on Mon, Jan 11.', until today in New York is past the day. Until a
+ * call has a result it has a dash too, and says so over how many nights have gone by,
+ * '0 of 12 nights'. Neither has a line against the baseline -- see scores.js's
+ * vixStage. The line under the figure carries the note on what the score is.
+ */
+function VixScore({ model, task = undefined, summary, hold }) {
+    const on = scoresOn(model, hold);
+    const stage = vixStage(model, hold);
+    const value = scoreIn(on.score, VIX_SCORE);
+    const baseline = scoreIn(on.baseline, VIX_SCORE);
+    let words;
+
+    if (stage === 'waiting') {
+        const first = firstCall(model, hold);
+
+        words = first ? `Its first result comes in on ${weekDay(first)}.` : 'no scored nights yet';
+    } else if (stage === 'no-call') {
+        words = `0 of ${nightsWords(on.days)}`;
+    } else if (!isFormula(model)) {
+        words = callsLine(null, on.days);
+    } else {
+        words = summary === undefined ? <PendingBar width='10rem' /> : callsLine(callNights(summary, hold), on.days);
+    }
+
+    return (
+        <div className='model-cell model-cell-score'>
+            <span className='visually-hidden'>{`${scoreOf(VIX_SCORE).label}${namedHold(on.hold, true)}: `}</span>
+            <span className='model-score-value'>{formatScore(value, VIX_SCORE)}</span>
+            <InfoNote note={noteOf(VIX_SCORE, task || model, on.hold)} className='model-score-days model-noted'>
+                {words}
+            </InfoNote>
+            {stage === 'no-call'
+                ? <span className='model-gap model-gap-level'>{NO_CALL_SCORED}</span>
+                : gapLine(betterBy(value, baseline, VIX_SCORE), baseline, VIX_SCORE)}
+        </div>
+    );
+}
+
+VixScore.propTypes = {
+    model: PropTypes.shape({
+        started: PropTypes.string,
+        scored_days: PropTypes.number.isRequired,
+        holds: PropTypes.object,
+        type: PropTypes.string,
+    }).isRequired,
+    task: PropTypes.shape({
+        id: PropTypes.string,
+    }),
+    //
+    // undefined while it is on its way, and null where it could not be had
+    //
+    summary: SUMMARY,
+    hold: HOLD,
+};
+
 function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = false, task = undefined, parts = false, hold = null, type = null, category = null, summary = undefined }) {
     const weeks = inWeeks(model);
 
@@ -1404,6 +1514,7 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     const since = sinceOf(model, status);
     const refiner = inRefiners(model);
     const chips = inChips(model);
+    const vix = inVix(model);
 
     //
     // its scores on the hold the list is on -- a refiner model's its hold's, or
@@ -1424,19 +1535,22 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     // moves model's on its score and the hold the list is on (#393) -- and what
     // it spans, over it: the days or months of the axis its list's rows share,
     // while it has any, or a weather model's weeks of its own trend, or every
-    // night since a Chip equipment moves model started
+    // night since a Chip equipment moves model started. A VIX moves model's is its
+    // summary's and spans the same (#398)
     //
     let line = rows;
+    let stage = null;
 
     if (weeks) {
         line = weekRows(summary);
     } else if (refiner) {
         line = refinerTrend(summary, score);
-    } else if (chips) {
+    } else if (chips || vix) {
         line = refinerTrend(summary, columnOf(score, hold));
+        stage = chips ? chipStage(model, hold) : vixStage(model, hold);
     }
 
-    const span = weeks || chips || axis.length ? spanOf(axis, model, averageDays(listed), line) : '';
+    const span = weeks || chips || vix || axis.length ? spanOf(axis, model, averageDays(listed), line) : '';
 
     //
     // loss's parts, where the list shows them -- but never on an option-pairs
@@ -1479,7 +1593,8 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     // up, or the same model without the floods -- which its line names and its
     // note explains, with when its first result comes in before then (#376). A
     // Chip equipment moves model's is of its buy calls, beside buying the four
-    // every night, and says how many there have been (#393)
+    // every night, and says how many there have been (#393), and a VIX moves model's of
+    // its calls, beside the baseline's (#398)
     //
     let figures;
 
@@ -1489,6 +1604,8 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
         figures = <MonthScore model={model} score={score} rows={rows} hold={hold} />;
     } else if (chips) {
         figures = <ChipScore model={model} score={score} summary={summary} hold={hold} />;
+    } else if (vix) {
+        figures = <VixScore model={model} task={task} summary={summary} hold={hold} />;
     } else if (split) {
         figures = <PartCells model={model} rows={rows} task={task} hold={hold} />;
     } else {
@@ -1518,7 +1635,8 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
     // of each state's predictions on its page (#370), as an options model's has
     // to its picks, and for the same reasons -- and a refiner model to its calls
     // there (#376), which a signed-out reader is asked to sign in to see, and a
-    // Chip equipment moves model to tonight's (#393), as is asked there too
+    // Chip equipment moves model to tonight's (#393), and a VIX moves one (#398), as is
+    // asked there too
     //
     return (
         <div className={`model-row${status === 'retired' ? ' model-row-retired' : ''}${centered ? ' model-row-centered' : ''}`} role='listitem'>
@@ -1549,7 +1667,7 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
                 {refiner && status !== 'retired' && status !== 'down'
                     ? <Link className='model-picks-link' to={`${address}#calls`}>See its calls &rsaquo;</Link>
                     : null}
-                {chips && status !== 'retired' && status !== 'down'
+                {(chips || vix) && status !== 'retired' && status !== 'down'
                     ? <Link className='model-picks-link' to={`${address}#calls`}>See tonight’s call &rsaquo;</Link>
                     : null}
                 {months ? <MonthLines model={model} rows={rows} hold={hold} /> : null}
@@ -1566,7 +1684,7 @@ function ModelRow({ model, score, rows, axis, picked, blocked, onPick, held = fa
                     days={averageDays(listed)}
                     hold={hold}
                     task={task || model}
-                    stage={chips ? chipStage(model, hold) : null}
+                    stage={stage}
                 />
             </div>
             <div className='model-cell model-cell-since'>
@@ -1615,7 +1733,7 @@ ModelRow.propTypes = {
         // what type of model it is, from format 13 (#365): a formula, as
         // tables-pairs is, counts go-live checks at its foot, and has no bell --
         // and one of the Chip equipment moves says there that it never trains
-        // (#393)
+        // (#393), as the VIX moves' does (#398)
         //
         type: PropTypes.string,
     }).isRequired,
@@ -1679,9 +1797,9 @@ ModelRow.propTypes = {
     // a weather model's summary (#370), for the weeks its scores average,
     // NOAA's outlook beside them and its trend line, or a refiner model's, for
     // its trend line (#376), or a Chip equipment moves model's, for its trend
-    // line and how many of its nights had a buy call (#393): undefined while it
-    // is on its way, and null where it could not be had. None for any other
-    // model
+    // line and how many of its nights had a buy call (#393), or a VIX moves model's,
+    // for its trend line and how many had a call (#398): undefined while it is on its
+    // way, and null where it could not be had. None for any other model
     //
     summary: SUMMARY,
 };
