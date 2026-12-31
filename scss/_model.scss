@@ -1655,11 +1655,12 @@ $dark-weather-edge: #275768;
 }
 
 //
-// the line under Scores by hold's title, under the attempts' (#320), and under
-// the Against card's (#361), across the whole card, as the line under the model's
-// name runs across the page
+// the line under Scores by hold's title, under the attempts' (#320), under the
+// Against card's (#361), and under a VIX moves model's past years' (#398), across the
+// whole card, as the line under the model's name runs across the page
 //
 .model-page .model-by-hold .model-card-sub,
+.model-page .model-vix-past .model-card-sub,
 .model-page .model-attempts > .model-card-head > .model-card-sub,
 .model-page .model-against .model-card-sub {
   max-width: none;
@@ -3469,9 +3470,11 @@ $day-fold-key: #8a8a8a;
   //
   // Chip equipment moves' menus (#393), each as wide as its longest name and the
   // room left over, as half the line cut 'Buy calls that made money' short. On a
-  // phone too narrow for both, Hold goes under Score, across the line
+  // phone too narrow for both, Hold goes under Score, across the line. So are VIX
+  // moves' (#398), whose one score is 'Up/down accuracy'
   //
-  .model-controls:has(option[value='call_wins']) {
+  .model-controls:has(option[value='call_wins']),
+  .model-controls:has(option[value='acc_up']:only-child) {
     display: flex;
     gap: 0.75rem 10px;
 
@@ -6630,9 +6633,11 @@ $dark-pairs-priced: #6f7b88;
 
 //
 // the name on its band of the nights not in yet, on a halo of the band's own gray
-// (#393), so a gridline behind it doesn't run through the words
+// (#393), so a gridline behind it doesn't run through the words. So is a VIX moves
+// model's (#398)
 //
-.model-chip-not-in text {
+.model-chip-not-in text,
+.model-vix-track .model-not-in text {
   paint-order: stroke;
   stroke: color-mix(in srgb, $gray-6 12%, $white-1);
   stroke-width: 4px;
@@ -7061,5 +7066,254 @@ $dark-pairs-priced: #6f7b88;
 
   .model-chip-when-more .model-picks-when-time .model-chip-kept {
     white-space: nowrap;
+  }
+}
+
+//
+// the VIX moves models (#398): each night, whether the VIX will close higher 5 and 20
+// trading days later. Their page is laid out as the Chip equipment moves model's, whose
+// rules its cards share
+//
+
+//
+// a VIX moves model's newest call -- see calls-table.jsx's VixCall: where the VIX
+// closed, in the page's gray, over a line for each hold, which way it's called in the
+// figures' ink and larger, and then the chance and the day at the page's size
+//
+.model-vix-call,
+.model-vix-none {
+  color: $gray-7;
+  display: grid;
+  gap: 8px;
+
+  p {
+    margin: 0;
+  }
+}
+
+.model-vix-call {
+  font-variant-numeric: tabular-nums;
+
+  ul {
+    display: grid;
+    gap: 6px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  strong {
+    color: $gray-9;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+}
+
+.model-vix-none {
+  gap: 4px;
+
+  .model-chip-call {
+    color: $gray-9;
+  }
+}
+
+//
+// before the call is in, each hold's bar in the room its words take, so nothing under
+// the card moves when it comes -- see calls-table.jsx's PendingVix
+//
+.model-vix-call[aria-hidden='true'] li {
+  min-height: 24px;
+}
+
+//
+// on a phone which way each hold is called takes a line of its own, over the chance and
+// the day, so the two holds' calls stand one under the other
+//
+@media (max-width: 767.98px) {
+  .model-vix-call {
+    ul {
+      gap: 12px;
+    }
+
+    strong {
+      display: block;
+    }
+  }
+
+  .model-vix-call[aria-hidden='true'] li {
+    min-height: 66px;
+  }
+}
+
+//
+// its When card has three days, side by side on a phone too -- see calls-table.jsx's
+// VixWhen. Every name takes one line, so none needs the room of two
+//
+.model-vix-when .model-picks-when-rows {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 767.98px) {
+  .model-vix-when .model-picks-when-name {
+    min-height: 0;
+  }
+}
+
+//
+// the numbers of its track record -- see vix-charts.jsx's VixTrack: the night, where
+// the VIX closed on it, and three columns for each hold, whose names stand over them
+// on two lines. A little more room before each hold's three, so they read as a group
+//
+.model-vix-track .model-numbers-table {
+  thead th {
+    text-wrap: balance;
+    vertical-align: bottom;
+    white-space: normal;
+  }
+
+  th,
+  td {
+    &:nth-child(3),
+    &:nth-child(6) {
+      padding-left: 1.6rem;
+    }
+  }
+}
+
+@media (max-width: 767.98px) {
+  //
+  // its legend is kept on a phone, as the Chip equipment moves model's is: a tap here
+  // picks a night, and nothing else on the card says which line is which
+  //
+  .model-page .model-vix-track .model-legend > li {
+    display: inline-flex;
+  }
+
+  //
+  // all eight columns in a phone's card without a scroll, on a 360px phone too: the
+  // cells closer, and the type smaller by as much as the card is too narrow for it,
+  // the names over them a little more
+  //
+  .model-vix-track .model-numbers-table {
+    container-type: inline-size;
+
+    table {
+      font-size: clamp(10px, 3.4cqi, 0.9rem);
+    }
+
+    thead th {
+      font-size: 0.9em;
+    }
+
+    th,
+    td {
+      padding: 0.35rem 3px;
+
+      &:first-child {
+        padding-left: 4px;
+      }
+
+      &:last-child {
+        padding-right: 4px;
+      }
+
+      &:nth-child(3),
+      &:nth-child(6) {
+        padding-left: 7px;
+      }
+    }
+  }
+}
+
+//
+// and each night on two lines on a phone too narrow for it on one, its date under its
+// weekday, in a column no narrower than the longest date
+//
+@media (max-width: 479.98px) {
+  .model-vix-track .model-numbers-table td:first-child {
+    min-width: calc(3.5em + 7px);
+    text-wrap: balance;
+    white-space: normal;
+  }
+}
+
+//
+// a VIX moves model's test has 31 years, so its numbers scroll at the other tables'
+// height, where the Chip equipment moves model's eleven are drawn whole -- see
+// '.model-past .model-numbers-table'
+//
+.model-vix-past .model-numbers-table {
+  max-height: 24rem;
+}
+
+//
+// 'On past years' (#398), under a comparison of VIX moves models -- see
+// compare-chart.jsx's PastNights: a rule over it, its title at the page's size, and a
+// table no wider than its figures need, each hold's nights in gray after its name. On a
+// phone the nights are under it
+//
+.model-compare-past {
+  border-top: 1px solid $gray-2;
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+
+  h6 {
+    color: $gray-9;
+    font-size: 14px;
+    font-weight: 600;
+    margin: 0;
+  }
+
+  table {
+    border-collapse: collapse;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    max-width: 560px;
+    width: 100%;
+  }
+
+  th,
+  td {
+    border-bottom: 1px solid $gray-1;
+    font-weight: normal;
+    padding: 6px 10px;
+    text-align: right;
+
+    &:first-child {
+      padding-left: 0;
+      text-align: left;
+    }
+  }
+
+  thead td {
+    border-bottom-color: $gray-2;
+  }
+
+  thead th {
+    border-bottom-color: $gray-2;
+    color: $gray-7;
+    vertical-align: bottom;
+
+    span {
+      color: $gray-6;
+      white-space: nowrap;
+    }
+  }
+
+  tbody th {
+    color: $gray-8;
+  }
+
+  td {
+    color: $gray-9;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .model-compare-past thead th span {
+    display: block;
   }
 }
