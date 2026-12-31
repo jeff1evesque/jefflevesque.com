@@ -133,7 +133,7 @@ const TERMS = `${DOCUMENTATION}/terms/`;
 // Note: the housing market and consumer rates datasets (#344) are named as their
 //       streams are. Both answer in the bls dataset's shape, a row per category
 //       and series, counted by the day each row was stored. So do the daily
-//       closes (#397), whose series are the three prices
+//       closes (#397), whose series are the four prices (#404)
 //
 const DATASETS = {
     [STOCK_MARKET]: 'stock-market',
