@@ -64,6 +64,16 @@
  * see rowScored. On 20 days each call is scored a second time, with a call
  * option on each of the four in place of its shares -- see OPTIONS_HOLD.
  *
+ * From format 22 the VIX moves are a task of their own (#398): each night,
+ * whether the VIX will close higher 5 and 20 trading days later than it closed
+ * that day -- see VIX_HOLDS. Nothing is bought, so a hold is counted from the
+ * night itself, and its result comes in on the night of the day it ends -- see
+ * holdEnd. The one score, VIX_SCORE, is the share of a model's calls that were
+ * right, over every scored night since it started, beside the baseline's on the
+ * same nights. One of the models makes a call only on some nights, so it can have
+ * nights scored and no score yet -- see vixStage -- and the models are compared on
+ * the nights when every one of them made a call -- see sharedCalls.
+ *
  * The api scores the stock models four ways, which a listing before format 3
  * gives every task:
  *
@@ -93,18 +103,19 @@
  *       says how a model is built. The api serves scores, and an options model's
  *       picks, and so do the pages.
  *
- * Note: six tasks are named here, by their ids: home values (#350), whose models
+ * Note: seven tasks are named here, by their ids: home values (#350), whose models
  *       count months -- see inMonths -- 5-minute moves (#361), whose model counts
  *       minutes -- see inMinutes -- the option pairs (#365), whose models hold
  *       a call and a put together -- see inPairs -- weather alerts (#370),
  *       whose models count weeks -- see inWeeks -- the Refiner moves (#376),
- *       whose models call their picks up or down -- see inRefiners -- and the
- *       Chip equipment moves (#393), whose model says when to buy four stocks --
- *       see inChips. The scores home values, 5-minute moves, weather alerts and
- *       the Refiner moves name could be a stock task's, so they cannot tell it
- *       apart, and the pairs' Top 10 right and the Chip equipment moves' two
- *       could one day be another task's. A task that trades options is told
- *       apart by the scores it names -- see tradesOptions -- so a new task of
+ *       whose models call their picks up or down -- see inRefiners -- the Chip
+ *       equipment moves (#393), whose model says when to buy four stocks -- see
+ *       inChips -- and the VIX moves (#398), whose models call the VIX up or down
+ *       -- see inVix. The scores home values, 5-minute moves, weather alerts, the
+ *       Refiner moves and the VIX moves name could be a stock task's, so they
+ *       cannot tell it apart, and the pairs' Top 10 right and the Chip equipment
+ *       moves' two could one day be another task's. A task that trades options is
+ *       told apart by the scores it names -- see tradesOptions -- so a new task of
  *       days is drawn from the listing alone.
  *
  * Note: and one model is, in PREDICTS_ONLY, as the listing cannot say what a model
@@ -570,9 +581,30 @@ export const EVERY_NIGHT = 'every night';
 
 //
 // what the pages say under the day a Chip equipment moves model went live (#393),
-// where others say how many go-live checks they passed: a formula has none
+// where others say how many go-live checks they passed: a formula has none. So do
+// they of the VIX moves' formula (#398)
 //
 export const NEVER_TRAINS = 'a formula: it never trains';
+
+//
+// the task of the VIX moves models (#398): each night, whether the VIX will close
+// higher than it closed that day, a number of trading days later on each hold --
+// see VIX_HOLDS. It is known by its id too -- see inVix -- and its nights are
+// trading days, so it counts days -- see periodOf
+//
+export const VIX_MOVES = 'vix-moves';
+
+//
+// the VIX moves' one score (#398), whatever the listing names: the share of a
+// model's calls that were right, over every scored night since it started, beside
+// the baseline's on the same nights. And what it is, in place of the stock models'
+// note -- see noteOf
+//
+export const VIX_SCORE = 'acc_up';
+
+const VIX_SCORES = [VIX_SCORE];
+
+export const VIX_NOTE = 'The share of its calls that were right, over every scored night since it started. Higher is better. The baseline is one simple guess, the same for all three models, scored on the same nights.';
 
 //
 // the period each task that doesn't count days counts in, by its id (#370): home
@@ -733,6 +765,24 @@ const THREE_DAYS = CHIP_HOLDS[0].days;
 //
 export const OPTIONS_HOLD = 20;
 
+//
+// the VIX moves' holds (#398): how far ahead each call looks, 5 trading days and
+// 20, with no Combined. The 5-day hold is the first, and its scores are the
+// listing's and a track record's plain ones, as the Chip equipment moves' 3-day
+// hold's are. Both are the stock models' own by their length, but nothing is
+// bought, so each is counted from the night of the call -- see holdEnd
+//
+export const VIX_HOLDS = HOLDS.filter((hold) => hold.days === 5 || hold.days === 20);
+
+//
+// what the pages say of a VIX moves model while nights are scored on a hold and none
+// of them has a call that counts (#398) -- see vixStage: there is no score to set
+// beside the baseline's
+//
+export const NO_CALL_SCORED = 'No call scored yet';
+
+const FIVE_DAYS = VIX_HOLDS[0].days;
+
 /**
  * whether `holds`, a Chip equipment moves model's as listedHolds gives them, have
  * the one whose results are scored with call options too, OPTIONS_HOLD (#395).
@@ -769,7 +819,8 @@ const WEEKS_AHEAD = 1;
 // 1 month (#350), 5 minutes (#361), next week (#370) or the Chip equipment moves'
 // 3 days (#393). The option pairs open on 20 days (#365), whose scores are their
 // listing's own too, but a stock model's 20 days are not, nor are a Chip equipment
-// moves model's (#395), so a hold of 20 days is always named
+// moves model's (#395), so a hold of 20 days is always named. So is one of 5, for
+// the same reason, though the VIX moves open on it (#398)
 //
 const FIRST_HOLDS = [DEFAULT_HOLD, ONE_MONTH, FIVE_MINUTES, NEXT_WEEK, THREE_DAYS];
 
@@ -1103,6 +1154,15 @@ export function inChips(source) {
 }
 
 /**
+ * whether a task, or a model by its task, is of the VIX moves (#398): `{ id:
+ * 'vix-moves' }`, and its models, `{ task: 'vix-moves' }`, as inChips reads the
+ * Chip equipment moves. False for nothing.
+ */
+export function inVix(source) {
+    return Boolean(source) && (source.id === VIX_MOVES || source.task === VIX_MOVES);
+}
+
+/**
  * whether a hold is a home-values model's, of months (#350): '1m', '3m' or
  * '12m', and never tables-minutes' '5m', which is minutes.
  */
@@ -1217,6 +1277,10 @@ export function columnOf(key, hold = null) {
  * columns and again ending `_3d`, and is told by those, which no other record
  * has: its holds are 3 and 5 days, and 20 where it has columns ending `_20d`, as
  * from format 21 on (#395), never a stock model's 1 day or Combined.
+ *
+ * A VIX moves model's record (#398) has its 5-day hold in its own columns and
+ * again ending `_5d`, and its 20-day one ending `_20d`: its holds are those two,
+ * as a stock model's are the ones it has columns for.
  */
 export function holdsOf(rows) {
     const first = Array.isArray(rows) && rows.length ? rows[0] : null;
@@ -1246,7 +1310,8 @@ export function holdsOf(rows) {
  * model's are its months, '1m', '3m' and '12m' (#350), and those of 5-minute
  * moves its minutes, '5m', '15m' and '30m' (#361), and a Chip equipment moves
  * model's 3 and 5 days, '3d' and '5d' (#393), and from format 21 on 20, '20d'
- * (#395). Only the holds the model predicts: the listing gives tables-gnn-prices
+ * (#395), and a VIX moves model's 5 and 20, '5d' and '20d' (#398). Only the holds
+ * the model predicts: the listing gives tables-gnn-prices
  * the holds of its task, and all but the first will never have a score -- see
  * PREDICTS_ONLY.
  */
@@ -1272,7 +1337,8 @@ export function holdsAmong(models) {
  * 20 and 30 days (#365), with no Combined: they trade no options, and are no
  * stocks either. Weather alerts' is next week alone (#370), which its list
  * offers no picker for. The Chip equipment moves' are their 3, 5 and 20 days
- * (#393, #395), with no Combined either.
+ * (#393, #395), with no Combined either, and the VIX moves' their 5 and 20
+ * (#398).
  */
 export function holdsFor(task) {
     if (inMonths(task)) {
@@ -1293,6 +1359,10 @@ export function holdsFor(task) {
 
     if (inChips(task)) {
         return CHIP_HOLDS;
+    }
+
+    if (inVix(task)) {
+        return VIX_HOLDS;
     }
 
     return tradesOptions(task) ? HOLDS : DAY_HOLDS;
@@ -1377,9 +1447,14 @@ export function scoreOnHold(score, hold) {
  * Monday night after the week it predicts -- see weekScored for the day. A Chip
  * equipment moves model's come in on its sell day (#393), 4 trading days after
  * its call on the 3-day hold, 6 on the 5-day and 21 on the 20-day (#395) -- see
- * sellDay.
+ * sellDay. A VIX moves model buys nothing (#398), so its come in on the day the
+ * hold ends, 5 trading days after its call and 20 -- see holdEnd.
  */
 export function resultDays(task, hold) {
+    if (inVix(task)) {
+        return hold;
+    }
+
     if (hold === COMBINED) {
         return resultDays(task, 20);
     }
@@ -1552,7 +1627,8 @@ export const REFINER_LINE = '20-day hold: each pick is bought at the 9:40 AM ask
  * too, as its page draws no picker. The Refiner moves' says when every pick is
  * bought and sold, REFINER_LINE (#376), on any hold or none. One of the Chip
  * equipment moves' says when the four are bought and sold -- see chipLine
- * (#393).
+ * (#393) -- and one of the VIX moves' what is called and when it's scored -- see
+ * vixLine (#398).
  */
 export function holdLine(task, hold) {
     if (inRefiners(task)) {
@@ -1569,6 +1645,10 @@ export function holdLine(task, hold) {
 
     if (inChips(task)) {
         return chipLine(hold);
+    }
+
+    if (inVix(task)) {
+        return vixLine(hold);
     }
 
     if (isMinuteHold(hold)) {
@@ -1628,6 +1708,15 @@ function chipLine(hold) {
     return `${holdName(hold)}: Applied Materials, KLA, Lam Research and Teradyne are each bought at the 9:40 AM ask on the next trading day and sold at the 3:40 PM bid ${hold} trading days later, and their four gains averaged.`;
 }
 
+//
+// what a VIX moves model's hold is (#398), as the line under its pickers says it
+// on the model's page and on /model's list alike: '5-day hold: whether the VIX
+// closes higher 5 trading days later than it closed that day. Scored that night.'
+//
+function vixLine(hold) {
+    return `${holdName(hold)}: whether the VIX closes higher ${hold} trading days later than it closed that day. Scored that night.`;
+}
+
 /**
  * what the hold a list of /model is on is, as the line under its pickers says
  * it (#300): a task of stocks' and a task of options' in their own words,
@@ -1636,9 +1725,9 @@ function chipLine(hold) {
  * values to those 3 months later. Each result comes in once that month’s values
  * are in, about the 20th of the month after it.' And the minute holds of 5-minute
  * moves as their model's page does (#361), as are the option pairs' (#365), the
- * Chip equipment moves' (#393) and the weather task's next week, WEEK_LINE
- * (#370). The Refiner moves' list says REFINER_LINE (#376), on its 20-day hold
- * or none.
+ * Chip equipment moves' (#393), the VIX moves' (#398) and the weather task's next
+ * week, WEEK_LINE (#370). The Refiner moves' list says REFINER_LINE (#376), on its
+ * 20-day hold or none.
  */
 export function listLine(task, hold) {
     if (inRefiners(task)) {
@@ -1655,6 +1744,10 @@ export function listLine(task, hold) {
 
     if (inChips(task)) {
         return chipLine(hold);
+    }
+
+    if (inVix(task)) {
+        return vixLine(hold);
     }
 
     if (isMinuteHold(hold)) {
@@ -1691,8 +1784,9 @@ export function listLine(task, hold) {
  * says how far ahead each prediction looks, and has no Combined (#350), as
  * 5-minute moves' does (#361). The option pairs' says how long each pair is
  * held, and has no Combined either (#365), and the Chip equipment moves' how
- * long their four stocks are, with none (#393). Null for weather alerts (#370),
- * whose one hold no picker offers.
+ * long their four stocks are, with none (#393). The VIX moves' says how far ahead
+ * each call looks, with none (#398). Null for weather alerts (#370), whose one
+ * hold no picker offers.
  */
 export function holdNote(task, grayed = false) {
     if (inWeeks(task)) {
@@ -1704,6 +1798,7 @@ export function holdNote(task, grayed = false) {
     const minutes = inMinutes(task);
     const pairs = inPairs(task);
     const chips = inChips(task);
+    const vix = inVix(task);
     let held = `How long each ${options ? 'option' : 'stock'} is held before it’s sold.`;
 
     if (months) {
@@ -1714,12 +1809,14 @@ export function holdNote(task, grayed = false) {
         held = 'How long each pair is held before it’s sold.';
     } else if (chips) {
         held = 'How long the four are held before they’re sold.';
+    } else if (vix) {
+        held = 'How far ahead each call looks.';
     }
 
     return [
         held,
         grayed ? 'A hold is grayed out until its first results come in.' : '',
-        options || months || minutes || pairs || chips ? '' : 'Combined is the average of the three.',
+        options || months || minutes || pairs || chips || vix ? '' : 'Combined is the average of the three.',
     ].filter(Boolean).join(' ');
 }
 
@@ -2022,6 +2119,72 @@ export function buyCallsLine(calls, nights) {
  */
 export function noCallLine(nights) {
     return `No buy call scored yet, in ${nightsWords(nights)}`;
+}
+
+/**
+ * which stage a VIX moves model is in on a hold (#398), 5 or 20 days, each of
+ * which is in its own, as a Chip equipment moves model's are -- see chipStage:
+ *
+ *     'waiting'    no night is scored on the hold yet
+ *     'no-call'    nights are scored, and none of them has a call that counts, so
+ *                  there is no score: a model that makes a call only on some
+ *                  nights can be here for months
+ *     'scored'     at least one call has been right or wrong on the hold
+ *
+ * For no hold, the stage of the listing's own scores, which are the 5-day hold's.
+ */
+export function vixStage(model, hold = null) {
+    const { score, days } = scoresOn(model, hold);
+
+    if (scoreIn(score, VIX_SCORE) !== null) {
+        return 'scored';
+    }
+
+    return days ? 'no-call' : 'waiting';
+}
+
+/**
+ * what became of a night of a VIX moves model's track record, `row`, on `hold`
+ * (#398), by what the row has of the hold -- see worker/model/report.js:
+ *
+ *     'waiting'    the hold hasn't ended yet, so there is no close for its end
+ *     'no-call'    it has ended, and the model made no call that night
+ *     'same'       the VIX closed exactly where it was, which counts for no call
+ *     'right'      the VIX went the way it was called
+ *     'wrong'      it went the other way
+ *
+ * 'waiting' for no row, as a night has none until its 5-day result is in.
+ */
+export function vixResult(row, hold) {
+    if (!row || !finite(row[columnOf('close', hold)])) {
+        return 'waiting';
+    }
+
+    if (!row[columnOf('call', hold)]) {
+        return 'no-call';
+    }
+
+    const right = scoreIn(row.score, columnOf(VIX_SCORE, hold));
+
+    if (right === null) {
+        return 'same';
+    }
+
+    return right > 0 ? 'right' : 'wrong';
+}
+
+/**
+ * how many of a VIX moves model's scored nights it made a call on (#398), as the
+ * line under its score says it: '9 calls in 81 nights', '1 call in 5 nights'. The
+ * listing counts the nights, and only the model's summary the calls, so where it
+ * gives no count, as where it could not be had, the line says the nights alone,
+ * '81 nights so far' -- as it does for no count of a model with a call on every
+ * night.
+ */
+export function callsLine(calls, nights) {
+    return whole(calls)
+        ? `${groupedOf(calls, 'call', 'calls')} in ${nightsWords(nights)}`
+        : `${nightsWords(nights)} so far`;
 }
 
 /**
@@ -2481,11 +2644,17 @@ export function isScore(key) {
  * right first, and after them any other they name.
  *
  * The Refiner moves' are their three, REFINER_SCORES (#376), whatever the
- * listing names: Loss and Up/down AUC are a dash until the api gives them.
+ * listing names: Loss and Up/down AUC are a dash until the api gives them. The
+ * VIX moves' is their one (#398), VIX_SCORE, whatever the listing names too: the
+ * others it gives them are always none.
  */
 export function scoresFor(task) {
     if (inRefiners(task)) {
         return REFINER_SCORES;
+    }
+
+    if (inVix(task)) {
+        return VIX_SCORES;
     }
 
     if (!task || !Array.isArray(task.scores)) {
@@ -2524,17 +2693,22 @@ export function tradesOptions(task) {
 // the order /model lists the tasks of each period in (#370): days first, then
 // months (#350), then weeks -- see periodOf. The Refiner moves (#376) count days,
 // and come after every other task of days, by their id, and the Chip equipment
-// moves (#393) after them, by theirs
+// moves (#393) after them, by theirs, and the VIX moves (#398) after those
 //
-const LIST_ORDER = ['day', REFINERS, CHIP_MOVES, 'month', 'week'];
+const LIST_ORDER = ['day', REFINERS, CHIP_MOVES, VIX_MOVES, 'month', 'week'];
 
 //
 // where a task stands in LIST_ORDER: the Refiner moves by their id (#376), the
-// Chip equipment moves by theirs (#393), and every other task by its period
+// Chip equipment moves by theirs (#393), the VIX moves by theirs (#398), and every
+// other task by its period
 //
 function placeOf(task) {
     if (inRefiners(task)) {
         return REFINERS;
+    }
+
+    if (inVix(task)) {
+        return VIX_MOVES;
     }
 
     return inChips(task) ? CHIP_MOVES : periodOf(task);
@@ -2546,7 +2720,8 @@ function placeOf(task) {
  * by id, puts first -- and then Weather alerts (#370), after Home values, each
  * period's tasks in the listing's order. The Refiner moves come after every other
  * task of days, Option picks among them, and before Home values (#376), with the
- * Chip equipment moves between the two (#393). None for a listing with none.
+ * Chip equipment moves between the two (#393), and the VIX moves after those
+ * (#398). None for a listing with none.
  */
 export function orderTasks(tasks) {
     const all = Array.isArray(tasks) ? tasks : [];
@@ -2566,7 +2741,8 @@ export function orderTasks(tasks) {
  * note of its own too (#370) -- see WEATHER_LOSS_NOTE -- and so has each of the
  * Refiner moves' three scores, of calls over their picks (#376): REFINER_NOTE,
  * REFINER_LOSS_NOTE and REFINER_AUC_NOTE. The Chip equipment moves' two are no
- * other task's, so each has one note, the same on every hold (#393).
+ * other task's, so each has one note, the same on every hold (#393). The VIX
+ * moves' one is of their calls, VIX_NOTE, on either hold (#398).
  */
 export function noteOf(key, task, hold = null, model = null) {
     const score = scoreOf(key);
@@ -2590,6 +2766,10 @@ export function noteOf(key, task, hold = null, model = null) {
 
     if (inRefiners(task) && hasEntry(REFINER_NOTES, score.key)) {
         return REFINER_NOTES[score.key];
+    }
+
+    if (inVix(task) && score.key === VIX_SCORE) {
+        return VIX_NOTE;
     }
 
     if (inPairs(task)) {
@@ -2626,7 +2806,8 @@ export function noteOf(key, task, hold = null, model = null) {
  * 17 one opens on Loss.
  *
  * A task with no loss opens on the first score it names, as the Chip equipment
- * moves' list and their model's page do on Gain per buy call (#393).
+ * moves' list and their model's page do on Gain per buy call (#393), and the VIX
+ * moves' list on Up/down accuracy, their one (#398).
  */
 export function chosenScore(scores, task, model = null) {
     const only = predictsOnly(model);
@@ -2778,6 +2959,14 @@ export function formatGain(value, places = 2) {
  */
 export function formatShare(value) {
     return finite(value) ? `${(value * 100).toFixed(0)}%` : '–';
+}
+
+/**
+ * where the VIX closed, as a VIX moves model's page prints it (#398), to two places:
+ * '16.20'. A dash where there is none, as at the end of a hold that isn't over.
+ */
+export function formatClose(value) {
+    return finite(value) ? value.toFixed(2) : '–';
 }
 
 //
@@ -3052,15 +3241,19 @@ export function rowScored(row, score, hold = null) {
  * not predicting that far ahead yet, or the score was added since. Nor will a
  * Chip equipment moves night on which none of its stocks has a gain, `stocks_5d`
  * a 0 (#393): it came in with no result, where a night on its way has no count.
- * None for no hold, for one of 5-minute moves', whose results all come in with the
- * day (#361), and for a record not in.
+ * Nor will a VIX moves night without a call, or whose close was exactly where it
+ * was (#398): its result is in once the record says where the VIX closed at the
+ * hold's end, `close_5d` -- see vixResult. None for no hold, for one of 5-minute
+ * moves', whose results all come in with the day (#361), and for a record not in.
  */
 export function daysWaiting(rows, score, hold) {
     if (!hold || isMinuteHold(hold) || !Array.isArray(rows)) {
         return [];
     }
 
-    const cameIn = (row) => rowScored(row, score, hold) || (CHIP_SCORES.includes(score) && row[columnOf('stocks', hold)] === 0);
+    const cameIn = (row) => rowScored(row, score, hold)
+        || (CHIP_SCORES.includes(score) && row[columnOf('stocks', hold)] === 0)
+        || vixResult(row, hold) !== 'waiting';
     const last = rows.map(cameIn).lastIndexOf(true);
 
     return rows.slice(last + 1).map((row) => row.day);
@@ -3136,7 +3329,7 @@ export function withSummary(model, summary) {
  * It reads a Chip equipment moves model's trend as it is (#393), `score` being
  * the score's column on the hold picked -- see columnOf -- as 'call_gain_3d',
  * beside 'baseline_call_gain_3d': each night's average over every scored night
- * up to it.
+ * up to it. So it does a VIX moves model's (#398), on 'acc_up_5d' or 'acc_up_20d'.
  */
 export function refinerTrend(summary, score = REFINER_SCORE) {
     if (!summary) {
@@ -3929,11 +4122,22 @@ export function sellDay(night, hold = REFINER_HOLD) {
 }
 
 /**
- * the first night a Refiner moves model made a call on (#376), and a Chip
- * equipment moves one (#393), 'YYYY-MM-DD': the first trading day on or after
- * the listing's `started` -- Mon, Dec 21 for a start of Sat, Dec 19 -- or where
- * it gives none, on or after its live version's `since`. Null where it gives
- * neither, as for no model.
+ * the day a VIX moves call made on `night` ends on (#398), 'YYYY-MM-DD', and is
+ * scored that night: `hold` trading days after the night itself, as nothing is
+ * bought the next morning. A call of Mon, Jan 4, 2027 ends on Mon, Jan 11 on 5
+ * days, and on 20 on Tue, Feb 2, with Martin Luther King, Jr. Day passed over.
+ * Nothing for no night.
+ */
+export function holdEnd(night, hold) {
+    return tradingDaysAfter(night, hold);
+}
+
+/**
+ * the first night a Refiner moves model made a call on (#376), a Chip equipment
+ * moves one (#393) and a VIX moves one (#398), 'YYYY-MM-DD': the first trading day
+ * on or after the listing's `started` -- Mon, Dec 21 for a start of Sat, Dec 19 --
+ * or where it gives none, on or after its live version's `since`. Null where it
+ * gives neither, as for no model.
  */
 export function firstNight(model) {
     const since = model && model.live ? model.live.since : null;
@@ -3951,6 +4155,9 @@ export function firstNight(model) {
  * on 3 days, and for no hold, Wed, Jan 6 on 5, and Thu, Jan 28 on 20 (#395), for
  * a first night of Mon, Dec 28, 2026. A Refiner moves model's is the same whatever
  * the `hold`: it has the one.
+ *
+ * A VIX moves model's is the day its first night's hold ends (#398) -- see holdEnd
+ * -- for no hold, its 5-day one.
  */
 export function firstCallResult(model, hold = null) {
     const night = firstNight(model);
@@ -3959,14 +4166,19 @@ export function firstCallResult(model, hold = null) {
         return null;
     }
 
+    if (inVix(model)) {
+        return holdEnd(night, hold || FIVE_DAYS);
+    }
+
     return inChips(model) ? sellDay(night, hold || THREE_DAYS) : sellDay(night);
 }
 
 /**
- * the newest night a Refiner moves model has made its calls on (#376), and a
- * Chip equipment moves one (#393), by `today`, New York's 'YYYY-MM-DD': the
- * newest trading day before it -- a Monday's Friday, and a weekend's too, and
- * Thu, Dec 24 for Mon, Dec 28, after Christmas. Nothing for no day.
+ * the newest night a Refiner moves model has made its calls on (#376), a Chip
+ * equipment moves one (#393) and a VIX moves one (#398), by `today`, New York's
+ * 'YYYY-MM-DD': the newest trading day before it -- a Monday's Friday, and a
+ * weekend's too, and Thu, Dec 24 for Mon, Dec 28, after Christmas. Nothing for no
+ * day.
  */
 export function newestNight(today) {
     if (!isDay(today)) {
@@ -3993,7 +4205,8 @@ export function newestNight(today) {
  * For a Chip equipment moves model, `lastScored` is the newest night with a
  * result on the hold (#393). On 5 and 20 days that is not its record's last row,
  * which is written once the night's 3-day result is in: the newest 2 rows have no
- * 5-day result yet, and the newest 17 no 20-day one (#395).
+ * 5-day result yet, and the newest 17 no 20-day one (#395). So it is for a VIX
+ * moves model (#398), whose newest 15 rows have no 20-day result yet.
  */
 export function nightsWaiting(lastScored, today) {
     const newest = newestNight(today);
@@ -4312,6 +4525,49 @@ export function alignDays(records) {
     });
 
     return Object.keys(days).sort().map((day) => days[day]);
+}
+
+/**
+ * the nights when every one of the VIX moves models compared made a call that has
+ * a result on `hold` (#398), oldest first, from their track records, `records`, by
+ * name. One of the models makes a call only on some nights, so an average over
+ * each one's own nights would set a few of them beside all of them, and these are
+ * the same nights for every one. A night the VIX closed exactly where it was has
+ * no right or wrong call, so it is none of them -- see vixResult. Each night is:
+ *
+ *     day         the night, 'YYYY-MM-DD'
+ *     count       how many of these nights there are up to it, itself among them
+ *     right       the share of them each model called right, by its name
+ *     baseline    and the baseline: one number, as it is the same guess for every
+ *                 model
+ *
+ * None where no night is every model's, and where a record isn't in.
+ */
+export function sharedCalls(records, hold) {
+    const names = Object.keys(records);
+    const column = columnOf(VIX_SCORE, hold);
+    const rightOn = (row) => (row ? scoreIn(row.score, column) : null);
+
+    //
+    // how many of the nights so far each model called right, and the baseline
+    //
+    const rights = {};
+    let baseline = 0;
+
+    return alignDays(records)
+        .filter((entry) => names.every((name) => rightOn(entry[name]) !== null))
+        .map((entry, at) => {
+            const right = {};
+
+            names.forEach((name) => {
+                rights[name] = (rights[name] || 0) + rightOn(entry[name]);
+                right[name] = rights[name] / (at + 1);
+            });
+
+            baseline += scoreIn(entry[names[0]].baseline, column);
+
+            return { day: entry.day, count: at + 1, right: right, baseline: baseline / (at + 1) };
+        });
 }
 
 /**
