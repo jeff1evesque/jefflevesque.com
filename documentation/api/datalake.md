@@ -10,18 +10,17 @@ reader chooses.
 
 | Parameter | Values | The application sends |
 |---|---|---|
-| `Data` | `stock-market`, `daily-close`, `stock-split`, `bls`, `sec`, `sec-companyfacts`, `housing`, `rates`, `us-weather-alert` | the dataset of the stream selected in the listing |
+| `Data` | `stock-market`, `stock-tickers`, `daily-close`, `stock-split`, `bls`, `sec`, `sec-companyfacts`, `housing`, `rates`, `us-weather-alert` | the dataset of the stream selected in the listing |
 | `Scale` | JSON: `year`, a number, and `month`, two digits as a string | the month on screen, from the month control's arrows or its menu, such as `{"year":2026,"month":"08"}` |
 
-`Data` names a **dataset**, not a stream. The two are the same string for eight of the
-nine streams `/data` lists, and not for the weather stream, whose id is answered with a
-400. The other stream, `stock-tickers`, the S&P 500 Tickers, has no dataset, and `/data`
-does not list it:
+`Data` names a **dataset**, not a stream. Every stream has one, and `/data` lists all ten.
+The two are the same string for nine of them, and not for the weather stream, whose id is
+answered with a 400:
 
 | Stream | Dataset |
 |---|---|
 | `stock-market` | `stock-market` |
-| `stock-tickers` | none yet |
+| `stock-tickers` | `stock-tickers` |
 | `daily-close` | `daily-close` |
 | `stock-split` | `stock-split` |
 | `bls` | `bls` |
@@ -49,6 +48,7 @@ whole; the application always sends one.
 | Dataset | `data-distribution` columns |
 |---|---|
 | `stock-market` | `sector`, `industry`, `total_tickers`, `total_records` |
+| `stock-tickers` | `sector`, `industry`, `total_tickers`, `total_records` |
 | `daily-close` | `category`, `series`, `total_records` |
 | `stock-split` | `split_date`, `sector`, `industry`, `total_tickers`, `tickers`, `total_records` |
 | `bls` | `category`, `series`, `total_records` |
@@ -111,6 +111,14 @@ way, the listing gives the partition count against the stream.
 `partition` is the trading days saved. A month of 21 trading days holds 21 records of
 each price, 63 in all. EWY was saved alone at first, from December 28, 2026, so its count
 is the larger until the two indexes have a full month.
+
+### S&P 500 Tickers
+
+`stock-tickers` is a price a minute for each stock in the S&P 500, saved each trading
+day. It answers in `stock-market`'s columns: a row per sector and industry, with the
+stocks in it and the prices saved for them that month, about 4 million in a full month.
+`partition` is the trading days saved, about 21. Saving began at the end of October 2026,
+so an earlier month holds nothing.
 
 ### Housing
 
