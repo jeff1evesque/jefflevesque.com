@@ -5,7 +5,8 @@
  * model's picks (#279), from its private path, for a signed-in reader (#290),
  * as a home-values model's predictions for every ZIP code are (#350), a pairs
  * model's pairs for every stock (#365), a weather model's predictions for every
- * state (#370), and a refiner model's calls (#376).
+ * state (#370), a refiner model's calls (#376), a chip equipment model's (#393) and
+ * a VIX model's (#398).
  *
  *     GET <model>                                              -> { report: { tasks: [...], models: [...] } }
  *     GET <model>?Model=<name>&Report=summary                  -> { report: { status, average_days, [picks,] averages, [check,] trend } }
@@ -35,6 +36,11 @@
  * night since it started. From format 21 all three have call options too, beside
  * the shares on 20 days (#395).
  *
+ * From format 22 a VIX model (#398) is asked for the same three: its summary, with
+ * the share of its calls that were right on each of its holds, 5 days and 20, and
+ * its `check`, a test of it on past years; its track record, averaged over every
+ * scored night since it started; and its calls -- see loadVixPicks.
+ *
  * Note: the public answers' envelope is read by get-graph-schema.js's `report`,
  *       as the tables' is. Every api answers in it, and one reading of it means
  *       they cannot come to disagree about it. The picks' is read by
@@ -61,8 +67,8 @@ const MODEL = ENDPOINTS.model;
 // stock with none; and picks that could not be read. loadZipPicks says the same
 // three of a home-values model's predictions (#350), loadPairPicks of a pairs
 // model's pairs (#365), loadStatePicks of a weather model's predictions
-// (#370), loadCallPicks of a refiner model's calls (#376), and loadChipPicks of
-// a chip equipment model's (#393)
+// (#370), loadCallPicks of a refiner model's calls (#376), loadChipPicks of a chip
+// equipment model's (#393), and loadVixPicks of a VIX model's (#398)
 //
 export const PICKS_SIGNED_OUT = 'signed-out';
 export const NO_PICKS = 'none';
@@ -154,6 +160,11 @@ export function loadListing(base = MODEL) {
  * as of each scored night, and its `check`, a test of it on past years. A hold's
  * averages have `options` too (#395), the same for one call option on each of the
  * four, or null where it has none, as on 3 and 5 days.
+ *
+ * And so is a VIX model's (#398): the share of its calls that were right on each of
+ * its holds beside the baseline's, how many of its nights had a call, both as of
+ * each scored night, and its `check`, a test of it on past years, by year, and on
+ * the nights every VIX model made a call, `shared`.
  */
 export function loadSummary(name, base = MODEL) {
     //
@@ -172,8 +183,8 @@ export function loadSummary(name, base = MODEL) {
  * first, or null where they cannot be had. A model with none yet has an empty
  * list, which is not a failure. A track record's averages are over the last
  * `averageDays` of its days, the listing's `average_days` (#293), and the last 20
- * for none -- but a chip equipment model's, which are over every one of its
- * scored nights, whatever `averageDays` says (#393).
+ * for none -- but a chip equipment model's (#393) and a VIX model's (#398), which
+ * are over every one of its scored nights, whatever `averageDays` says.
  */
 export function loadReport(name, kind, averageDays = null, base = MODEL) {
     //
@@ -247,8 +258,8 @@ export function loadOptionPicks(name, ticker = null, base = MODEL_PICKS) {
 // a model's whole file of picks, the private path's answer to Report=picks with
 // no Ticker, asked as the signed-in reader and read as `kind`, a home-values
 // model's (#350), a pairs model's (#365), a weather model's (#370), a refiner
-// model's (#376) or a chip equipment model's (#393): its rows, or what
-// loadZipPicks says in their place
+// model's (#376), a chip equipment model's (#393) or a VIX model's (#398): its
+// rows, or what loadZipPicks says in their place
 //
 function wholeFile(name, kind, base) {
     const what = `${base} Model=${name} Report=picks`;
@@ -346,6 +357,23 @@ export function loadCallPicks(name, base = MODEL_PICKS) {
  */
 export function loadChipPicks(name, base = MODEL_PICKS) {
     return wholeFile(name, 'chip-picks', base);
+}
+
+/**
+ * a VIX model's calls (#398): a row for each of its newest 60 nights, the newest
+ * first, as the worker's 'vix-picks' reads them -- where the VIX closed that night,
+ * and on each hold, 5 trading days and 20, the day it ends, whether the model said
+ * the VIX would close higher, and the chance it gave of that, null for a model that
+ * gives none; and once the hold is over, where the VIX closed and whether the call
+ * was right. A night without a call has a row, and one the model says nothing for
+ * has none. They are asked for as tables-housing's predictions are -- see
+ * loadZipPicks -- Report=picks with no Ticker, the whole file at once, and where
+ * there are none to hand back the answer is one of the same three:
+ * PICKS_SIGNED_OUT, and nothing asked, for no reader signed in; NO_PICKS for none
+ * yet; and PICKS_FAILED for anything else.
+ */
+export function loadVixPicks(name, base = MODEL_PICKS) {
+    return wholeFile(name, 'vix-picks', base);
 }
 
 export { MODEL };
