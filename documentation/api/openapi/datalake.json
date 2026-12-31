@@ -15,7 +15,7 @@
       "get": {
         "operationId": "getDatalake",
         "summary": "One dataset's distribution and partition count for a month",
-        "description": "Data names a dataset, not a stream: the stream id 'us-national-weather' is answered with a 400, where the dataset is 'us-weather-alert'. The sec stream has two datasets: 'sec', its filings, and 'sec-companyfacts', the XBRL numbers the S&P 500 companies filed. housing and rates count each row by the day it was stored, so a month holds what was collected in it, and a feed's first month holds its whole history. daily-close counts each of its three prices once for each trading day it was saved.",
+        "description": "Data names a dataset, not a stream: the stream id 'us-national-weather' is answered with a 400, where the dataset is 'us-weather-alert'. The sec stream has two datasets: 'sec', its filings, and 'sec-companyfacts', the XBRL numbers the S&P 500 companies filed. housing and rates count each row by the day it was stored, so a month holds what was collected in it, and a feed's first month holds its whole history. daily-close counts each of its three prices once for each trading day it was saved. stock-tickers answers in stock-market's columns, a price a minute for each stock, from the end of October 2026.",
         "parameters": [
           {
             "name": "Data",
@@ -27,6 +27,7 @@
               "enum": [
                 "bls",
                 "stock-market",
+                "stock-tickers",
                 "daily-close",
                 "stock-split",
                 "sec",
@@ -52,6 +53,10 @@
               "rates": {
                 "summary": "rates: consumer rates from the Federal Reserve, FDIC, CFPB, FHFA and NCUA",
                 "value": "rates"
+              },
+              "stock-tickers": {
+                "summary": "stock-tickers: a price a minute for each stock in the S&P 500",
+                "value": "stock-tickers"
               }
             }
           },
@@ -124,11 +129,11 @@
                       "properties": {
                         "data-distribution": {
                           "type": "string",
-                          "description": "CSV with a header row. The grouping columns differ by dataset: bls has category and series; daily-close, category and series, its category always close and its series a price's symbol (EWY, $VIX or $SPX); housing, category and series, its category always housing and its series a feed; rates, category and series, its category a source code (fed, fdic, cfpb, fhfa or ncua) and its series that source's feed; sec, category and form; sec-companyfacts, category and form as well, its category each fact's status, new, repeated or changed; stock-market, sector, industry and total_tickers; us-weather-alert, severity and event; stock-split, split_date, sector, industry, total_tickers and tickers."
+                          "description": "CSV with a header row. The grouping columns differ by dataset: bls has category and series; daily-close, category and series, its category always close and its series a price's symbol (EWY, $VIX or $SPX); housing, category and series, its category always housing and its series a feed; rates, category and series, its category a source code (fed, fdic, cfpb, fhfa or ncua) and its series that source's feed; sec, category and form; sec-companyfacts, category and form as well, its category each fact's status, new, repeated or changed; stock-market and stock-tickers, sector, industry and total_tickers; us-weather-alert, severity and event; stock-split, split_date, sector, industry, total_tickers and tickers."
                         },
                         "partition": {
                           "type": "string",
-                          "description": "CSV with a single count column: the partitions the period occupies. For sec-companyfacts, the days with facts filed. For daily-close, the trading days saved. For housing and rates, the feeds with rows in the period."
+                          "description": "CSV with a single count column: the partitions the period occupies. For sec-companyfacts, the days with facts filed. For daily-close and stock-tickers, the trading days saved. For housing and rates, the feeds with rows in the period."
                         }
                       }
                     }
@@ -176,6 +181,15 @@
                     "value": {
                       "report": {
                         "data-distribution": "category,form,total_records\nchanged,10-Q,1286\nnew,424B2,391\nnew,S-4,20\nrepeated,DEF 14A,44\nchanged,DEF 14A,15\nrepeated,PRE 14A,4\nrepeated,424B8,6\nnew,424B7,6\nrepeated,10-Q,37190\nnew,424B5,119\nrepeated,10-K,6949\nchanged,424B2,1876\nnew,S-8,44\nchanged,PRE 14A,6\nnew,DEF 14A,131\nnew,8-K,2\nchanged,424B3,8\nnew,PREM14A,5\nrepeated,424B2,372\nchanged,10-K,170\nnew,2.01 SD,9\nnew,10-Q,41970\nnew,S-3ASR,65\nnew,10-K,6563\nnew,PRE 14A,70\nnew,424B3,6\nchanged,424B8,12\nrepeated,424B3,4\n",
+                        "partition": "count\n21\n"
+                      }
+                    }
+                  },
+                  "stock-tickers": {
+                    "summary": "stock-tickers, a month: a price a minute for each stock, on 21 trading days (three industries shown)",
+                    "value": {
+                      "report": {
+                        "data-distribution": "sector,industry,total_tickers,total_records\nInformation Technology,Semiconductors,14,114660\nFinancials,Diversified Banks,7,57330\nUtilities,Water Utilities,1,8190\n",
                         "partition": "count\n21\n"
                       }
                     }

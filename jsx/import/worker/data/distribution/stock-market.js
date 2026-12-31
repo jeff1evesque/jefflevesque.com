@@ -39,12 +39,17 @@ export default () => {
 
             {/*
 
-                the two streams this worker reads, by their ids. Written out rather
+                the streams this worker reads, by their ids. Written out rather
                 than imported from stream-id.js: this function reaches the worker as
                 source text (see web-worker.js), where nothing it imports exists.
 
+                the S&P 500 Tickers answer in the Options' columns, a row per
+                sector and industry, and are read as they are (#400)
+
             */}
-            if (['stock-market', 'stock-split'].includes(selected_stream)) {
+            const by_sector = ['stock-market', 'stock-tickers'].includes(selected_stream);
+
+            if (by_sector || selected_stream === 'stock-split') {
                 // Result intentionally discarded: the callback below populates
                 // data_reformat by side effect, so the call must still run.
                 item['data-distribution'].map(v => {
@@ -61,7 +66,7 @@ export default () => {
 
                     */}
                     if (
-                        selected_stream === 'stock-market'
+                        by_sector
                         && 'total_records' in v
                         && checkValidInt(v.total_records)
                     ) {
@@ -140,7 +145,7 @@ export default () => {
 
                         data_reformat[split_key] = record;
                     } else if (
-                        selected_stream === 'stock-market'
+                        by_sector
                         && 'sector' in v
                         && trim(v.sector) in data_reformat
                         && checkValidString(v.sector)
@@ -165,7 +170,7 @@ export default () => {
                             record
                         );
                     } else if (
-                        selected_stream === 'stock-market'
+                        by_sector
                         && 'sector' in v
                         && checkValidString(v.sector)
                         && 'industry' in v

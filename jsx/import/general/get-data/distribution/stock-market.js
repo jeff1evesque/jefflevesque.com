@@ -9,7 +9,7 @@
  */
 
 import { readString } from 'react-papaparse';
-import { STOCK_MARKET, STOCK_SPLIT } from '../../stream-id.js';
+import { STOCK_MARKET, STOCK_TICKERS, STOCK_SPLIT } from '../../stream-id.js';
 import { noteResponse } from '../../rate-limit.js';
 
 function isValidUrl(string) {
@@ -257,6 +257,145 @@ function get(type, url, callback, worker, source, stream) {
                 ,,,`;
 
                 var csv_count = `count\n20,,,`;
+
+            } else if (stream === STOCK_TICKERS) {
+                {/*
+
+                    the S&P 500 Tickers for a full month, in the Options' columns:
+                    a row per sector and industry, a price a minute for each
+                    stock, 390 a trading day over 21 days (#400)
+
+                */}
+                var csv_data_distribution = `sector,industry,total_tickers,total_records
+                    Communication Services,Advertising,2,16380
+                    Communication Services,Broadcasting,3,24570
+                    Communication Services,Cable & Satellite,2,16380
+                    Communication Services,Integrated Telecommunication Services,2,16380
+                    Communication Services,Interactive Home Entertainment,2,16380
+                    Communication Services,Interactive Media & Services,3,24570
+                    Communication Services,Movies & Entertainment,5,40950
+                    Communication Services,Publishing,2,16380
+                    Communication Services,Wireless Telecommunication Services,2,16380
+                    Consumer Discretionary,Apparel Retail,2,16380
+                    Consumer Discretionary,"Apparel, Accessories & Luxury Goods",4,32760
+                    Consumer Discretionary,Automobile Manufacturers,3,24570
+                    Consumer Discretionary,Automotive Parts & Equipment,1,8190
+                    Consumer Discretionary,Automotive Retail,3,24570
+                    Consumer Discretionary,Broadline Retail,2,16380
+                    Consumer Discretionary,Casinos & Gaming,3,24570
+                    Consumer Discretionary,Computer & Electronics Retail,1,8190
+                    Consumer Discretionary,Consumer Electronics,1,8190
+                    Consumer Discretionary,Distributors,1,8190
+                    Consumer Discretionary,Footwear,1,8190
+                    Consumer Discretionary,Home Improvement Retail,2,16380
+                    Consumer Discretionary,Homebuilding,4,32760
+                    Consumer Discretionary,Homefurnishing Retail,1,8190
+                    Consumer Discretionary,"Hotels, Resorts & Cruise Lines",8,65520
+                    Consumer Discretionary,Leisure Products,1,8190
+                    Consumer Discretionary,Other Specialty Retail,2,16380
+                    Consumer Discretionary,Restaurants,6,49140
+                    Consumer Discretionary,Specialized Consumer Services,1,8190
+                    Consumer Staples,Agricultural Products & Services,2,16380
+                    Consumer Staples,Brewers,1,8190
+                    Consumer Staples,Consumer Staples Merchandise Retail,5,40950
+                    Consumer Staples,Distillers & Vintners,1,8190
+                    Consumer Staples,Food Distributors,1,8190
+                    Consumer Staples,Food Retail,2,16380
+                    Consumer Staples,Household Products,4,32760
+                    Consumer Staples,Packaged Foods & Meats,8,65520
+                    Consumer Staples,Personal Care Products,3,24570
+                    Consumer Staples,Soft Drinks & Non-alcoholic Beverages,4,32760
+                    Consumer Staples,Tobacco,2,16380
+                    Energy,Integrated Oil & Gas,2,16380
+                    Energy,Oil & Gas Equipment & Services,3,24570
+                    Energy,Oil & Gas Exploration & Production,9,73710
+                    Energy,Oil & Gas Refining & Marketing,3,24570
+                    Energy,Oil & Gas Storage & Transportation,4,32760
+                    Financials,Asset Management & Custody Banks,12,98280
+                    Financials,Consumer Finance,3,24570
+                    Financials,Diversified Banks,7,57330
+                    Financials,Financial Exchanges & Data,9,73710
+                    Financials,Insurance Brokers,6,49140
+                    Financials,Investment Banking & Brokerage,6,49140
+                    Financials,Life & Health Insurance,5,40950
+                    Financials,Multi-line Insurance,3,24570
+                    Financials,Property & Casualty Insurance,8,65520
+                    Financials,Regional Banks,6,49140
+                    Financials,Reinsurance,1,8190
+                    Financials,Transaction & Payment Processing Services,9,73710
+                    Health Care,Biotechnology,8,65520
+                    Health Care,Health Care Distributors,4,32760
+                    Health Care,Health Care Equipment,16,131040
+                    Health Care,Health Care Facilities,2,16380
+                    Health Care,Health Care Services,5,40950
+                    Health Care,Health Care Supplies,3,24570
+                    Health Care,Health Care Technology,2,16380
+                    Health Care,Life Sciences Tools & Services,8,65520
+                    Health Care,Managed Health Care,4,32760
+                    Health Care,Pharmaceuticals,7,57330
+                    Industrials,Aerospace & Defense,13,106470
+                    Industrials,Agricultural & Farm Machinery,1,8190
+                    Industrials,Air Freight & Logistics,4,32760
+                    Industrials,Building Products,8,65520
+                    Industrials,Cargo Ground Transportation,3,24570
+                    Industrials,Construction & Engineering,4,32760
+                    Industrials,Construction Machinery & Heavy Transportation Equipment,4,32760
+                    Industrials,Data Processing & Outsourced Services,1,8190
+                    Industrials,Diversified Support Services,3,24570
+                    Industrials,Electrical Components & Equipment,5,40950
+                    Industrials,Environmental & Facilities Services,4,32760
+                    Industrials,Heavy Electrical Equipment,2,16380
+                    Industrials,Human Resource & Employment Services,2,16380
+                    Industrials,Industrial Conglomerates,2,16380
+                    Industrials,Industrial Machinery & Supplies & Components,14,114660
+                    Industrials,Passenger Airlines,3,24570
+                    Industrials,Passenger Ground Transportation,1,8190
+                    Industrials,Rail Transportation,3,24570
+                    Industrials,Research & Consulting Services,2,16380
+                    Industrials,Trading Companies & Distributors,2,16380
+                    Information Technology,Application Software,15,122850
+                    Information Technology,Communications Equipment,6,49140
+                    Information Technology,Electronic Components,3,24570
+                    Information Technology,Electronic Equipment & Instruments,4,32760
+                    Information Technology,Electronic Manufacturing Services,3,24570
+                    Information Technology,IT Consulting & Other Services,4,32760
+                    Information Technology,Internet Services & Infrastructure,3,24570
+                    Information Technology,Semiconductor Materials & Equipment,5,40950
+                    Information Technology,Semiconductors,14,114660
+                    Information Technology,Systems Software,6,49140
+                    Information Technology,Technology Distributors,1,8190
+                    Information Technology,"Technology Hardware, Storage & Peripherals",8,65520
+                    Materials,Commodity Chemicals,1,8190
+                    Materials,Construction Materials,3,24570
+                    Materials,Copper,1,8190
+                    Materials,Fertilizers & Agricultural Chemicals,3,24570
+                    Materials,Gold,1,8190
+                    Materials,Industrial Gases,2,16380
+                    Materials,"Metal, Glass & Plastic Containers",1,8190
+                    Materials,Paper & Plastic Packaging Products & Materials,5,40950
+                    Materials,Specialty Chemicals,7,57330
+                    Materials,Steel,2,16380
+                    Real Estate,Data Center REITs,2,16380
+                    Real Estate,Health Care REITs,3,24570
+                    Real Estate,Hotel & Resort REITs,2,16380
+                    Real Estate,Industrial REITs,1,8190
+                    Real Estate,Multi-Family Residential REITs,6,49140
+                    Real Estate,Office REITs,2,16380
+                    Real Estate,Other Specialized REITs,1,8190
+                    Real Estate,Real Estate Services,2,16380
+                    Real Estate,Retail REITs,5,40950
+                    Real Estate,Self-Storage REITs,2,16380
+                    Real Estate,Single-Family Residential REITs,1,8190
+                    Real Estate,Telecom Tower REITs,3,24570
+                    Real Estate,Timber REITs,1,8190
+                    Utilities,Electric Utilities,15,122850
+                    Utilities,Gas Utilities,1,8190
+                    Utilities,Independent Power Producers & Energy Traders,2,16380
+                    Utilities,Multi-Utilities,12,98280
+                    Utilities,Water Utilities,1,8190
+                ,,,`;
+
+                var csv_count = `count\n21,,,`;
 
             } else if (stream === STOCK_SPLIT) {
                 {/*

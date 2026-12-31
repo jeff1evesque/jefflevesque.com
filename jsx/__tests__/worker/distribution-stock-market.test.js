@@ -203,6 +203,47 @@ describe('the stock-market stream', () => {
     });
 });
 
+describe('the S&P 500 Tickers (#400)', () => {
+    //
+    // the Options' columns, read as the Options are: a bar per sector, stacked
+    // by its industries, counting the prices saved
+    //
+    it('keys on sector and stacks by industry, as the Options do', () => {
+        send({
+            'data-distribution': [
+                { sector: 'Tech', industry: 'Software', total_tickers: '2', total_records: '16380' },
+                { sector: 'Tech', industry: 'Hardware', total_tickers: '1', total_records: '8190' },
+                { sector: 'Energy', industry: 'Oil', total_tickers: '1', total_records: '8190' },
+            ],
+            stream: 'stock-tickers',
+        });
+
+        expect(posted[0].aggregate_key).toBe('sector');
+        expect(posted[0].selected_stream).toBe('stock-tickers');
+        expect(posted[0].data_distribution).toEqual([
+            { sector: 'Tech', Software: 16380, Hardware: 8190 },
+            { sector: 'Energy', Oil: 8190 },
+        ]);
+        expect(posted[0].records).toBe(32760);
+        expect(quiet).not.toHaveBeenCalled();
+    });
+
+    it('counts nothing, and says nothing is wrong, in a month with nothing saved', () => {
+        send({ 'data-distribution': [], stream: 'stock-tickers' });
+        send({ partition: [{ count: '0' }], stream: 'stock-tickers' });
+
+        expect(posted[0]).toEqual(expect.objectContaining({ records: 0, data_distribution: [] }));
+        expect(posted[1]).toEqual({ count: 0, selected_stream: 'stock-tickers' });
+        expect(quiet).not.toHaveBeenCalled();
+    });
+
+    it('counts the trading days saved', () => {
+        send({ partition: [{ count: '21' }], stream: 'stock-tickers' });
+
+        expect(posted).toEqual([{ count: 21, selected_stream: 'stock-tickers' }]);
+    });
+});
+
 describe('the stock-split stream', () => {
     it('labels each bar by split date rather than sector', () => {
         //

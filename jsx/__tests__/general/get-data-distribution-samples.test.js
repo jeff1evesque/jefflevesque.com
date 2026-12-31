@@ -1,6 +1,7 @@
 /**
  * get-data-distribution-samples.test.js: the housing market, consumer rates (#344)
- * and daily closes (#397) samples, read by the real parser.
+ * and daily closes (#397) samples, and the S&P 500 Tickers' (#400), read by the real
+ * parser.
  *
  * get-data-distribution.test.js mocks the parser, so it can say which sample the
  * bls loader hands it, but not what that sample parses to. This parses each, as
@@ -14,6 +15,8 @@
 
 import getBls from '../../import/general/get-data/distribution/bls.js';
 import blsWorker from '../../import/worker/data/distribution/bls.js';
+import getStockMarket from '../../import/general/get-data/distribution/stock-market.js';
+import stockMarketWorker from '../../import/worker/data/distribution/stock-market.js';
 import {
     checkValidArray,
     checkValidInt,
@@ -25,10 +28,10 @@ import {
 //
 // the sample's two sections, as the loader calls back with them
 //
-async function sample(stream) {
+async function sample(stream, loader = getBls) {
     const sections = {};
 
-    await getBls('data-distribution', null, (item) => Object.assign(sections, item), true, stream, stream);
+    await loader('data-distribution', null, (item) => Object.assign(sections, item), true, stream, stream);
 
     return sections;
 }
@@ -36,12 +39,12 @@ async function sample(stream) {
 //
 // what the bls worker posts for `item`
 //
-function work(item) {
+function work(item, worker = blsWorker) {
     const posted = [];
     const real = self.postMessage;
 
     self.postMessage = (message) => posted.push(message);
-    blsWorker();
+    worker();
     self.onmessage({
         data: {
             item,
@@ -104,6 +107,21 @@ describe('the daily closes sample (#397)', () => {
             { series: '$SPX', close: 21 },
         ]);
         expect(distribution.records).toBe(63);
+        expect(partitions.count).toBe(21);
+    });
+});
+
+describe('the S&P 500 Tickers sample (#400)', () => {
+    it('charts as a bar per sector, about 4 million prices on 21 trading days', async () => {
+        const [distribution, partitions] = work(await sample('stock-tickers', getStockMarket), stockMarketWorker);
+
+        expect(distribution.aggregate_key).toBe('sector');
+        expect(distribution.data_distribution.map((row) => row.sector)).toEqual([
+            'Communication Services', 'Consumer Discretionary', 'Consumer Staples', 'Energy', 'Financials',
+            'Health Care', 'Industrials', 'Information Technology', 'Materials', 'Real Estate', 'Utilities',
+        ]);
+        expect(distribution.data_distribution[7]).toEqual(expect.objectContaining({ Semiconductors: 114660 }));
+        expect(distribution.records).toBe(4086810);
         expect(partitions.count).toBe(21);
     });
 });
