@@ -7110,6 +7110,13 @@ $dark-pairs-priced: #6f7b88;
   }
 }
 
+//
+// a hold's expected move, a line of its own under its call (#403)
+//
+.model-vix-call .model-vix-size {
+  display: block;
+}
+
 .model-vix-none {
   gap: 4px;
 
