@@ -218,7 +218,7 @@ import TrackChart, { AgainstCard, HEIGHT as TRACK_HEIGHT, MonthTrackChart, Refin
 import { AttemptsByMonth, MONTH_TITLE, RefinerAttempts } from './night-panel.jsx';
 import { AlarmBell, CategoryPill, FoldTitle, HoldPicker, PickPicker, ScorePicker, StatusPill, TypePill, gapWords, modelsHeld, partGap, useFolds } from './parts.jsx';
 import StatePicks from './states-table.jsx';
-import RefinerCalls, { ChipCall, ChipWhen, VixCall, VixWhen } from './calls-table.jsx';
+import RefinerCalls, { ChipCall, ChipWhen, VixCall, VixWhen, formatPoints } from './calls-table.jsx';
 import { CallOptions, ChipTrack, EACH_TITLE, EachStock, OPTIONS_TITLE, PAST_TITLE, PastYears } from './chip-charts.jsx';
 import { VixPast, VixTrack, firstVixLine } from './vix-charts.jsx';
 import { PICKS_SIGNED_OUT, loadChipPicks, loadListing, loadReport, loadSummary, loadVixPicks } from './source.js';
@@ -2151,6 +2151,25 @@ export function chipGraded(holds) {
         : CHIP_GRADED;
 }
 
+/**
+ * a VIX moves model's line on how far its expected move was off on a hold (#403),
+ * from its entry in the summary's `averages.holds` -- see chipCounts: 'Expected move
+ * off by 1.2 pts on average. Always guessing the usual move: off by 1.5 pts.' The
+ * first sentence alone where the summary has no usual move's, and null where it has
+ * no `size_miss`, as before format 23 and for the formula.
+ */
+export function missWords(counts) {
+    if (!counts || !Number.isFinite(counts.size_miss)) {
+        return null;
+    }
+
+    const usual = Number.isFinite(counts.usual_size_miss)
+        ? ` Always guessing the usual move: off by ${formatPoints(counts.usual_size_miss)} pts.`
+        : '';
+
+    return `Expected move off by ${formatPoints(counts.size_miss)} pts on average.${usual}`;
+}
+
 //
 // what a VIX moves model's Calls card's note says (#398): why its count is less than
 // it looks
@@ -4078,6 +4097,15 @@ class ModelPage extends Component {
         const lines = said.length ? said : [{ key: 'value', stands: stands, words: figure }];
 
         //
+        // and for a model that gives an expected move, once a night is scored, how far
+        // it was off on average beside the usual move's on the same nights (#403):
+        // 'Expected move off by 1.2 pts on average. Always guessing the usual move: off
+        // by 1.5 pts.' None while the summary is on its way, or has none
+        //
+        const sizes = this.state.summary ? chipCounts(this.state.summary, hold) : null;
+        const missed = scored && sizes ? missWords(sizes) : null;
+
+        //
         // the Calls card's figure: '81 nights', '81' in a phone's box, or for the
         // formula '9 of 81 nights' and '9 of 81'
         //
@@ -4104,6 +4132,7 @@ class ModelPage extends Component {
                             {said.map((each) => (
                                 <span key={each.key} className={`model-stat-detail model-gap-${each.stands}`}>{each.words}</span>
                             ))}
+                            {missed ? <span className='model-stat-detail model-vix-miss'>{missed}</span> : null}
                             <span className='model-stat-scored'>{SCORED_LINE}</span>
                         </div>
                     </div>
@@ -4158,6 +4187,7 @@ class ModelPage extends Component {
                                 {each.words}
                             </p>
                         ))}
+                        {missed ? <p className='model-score-line model-vix-miss'>{missed}</p> : null}
                         <p className='model-score-scored'>{SCORED_LINE}</p>
                         {live.detail ? <PhoneLine name='Live version' value={live.detail} /> : null}
                         {trained ? <PhoneLine name='Trained on' value={trained} /> : null}
