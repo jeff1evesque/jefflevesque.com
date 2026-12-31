@@ -117,7 +117,8 @@
  *                     newest 60, each where the VIX closed, and on each hold the
  *                     day it ends, the call, the chance the VIX closes higher,
  *                     and once the hold is over, where it closed and whether the
- *                     call was right
+ *                     call was right. From format 23, the expected move on each
+ *                     hold, and once it is over, how far the VIX moved (#403)
  *
  * It is handed { kind, report, name, average_days } -- `report` as the api's
  * envelope held it, and `average_days` the listing's, for a track record --
@@ -615,6 +616,21 @@ export default () => {
         const parsed = Number(value);
 
         return isFinite(parsed) ? parsed : null;
+    }
+
+    //
+    // a VIX model's points, from format 23 (#403): a number of 0 or more, in a
+    // csv cell or in the summary, or null for none. Text in the summary is not
+    // read as a number, as its counts are not
+    //
+    function pointsCellOf(value) {
+        const parsed = numberOf(value);
+
+        return parsed !== null && parsed >= 0 ? parsed : null;
+    }
+
+    function pointsOf(value) {
+        return typeof value === 'number' && isFinite(value) && value >= 0 ? value : null;
     }
 
     function countOf(value) {
@@ -1967,18 +1983,32 @@ export default () => {
     // those had a call, `call_nights`, each a whole number of 0 or more, or
     // null; and the share of its calls that were right and the baseline's on the
     // same nights, `score` and `baseline` -- see summaryAverageOf -- each null
-    // until a call has a result on it
+    // until a call has a result on it.
+    //
+    // From format 23, a model that gives an expected move also has how far it was
+    // off on average, in VIX points, `size_miss`, and how far the usual move was
+    // off on the same nights, `usual_size_miss` (#403), each null where it is
+    // not a number of 0 or more -- see pointsOf. A summary written before format
+    // 23 has neither, and reads as it did
     //
     function vixHoldOf(averages, key) {
         const given = isRecord(averages.holds) ? averages.holds[key] : null;
         const hold = isRecord(given) ? given : {};
 
-        return {
+        const read = {
             days: wholeOf(hold.days, 0),
             call_nights: wholeOf(hold.call_nights, 0),
             score: summaryAverageOf(averages.model, VIX_SCORES, '_' + key),
             baseline: summaryAverageOf(averages.baseline, VIX_SCORES, '_' + key),
         };
+
+        ['size_miss', 'usual_size_miss'].forEach(function (field) {
+            if (has(hold, field)) {
+                read[field] = pointsOf(hold[field]);
+            }
+        });
+
+        return read;
     }
 
     //
@@ -3070,7 +3100,13 @@ export default () => {
     // the VIX closes higher then, `chance_5d`, whichever way it called, null for
     // a model that gives none. Once the hold is over, where the VIX closed,
     // `close_5d`, and whether the call was right, `right_5d` -- see flagOf. Until
-    // then their cells are empty, and each is null
+    // then their cells are empty, and each is null.
+    //
+    // From format 23, a model that gives one says on each hold how far the VIX is
+    // expected to move, either way, in VIX points, `size_5d`, and once the hold is
+    // over, how far it moved, without its sign, `moved_5d` (#403). Each is null
+    // where its cell is empty, as the formula's are, and a file written before
+    // format 23 has neither, and reads as it did
     //
     function vixPicks(csv) {
         const rows = byDay(rowsOf(csv), function (row, day) {
@@ -3082,6 +3118,12 @@ export default () => {
                 night['chance_' + key] = numberOf(row['chance_' + key]);
                 night['close_' + key] = numberOf(row['close_' + key]);
                 night['right_' + key] = flagOf(row['right_' + key]);
+
+                ['size_', 'moved_'].forEach(function (field) {
+                    if (has(row, field + key)) {
+                        night[field + key] = pointsCellOf(row[field + key]);
+                    }
+                });
             });
 
             return night;
