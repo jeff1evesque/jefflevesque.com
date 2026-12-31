@@ -8,6 +8,9 @@
  * up here, from the first's track record with buy calls of its own -- see
  * secondChipTrack. Every other task's comparison reads as it did.
  *
+ * From format 22 models of VIX moves are compared on the nights when every one ticked
+ * made a call, beside one baseline, over a table of how each did on past years (#398).
+ *
  * Note: recharts is drawn for real, in a container given a size -- see
  *       sizedRecharts in test-support/model-fixtures.js.
  */
@@ -18,9 +21,9 @@ import React from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import CompareChart, { picksNote, tradesLine } from '../../../import/layout/model/compare-chart.jsx';
+import CompareChart, { PastNights, picksNote, shareAxis, tradesLine } from '../../../import/layout/model/compare-chart.jsx';
 import { ThemeModeContext } from '../../../import/general/theme-mode.jsx';
-import { COMPARE_COLORS } from '../../../import/layout/model/scores.js';
+import { COMPARE_COLORS, chartColors, shortDay } from '../../../import/layout/model/scores.js';
 import modelReport from '../../../import/worker/model/report.js';
 import {
     CHIP_MODEL,
@@ -52,6 +55,17 @@ import {
     trackOf,
     wideScreen,
     withTop10,
+} from '../../../test-support/model-fixtures.js';
+import {
+    FORMULA_VIX,
+    MLP_VIX,
+    TREES_VIX,
+    VIX_MODELS,
+    VIX_TASK,
+    vixModelOf,
+    vixSummaryOf,
+    vixTrackCsv,
+    vixTrackOf,
 } from '../../../test-support/model-fixtures.js';
 
 const [ptGnn, tables, fresh] = listingOf().models;
@@ -1215,6 +1229,363 @@ describe('a comparison of Chip equipment moves models, over every scored night (
         expect(container.querySelector('.model-chart').getAttribute('aria-label'))
             .toMatch(/^Gain per buy call, averages of every scored night so far for formula-chip-equipment, second-chip-equipment and third-chip-equipment, /);
         expect(pointsOf(container)).toEqual([87, 87, 87, 67, 72, 72]);
+    });
+});
+
+describe('a comparison of VIX moves models, over the nights when every one of them made a call (#398)', () => {
+    //
+    // the two that make a call every night, and the hold's own names in the reports
+    //
+    const TRAINED = [TREES_VIX, MLP_VIX];
+
+    //
+    // the models named, as their list hands them, on the 5-day hold unless a case says
+    // otherwise, with `nights` of their nights scored: their track records and their
+    // summaries, any of them as `records` and `summaries` have it
+    //
+    function vix({ names = VIX_MODELS, nights = 81, hold = 5, records = {}, summaries = {}, ...props } = {}) {
+        const each = (read) => Object.fromEntries(names.map((name) => [name, read({ name: name, nights: nights })]));
+
+        return draw({
+            picks: names.map((name, slot) => ({ model: vixModelOf({ name: name, nights: nights }), slot: slot, hold: hold })),
+            records: { ...each(vixTrackOf), ...records },
+            summaries: { ...each(vixSummaryOf), ...summaries },
+            score: 'acc_up',
+            task: VIX_TASK,
+            ...props,
+        });
+    }
+
+    //
+    // the same nights and shares counted here, from each model's csv, newest first, as
+    // the table prints them: the nights every one of `names` has a right or a wrong
+    // call on, and how many of those so far each one called right, and the baseline
+    //
+    function counted(names, hold, nights = 81) {
+        const byDay = names.map((name) => {
+            const [columns, ...rows] = vixTrackCsv({ name: name, nights: nights }).split('\n').map((line) => line.split(','));
+            const cell = (cells, column) => cells[columns.indexOf(`${column}_${hold}d`)];
+
+            return Object.fromEntries(rows
+                .filter((cells) => cell(cells, 'acc_up') !== '')
+                .map((cells) => [cells[columns.indexOf('day')], { right: Number(cell(cells, 'acc_up')), baseline: Number(cell(cells, 'baseline_acc_up')) }]));
+        });
+        const days = Object.keys(byDay[0]).filter((day) => byDay.every((nightsOf) => nightsOf[day])).sort();
+        const share = (values) => `${((100 * values.reduce((sum, value) => sum + value, 0)) / values.length).toFixed(1)}%`;
+
+        return days.map((day, at) => {
+            const so = days.slice(0, at + 1);
+
+            return [shortDay(day), ...byDay.map((nightsOf) => share(so.map((each) => nightsOf[each].right))), share(so.map((each) => byDay[0][each].baseline))];
+        }).reverse();
+    }
+
+    const legend = () => within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((item) => item.textContent);
+    const curves = (container) => [...container.querySelectorAll('.recharts-line-curve')];
+    const panelIn = (container) => {
+        const tip = container.querySelector('.model-tip');
+
+        return tip && {
+            title: tip.querySelector('.model-tip-title').textContent,
+            rows: [...tip.querySelectorAll('.model-tip-row')].map((row) => row.textContent),
+            foot: tip.querySelector('.model-tip-foot').textContent,
+        };
+    };
+
+    //
+    // the numbers' table, opened: its names, then a row a night
+    //
+    async function numbers() {
+        await userEvent.click(screen.getByRole('button', { name: 'Show the numbers' }));
+
+        const table = screen.getByRole('table', { name: /^Up\/down accuracy, / });
+
+        return [...table.rows].map((row) => [...row.cells].map((cell) => cell.textContent));
+    }
+
+    //
+    // the table of past years, a row at a time, or null where there is none
+    //
+    const past = () => {
+        const table = screen.queryByRole('table', { name: 'On past years' });
+
+        return table && [...table.rows].map((row) => [...row.cells].map((cell) => cell.textContent));
+    };
+    const PAST_SHARED = [
+        ['', '5 days, 899 nights', '20 days, 898 nights'],
+        [TREES_VIX, '67.4%', '67.0%'],
+        [MLP_VIX, '68.2%', '68.0%'],
+        [FORMULA_VIX, '68.6%', '73.8%'],
+        ['Baseline', '63.5%', '63.0%'],
+    ];
+    const PAST_EVERY = [
+        ['', '5 days, 7,776 nights', '20 days, 7,761 nights'],
+        [TREES_VIX, '60.4%', '61.2%'],
+        [MLP_VIX, '59.8%', '60.5%'],
+        ['Baseline', '58.2%', '57.9%'],
+    ];
+
+    describe.each([
+        ['all three over 5 days', VIX_MODELS, 5, 9, 'all three', PAST_SHARED],
+        ['all three over 20 days', VIX_MODELS, 20, 7, 'all three', PAST_SHARED],
+        ['the two that call every night over 5 days', TRAINED, 5, 81, 'both', PAST_EVERY],
+        ['the two that call every night over 20 days', TRAINED, 20, 67, 'both', PAST_EVERY],
+        ['formula-vix and one other over 5 days', [MLP_VIX, FORMULA_VIX], 5, 9, 'both', PAST_SHARED.filter(([name]) => name !== TREES_VIX)],
+    ])('%s', (_, names, hold, count, every, years) => {
+        it('says which nights it is on, and how many', () => {
+            const { container } = vix({ names: names, hold: hold });
+
+            expect(container.querySelector('.model-card-sub').textContent).toBe(
+                `VIX moves, on the ${count} nights when ${every} made a call. Lines are averages of every such night so far.`
+            );
+        });
+
+        it('draws a line for each model in its color, and one baseline, dashed, and names each once', () => {
+            const { container } = vix({ names: names, hold: hold });
+            const [baseline, ...models] = curves(container);
+
+            expect(legend()).toEqual([...names.map((name) => `${name}, ${hold}-day hold`), 'Baseline', 'Higher is better.']);
+            expect(models.map((line) => line.getAttribute('stroke'))).toEqual(names.map((name, slot) => COMPARE_COLORS[slot]));
+            expect(baseline).toHaveAttribute('stroke', chartColors('light').baseline);
+            expect(curves(container).filter((line) => line.getAttribute('stroke-dasharray')).length).toBe(1);
+            expect(baseline).toHaveAttribute('stroke-dasharray');
+            curves(container).forEach((line) => expect(line.getAttribute('d').match(/[ML]/g)).toHaveLength(count));
+            expect(container.querySelectorAll('.recharts-line-dot')).toHaveLength(0);
+        });
+
+        it('counts each model\'s share right on those nights so far, as their csvs have them, and the baseline\'s on the same', async () => {
+            vix({ names: names, hold: hold });
+
+            const [columns, ...rows] = await numbers();
+            const expected = counted(names, hold);
+
+            expect(expected).toHaveLength(count);
+            expect(columns).toEqual(['Day', ...names, 'Baseline']);
+            expect(rows).toEqual(expected);
+        });
+
+        it('has how each did on past years under it', () => {
+            vix({ names: names, hold: hold });
+
+            expect(past()).toEqual(years);
+            expect(screen.getByText('A test on past years, 1996 to 2026, not their own calls.')).toBeInTheDocument();
+        });
+    });
+
+    it('names the three compared, and says what its chart and its table hold', async () => {
+        const { container } = vix();
+
+        expect(screen.getByRole('heading', { name: 'Comparing trees-vix, mlp-vix and formula-vix' })).toBeInTheDocument();
+        expect(container.querySelector('.model-chart')).toHaveAttribute(
+            'aria-label',
+            'Up/down accuracy of trees-vix, mlp-vix and formula-vix, averages of every night so far when all three made a call, beside baseline. The numbers are in the table below.'
+        );
+
+        await numbers();
+
+        expect(screen.getByRole('table', { name: 'Up/down accuracy, averages of every night so far when all three made a call' })).toBeInTheDocument();
+    });
+
+    it.each([
+        ['three over 5 days', {}, { title: 'Fri, Apr 30, 2027', rows: ['trees-vix77.8%', 'formula-vix66.7%', 'mlp-vix44.4%', 'Baseline55.6%'], foot: '9 nights so far' }],
+        ['three over 20 days', { hold: 20 }, { title: 'Thu, Apr 1, 2027', rows: ['mlp-vix85.7%', 'formula-vix71.4%', 'trees-vix42.9%', 'Baseline57.1%'], foot: '7 nights so far' }],
+        ['two over 5 days', { names: TRAINED }, { title: 'Fri, Apr 30, 2027', rows: ['trees-vix60.5%', 'mlp-vix59.3%', 'Baseline58.0%'], foot: '81 nights so far' }],
+    ])('says under the chart where each stands on the newest of those nights, the best first and then baseline: %s', (_, props, said) => {
+        expect(panelIn(vix(props).container)).toEqual(said);
+    });
+
+    it('says the same of the night pointed at', () => {
+        const { container } = vix();
+        const wrapper = container.querySelector('.recharts-wrapper');
+
+        pointAt(wrapper, 56);
+
+        expect(panelIn(container)).toEqual({ title: 'Wed, Jan 27, 2027', rows: ['trees-vix100.0%', 'mlp-vix100.0%', 'formula-vix100.0%', 'Baseline100.0%'], foot: '1 night so far' });
+    });
+
+    it('shows a night\'s numbers on a phone once it is tapped, and puts them away on a second tap', () => {
+        phoneScreen();
+
+        try {
+            const { container } = vix();
+            const wrapper = container.querySelector('.recharts-wrapper');
+
+            expect(panelIn(container)).toBeNull();
+
+            tapAt(wrapper, 588);
+            expect(panelIn(container).title).toBe('Fri, Apr 30, 2027');
+
+            tapAt(wrapper, 588);
+            expect(panelIn(container)).toBeNull();
+        } finally {
+            wideScreen();
+        }
+    });
+
+    it('leaves out the night the VIX closed exactly where it was, on which no call was right or wrong', async () => {
+        vix({ names: TRAINED });
+
+        const rows = await numbers();
+
+        expect(vixTrackOf({ name: TREES_VIX }).find((row) => row.day === '2027-04-29').call_5d).toBe('up');
+        expect(rows.map(([day]) => day)).toEqual(expect.arrayContaining(['Apr 30', 'Apr 28']));
+        expect(rows.map(([day]) => day)).not.toContain('Apr 29');
+    });
+
+    it.each([
+        ['all three', 12, VIX_MODELS],
+        ['both', 12, [TREES_VIX, FORMULA_VIX]],
+        ['both', 0, TRAINED],
+    ])('says there is no scored night yet when %s made a call, with %i nights scored, in place of the chart, and keeps the past years', (every, nights, names) => {
+        const { container } = vix({ names: names, nights: nights });
+
+        expect(screen.getByText(`No scored night yet when ${every} made a call.`)).toHaveClass('model-status');
+        expect(container.querySelector('.model-chart')).toBeNull();
+        expect(container.querySelector('.model-card-sub')).toBeNull();
+        expect(screen.queryByRole('list', { name: 'Legend' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Show the numbers' })).toBeNull();
+        expect(panelIn(container)).toBeNull();
+        expect(past().slice(1, -1).map(([name]) => name)).toEqual(names);
+    });
+
+    it('keeps the holds apart: with a call scored over 5 days and none over 20, only 20 days says so', () => {
+        const five = vix({ nights: 17 });
+
+        expect(five.container.querySelector('.model-chart')).not.toBeNull();
+        five.unmount();
+
+        const twenty = vix({ nights: 17, hold: 20 });
+
+        expect(twenty.container.querySelector('.model-chart')).toBeNull();
+        expect(screen.getByText('No scored night yet when all three made a call.')).toBeInTheDocument();
+    });
+
+    it.each([[17, 5], [32, 20]])('draws a dot for each and for baseline while there is one such night, with %i nights scored, on the %i-day hold', (nights, hold) => {
+        const { container } = vix({ nights: nights, hold: hold });
+        const dots = [...container.querySelectorAll('.recharts-line-dot')];
+
+        expect(container.querySelector('.model-card-sub').textContent).toMatch(/^VIX moves, on the 1 night when all three made a call\./);
+        expect(dots.map((dot) => dot.getAttribute('fill'))).toEqual([chartColors('light').baseline, ...COMPARE_COLORS.slice(0, 3)]);
+        expect(panelIn(container)).toEqual(expect.objectContaining({ title: 'Wed, Jan 27, 2027', foot: '1 night so far' }));
+    });
+
+    it('says the track records are on their way until every one is in, and nothing of a night, over the past years', () => {
+        const { container } = vix({ records: { [MLP_VIX]: undefined } });
+
+        expect(screen.getByText('Loading the track records…')).toBeInTheDocument();
+        expect(screen.queryByText(/^No scored night yet/)).toBeNull();
+        expect(container.querySelector('.model-chart')).toBeNull();
+        expect(past()).toEqual(PAST_SHARED);
+    });
+
+    it.each([
+        [[MLP_VIX], 'mlp-vix'],
+        [[TREES_VIX, FORMULA_VIX], 'trees-vix and formula-vix'],
+    ])('says which track record could not be loaded, %j, and draws none without it', (gone, named) => {
+        const { container } = vix({ records: Object.fromEntries(gone.map((name) => [name, null])) });
+
+        expect(screen.getByText(`The track record of ${named} could not be loaded.`)).toBeInTheDocument();
+        expect(screen.queryByText(/^No scored night yet/)).toBeNull();
+        expect(container.querySelector('.model-chart')).toBeNull();
+        expect(past()).toEqual(PAST_SHARED);
+    });
+
+    it('is on the 5-day hold where its list hands it none', () => {
+        vix({ hold: null });
+
+        expect(legend()).toEqual(['trees-vix, 5-day hold', 'mlp-vix, 5-day hold', 'formula-vix, 5-day hold', 'Baseline', 'Higher is better.']);
+    });
+
+    it('is cleared by its button', async () => {
+        const { onClear } = vix();
+
+        await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+
+        expect(onClear).toHaveBeenCalledTimes(1);
+    });
+
+    describe('shareAxis, the axis of its shares', () => {
+        it.each([
+            ['every 10% round values that are close', [0.5556, 0.7778], [0.5, 0.6, 0.7, 0.8]],
+            ['every 20% round values further apart than half', [0.4286, 1], [0.4, 0.6, 0.8, 1]],
+            ['the whole of it for a 0% and a 100%', [0, 0.5, 1], [0, 0.2, 0.4, 0.6, 0.8, 1]],
+            ['a step each way round one value', [0.6, 0.6], [0.5, 0.6, 0.7]],
+            ['no higher than 100%', [1], [0.9, 1]],
+            ['no lower than 0%', [0], [0, 0.1]],
+        ])('has %s', (_, values, ticks) => {
+            expect(shareAxis(values)).toEqual({ domain: [ticks[0], ticks[ticks.length - 1]], ticks: ticks });
+        });
+
+        it('names them on the chart in percent', () => {
+            const { container } = vix();
+
+            expect([...container.querySelectorAll('.recharts-yAxis .recharts-cartesian-axis-tick')].map((tick) => tick.textContent))
+                .toEqual(['40%', '60%', '80%', '100%']);
+        });
+    });
+
+    describe('On past years, its table', () => {
+        //
+        // the table alone, of the models named, each one's summary as `summaries` has it
+        //
+        function table(names, summaries) {
+            return render(<PastNights picks={names.map((name) => ({ model: vixModelOf({ name: name }) }))} summaries={summaries} />);
+        }
+
+        const summariesOf = (names) => Object.fromEntries(names.map((name) => [name, vixSummaryOf({ name: name })]));
+        const bars = () => [...screen.getByRole('table', { name: 'On past years' }).rows]
+            .map((row) => row.querySelectorAll('.graph-pending-bar').length);
+
+        it('is there from the first day, before any result is in', () => {
+            table(VIX_MODELS, Object.fromEntries(VIX_MODELS.map((name) => [name, vixSummaryOf({ name: name, nights: 0 })])));
+
+            expect(past()).toEqual(PAST_SHARED);
+        });
+
+        it('has bars for a model whose summary is on its way, the nights and the baseline from the others', () => {
+            const { [TREES_VIX]: late, ...rest } = summariesOf(VIX_MODELS);
+
+            expect(late).toBeDefined();
+            table(VIX_MODELS, rest);
+
+            expect(past()).toEqual([PAST_SHARED[0], [TREES_VIX, '', ''], ...PAST_SHARED.slice(2)]);
+            expect(bars()).toEqual([0, 2, 0, 0, 0]);
+        });
+
+        it('has bars for every number while every summary is on its way, and names no nights and no years', () => {
+            table(VIX_MODELS, {});
+
+            expect(past()).toEqual([['', '5 days', '20 days'], [TREES_VIX, '', ''], [MLP_VIX, '', ''], [FORMULA_VIX, '', ''], ['Baseline', '', '']]);
+            expect(bars()).toEqual([0, 2, 2, 2, 2]);
+            expect(screen.getByText('A test on past years, not their own calls.')).toBeInTheDocument();
+        });
+
+        it('has dashes for a model whose summary could not be had, or has no test', () => {
+            [null, { ...vixSummaryOf({ name: TREES_VIX }), check: null }].forEach((summary) => {
+                const { unmount } = table(VIX_MODELS, { ...summariesOf(VIX_MODELS), [TREES_VIX]: summary });
+
+                expect(past()).toEqual([PAST_SHARED[0], [TREES_VIX, '–', '–'], ...PAST_SHARED.slice(2)]);
+                expect(bars()).toEqual([0, 0, 0, 0, 0]);
+
+                unmount();
+            });
+        });
+
+        it('has dashes for a model whose test says nothing of the nights formula-vix made a call on, or of a hold', () => {
+            const summary = vixSummaryOf({ name: MLP_VIX });
+            const { holds } = summary.check;
+            const without = { ...summary, check: { ...summary.check, holds: { '5d': { ...holds['5d'], shared: null }, '20d': null } } };
+
+            table(VIX_MODELS, { ...summariesOf(VIX_MODELS), [MLP_VIX]: without });
+
+            expect(past()).toEqual([PAST_SHARED[0], PAST_SHARED[1], [MLP_VIX, '–', '–'], ...PAST_SHARED.slice(3)]);
+        });
+
+        it('is not there where none of them has a test', () => {
+            const { container } = table(TRAINED, { [TREES_VIX]: null, [MLP_VIX]: { ...vixSummaryOf({ name: MLP_VIX }), check: null } });
+
+            expect(container).toBeEmptyDOMElement();
+        });
     });
 });
 

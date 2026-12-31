@@ -189,6 +189,19 @@
  * hasOptionsHold -- and where the api's answers have no call options, the part
  * they'd be in is left out.
  *
+ * From format 22, the three VIX moves models say each night whether the VIX will
+ * close higher 5 and 20 trading days later than it closed that day (#398) -- see
+ * scores.js's inVix, and vixPage. Their page is laid out as the Chip equipment moves
+ * model's: a hold picker, neither hold grayed out, and no score picker, as they have
+ * one score; tonight's call, for a signed-in reader, where a link to '#calls' lands
+ * -- see calls-table.jsx; three cards, the last how many nights it has been scored
+ * on; its track record and a test on past years -- see vix-charts.jsx; and the days
+ * of its newest call, how it's graded, and a foot. Each hold is in a stage of its own
+ * -- see scores.js's vixStage. One of them is a formula, which makes a call only on
+ * some nights and never trains, and its page's words say so. The other two are
+ * retrained each month, as a Refiner moves model is. None has a bell, as whether a new
+ * version beat the one before it isn't measured, and their history isn't asked for.
+ *
  * Note: the model api is built after this page (#243). Until it answers, the
  *       page says it has no models to show, as /model does.
  */
@@ -205,9 +218,10 @@ import TrackChart, { AgainstCard, HEIGHT as TRACK_HEIGHT, MonthTrackChart, Refin
 import { AttemptsByMonth, MONTH_TITLE, RefinerAttempts } from './night-panel.jsx';
 import { AlarmBell, CategoryPill, FoldTitle, HoldPicker, PickPicker, ScorePicker, StatusPill, TypePill, gapWords, modelsHeld, partGap, useFolds } from './parts.jsx';
 import StatePicks from './states-table.jsx';
-import RefinerCalls, { ChipCall, ChipWhen } from './calls-table.jsx';
+import RefinerCalls, { ChipCall, ChipWhen, VixCall, VixWhen } from './calls-table.jsx';
 import { CallOptions, ChipTrack, EACH_TITLE, EachStock, OPTIONS_TITLE, PAST_TITLE, PastYears } from './chip-charts.jsx';
-import { PICKS_SIGNED_OUT, loadChipPicks, loadListing, loadReport, loadSummary } from './source.js';
+import { VixPast, VixTrack, firstVixLine } from './vix-charts.jsx';
+import { PICKS_SIGNED_OUT, loadChipPicks, loadListing, loadReport, loadSummary, loadVixPicks } from './source.js';
 import { gainWords } from './picks-page.jsx';
 import { PendingChart, PendingLines, PendingPicker, PendingSummary, STAGGER } from './pending.jsx';
 import { PendingBar } from '../graph/pending.jsx';
@@ -224,11 +238,13 @@ import {
     MONTH_HOLDS,
     NAMED_HOLDS,
     NEVER_TRAINS,
+    NO_CALL_SCORED,
     OPTIONS_HOLD,
     PAIR_HOLDS,
     PAIR_SCORES,
     RATES_CREDIT,
     RESULT_NIGHTS,
+    VIX_SCORE,
     WEEK_LINE,
     attemptSeconds,
     averageDays,
@@ -269,6 +285,7 @@ import {
     inMonths,
     inPairs,
     inRefiners,
+    inVix,
     inWeeks,
     isFormula,
     isMonthHold,
@@ -319,6 +336,7 @@ import {
     trainedDays,
     trainedOn,
     twoPasses,
+    vixStage,
     weekDay,
     weekScored,
     wentLiveNights,
@@ -379,7 +397,8 @@ const MONTH_ATTEMPTS_CARD = { title: MONTH_TITLE, height: ATTEMPTS_HEIGHT };
 // chip-charts.jsx: what each stock made, as tall as its five rows on a wide
 // screen, and its test on past years, as tall as its chart. Between the two, on
 // 20 days alone, what a call option on each stock made (#395), as tall as the
-// first, whose rows it has
+// first, whose rows it has. A VIX moves model's test is as tall as its (#398) -- see
+// vix-charts.jsx
 //
 const EACH_CARD = { title: EACH_TITLE, height: 208 };
 const OPTIONS_CARD = { title: OPTIONS_TITLE, height: 208 };
@@ -2051,6 +2070,9 @@ export function tradesNote(hold) {
  * says it: the date it went live, 'Dec 29', the morning after its first night, as
  * /model's row has it -- see refinerLiveFigure -- and that it is a formula, which
  * never trains, in that row's words. One retired, as liveFigure says it.
+ *
+ * A VIX moves model's says the same of their formula, and of the two that are
+ * retrained, 'a monthly retrain' (#398).
  */
 export function chipLiveFigure(model) {
     const figure = refinerLiveFigure(model);
@@ -2065,6 +2087,9 @@ export function chipLiveFigure(model) {
  * of them had a buy call, `call_nights`, and how many separate trades those make,
  * `trades`. Undefined while the summary is on its way, and null where it could
  * not be had.
+ *
+ * A VIX moves model's are how many nights are scored on it, and how many of them had
+ * a call (#398).
  */
 export function chipCounts(summary, hold) {
     if (summary === undefined) {
@@ -2126,6 +2151,42 @@ export function chipGraded(holds) {
         : CHIP_GRADED;
 }
 
+//
+// what a VIX moves model's Calls card's note says (#398): why its count is less than
+// it looks
+//
+export const CALLS_NOTE = 'Nights next to each other share most of their days, so this counts for less than it looks.';
+
+/**
+ * the paragraphs of How it's graded for a VIX moves model (#398): which nights count,
+ * why each has two results, and when it's retrained. The formula among them makes a
+ * call only on some nights, and why it never trains is in the words of the Chip
+ * equipment moves model's -- see CHIP_GRADED.
+ */
+export function vixGraded(model) {
+    const formula = isFormula(model);
+
+    return [
+        {
+            key: 'counts',
+            lead: 'What counts.',
+            text: `Each call says whether the VIX will close higher on a later day than it closed that day. The score is the share of calls that were right since the model started, and the baseline is scored on the same nights. A night the VIX closes exactly where it was doesn’t count.${formula ? ' Nor does a night without a call.' : ''}`,
+        },
+        {
+            key: 'holds',
+            lead: 'Why two holds.',
+            text: `${formula ? 'Each call is scored after 5 trading days and after 20.' : 'Each night has a call for 5 trading days and one for 20.'} The shorter one is judged sooner, so it comes first.`,
+        },
+        formula
+            ? CHIP_GRADED.find((each) => each.key === 'trains')
+            : {
+                key: 'trains',
+                lead: 'When it’s retrained.',
+                text: 'On the first night of each month, from scratch. The new version always goes live.',
+            },
+    ];
+}
+
 class ModelPage extends Component {
     static propTypes = {
         //
@@ -2168,19 +2229,20 @@ class ModelPage extends Component {
             // they could not be had, and their rows once they are in
             history: undefined,
             track: undefined,
-            // a weather model's summary (#370), a Refiner moves model's (#376),
-            // or a Chip equipment moves model's (#393), asked for beside its
-            // reports and no other model's: undefined while on the way, null
-            // where it could not be had, and as source.js's loadSummary gives it
-            // once it is in
+            // a weather model's summary (#370), a Refiner moves model's (#376), a
+            // Chip equipment moves model's (#393), or a VIX moves model's (#398),
+            // asked for beside its reports and no other model's: undefined while
+            // on the way, null where it could not be had, and as source.js's
+            // loadSummary gives it once it is in
             summary: undefined,
-            // for a Chip equipment moves model's calls (#393), whether a reader
-            // is signed in: null until their session has been looked at, and
-            // false too once the api has refused it
+            // for a Chip equipment moves model's calls (#393), and a VIX moves
+            // model's (#398), whether a reader is signed in: null until their
+            // session has been looked at, and false too once the api has refused
+            // it
             reader: null,
             // and the calls themselves, asked for once, for a signed-in reader
             // alone: undefined while on the way, then their rows, or what
-            // source.js says in their place -- see loadChipPicks
+            // source.js says in their place -- see loadChipPicks and loadVixPicks
             calls: undefined,
             // the pick a Refiner moves model's page is on, by its id, once the
             // reader picks one (#376): until then, null, and the page is on
@@ -2224,13 +2286,16 @@ class ModelPage extends Component {
                 //
                 const weekly = inWeeks(model);
                 const chips = inChips(model);
+                const vix = inVix(model);
                 const days = weekly ? null : averageDays(model);
 
                 //
                 // a Chip equipment moves model's history has its one version and
-                // nothing its page says, so it isn't asked for (#393)
+                // nothing its page says, so it isn't asked for (#393). Nor is a VIX
+                // moves model's, whose page says only what the listing gives of its
+                // live version (#398)
                 //
-                (chips ? ['track'] : ['history', 'track']).forEach((field) => {
+                (chips || vix ? ['track'] : ['history', 'track']).forEach((field) => {
                     loadReport(this.props.name, field === 'track' ? 'track-record' : field, days).then((rows) => {
                         if (this.alive) {
                             this.setState({ [field]: rows });
@@ -2242,9 +2307,10 @@ class ModelPage extends Component {
                 // and a Refiner moves model's summary (#376), which lists its
                 // picks and each one's figures over every scored night, and a
                 // Chip equipment moves model's (#393), which has its counts and
-                // each stock's gain on each hold, and its test on past years
+                // each stock's gain on each hold, and its test on past years, as a
+                // VIX moves model's has its counts and its test (#398)
                 //
-                if (weekly || inRefiners(model) || chips) {
+                if (weekly || inRefiners(model) || chips || vix) {
                     loadSummary(this.props.name).then((summary) => {
                         if (this.alive) {
                             this.setState({ summary: summary });
@@ -2252,8 +2318,8 @@ class ModelPage extends Component {
                     });
                 }
 
-                if (chips) {
-                    this.loadCalls();
+                if (chips || vix) {
+                    this.loadCalls(vix ? loadVixPicks : loadChipPicks);
                 }
 
                 //
@@ -2322,13 +2388,14 @@ class ModelPage extends Component {
     }
 
     //
-    // a Chip equipment moves model's newest calls (#393), asked for once, for both
-    // of the page's cards that read them, tonight's call and When. Whether a reader
-    // is signed in comes first, from their session alone: signed out, nothing is
-    // asked for. An answer that says the session has ended is a reader signed out,
-    // and one that lands after the page has gone is let go
+    // a Chip equipment moves model's newest calls (#393), or a VIX moves model's
+    // (#398), asked for once by `load`, for both of the page's cards that read them,
+    // tonight's call and When. Whether a reader is signed in comes first, from their
+    // session alone: signed out, nothing is asked for. An answer that says the
+    // session has ended is a reader signed out, and one that lands after the page has
+    // gone is let go
     //
-    loadCalls() {
+    loadCalls(load) {
         signedIn().then((reader) => {
             if (!this.alive) {
                 return;
@@ -2340,7 +2407,7 @@ class ModelPage extends Component {
                 return;
             }
 
-            loadChipPicks(this.props.name).then((calls) => {
+            load(this.props.name).then((calls) => {
                 if (this.alive) {
                     this.setState(calls === PICKS_SIGNED_OUT ? { reader: false, calls: calls } : { calls: calls });
                 }
@@ -2779,7 +2846,7 @@ class ModelPage extends Component {
     // each says when its first result comes in, and how the model did on it
     // before it went live. Nor does a Chip equipment moves model's gray out any of
     // its own (#393), for the same reasons: its test on past years is there to
-    // read on each
+    // read on each. So is a VIX moves model's (#398)
     //
     holds(model, task) {
         const { track } = this.state;
@@ -2792,7 +2859,7 @@ class ModelPage extends Component {
             holds = holdsPredicted(model, columns.length ? columns : holdsFor(task));
         }
 
-        const empty = inPairs(model) || inChips(model) ? [] : emptyHolds(model, track, holds);
+        const empty = inPairs(model) || inChips(model) || inVix(model) ? [] : emptyHolds(model, track, holds);
         const hold = holds.some((each) => each.days === this.props.hold) && !empty.includes(this.props.hold) ? this.props.hold : null;
 
         return { holds: holds, hold: hold || holds[0].days, empty: empty };
@@ -3958,6 +4025,198 @@ class ModelPage extends Component {
         );
     }
 
+    //
+    // a VIX moves model's three figures on `hold` (#398), drawn as a Chip equipment
+    // moves model's are -- see chipSummary. First the share of its calls that were
+    // right since it started, from the listing, beside the baseline's on the same
+    // nights. Then its live version, by the date it went live, and for one that is
+    // retrained, the months it was trained on. Then how many nights it has been scored
+    // on, and for the formula, which makes a call only on some nights, how many of
+    // them had one, from the summary's counts -- see chipCounts -- a bar while it is
+    // on its way, and a dash where it could not be had.
+    //
+    // The hold is in one of three stages -- see scores.js's vixStage. Before its first
+    // result, `waiting`, the score card says when that comes in, and there are no
+    // nights to count. While none of its scored nights has a call that counts,
+    // `no-call`, it says so, without the baseline. `today` is New York's
+    //
+    vixSummary(model, task, hold, today) {
+        const stage = vixStage(model, hold);
+        const scored = stage === 'scored';
+        const live = chipLiveFigure(model);
+        const trained = trainedOn(model.live, true);
+        const on = scoresOn(model, hold);
+        const value = scoreIn(on.score, VIX_SCORE);
+        const figure = formatScore(value, VIX_SCORE);
+        const baseline = scoreIn(on.baseline, VIX_SCORE);
+        const gap = betterBy(value, baseline, VIX_SCORE);
+        const stands = standing(gap, VIX_SCORE);
+        const note = noteOf(VIX_SCORE, task, hold, model);
+        const label = scoreOf(VIX_SCORE).label;
+        const scoreName = `${label}${namedHold(hold)}`;
+
+        //
+        // the line under the figure: when the hold's first result comes in, that no
+        // call has one yet, or how the score did against the baseline's: '▲ 2.5 pts
+        // better than baseline, 58.0%'. A phone says the score's name before that last
+        // one, or its figure where there is no line
+        //
+        let said = [];
+
+        if (stage === 'waiting') {
+            said = [{ key: 'first', stands: 'level', words: firstVixLine(model, hold, today) }];
+        } else if (!scored) {
+            said = [{ key: 'none', stands: 'level', words: NO_CALL_SCORED }];
+        } else if (gap !== null) {
+            said = [{
+                key: 'baseline',
+                stands: stands,
+                words: <>{gapWords(gap, VIX_SCORE)}{`, ${formatScore(baseline, VIX_SCORE)}`}</>,
+            }];
+        }
+
+        const lines = said.length ? said : [{ key: 'value', stands: stands, words: figure }];
+
+        //
+        // the Calls card's figure: '81 nights', '81' in a phone's box, or for the
+        // formula '9 of 81 nights' and '9 of 81'
+        //
+        const few = isFormula(model);
+        let counts = null;
+
+        if (scored) {
+            counts = few ? chipCounts(this.state.summary, hold) : { days: on.days, call_nights: on.days };
+        } else if (stage === 'no-call') {
+            counts = { days: on.days, call_nights: 0 };
+        }
+
+        const loading = counts === undefined;
+        const counted = Boolean(counts) && counts.call_nights !== null && counts.days !== null;
+        const of = counted && few ? `${counts.call_nights.toLocaleString('en-US')} of ` : '';
+
+        return (
+            <section className='model-summary' aria-label='Summary'>
+                <div className='model-summary-cards model-chip-cards'>
+                    <div className='model-stat'>
+                        <div className='model-stat-head'>
+                            <InfoNote note={note} className='model-stat-label model-noted'>{scoreName}</InfoNote>
+                            <span className='model-stat-value'>{figure}</span>
+                            {said.map((each) => (
+                                <span key={each.key} className={`model-stat-detail model-gap-${each.stands}`}>{each.words}</span>
+                            ))}
+                            <span className='model-stat-scored'>{SCORED_LINE}</span>
+                        </div>
+                    </div>
+                    <div className='model-stat'>
+                        <div className='model-stat-head'>
+                            <span className='model-stat-label'>Live version</span>
+                            <span className='model-stat-value'>{live.value}</span>
+                            {live.detail ? <span className='model-stat-detail'>{live.detail}</span> : null}
+                            {trained ? <span className='model-stat-detail'>{`Trained on ${trained}`}</span> : null}
+                        </div>
+                    </div>
+                    <div className='model-stat'>
+                        <div className='model-stat-head'>
+                            <InfoNote note={CALLS_NOTE} className='model-stat-label model-noted'>Calls</InfoNote>
+                            <span className='model-stat-value'>
+                                {loading ? <PendingBar width='8rem' /> : (counted ? `${of}${nightsWords(counts.days)}` : '–')}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+                <div className='model-summary-boxes'>
+                    <FigureBoxes
+                        figures={[
+                            {
+                                key: 'score',
+                                label: scoreName,
+                                short: label,
+                                note: note,
+                                value: figure,
+                                tone: { better: 'good', worse: 'bad' }[stands],
+                            },
+                            {
+                                key: 'live',
+                                label: 'Live version',
+                                note: '',
+                                value: live.value,
+                            },
+                            {
+                                key: 'calls',
+                                label: 'Calls',
+                                note: CALLS_NOTE,
+                                value: loading ? <PendingBar width='3.5rem' /> : (counted ? `${of}${nightsWords(counts.days)}` : '–'),
+                                ...(counted ? { shortValue: `${of}${counts.days.toLocaleString('en-US')}` } : {}),
+                                tone: 'total',
+                            },
+                        ]}
+                    />
+                    <div className='model-summary-details'>
+                        {lines.map((each) => (
+                            <p key={each.key} className={`model-score-line model-gap-${each.stands}`}>
+                                {scored ? `${scoreName}: ` : null}
+                                {each.words}
+                            </p>
+                        ))}
+                        <p className='model-score-scored'>{SCORED_LINE}</p>
+                        {live.detail ? <PhoneLine name='Live version' value={live.detail} /> : null}
+                        {trained ? <PhoneLine name='Trained on' value={trained} /> : null}
+                    </div>
+                </div>
+            </section>
+        );
+    }
+
+    //
+    // a VIX moves model's page (#398) -- see the top of this file -- laid out as a Chip
+    // equipment moves model's. First its description, its hold picker, neither hold
+    // grayed out, and the picked hold's line, and tonight's call, for a signed-in
+    // reader, where /model's "See tonight's call ›" lands -- see calls-table.jsx. Then
+    // its cards, its track record, and its test on past years, all of the hold picked.
+    // Last, when its newest call was made and each hold is scored, how it's graded, and
+    // its foot. It has one score, so no score picker, and no bell -- see parts.jsx's
+    // AlarmBell. `task` stands in for a task the listing doesn't name, so its words are
+    // still its own.
+    //
+    // Nothing over tonight's call waits on a report, so the card is where it will stay
+    // as soon as the page is drawn -- see chipPage
+    //
+    vixPage(model, listed) {
+        const { onHold } = this.props;
+        const { calls, listing, reader, summary, track } = this.state;
+        const task = listed || { id: model.task };
+        const { holds, hold } = this.holds(model, task);
+        const today = newYorkToday();
+
+        return (
+            <>
+                <div className='model-intro'>
+                    <div className='model-heading'>
+                        <h4>{model.name}</h4>
+                        <StatusPill model={model} />
+                        <TypePill name={modelTypeName(model, listing)} />
+                        <CategoryPill category={categoryOf(model, listing)} />
+                    </div>
+                    <span className='model-lede'>{model.description}</span>
+                </div>
+                <div className='model-controls'>
+                    <HoldPicker hold={hold} onHold={onHold} holds={holds} note={holdNote(task)} />
+                </div>
+                <p className='model-hold-line'>{holdLine(task, hold)}</p>
+                {/* a retired model makes no calls, and its row has no link to one -- see model-row.jsx */}
+                {model.retired ? null : <VixCall name={model.name} reader={reader} calls={calls} holds={holds} few={isFormula(model)} />}
+                {this.vixSummary(model, task, hold, today)}
+                {this.report(track, 'track record', TRACK_CARD, () => <VixTrack rows={track} model={model} hold={hold} today={today} />)}
+                {this.report(summary, 'summary', PAST_CARD, () => <VixPast check={summary.check} model={model} hold={hold} />)}
+                <VixWhen calls={calls} today={today} retired={model.retired} holds={holds} />
+                <HowItWorks paragraphs={vixGraded(model)} title={GRADED_TITLE} />
+                <div className='model-zips-foot'>
+                    <p>{REFINER_FOOT}</p>
+                </div>
+            </>
+        );
+    }
+
     body() {
         const { name, scores, onScore, onHold } = this.props;
         const { listing, history, track } = this.state;
@@ -4028,6 +4287,10 @@ class ModelPage extends Component {
 
         if (inChips(model)) {
             return this.chipPage(model, task);
+        }
+
+        if (inVix(model)) {
+            return this.vixPage(model, task);
         }
 
         const holds = this.holds(model, task);

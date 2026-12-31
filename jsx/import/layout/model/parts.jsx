@@ -33,6 +33,7 @@ import {
     betterBy,
     formatGap,
     formatScore,
+    inVix,
     isFormula,
     scoreOf,
     standing,
@@ -335,14 +336,15 @@ export function modelsHeld(subscriptions) {
  * every trained model has (#376): each of its versions goes live on a schedule,
  * the first night of each month, and its alarm rings when one also beats both
  * the version it replaced and the same model without the floods, on its
- * validation days -- see model-alarm.jsx.
+ * validation days -- see model-alarm.jsx. No VIX moves model has one (#398): a bell
+ * says that a new version beat the one before it, and that isn't measured there.
  *
  * Note: drawn with the stream bell's classes, so its grays and greens are that
  *       bell's -- see '.control-tray' in '_article.scss' -- and '_model.scss'
  *       draws only the round button about it.
  */
 export function AlarmBell({ model, held }) {
-    if (statusOf(model) === 'retired' || isFormula(model)) {
+    if (statusOf(model) === 'retired' || isFormula(model) || inVix(model)) {
         return null;
     }
 
@@ -371,9 +373,10 @@ AlarmBell.propTypes = {
         scored_days: PropTypes.number.isRequired,
         //
         // what type of model it is, from format 13 (#365): a 'formula' has no
-        // bell
+        // bell. Nor has a model of the VIX moves, by its `task` (#398)
         //
         type: PropTypes.string,
+        task: PropTypes.string,
     }).isRequired,
     held: PropTypes.bool,
 };

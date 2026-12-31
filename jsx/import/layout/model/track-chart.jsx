@@ -751,9 +751,10 @@ TrackChart.propTypes = {
 // bars of nothing, under a chart's lines (#350), so its days or months are laid
 // out as bands, as a chart of bars lays them out -- see attempts-chart.jsx's
 // NO_BARS: the month picked is tinted across its band, and each day of the
-// Against card's lines stands over its bar in the chart under them
+// Against card's lines stands over its bar in the chart under them. A VIX moves
+// model's two charts have them too (#398) -- see vix-charts.jsx
 //
-const BANDS = <Bar dataKey='none' isAnimationActive={false} legendType='none' />;
+export const BANDS = <Bar dataKey='none' isAnimationActive={false} legendType='none' />;
 
 /**
  * a light band over days or months a chart sets apart (#350), as NotInBand lies
@@ -839,7 +840,7 @@ const DOTTED_MARK = '2 3';
 // (#350): lighter than the attempts' night picked, as it lies under three lines
 // rather than a column of marks -- see '.model-month-picked'
 //
-const PICKED_OPACITY = 0.08;
+export const PICKED_OPACITY = 0.08;
 
 //
 // the name at the end of each line (#350): how far it stands from the line's
@@ -2573,7 +2574,7 @@ const NO_FLOODS_MODEL = 'the same model trained without the floods';
 // the shares it names; and on Up/down AUC, from 0 to 1 by quarters, a coin
 // flip's 0.5 at its middle (#376) -- see refinerAxis
 //
-const SHARES = [0, 0.2, 0.4, 0.6, 0.8, 1];
+export const SHARES = [0, 0.2, 0.4, 0.6, 0.8, 1];
 const AUC_TICKS = [0, 0.25, 0.5, 0.75, 1];
 
 //
@@ -2596,7 +2597,7 @@ const CROSS_TICK = 6;
 // chart's dots are -- see drawnLine -- but with no ring of the page's color
 // round it: the only dot on its line
 //
-const PICKED_DOT = 3.5;
+export const PICKED_DOT = 3.5;
 
 //
 // the five refiners averaged, as a line of words names them (#376) -- see
@@ -2844,7 +2845,7 @@ export function firstRefinerLine(model, today) {
  * each month on it, by the month's short name, 'Dec' -- see monthOf -- the first
  * night's whatever day of the month it is, set in from the plot's left edge by
  * recharts, as the newest month's is from its right. A Chip equipment moves
- * model's chart names its nights so too (#393).
+ * model's chart names its nights so too (#393), and a VIX moves model's (#398).
  */
 export function monthStarts(nights) {
     return nights.filter((night, at) => !at || night.slice(0, 7) !== nights[at - 1].slice(0, 7));
@@ -2894,7 +2895,7 @@ function callCell(call, key, yes, no) {
  * handing up the night it goes to, by `onPick`. The night picked, `picked`, is
  * the slider's, which a screen reader hears by its name, 'Fri, May 21', and each
  * button is off at its own end of the nights. A Refiner moves model's chart has
- * it, and a Chip equipment moves model's (#393).
+ * it, a Chip equipment moves model's (#393) and a VIX moves model's (#398).
  */
 export function NightPicker({ nights, picked, onPick }) {
     const at = nights.indexOf(picked);

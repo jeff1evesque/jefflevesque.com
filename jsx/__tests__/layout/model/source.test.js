@@ -9,7 +9,8 @@
  * weather model's is, and its calls, asked as the weather model's predictions
  * are (#376), and a chip equipment model's summary, track record and calls,
  * asked as a refiner model's are (#393), with its 20-day hold and its call
- * options in each from format 21 on (#395).
+ * options in each from format 21 on (#395), and a VIX moves model's, asked as
+ * those are (#398).
  *
  * fetch is replaced, so each case says what the api answers. The worker is the
  * real one, run in this process: WorkerBuilder is replaced by a stand-in that
@@ -77,6 +78,7 @@ import {
     loadReport,
     loadStatePicks,
     loadSummary,
+    loadVixPicks,
     loadZipPicks,
     readInWorker,
 } from '../../../import/layout/model/source.js';
@@ -84,12 +86,21 @@ import { ENDPOINTS, MODEL_PICKS } from '../../../import/general/api-url.js';
 import amplifyCurrentUser from '../../../import/general/currentUser.js';
 import {
     CHIP_MODEL,
+    FORMULA_VIX,
     MODEL_CATEGORIES,
+    TREES_VIX,
+    VIX_MODELS,
     WEATHER_TASK,
     chipSummaryOf,
     chipSummaryReport,
     chipTrackCsv,
     listingOf,
+    vixPicksCsv,
+    vixPicksOf,
+    vixSummaryOf,
+    vixSummaryReport,
+    vixTrackCsv,
+    vixTrackOf,
     weatherSummaryOf,
     weatherSummaryReport,
 } from '../../../test-support/model-fixtures.js';
@@ -405,6 +416,29 @@ describe('a chip equipment model\'s summary (#393)', () => {
     });
 });
 
+describe('a VIX moves model\'s summary (#398)', () => {
+    it.each(VIX_MODELS)('is asked for by its model, as the chip equipment model\'s is, and resolves to it as the worker reads it, with its shares on its two holds: %s', async (name) => {
+        answers({ report: vixSummaryReport({ name: name }) });
+
+        const summary = await loadSummary(name);
+        const { averages, check, trend } = summary;
+
+        expect(summary).toEqual(vixSummaryOf({ name: name }));
+        expect([Object.keys(averages.holds), Object.keys(check.holds)]).toEqual([['5d', '20d'], ['5d', '20d']]);
+        expect([averages.holds['5d'].days, averages.holds['20d'].days, trend.length]).toEqual([81, 67, 60]);
+        expect(asked()).toEqual([`${MODEL}?Model=${name}&Report=summary`]);
+    });
+
+    it('resolves before the first scored call of formula-vix to its nights with no share, and its test on past years', async () => {
+        answers({ report: vixSummaryReport({ name: FORMULA_VIX, nights: 12 }) });
+
+        const { averages, check } = await loadSummary(FORMULA_VIX);
+
+        expect(averages.holds['5d']).toEqual({ days: 12, call_nights: 0, score: null, baseline: null });
+        expect(check.holds['5d']).toMatchObject({ nights: 899, acc_up: 0.686318, baseline_acc_up: 0.63515 });
+    });
+});
+
 describe('a report', () => {
     it('is asked for by its model and its kind', async () => {
         answers({ report: 'day,loss\n2026-10-12,1.6' });
@@ -485,6 +519,20 @@ describe('a report', () => {
         expect(newest).toMatchObject({ day: '2027-04-08', stocks_20d: 4, baseline_option_gain_20d: 0.3331 });
         expect([newest.average, newest.baseline_average].map((average) => average.call_gain_20d.toFixed(4))).toEqual(['0.0331', '0.0142']);
         expect(rows[86]).toMatchObject({ day: '2027-05-03', stocks_20d: null, baseline_option_gain_20d: null });
+    });
+
+    it('averages a VIX moves model\'s track record over every scored night on each hold, whatever days it is asked for with, and says where the VIX closed (#398)', async () => {
+        answers({ report: vixTrackCsv({ name: TREES_VIX }) });
+
+        const rows = await loadReport(TREES_VIX, 'track-record', 20);
+        const { average, average_counts: counts, baseline_average: baseline } = rows[rows.length - 1];
+
+        expect(rows).toEqual(vixTrackOf({ name: TREES_VIX }));
+        expect([rows.length, counts.acc_up_5d, counts.acc_up_20d]).toEqual([82, 81, 67]);
+        expect([average, baseline].map((shares) => [shares.acc_up_5d.toFixed(4), shares.acc_up_20d.toFixed(4)])).toEqual([['0.6049', '0.6119'], ['0.5802', '0.5821']]);
+        expect(rows[81]).toMatchObject({ day: '2027-04-30', close: 15.9, call_5d: 'down', close_5d: 16.2, call_20d: null, close_20d: null });
+        expect(await loadReport(TREES_VIX, 'track-record', 2)).toEqual(rows);
+        expect(asked()).toEqual(Array(2).fill(`${MODEL}?Model=trees-vix&Report=track-record`));
     });
 
     it('can be asked of another base', async () => {
@@ -1150,6 +1198,122 @@ describe('a chip equipment model\'s calls, for a signed-in reader (#393)', () =>
         await loadChipPicks('formula-chip-equipment', 'https://example.test/model');
 
         expect(asked()).toEqual(['https://example.test/model?Model=formula-chip-equipment&Report=picks']);
+    });
+});
+
+describe('a VIX moves model\'s calls, for a signed-in reader (#398)', () => {
+    //
+    // the issue's file, in an order of its own: the night of Apr 30, 2027, with its
+    // 5-day result in and not its 20-day one, May 7's, with neither in yet, and Apr
+    // 9's, with both
+    //
+    const CSV = [
+        'day,close,ends_on_5d,call_5d,chance_5d,close_5d,right_5d,ends_on_20d,call_20d,chance_20d,close_20d,right_20d',
+        '2027-04-30,15.90,2027-05-07,down,0.472,16.20,false,2027-05-28,up,0.551,,',
+        '2027-05-07,16.20,2027-05-14,up,0.534,,,2027-06-07,down,0.439,,',
+        '2027-04-09,17.42,2027-04-16,down,0.398,16.80,true,2027-05-07,down,0.412,16.20,true',
+    ].join('\n');
+
+    it('are asked of the model api\'s private path by the model\'s name, with no Ticker, as the chip equipment model\'s are', async () => {
+        answers({ report: CSV });
+
+        await loadVixPicks('trees-vix');
+
+        expect(asked()).toEqual([`${MODEL_PICKS}?Model=trees-vix&Report=picks`]);
+        expect(global.fetch.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    });
+
+    it('resolve to their rows, read as vix-picks: the newest night first, with where the VIX closed, and on each hold the day it ends, the call and its chance, and what became of it once it is over', async () => {
+        answers({ report: CSV });
+
+        const rows = await loadVixPicks('trees-vix');
+
+        expect(rows.map((row) => row.day)).toEqual(['2027-05-07', '2027-04-30', '2027-04-09']);
+        expect(rows[0]).toEqual({
+            day: '2027-05-07',
+            close: 16.2,
+            ends_on_5d: '2027-05-14',
+            call_5d: 'up',
+            chance_5d: 0.534,
+            close_5d: null,
+            right_5d: null,
+            ends_on_20d: '2027-06-07',
+            call_20d: 'down',
+            chance_20d: 0.439,
+            close_20d: null,
+            right_20d: null,
+        });
+        expect(rows[1]).toMatchObject({ call_5d: 'down', close_5d: 16.2, right_5d: false, call_20d: 'up', close_20d: null, right_20d: null });
+        expect(rows[2]).toMatchObject({ call_5d: 'down', close_5d: 16.8, right_5d: true, call_20d: 'down', close_20d: 16.2, right_20d: true });
+    });
+
+    it('resolve to formula-vix\'s nights without a call too, and its calls with no chance', async () => {
+        answers({ report: vixPicksCsv({ name: FORMULA_VIX, tonight: 'up' }) });
+
+        const rows = await loadVixPicks('formula-vix');
+
+        expect(rows).toEqual(vixPicksOf({ name: FORMULA_VIX, tonight: 'up' }));
+        expect(rows).toHaveLength(60);
+        expect(rows[0]).toMatchObject({ day: '2027-05-07', call_5d: 'up', chance_5d: null, call_20d: 'up', chance_20d: null });
+        expect(rows[1]).toMatchObject({ day: '2027-05-06', close: 16.05, call_5d: null, chance_5d: null, call_20d: null, chance_20d: null });
+        expect(asked()).toEqual([`${MODEL_PICKS}?Model=formula-vix&Report=picks`]);
+    });
+
+    it('are not asked for at all signed out, and are signed out where the api no longer takes the session', async () => {
+        amplifyCurrentUser.mockResolvedValue(null);
+        answers({ report: CSV });
+
+        expect(await loadVixPicks('trees-vix')).toBe(PICKS_SIGNED_OUT);
+        expect(global.fetch).not.toHaveBeenCalled();
+
+        amplifyCurrentUser.mockResolvedValue(TOKEN);
+        answers({ message: 'Unauthorized' }, false, 401);
+
+        expect(await loadVixPicks('trees-vix')).toBe(PICKS_SIGNED_OUT);
+    });
+
+    it('are none, and say why, while the api answers a 404, as it does until the model\'s first calls', async () => {
+        answers({ report: { error: 'No calls for trees-vix yet.' } }, false, 404);
+
+        expect(await loadVixPicks('trees-vix')).toBe(NO_PICKS);
+        expect(logged).toHaveBeenCalledWith(`Error: ${MODEL_PICKS} Model=trees-vix Report=picks returned status 404`);
+    });
+
+    it('are none where the answer holds none, or no row with a night', async () => {
+        answers({ report: null });
+        expect(await loadVixPicks('trees-vix')).toBe(NO_PICKS);
+
+        answers({ report: 'day,close,call_5d\n,16.20,up' });
+        expect(await loadVixPicks('trees-vix')).toBe(NO_PICKS);
+    });
+
+    it('failed where the request never lands, the api fails, or the worker cannot read what it answered', async () => {
+        global.fetch = jest.fn(() => Promise.reject(new TypeError('offline')));
+        expect(await loadVixPicks('trees-vix')).toBe(PICKS_FAILED);
+
+        answers({ report: { error: 'The calls of trees-vix could not be read.' } }, false, 502);
+        expect(await loadVixPicks('trees-vix')).toBe(PICKS_FAILED);
+
+        answers({ report: CSV });
+        global.__model_worker_fails = true;
+        expect(await loadVixPicks('trees-vix')).toBe(PICKS_FAILED);
+        expect(logged).toHaveBeenCalledWith(`Error: ${MODEL_PICKS} Model=trees-vix Report=picks returned what the worker could not read`);
+    });
+
+    it('failed, and nothing is asked, for no model at all, which the url refuses', async () => {
+        answers({ report: CSV });
+
+        expect(await loadVixPicks('')).toBe(PICKS_FAILED);
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(logged.mock.calls[0][0]).toMatch(/Report=picks returned Error: modelPicksUrl/);
+    });
+
+    it('can be asked of another base', async () => {
+        answers({ report: CSV });
+
+        await loadVixPicks('trees-vix', 'https://example.test/model');
+
+        expect(asked()).toEqual(['https://example.test/model?Model=trees-vix&Report=picks']);
     });
 });
 

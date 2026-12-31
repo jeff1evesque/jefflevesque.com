@@ -2,8 +2,8 @@
  * report.js: web-worker for the model api's answers (#243): the listing of models,
  * a model's two reports, an options model's picks (#279), a home-values model's
  * predictions (#350), a pairs model's pairs (#365), a weather model's
- * predictions for each state (#370), a refiner model's calls (#376), and a chip
- * equipment model's (#393).
+ * predictions for each state (#370), a refiner model's calls (#376), a chip
+ * equipment model's (#393), and a VIX model's (#398).
  *
  *     list            the listing, as the api's json: every task, every model
  *                     with its latest scores, and which layout every model report
@@ -25,7 +25,8 @@
  *                     days, and how its live version did on its validation
  *                     days (#376). From format 20, a chip equipment model's
  *                     on its holds of 3 and 5 trading days (#393), and from
- *                     format 21 on its hold of 20 (#395)
+ *                     format 21 on its hold of 20 (#395). From format 22, a
+ *                     VIX model's on its holds of 5 and 20 (#398)
  *     summary         a weather model's summary (#370): whether it is new or
  *                     live, how many scored weeks its averages take in, its
  *                     averages beside the baseline's, its two simple guesses'
@@ -41,7 +42,10 @@
  *                     night's, each stock's average gain, how a test of it on
  *                     past years did, and its trend. From format 21, what a
  *                     call option on each of the four made over 20 trading
- *                     days too (#395)
+ *                     days too (#395). From format 22, a VIX model's (#398):
+ *                     the share of its calls that were right on each of its
+ *                     holds beside the baseline's, how many of its nights had a
+ *                     call, how a test of it on past years did, and its trend
  *     history         a model's csv, one row per nightly training attempt: the
  *                     attempt's scores, the live version's and the know-nothing
  *                     baseline's, on the same held-out days, and from 2026-10-15
@@ -82,7 +86,10 @@
  *                     made after it on each hold, its averages over every
  *                     scored night so far (#393), and from format 21 what a
  *                     call option on each of the four made over 20 trading
- *                     days (#395)
+ *                     days (#395). From format 22, a VIX model's, one row per
+ *                     night, with what it called on each hold and where the VIX
+ *                     closed that night and at the hold's end, its averages over
+ *                     every scored night so far (#398)
  *
  *     option-picks    an options model's csv of its nightly picks (#279): each
  *                     hold's top 10, or one stock's options best first, up to
@@ -106,6 +113,11 @@
  *                     the day they are bought and sold on each hold, and once
  *                     the night is scored on a hold, what they made on it. From
  *                     format 21, each stock's call option that night too (#395)
+ *     vix-picks       a VIX model's csv of its calls (#398): a row per night, the
+ *                     newest 60, each where the VIX closed, and on each hold the
+ *                     day it ends, the call, the chance the VIX closes higher,
+ *                     and once the hold is over, where it closed and whether the
+ *                     call was right
  *
  * It is handed { kind, report, name, average_days } -- `report` as the api's
  * envelope held it, and `average_days` the listing's, for a track record --
@@ -224,6 +236,18 @@
  * -- and a track record in `baseline_option_gain_20d`, and its calls name the
  * call option each stock had that night -- see callOptionsOf. Each is read only
  * where a report has it, so one without them reads as it did.
+ *
+ * From format 22 the VIX models say, each night, whether the VIX will close
+ * higher 5 and 20 trading days later than it closed that day (#398) -- see VIX.
+ * Their holds are `5d` and `20d`, the listing's own scores and a track record's
+ * plain columns the 5-day hold's, and their one score is acc_up, the share of
+ * their calls that were right, beside the baseline's on the same nights. One of
+ * them makes a call only on some nights, so its averages can be null long after
+ * its nights have results. Averages take in every scored night since the model
+ * started, as a chip equipment model's do. A night has its result on a hold once
+ * the record says where the VIX closed at the hold's end, `close_5d` or
+ * `close_20d`: with a call or without one, and where it closed exactly where it
+ * was, which counts for no call.
  *
  * Note: everything this needs is written inside the exported function. A worker
  *       is built from the function's TEXT -- see web-worker.js -- so a helper
@@ -426,6 +450,23 @@ export default () => {
     // calls that made money
     //
     const CHIP_SCORES = ['call_gain', 'call_wins'];
+
+    //
+    // the task of the models that say, each night, whether the VIX will close
+    // higher 5 and 20 trading days later than it closed that day, from format 22
+    // (#398), and the keys the listing gives their holds under: `5d`, their
+    // plain scores, and `20d`. The keys are read for that task alone, as
+    // CHIP_KEYS are for the chip equipment models: a `1d` or a `combined` on a
+    // VIX model is none of its holds
+    //
+    const VIX = 'vix-moves';
+    const VIX_KEYS = ['5d', '20d'];
+
+    //
+    // the one score a VIX model has (#398): the share of its calls that were
+    // right
+    //
+    const VIX_SCORES = ['acc_up'];
 
     //
     // the sets of scores a report gives beside the model's and the baseline's,
@@ -929,8 +970,9 @@ export default () => {
     // the keys a task's models have their holds under: days and Combined, or a
     // home-values model's months (#350), the minutes of 5-minute moves (#361),
     // a pairs model's 20 and 30 days (#365), a weather model's one hold of 2
-    // weeks (#370), a refiner model's one hold of 20 trading days (#376), or a
-    // chip equipment model's 3 and 5 days (#393), and 20 (#395)
+    // weeks (#370), a refiner model's one hold of 20 trading days (#376), a
+    // chip equipment model's 3 and 5 days (#393), and 20 (#395), or a VIX
+    // model's 5 and 20 (#398)
     //
     function keysOf(task) {
         if (task === HOME_VALUES) {
@@ -951,6 +993,10 @@ export default () => {
 
         if (task === CHIPS) {
             return CHIP_KEYS;
+        }
+
+        if (task === VIX) {
+            return VIX_KEYS;
         }
 
         return task === MINUTE_MOVES ? MINUTE_KEYS : HOLD_KEYS;
@@ -1434,7 +1480,9 @@ export default () => {
     // picks, a weather model's, reads as it did.
     //
     // From format 20 a chip equipment model's is told by its `task` (#393), as
-    // its `picks` is a list too -- see chipSummary
+    // its `picks` is a list too -- see chipSummary. So is a VIX model's, from
+    // format 22 (#398), which has no `picks`, and would have read as a weather
+    // model's -- see vixSummary
     //
     function summary(report) {
         if (!isRecord(report)) {
@@ -1446,6 +1494,10 @@ export default () => {
 
         if (textOf(report.task) === CHIPS) {
             return chipSummary(report, averages, trend);
+        }
+
+        if (textOf(report.task) === VIX) {
+            return vixSummary(report, averages, trend);
         }
 
         if (Array.isArray(report.picks)) {
@@ -1860,6 +1912,149 @@ export default () => {
                     wins: finiteOf(entry.wins),
                     baseline_gain: finiteOf(entry.baseline_gain),
                 };
+            }
+        });
+
+        return Object.keys(years)
+            .map(function (year) { return years[year]; })
+            .sort(function (a, b) { return a.year - b.year; });
+    }
+
+    //
+    // a VIX model's summary, from format 22 (#398) -- see summary -- its
+    // `averages` and its `trend` as summary hands them on. Its status and its
+    // average_days are read as a weather model's are, the last null, as the
+    // listing's says when it is no longer New, and:
+    //
+    //     averages        `days`, how many nights have a 5-day result, a whole
+    //                     number of 0 or more, or null; and `holds`, what they
+    //                     are on each hold, by its key -- see vixHoldOf
+    //     check           how a test of it on past years did, before it started,
+    //                     or null where the summary has none -- see vixCheckOf
+    //     trend           an entry for each of its newest nights with a 5-day
+    //                     result, oldest first: its `day`, and the model's and
+    //                     the baseline's share right from the first scored night
+    //                     to it, plain and for each hold, `acc_up`, `acc_up_5d`,
+    //                     `baseline_acc_up_20d` and so on, each a number or null
+    //                     -- see summaryTrendOf. The `_20d` ones are null on a
+    //                     night with no 20-day result yet, as the newest are,
+    //                     and every one is until a call has a result
+    //
+    function vixSummary(report, averages, trend) {
+        const names = VIX_SCORES.slice();
+        const holds = {};
+
+        VIX_KEYS.forEach(function (key) {
+            holds[key] = vixHoldOf(averages, key);
+
+            VIX_SCORES.forEach(function (score) {
+                names.push(score + '_' + key);
+            });
+        });
+
+        return {
+            status: nameOf(report.status),
+            average_days: wholeOf(report.average_days, 1),
+            averages: { days: wholeOf(averages.days, 0), holds: holds },
+            check: vixCheckOf(report.check),
+            trend: summaryTrendOf(trend, names),
+        };
+    }
+
+    //
+    // a VIX model's averages on the hold `key` names (#398): how many nights
+    // have a result on it, `days`, with a call or without one, and how many of
+    // those had a call, `call_nights`, each a whole number of 0 or more, or
+    // null; and the share of its calls that were right and the baseline's on the
+    // same nights, `score` and `baseline` -- see summaryAverageOf -- each null
+    // until a call has a result on it
+    //
+    function vixHoldOf(averages, key) {
+        const given = isRecord(averages.holds) ? averages.holds[key] : null;
+        const hold = isRecord(given) ? given : {};
+
+        return {
+            days: wholeOf(hold.days, 0),
+            call_nights: wholeOf(hold.call_nights, 0),
+            score: summaryAverageOf(averages.model, VIX_SCORES, '_' + key),
+            baseline: summaryAverageOf(averages.baseline, VIX_SCORES, '_' + key),
+        };
+    }
+
+    //
+    // how a test of a VIX model on past years did, before the model started
+    // (#398): the `first` and the `last` day of the test, each a day on the
+    // calendar or null, and how it did on each hold, `holds`, by its key -- see
+    // vixPastOf. None for a summary that gives none
+    //
+    function vixCheckOf(value) {
+        if (!isRecord(value)) {
+            return null;
+        }
+
+        const holds = {};
+
+        VIX_KEYS.forEach(function (key) {
+            holds[key] = vixPastOf(isRecord(value.holds) ? value.holds[key] : null);
+        });
+
+        return { first: calendarDayOf(value.first), last: calendarDayOf(value.last), holds: holds };
+    }
+
+    //
+    // how that test did on one hold (#398): over its nights with a call -- see
+    // vixNightsOf -- in how many years it was ahead of the baseline,
+    // `years_ahead`, and behind it, `years_behind`, each a whole number of 0 or
+    // more, or null; each year's, `years` -- see vixYearsOf -- and the same as
+    // over all of its nights, but on the nights every VIX model made a call,
+    // `shared`, or null where the summary gives none. The hold itself is null
+    // where the summary gives nothing of it
+    //
+    function vixPastOf(value) {
+        if (!isRecord(value)) {
+            return null;
+        }
+
+        const past = vixNightsOf(value);
+
+        past.years_ahead = wholeOf(value.years_ahead, 0);
+        past.years_behind = wholeOf(value.years_behind, 0);
+        past.years = vixYearsOf(value.years);
+        past.shared = isRecord(value.shared) ? vixNightsOf(value.shared) : null;
+
+        return past;
+    }
+
+    //
+    // how that test did over some of its nights (#398): how many there were with
+    // a call, `nights`, a whole number of 0 or more, or null, the share of them
+    // called right, `acc_up`, and the baseline's on the same nights,
+    // `baseline_acc_up`, each a number or null
+    //
+    function vixNightsOf(value) {
+        return {
+            nights: wholeOf(value.nights, 0),
+            acc_up: finiteOf(value.acc_up),
+            baseline_acc_up: finiteOf(value.baseline_acc_up),
+        };
+    }
+
+    //
+    // each year of that test (#398), oldest first, whatever order the summary
+    // has them in: the `year`, and how it did over its nights -- see
+    // vixNightsOf. An entry that names no year is passed over, and a year given
+    // twice keeps the later entry, as a chip equipment model's does -- see
+    // yearsOf
+    //
+    function vixYearsOf(value) {
+        const years = {};
+
+        (Array.isArray(value) ? value : []).forEach(function (entry) {
+            const year = isRecord(entry) ? wholeOf(entry.year, 1) : null;
+
+            if (year !== null) {
+                years[year] = vixNightsOf(entry);
+                years[year].year = year;
             }
         });
 
@@ -2298,6 +2493,14 @@ export default () => {
     }
 
     //
+    // whether a track record is a VIX model's, from format 22 (#398): its header
+    // names a `call_5d`, which no other record's does
+    //
+    function ofVixCalls(rows) {
+        return rows.length > 0 && has(rows[0], 'call_5d');
+    }
+
+    //
     // the track record: every scored day, with the averages ending at it, the
     // model's and the baseline's, over `averageDays` days -- the listing's
     // `average_days` (#293). A hold's columns are averaged over its own latest
@@ -2386,14 +2589,28 @@ export default () => {
     // buy call or without one, `baseline_option_gain_20d`: a share of what it
     // cost, or null where the result is not in yet. Each is there only where
     // the record has its column, and the call options' other columns are passed
-    // over
+    // over.
+    //
+    // From format 22 a VIX model's has a row per night (#398) -- see ofVixCalls
+    // -- written once the night's 5-day result is in, its `_20d` cells empty
+    // until they are filled in 15 trading days later. Beside its acc_up on each
+    // hold, 1 or 0, are where the VIX closed that night, `close`, and on each
+    // hold which way it called, `call_5d` and `call_20d` -- see directionOf --
+    // and where the VIX closed at the hold's end, `close_5d` and `close_20d`,
+    // each a number or null. Together they say what became of the night on a
+    // hold: no `close_5d` is a result not in yet; a `close_5d` and no `call_5d`
+    // a night without a call; and a call with no `acc_up_5d` a night the VIX
+    // closed exactly where it was, which counts for neither. Its averages are
+    // over every row up to its own that has a score, however many days
+    // `averageDays` says, as a chip equipment model's are
     //
     function trackRecord(csv, averageDays) {
         const written = rowsOf(csv);
         const key = keyOf(written);
         const buyCalls = ofBuyCalls(written);
+        const vixCalls = ofVixCalls(written);
         const newest = key === 'month' ? MONTHS : averageDays;
-        const averageOver = buyCalls ? written.length : newest;
+        const averageOver = buyCalls || vixCalls ? written.length : newest;
         const picks = pickIdsIn(written, CHANCE);
         const rows = byDay(written, function (row, day) {
             const scored = {
@@ -2434,6 +2651,14 @@ export default () => {
                     stocks_20d: countCellOf,
                     baseline_option_gain_20d: numberOf,
                 });
+            }
+
+            if (vixCalls) {
+                scored.close = numberOf(row.close);
+                scored.call_5d = directionOf(row.call_5d);
+                scored.close_5d = numberOf(row.close_5d);
+                scored.call_20d = directionOf(row.call_20d);
+                scored.close_20d = numberOf(row.close_20d);
             }
 
             if (key === 'week') {
@@ -2694,9 +2919,9 @@ export default () => {
     }
 
     //
-    // which way a refiner model's call goes, or the floods' push on it (#376):
-    // 'up' or 'down', in capitals or not, or null for an empty cell and
-    // anything else
+    // which way a refiner model's call goes, or the floods' push on it (#376), or
+    // a VIX model's call on a hold (#398): 'up' or 'down', in capitals or not, or
+    // null for an empty cell and anything else
     //
     function directionOf(value) {
         const direction = textOf(value).toLowerCase();
@@ -2833,6 +3058,38 @@ export default () => {
         return rows.length ? rows : null;
     }
 
+    //
+    // a VIX model's calls (#398): a row per night, the newest first. The file has
+    // the newest 60 nights, and no row for a night the model said nothing for, so
+    // its newest may be older than the newest trading day. A row names the night,
+    // `day`; one without a day on the calendar is passed over, and a night
+    // written twice keeps the later row -- see byDay. It also says where the VIX
+    // closed that night, `close`, and on each hold, 5 trading days and 20, the
+    // day it ends, `ends_on_5d`, a day on the calendar or null; its call,
+    // `call_5d`, null on a night without one -- see directionOf -- and the chance
+    // the VIX closes higher then, `chance_5d`, whichever way it called, null for
+    // a model that gives none. Once the hold is over, where the VIX closed,
+    // `close_5d`, and whether the call was right, `right_5d` -- see flagOf. Until
+    // then their cells are empty, and each is null
+    //
+    function vixPicks(csv) {
+        const rows = byDay(rowsOf(csv), function (row, day) {
+            const night = { day: day, close: numberOf(row.close) };
+
+            VIX_KEYS.forEach(function (key) {
+                night['ends_on_' + key] = calendarDayOf(row['ends_on_' + key]);
+                night['call_' + key] = directionOf(row['call_' + key]);
+                night['chance_' + key] = numberOf(row['chance_' + key]);
+                night['close_' + key] = numberOf(row['close_' + key]);
+                night['right_' + key] = flagOf(row['right_' + key]);
+            });
+
+            return night;
+        }, 'day').reverse();
+
+        return rows.length ? rows : null;
+    }
+
     self.onmessage = (event) => {
         const asked = isRecord(event.data) ? event.data : {};
         const answer = { kind: asked.kind, name: asked.name || null };
@@ -2870,6 +3127,8 @@ export default () => {
             answer.rows = typeof csv === 'string' ? callPicks(csv) : null;
         } else if (asked.kind === 'chip-picks') {
             answer.rows = typeof csv === 'string' ? chipPicks(csv) : null;
+        } else if (asked.kind === 'vix-picks') {
+            answer.rows = typeof csv === 'string' ? vixPicks(csv) : null;
         } else {
             answer.rows = null;
         }

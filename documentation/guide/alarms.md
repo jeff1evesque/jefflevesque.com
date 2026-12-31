@@ -27,8 +27,8 @@ Each stream has one alarm, its ingest alarm.
 
 ## What a model's alarm is
 
-Each model on [Model](https://www.jefflevesque.com/model) but a formula has one alarm,
-its live alarm, until it retires.
+Each model on [Model](https://www.jefflevesque.com/model) has one alarm, its live alarm,
+until it retires. A formula and the three [VIX models](models.md#the-vix-models) have none.
 
 - **What sets it off:** a new version goes live, and on the days it was tested on, which
   it was not trained on, its loss is lower than both the version it replaced and the
@@ -43,6 +43,8 @@ its live alarm, until it retires.
   to subscribe to.
 - **A formula,** such as tables-pairs, never gets a new version, so it would never set
   its alarm off. It has no bell, and its alarm page has nothing to subscribe to.
+- **trees-vix and mlp-vix** get a new version each month, but nothing measures whether it
+  beat the one before it, so they have no bell and no alarm either.
 - **A [refiner model](models.md#the-refiner-models),** such as mlp-refinery-floods, gets
   a new version each month, which goes live on a schedule, whatever its scores. Its alarm
   goes off when that version's loss on its validation days is lower than both the

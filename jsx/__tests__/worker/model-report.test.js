@@ -39,6 +39,14 @@
  * with that hold and without it, and all but its entry with the call options and
  * without them. A stock with no call option on a night has none, not one of $0.
  *
+ * From format 22 the listing has the VIX models, which say each night whether the
+ * VIX will close higher 5 and 20 trading days later than it closed that day (#398):
+ * their entries, their summaries, with a test of each on past years, a track record
+ * with each night's calls and where the VIX closed, and a file of their calls. One of
+ * them makes no call on most nights, so a night can have a result and no score, and
+ * its averages are carried over it. A night the VIX closed exactly where it was
+ * counts for no call either.
+ *
  * Most of the cases below drive the imported function in this process, the way
  * the stream workers' tests do: it assigns self.onmessage, and the handler is
  * handed a synthetic event.
@@ -60,11 +68,21 @@ import {
     CHIP_MODEL,
     CHIP_TASK,
     CHIP_TASK_21,
+    FORMULA_VIX,
+    MLP_VIX,
+    TREES_TYPE,
+    TREES_VIX,
+    VIX_MODELS,
+    VIX_TASK,
     chipEntry,
     chipPicksCsv,
     chipSummaryReport,
     chipTrackCsv,
     pricesHistoryOf,
+    vixEntry,
+    vixPicksCsv,
+    vixSummaryReport,
+    vixTrackCsv,
     weekdays as weekdaysFrom,
 } from '../../test-support/model-fixtures.js';
 
@@ -7387,6 +7405,967 @@ describe('the chip equipment model from format 21 on: its 20-day hold, and what 
     });
 });
 
+//
+// a set of a VIX model's scores, as the pages get it from the listing (#398): the
+// share of its calls that were right, `share`, and none of the other scores
+//
+const rightOf = (share) => ({ loss: null, auc_up: null, auc_beats: null, acc_up: share, ...NO_PARTS });
+
+//
+// the same from a night of its track record, where `five` is the 5-day hold's, which
+// the plain column repeats, and `twenty` the 20-day hold's
+//
+const rightOn = (five = null, twenty = null) => ({ ...rightOf(five), acc_up_5d: five, acc_up_20d: twenty });
+
+//
+// how many nights an average of each score takes in, `five` of them on the 5-day hold
+// and `twenty` on the 20-day one
+//
+const nightsIn = (five, twenty) => Object.fromEntries(Object.keys(rightOn())
+    .map((score) => [score, { acc_up: five, acc_up_5d: five, acc_up_20d: twenty }[score] || 0]));
+
+//
+// formula-vix's summary as the issue gives it, cut to one year and night, and what the
+// pages get from it
+//
+const VIX_SUMMARY = {
+    name: FORMULA_VIX,
+    task: 'vix-moves',
+    status: 'live',
+    average_days: null,
+    averages: {
+        days: 81,
+        '5d_days': 81,
+        '20d_days': 67,
+        model: { acc_up: 0.6667, acc_up_5d: 0.6667, acc_up_20d: 0.7143 },
+        baseline: { acc_up: 0.5556, acc_up_5d: 0.5556, acc_up_20d: 0.5714 },
+        holds: { '5d': { days: 81, call_nights: 9 }, '20d': { days: 67, call_nights: 7 } },
+    },
+    check: {
+        first: '1996-01-02',
+        last: '2026-12-29',
+        holds: {
+            '5d': {
+                nights: 899,
+                acc_up: 0.686318,
+                baseline_acc_up: 0.63515,
+                years_ahead: 11,
+                years_behind: 6,
+                years: [{ year: 2026, nights: 28, acc_up: 0.642857, baseline_acc_up: 0.75 }],
+                shared: { nights: 899, acc_up: 0.686318, baseline_acc_up: 0.63515 },
+            },
+            '20d': {
+                nights: 898,
+                acc_up: 0.738307,
+                baseline_acc_up: 0.63029,
+                years_ahead: 12,
+                years_behind: 2,
+                years: [{ year: 2026, nights: 28, acc_up: 0.607143, baseline_acc_up: 0.607143 }],
+                shared: { nights: 898, acc_up: 0.738307, baseline_acc_up: 0.63029 },
+            },
+        },
+    },
+    trend: [{
+        day: '2027-04-30',
+        score: { acc_up: 0.6667, acc_up_5d: 0.6667, acc_up_20d: null },
+        baseline: { acc_up: 0.5556, acc_up_5d: 0.5556, acc_up_20d: null },
+    }],
+};
+const VIX_SUMMARY_READ = {
+    status: 'live',
+    average_days: null,
+    averages: {
+        days: 81,
+        holds: {
+            '5d': { days: 81, call_nights: 9, score: { acc_up: 0.6667 }, baseline: { acc_up: 0.5556 } },
+            '20d': { days: 67, call_nights: 7, score: { acc_up: 0.7143 }, baseline: { acc_up: 0.5714 } },
+        },
+    },
+    check: VIX_SUMMARY.check,
+    trend: [{
+        day: '2027-04-30',
+        acc_up: 0.6667,
+        acc_up_5d: 0.6667,
+        acc_up_20d: null,
+        baseline_acc_up: 0.5556,
+        baseline_acc_up_5d: 0.5556,
+        baseline_acc_up_20d: null,
+    }],
+};
+
+//
+// the track record of trees-vix, and of formula-vix, as the issue gives them: a night
+// both holds are over on, one the VIX closed exactly where it was, one with its 5-day
+// result alone, and for formula-vix one without a call
+//
+const VIX_TRACK_HEADER = 'day,version,close,acc_up,baseline_acc_up,call_5d,close_5d,acc_up_5d,baseline_acc_up_5d,call_20d,close_20d,acc_up_20d,baseline_acc_up_20d';
+const TREES_RECORD = [
+    VIX_TRACK_HEADER,
+    '2027-04-09,20270401_trees-vix,17.42,1,0,down,16.80,1,0,down,16.20,1,1',
+    '2027-04-29,20270401_trees-vix,16.05,,,up,16.05,,,,,,',
+    '2027-04-30,20270401_trees-vix,15.90,0,1,down,16.20,0,1,,,,',
+].join('\n');
+const FORMULA_RECORD = [
+    VIX_TRACK_HEADER,
+    '2027-04-09,20270104_formula-vix,17.42,,,,16.80,,,,16.20,,',
+    '2027-04-30,20270104_formula-vix,15.90,1,1,up,16.20,1,1,,,,',
+].join('\n');
+
+//
+// a track record of `nights`, each its day, where the VIX closed, and on each hold its
+// four columns: the call, where the VIX closed at the hold's end, whether the call was
+// right and whether the baseline was, '' where the night has none. A hold left out is
+// not over yet
+//
+const NOT_OVER = ['', '', '', ''];
+
+function vixRecordOf(nights) {
+    return csv(VIX_TRACK_HEADER.split(','), nights.map(([day, close, five = NOT_OVER, twenty = NOT_OVER]) => (
+        [day, '20270104_trees-vix', close, five[2], five[3], ...five, ...twenty]
+    )));
+}
+
+//
+// 30 nights, more than the 20 the listing gives, each with a 5-day result and the
+// first 15 with a 20-day one. On the nights NO_CALL_AT counts it made no call, and on
+// TIE_AT's the VIX closed exactly where it was 5 trading days later
+//
+const NO_CALL_AT = [0, 7, 8];
+const TIE_AT = 11;
+const VIX_THIRTY = vixRecordOf(weekdaysFrom(30, '2027-01-04').map((day, at) => {
+    const called = (close, right, baseline) => (NO_CALL_AT.includes(at) ? ['', close, '', ''] : ['up', close, right, baseline]);
+
+    return [
+        day,
+        '17.00',
+        at === TIE_AT ? ['up', '17.00', '', ''] : called('17.50', at % 3 ? 1 : 0, at % 2),
+        at < 15 ? called('18.00', at % 4 ? 1 : 0, at % 5 ? 1 : 0) : NOT_OVER,
+    ];
+}));
+
+//
+// trees-vix's calls as the issue gives them, and what the pages get from them: tonight's,
+// one with its 5-day result alone, and one with both
+//
+const VIX_CALLS_HEADER = 'day,close,ends_on_5d,call_5d,chance_5d,close_5d,right_5d,ends_on_20d,call_20d,chance_20d,close_20d,right_20d';
+const VIX_CALLS = [
+    VIX_CALLS_HEADER,
+    '2027-05-07,16.20,2027-05-14,up,0.534,,,2027-06-07,down,0.439,,',
+    '2027-04-30,15.90,2027-05-07,down,0.472,16.20,false,2027-05-28,up,0.551,,',
+    '2027-04-09,17.42,2027-04-16,down,0.398,16.80,true,2027-05-07,down,0.412,16.20,true',
+].join('\n');
+const VIX_CALLS_READ = [
+    {
+        day: '2027-05-07',
+        close: 16.2,
+        ends_on_5d: '2027-05-14',
+        call_5d: 'up',
+        chance_5d: 0.534,
+        close_5d: null,
+        right_5d: null,
+        ends_on_20d: '2027-06-07',
+        call_20d: 'down',
+        chance_20d: 0.439,
+        close_20d: null,
+        right_20d: null,
+    },
+    {
+        day: '2027-04-30',
+        close: 15.9,
+        ends_on_5d: '2027-05-07',
+        call_5d: 'down',
+        chance_5d: 0.472,
+        close_5d: 16.2,
+        right_5d: false,
+        ends_on_20d: '2027-05-28',
+        call_20d: 'up',
+        chance_20d: 0.551,
+        close_20d: null,
+        right_20d: null,
+    },
+    {
+        day: '2027-04-09',
+        close: 17.42,
+        ends_on_5d: '2027-04-16',
+        call_5d: 'down',
+        chance_5d: 0.398,
+        close_5d: 16.8,
+        right_5d: true,
+        ends_on_20d: '2027-05-07',
+        call_20d: 'down',
+        chance_20d: 0.412,
+        close_20d: 16.2,
+        right_20d: true,
+    },
+];
+
+//
+// the columns of a track record's row that a VIX model's alone has
+//
+const VIX_COLUMNS = ['close', 'call_5d', 'close_5d', 'call_20d', 'close_20d'];
+
+describe('the VIX models, from format 22 on (#398)', () => {
+    describe('in the listing', () => {
+        //
+        // a format 22 listing of `models`, with the task of VIX moves before format
+        // 16's, and trees after the other types
+        //
+        const twentyTwo = (models) => run({
+            kind: 'list',
+            report: {
+                format_version: 22,
+                average_days: 20,
+                types: [...REFINER_TYPES, TREES_TYPE],
+                categories: MODEL_CATEGORIES,
+                ...listingOf(models, [VIX_TASK, ...SIXTEEN_TASKS]),
+            },
+        });
+        const unscored = { days: 0, score: null, baseline: null };
+        const first = { since: '2027-01-04', went_live_on: '2027-01-05', kind: 'first', fine_tune: null };
+        const trainedOn = { training: 9020, stopping: null, first: '1990-12-03', last: '2026-12-24' };
+
+        it.each([
+            [
+                'trees-vix\'s before its first result: no score of its own, nor on either hold',
+                { name: TREES_VIX, nights: 0 }, { ...first, days: trainedOn }, 1, null, null, unscored, unscored,
+            ],
+            [
+                'trees-vix\'s once nights have a 5-day result: its share right on that hold beside the baseline\'s, a baseline right on none of them 0, not none',
+                { name: TREES_VIX, nights: 2 }, { ...first, days: trainedOn }, 1, 0.5, 0,
+                { days: 2, score: rightOf(0.5), baseline: rightOf(0) },
+                unscored,
+            ],
+            [
+                'formula-vix\'s once nights have a 5-day result and none has a call: its nights counted, and its share right and the baseline\'s none, never 0',
+                { name: FORMULA_VIX, nights: 12 }, { ...first, days: null }, 1, null, null,
+                { days: 12, score: rightOf(null), baseline: rightOf(null) },
+                unscored,
+            ],
+            [
+                'mlp-vix\'s once both holds have results: its shares on each hold beside the baseline\'s, its own the 5-day hold\'s',
+                { name: MLP_VIX, nights: 81 },
+                { since: '2027-05-03', went_live_on: '2027-05-04', kind: 'monthly', days: { ...trainedOn, training: 9100, last: '2027-04-26' }, fine_tune: null }, 5, 0.5926, 0.5802,
+                { days: 81, score: rightOf(0.5926), baseline: rightOf(0.5802) },
+                { days: 67, score: rightOf(0.597), baseline: rightOf(0.5821) },
+            ],
+            [
+                'formula-vix\'s once both holds have results, as the issue gives it',
+                { name: FORMULA_VIX, nights: 81 }, { ...first, days: null }, 1, 0.6667, 0.5556,
+                { days: 81, score: rightOf(0.6667), baseline: rightOf(0.5556) },
+                { days: 67, score: rightOf(0.7143), baseline: rightOf(0.5714) },
+            ],
+        ])('reads %s', (name, chosen, live, attempts, score, baseline, five, twenty) => {
+            const answer = twentyTwo([vixEntry(chosen)]);
+
+            expect(answer.format_version).toBe(22);
+            expect(answer.tasks).toEqual([VIX_TASK]);
+            expect(answer.models).toEqual([{
+                name: chosen.name,
+                task: 'vix-moves',
+                type: { [TREES_VIX]: 'trees', [MLP_VIX]: 'mlp', [FORMULA_VIX]: 'formula' }[chosen.name],
+                category: 'finance',
+                description: vixEntry(chosen).description,
+                started: '2027-01-04',
+                retired: null,
+                scored_days: chosen.nights,
+                average_days: 20,
+                live: live,
+                attempts: { total: attempts, went_live: attempts },
+                score: chosen.nights ? rightOf(score) : null,
+                baseline: chosen.nights ? rightOf(baseline) : null,
+                holds: { '5d': five, '20d': twenty },
+                down: null,
+                behind: [],
+            }]);
+        });
+
+        it('keeps the three in the listing\'s order, and names their types, boosted trees last', () => {
+            const answer = twentyTwo(VIX_MODELS.map((name) => vixEntry({ name: name })));
+
+            expect(answer.models.map((model) => [model.name, model.type])).toEqual([['trees-vix', 'trees'], ['mlp-vix', 'mlp'], ['formula-vix', 'formula']]);
+            expect(answer.types).toEqual([...REFINER_TYPES, { id: 'trees', name: 'Boosted trees' }]);
+        });
+
+        it('reads its holds in its 5 and 20 days alone, in that order, and every other task\'s models with the holds they had', () => {
+            const held = { days: 5, score: null, baseline: null };
+            const all = { combined: held, '1d': held, '3d': held, '20d': held, '5d': held, '30d': held, '2w': held, '1m': held, '3m': held, '5m': held, '30m': held };
+            const models = twentyTwo([
+                { ...vixEntry(), holds: all },
+                entry({ name: 'tables-gnn', task: 'next-day-move', holds: all }),
+                entry({ name: 'tables-options', task: 'option-picks', holds: all }),
+                pairsEntry({ holds: all }),
+                refinerEntry({ holds: all }),
+                { ...chipEntry(), holds: all },
+                weatherEntry({ holds: all }),
+                entry({ name: 'tables-housing', task: 'home-values', holds: all }),
+                entry({ name: 'tables-minutes', task: 'next-5-minutes', holds: all }),
+            ]).models;
+
+            expect(models.map((model) => [model.name, Object.keys(model.holds)])).toEqual([
+                [TREES_VIX, ['5d', '20d']],
+                ['tables-gnn', ['1d', '5d', '20d', 'combined']],
+                ['tables-options', ['1d', '5d', '20d', 'combined']],
+                ['tables-pairs', ['20d', '30d']],
+                [MLP, ['20d']],
+                [CHIP_MODEL, ['3d', '5d', '20d']],
+                ['linear-flood-alerts', ['2w']],
+                ['tables-housing', ['1m', '3m']],
+                ['tables-minutes', ['5m', '30m']],
+            ]);
+            expect(twentyTwo([{ ...vixEntry(), holds: { '1d': held, '3d': held, combined: held } }]).models[0]).not.toHaveProperty('holds');
+        });
+
+        it('reads a stock, a pairs, a refiner, a weather and the chip equipment model beside it exactly as a listing without it does', () => {
+            const held = { days: 30, score: { loss: 1.6 }, baseline: { loss: 1.66 } };
+            const others = [
+                entry({ name: 'tables-gnn', task: 'next-day-move', type: 'gnn', holds: { '1d': held, '5d': held, '20d': held, combined: held } }),
+                pairsEntry(),
+                refinerEntry(),
+                weatherEntry(),
+                chipEntry({ format: 21 }),
+            ];
+            const read = twentyTwo([...others, ...VIX_MODELS.map((name) => vixEntry({ name: name }))]).models;
+
+            expect(read).toHaveLength(8);
+            expect(read.slice(0, 5)).toEqual(sixteen(others).models);
+            expect(read[2]).toEqual(MLP_READ);
+        });
+    });
+
+    describe('its summary, the summary kind', () => {
+        const summaryOf = (report) => run({ kind: 'summary', name: FORMULA_VIX, report: report }).summary;
+
+        //
+        // what it reads with `averages`, or `check`, in place of the summary's own
+        //
+        const averagesOf = (averages) => summaryOf({ ...VIX_SUMMARY, averages: averages }).averages;
+        const checkOf = (check) => summaryOf({ ...VIX_SUMMARY, check: check }).check;
+
+        it('reads the issue\'s, as the pages draw it: each hold\'s nights, how many of them had a call, its share right beside the baseline\'s, its test on past years, and its trend', () => {
+            expect(run({ kind: 'summary', name: FORMULA_VIX, report: VIX_SUMMARY })).toEqual({ kind: 'summary', name: FORMULA_VIX, summary: VIX_SUMMARY_READ });
+        });
+
+        it('reads it before its first result: new, of no nights and no calls on either hold, each share null, never 0, its test on past years there already, and no trend', () => {
+            VIX_MODELS.forEach((name) => {
+                const report = vixSummaryReport({ name: name, nights: 0 });
+                const none = { days: 0, call_nights: 0, score: null, baseline: null };
+
+                expect(summaryOf(report)).toEqual({
+                    status: 'new',
+                    average_days: null,
+                    averages: { days: 0, holds: { '5d': none, '20d': none } },
+                    check: report.check,
+                    trend: [],
+                });
+            });
+        });
+
+        it('reads it with nights scored and none with a call: the nights counted, none of them with a call, and no share, the model\'s or the baseline\'s, on the hold or in its trend', () => {
+            const { averages, trend } = summaryOf(vixSummaryReport({ name: FORMULA_VIX, nights: 12 }));
+
+            expect(averages).toEqual({
+                days: 12,
+                holds: {
+                    '5d': { days: 12, call_nights: 0, score: null, baseline: null },
+                    '20d': { days: 0, call_nights: 0, score: null, baseline: null },
+                },
+            });
+            expect(trend).toHaveLength(12);
+            trend.forEach(({ day, ...shares }) => expect(new Set(Object.values(shares))).toEqual(new Set([null])));
+        });
+
+        it('reads it with a 5-day result alone: that hold\'s share right, one of 0 as 0, and nothing on the 20-day hold yet, its trend\'s included', () => {
+            const { averages, trend } = summaryOf(vixSummaryReport({ name: MLP_VIX, nights: 2 }));
+
+            expect(averages.holds).toEqual({
+                '5d': { days: 2, call_nights: 2, score: { acc_up: 0 }, baseline: { acc_up: 0 } },
+                '20d': { days: 0, call_nights: 0, score: null, baseline: null },
+            });
+            expect(trend).toHaveLength(2);
+            trend.forEach((point) => expect(point).toMatchObject({ acc_up: 0, acc_up_5d: 0, acc_up_20d: null, baseline_acc_up_20d: null }));
+        });
+
+        it('is told by its task, before its picks, and leaves a weather, a refiner and the chip equipment model\'s summaries as they were', () => {
+            expect(summaryOf({ ...VIX_SUMMARY, task: ' vix-moves ', picks: [{ id: 'KLAC', name: 'KLA' }] })).toEqual(VIX_SUMMARY_READ);
+
+            ['weather-alerts', 'next-day-move', undefined, null, 22].forEach((task) => expect(summaryOf({ ...VIX_SUMMARY, task: task })).not.toHaveProperty('check'));
+            expect(run({ kind: 'summary', report: SUMMARY }).summary).toEqual(SUMMARY_READ);
+            expect(refinerSummaryOf(REFINER_SUMMARY)).toEqual(REFINER_SUMMARY_READ);
+            expect(refinerSummaryOf(SUMMARY_17).averages.model).toEqual(SCORES_17);
+
+            const chip = run({ kind: 'summary', report: SUMMARY_21 }).summary;
+
+            expect([chip.picks, Object.keys(chip.averages.holds), chip.check.holds['20d']]).toEqual([FOUR_STOCKS, ['3d', '5d', '20d'], CHECK_20D]);
+        });
+
+        it('keeps a number of nights to average where it gives one, which no summary of it does yet', () => {
+            expect(summaryOf({ ...VIX_SUMMARY, status: ' new ', average_days: 20 })).toMatchObject({ status: 'new', average_days: 20 });
+            expect(summaryOf({ ...VIX_SUMMARY, status: 7, average_days: '20' })).toMatchObject({ status: null, average_days: null });
+        });
+
+        it.each([
+            [81, 81],
+            [0, 0],
+            [5.5, null],
+            [-1, null],
+            ['81', null],
+            [Infinity, null],
+            [null, null],
+            [undefined, null],
+        ])('reads a count of %p, of nights, of those with a call or of years, as %p', (count, read) => {
+            const averages = averagesOf({ ...VIX_SUMMARY.averages, days: count, holds: { ...VIX_SUMMARY.averages.holds, '20d': { days: count, call_nights: count } } });
+            const hold = { ...VIX_SUMMARY.check.holds['5d'], nights: count, years_ahead: count, years_behind: count, shared: { nights: count, acc_up: 0.6, baseline_acc_up: 0.5 } };
+            const past = checkOf({ holds: { '5d': hold } }).holds['5d'];
+
+            expect(averages.days).toBe(read);
+            expect(averages.holds['20d']).toMatchObject({ days: read, call_nights: read, score: { acc_up: 0.7143 } });
+            expect(averages.holds['5d']).toEqual(VIX_SUMMARY_READ.averages.holds['5d']);
+            expect(past).toEqual({ ...hold, nights: read, years_ahead: read, years_behind: read, shared: { nights: read, acc_up: 0.6, baseline_acc_up: 0.5 } });
+        });
+
+        it.each([
+            [{ acc_up_5d: 0.6667, acc_up_20d: 0.7143 }, { acc_up: 0.6667 }, { acc_up: 0.7143 }],
+            [{ acc_up_5d: 0, acc_up_20d: 1 }, { acc_up: 0 }, { acc_up: 1 }],
+            [{ acc_up_5d: 0.6667, acc_up_20d: null }, { acc_up: 0.6667 }, null],
+            [{ acc_up_20d: 0.7143 }, null, { acc_up: 0.7143 }],
+            [{ acc_up_5d: '0.6667', acc_up_20d: Infinity }, null, null],
+            [{ acc_up: 0.6667, loss: 1.6 }, null, null],
+            [{}, null, null],
+            [null, null, null],
+            [[0.6667], null, null],
+            ['0.6667', null, null],
+        ])('reads averages of %p as %p over 5 days and %p over 20, the model\'s and the baseline\'s alike', (given, five, twenty) => {
+            [['model', 'score'], ['baseline', 'baseline']].forEach(([set, field]) => {
+                const { holds } = averagesOf({ ...VIX_SUMMARY.averages, [set]: given });
+
+                expect([holds['5d'][field], holds['20d'][field]]).toEqual([five, twenty]);
+            });
+        });
+
+        it.each([
+            ['gives no averages', undefined],
+            ['gives them as null', null],
+            ['gives them as text', 'none'],
+            ['gives none of its holds', { holds: {} }],
+            ['gives its holds as null', { holds: null }],
+            ['gives its holds as a list', { holds: [81, 67] }],
+            ['gives each hold as something other than an object', { holds: { '5d': 81, '20d': null } }],
+        ])('has both its holds, with nothing known of either, for one that %s', (name, averages) => {
+            const nothing = { days: null, call_nights: null, score: null, baseline: null };
+
+            expect(averagesOf(averages)).toEqual({ days: null, holds: { '5d': nothing, '20d': nothing } });
+        });
+
+        it('reads one with nothing but its task as nothing known, rather than failing', () => {
+            const nothing = { days: null, call_nights: null, score: null, baseline: null };
+
+            expect(summaryOf({ task: 'vix-moves' })).toEqual({
+                status: null, average_days: null, averages: { days: null, holds: { '5d': nothing, '20d': nothing } }, check: null, trend: [],
+            });
+        });
+
+        describe('its test on past years, its check', () => {
+            it('reads its days, and on each hold its nights with a call, the share right beside the baseline\'s, the years ahead and behind, each year, and the nights all three made a call on', () => {
+                VIX_MODELS.forEach((name) => {
+                    const { check } = vixSummaryReport({ name: name });
+                    const read = checkOf(check);
+
+                    expect(read).toEqual(check);
+                    expect([read.first, read.last, Object.keys(read.holds)]).toEqual(['1996-01-02', '2026-12-29', ['5d', '20d']]);
+                });
+
+                const { '5d': five } = checkOf(vixSummaryReport({ name: TREES_VIX }).check).holds;
+
+                expect(five).toMatchObject({ nights: 7776, acc_up: 0.604038, baseline_acc_up: 0.582047, years_ahead: 25, years_behind: 6 });
+                expect(five.shared).toEqual({ nights: 899, acc_up: 0.674082, baseline_acc_up: 0.63515 });
+            });
+
+            it.each([
+                ['gives none', undefined],
+                ['gives it as null', null],
+                ['gives it as text', 'none'],
+                ['gives it as a list', [899]],
+            ])('is none for a summary that %s, and the rest reads as it did', (name, check) => {
+                const report = { ...VIX_SUMMARY };
+
+                if (check === undefined) {
+                    delete report.check;
+                } else {
+                    report.check = check;
+                }
+
+                expect(summaryOf(report)).toEqual({ ...VIX_SUMMARY_READ, check: null });
+            });
+
+            it('has none for a hold it does not give, or gives as something other than an object, and keeps the other', () => {
+                const { '5d': five, '20d': twenty } = VIX_SUMMARY.check.holds;
+
+                expect(checkOf({ ...VIX_SUMMARY.check, holds: { '5d': five } }).holds).toEqual({ '5d': five, '20d': null });
+                expect(checkOf({ ...VIX_SUMMARY.check, holds: { '5d': null, '20d': twenty, '1d': five } }).holds).toEqual({ '5d': null, '20d': twenty });
+                expect(checkOf({ ...VIX_SUMMARY.check, holds: { '5d': 899, '20d': [twenty] } }).holds).toEqual({ '5d': null, '20d': null });
+                [undefined, null, 'both'].forEach((holds) => expect(checkOf({ ...VIX_SUMMARY.check, holds: holds }).holds).toEqual({ '5d': null, '20d': null }));
+            });
+
+            it('reads each number it does not give, or that is not one, as none, never 0, a 0 as 0, and nights all three made a call on that it does not give as none', () => {
+                const nothing = { nights: null, acc_up: null, baseline_acc_up: null };
+                const zeros = { nights: 0, acc_up: 0, baseline_acc_up: 0 };
+                const odd = { nights: 2.5, acc_up: '0.68', baseline_acc_up: Infinity };
+
+                expect(checkOf({ holds: { '5d': {}, '20d': { ...odd, years_ahead: '11', years_behind: -1, years: 'none', shared: odd } } })).toEqual({
+                    first: null,
+                    last: null,
+                    holds: {
+                        '5d': { ...nothing, years_ahead: null, years_behind: null, years: [], shared: null },
+                        '20d': { ...nothing, years_ahead: null, years_behind: null, years: [], shared: nothing },
+                    },
+                });
+                expect(checkOf({ first: '1996-13-01', last: ' 2026-12-29 ', holds: { '5d': { ...zeros, years_ahead: 0, years_behind: 0, years: [], shared: zeros } } })).toEqual({
+                    first: null,
+                    last: '2026-12-29',
+                    holds: { '5d': { ...zeros, years_ahead: 0, years_behind: 0, years: [], shared: zeros }, '20d': null },
+                });
+                [null, 'none', [899]].forEach((shared) => {
+                    expect(checkOf({ holds: { '5d': { ...VIX_SUMMARY.check.holds['5d'], shared: shared } } }).holds['5d'].shared).toBeNull();
+                });
+            });
+
+            it('reads its years oldest first, whatever order they come in, one without a call as 0 nights with no shares, passes over one that names no year, and keeps the later of a year given twice', () => {
+                const years = [
+                    { year: 2026, nights: 28, acc_up: 0.642857, baseline_acc_up: 0.75 },
+                    { year: 2008, nights: 0, acc_up: null, baseline_acc_up: null },
+                    { year: '2009', nights: 12, acc_up: 0.5, baseline_acc_up: 0.5 },
+                    { nights: 12, acc_up: 0.5 },
+                    { year: 2020, nights: 40, acc_up: 0.6 },
+                    null,
+                    2021,
+                    { year: 1996, nights: 31, acc_up: 0.7, baseline_acc_up: '0.6' },
+                    { year: 2020, nights: 41, acc_up: 0.609756, baseline_acc_up: 0.658537 },
+                ];
+
+                expect(checkOf({ holds: { '20d': { ...VIX_SUMMARY.check.holds['20d'], years: years } } }).holds['20d'].years).toEqual([
+                    { year: 1996, nights: 31, acc_up: 0.7, baseline_acc_up: null },
+                    { year: 2008, nights: 0, acc_up: null, baseline_acc_up: null },
+                    { year: 2020, nights: 41, acc_up: 0.609756, baseline_acc_up: 0.658537 },
+                    { year: 2026, nights: 28, acc_up: 0.642857, baseline_acc_up: 0.75 },
+                ]);
+            });
+        });
+
+        it('reads its trend oldest first, passing over an entry with no day on the calendar or that is not an object, keeping the later entry of a day given twice, and a share that is not a number as none', () => {
+            const [newest] = VIX_SUMMARY.trend;
+            const older = { day: '2027-04-09', score: { acc_up: 0.7143, acc_up_5d: 0.7143, acc_up_20d: 0.7143 }, baseline: { acc_up: 0.5714, acc_up_5d: 0.5714, acc_up_20d: 0.5714 } };
+            const trend = [
+                newest,
+                { day: older.day, score: { acc_up: 0.5 }, baseline: {} },
+                { ...older, day: '2027-13-01' },
+                { score: older.score, baseline: older.baseline },
+                null,
+                '2027-04-28',
+                { day: '2027-05-03', score: { acc_up: '0.6667', acc_up_5d: Infinity }, baseline: [0.5556] },
+                older,
+            ];
+
+            expect(summaryOf({ ...VIX_SUMMARY, trend: trend }).trend).toEqual([
+                { day: '2027-04-09', acc_up: 0.7143, acc_up_5d: 0.7143, acc_up_20d: 0.7143, baseline_acc_up: 0.5714, baseline_acc_up_5d: 0.5714, baseline_acc_up_20d: 0.5714 },
+                VIX_SUMMARY_READ.trend[0],
+                { day: '2027-05-03', acc_up: null, acc_up_5d: null, acc_up_20d: null, baseline_acc_up: null, baseline_acc_up_5d: null, baseline_acc_up_20d: null },
+            ]);
+            [undefined, null, 'none', { '2027-04-30': 0.6667 }].forEach((given) => expect(summaryOf({ ...VIX_SUMMARY, trend: given }).trend).toEqual([]));
+        });
+    });
+
+    describe('in the track record', () => {
+        const recordOf = (report, averageDays = 20) => run({ kind: 'track-record', name: TREES_VIX, average_days: averageDays, report: report }).rows;
+        const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+
+        //
+        // how many nights a row's average takes in on each hold
+        //
+        const countsOf = (counts) => [counts.acc_up_5d, counts.acc_up_20d];
+
+        it('reads the issue\'s night that is over on both holds: where the VIX closed that night and at each hold\'s end, which way it called, and whether it and the baseline were right', () => {
+            const [row] = recordOf(TREES_RECORD);
+
+            expect(row).toEqual({
+                day: '2027-04-09',
+                version: '20270401_trees-vix',
+                close: 17.42,
+                call_5d: 'down',
+                close_5d: 16.8,
+                call_20d: 'down',
+                close_20d: 16.2,
+                score: rightOn(1, 1),
+                baseline: rightOn(0, 1),
+                down_days: null,
+                down_in_a_row: null,
+                down_hold: null,
+                average: rightOn(1, 1),
+                average_counts: nightsIn(1, 1),
+                baseline_average: rightOn(0, 1),
+                baseline_average_counts: nightsIn(1, 1),
+            });
+        });
+
+        it('reads the issue\'s other nights: one the VIX closed exactly where it was, one with no 20-day result yet, and formula-vix\'s without a call', () => {
+            const [, same, newest] = recordOf(TREES_RECORD);
+            const [noCall, called] = recordOf(FORMULA_RECORD);
+
+            expect(same).toMatchObject({ day: '2027-04-29', close: 16.05, call_5d: 'up', close_5d: 16.05, call_20d: null, close_20d: null, score: rightOn(), baseline: rightOn() });
+            expect(newest).toMatchObject({ day: '2027-04-30', close: 15.9, call_5d: 'down', close_5d: 16.2, call_20d: null, close_20d: null, score: rightOn(0), baseline: rightOn(1) });
+            expect(noCall).toMatchObject({ day: '2027-04-09', close: 17.42, call_5d: null, close_5d: 16.8, call_20d: null, close_20d: 16.2, score: rightOn(), baseline: rightOn() });
+            expect(called).toMatchObject({ day: '2027-04-30', close: 15.9, call_5d: 'up', close_5d: 16.2, call_20d: null, close_20d: null, score: rightOn(1), baseline: rightOn(1) });
+        });
+
+        //
+        // the issue's table of how to read a hold's columns: the call, where the VIX
+        // closed at the hold's end, whether the call was right and whether the baseline
+        // was
+        //
+        const TABLE = [
+            ['not in yet', ['', '', '', ''], [null, null, null, null]],
+            ['no call', ['', '16.80', '', ''], [null, 16.8, null, null]],
+            ['the VIX closed exactly where it was', ['up', '17.42', '', ''], ['up', 17.42, null, null]],
+            ['right', ['down', '16.80', '1', '0'], ['down', 16.8, 1, 0]],
+            ['wrong', ['up', '16.80', '0', '1'], ['up', 16.8, 0, 1]],
+        ];
+
+        it.each(TABLE)('reads each row of the issue\'s table on the 5-day hold, and averages only a right or a wrong: %s', (name, cells, [call, close, right, baseline]) => {
+            const [row] = recordOf(vixRecordOf([['2027-04-09', '17.42', cells]]));
+            const counted = right === null ? 0 : 1;
+
+            expect(row).toMatchObject({ close: 17.42, call_5d: call, close_5d: close, call_20d: null, close_20d: null });
+            expect([row.score, row.baseline]).toEqual([rightOn(right), rightOn(baseline)]);
+            expect([row.average, row.baseline_average]).toEqual([rightOn(right), rightOn(baseline)]);
+            expect([row.average_counts, row.baseline_average_counts]).toEqual([nightsIn(counted, 0), nightsIn(counted, 0)]);
+        });
+
+        it.each(TABLE)('reads each row of the issue\'s table on the 20-day hold, and averages only a right or a wrong: %s', (name, cells, [call, close, right, baseline]) => {
+            const [row] = recordOf(vixRecordOf([['2027-04-09', '17.42', ['down', '16.80', '1', '1'], cells]]));
+            const counted = right === null ? 0 : 1;
+
+            expect(row).toMatchObject({ close: 17.42, call_5d: 'down', close_5d: 16.8, call_20d: call, close_20d: close });
+            expect([row.score, row.baseline]).toEqual([rightOn(1, right), rightOn(1, baseline)]);
+            expect([row.average, row.baseline_average]).toEqual([rightOn(1, right), rightOn(1, baseline)]);
+            expect([row.average_counts, row.baseline_average_counts]).toEqual([nightsIn(1, counted), nightsIn(1, counted)]);
+        });
+
+        it('averages every scored night so far on each hold, not the newest 20, the model\'s and the baseline\'s over the same nights', () => {
+            const rows = recordOf(VIX_THIRTY);
+
+            expect(rows).toHaveLength(30);
+            rows.forEach((row, at) => {
+                const upTo = rows.slice(0, at + 1);
+
+                ['acc_up_5d', 'acc_up_20d'].forEach((score) => {
+                    [['score', 'average'], ['baseline', 'baseline_average']].forEach(([set, average]) => {
+                        const shares = upTo.map((night) => night[set][score]).filter((share) => share !== null);
+
+                        expect(row[`${average}_counts`][score]).toBe(shares.length);
+
+                        if (shares.length) {
+                            expect(row[average][score]).toBeCloseTo(mean(shares), 10);
+                        } else {
+                            expect(row[average][score]).toBeNull();
+                        }
+                    });
+                });
+            });
+            expect(countsOf(rows[29].average_counts)).toEqual([26, 12]);
+            expect(countsOf(rows[29].baseline_average_counts)).toEqual([26, 12]);
+        });
+
+        it('has no average, never 0, before its first call has a result, over no nights', () => {
+            const [first, second] = recordOf(VIX_THIRTY);
+
+            expect([first.average, first.baseline_average]).toEqual([rightOn(), rightOn()]);
+            expect([first.average_counts, first.baseline_average_counts]).toEqual([nightsIn(0, 0), nightsIn(0, 0)]);
+            expect(second.average).toEqual(rightOn(1, 1));
+        });
+
+        it('carries its averages over a night without a call, over one the VIX closed exactly where it was, and on a hold over the nights that are not over', () => {
+            const rows = recordOf(VIX_THIRTY);
+            const carried = (at, scores) => ['average', 'average_counts', 'baseline_average', 'baseline_average_counts'].forEach((field) => {
+                scores.forEach((score) => expect(rows[at][field][score]).toBe(rows[at - 1][field][score]));
+            });
+
+            [7, 8].forEach((at) => {
+                expect(rows[at]).toMatchObject({ call_5d: null, close_5d: 17.5, call_20d: null, close_20d: 18 });
+                carried(at, ['acc_up', 'acc_up_5d', 'acc_up_20d']);
+            });
+            expect(rows[TIE_AT]).toMatchObject({ call_5d: 'up', close: 17, close_5d: 17, call_20d: 'up', close_20d: 18 });
+            carried(TIE_AT, ['acc_up', 'acc_up_5d']);
+            expect(rows[TIE_AT].average_counts.acc_up_20d).toBe(rows[TIE_AT - 1].average_counts.acc_up_20d + 1);
+            rows.slice(15).forEach((row, at) => carried(15 + at, ['acc_up_20d']));
+        });
+
+        it('averages its plain column as its 5-day hold\'s, which it repeats, on every night', () => {
+            recordOf(VIX_THIRTY).forEach((row) => {
+                [row.score, row.baseline, row.average, row.average_counts, row.baseline_average, row.baseline_average_counts].forEach((set) => {
+                    expect(set.acc_up).toBe(set.acc_up_5d);
+                });
+            });
+        });
+
+        it.each([1, 3, 60, undefined])('averages every night whatever number the listing gives for a model\'s scored days: %p', (days) => {
+            expect(run({ kind: 'track-record', name: TREES_VIX, average_days: days, report: VIX_THIRTY }).rows).toEqual(recordOf(VIX_THIRTY));
+        });
+
+        it.each([2, 12, 81].flatMap((nights) => VIX_MODELS.map((name) => [name, nights])))('comes to the listing\'s shares on each hold on its newest night: %s with %p nights scored', (name, nights) => {
+            const rows = recordOf(vixTrackCsv({ name: name, nights: nights }));
+            const last = rows[rows.length - 1];
+            const { holds } = vixEntry({ name: name, nights: nights });
+            const { averages } = vixSummaryReport({ name: name, nights: nights });
+
+            Object.keys(holds).forEach((key) => {
+                [['score', 'average'], ['baseline', 'baseline_average']].forEach(([set, average]) => {
+                    const listed = holds[key][set] && holds[key][set].acc_up;
+                    const worked = last[average][`acc_up_${key}`];
+
+                    expect(worked === null ? null : Number(worked.toFixed(4))).toBe(listed);
+                });
+                expect(last.average_counts[`acc_up_${key}`]).toBe(averages.holds[key].call_nights);
+                expect(rows.filter((row) => row[`close_${key}`] !== null && row[`close_${key}`] !== row.close)).toHaveLength(holds[key].days);
+            });
+        });
+
+        it('has no rows before its first result, where its file is its header alone', () => {
+            expect(recordOf(vixTrackCsv({ nights: 0 }))).toEqual([]);
+            expect(recordOf(VIX_TRACK_HEADER)).toEqual([]);
+        });
+
+        it.each([
+            ['up', 'up'],
+            ['down', 'down'],
+            ['UP', 'up'],
+            [' Down ', 'down'],
+            ['', null],
+            ['none', null],
+            ['higher', null],
+            ['1', null],
+        ])('reads a call of %p as %p, on each hold', (cell, read) => {
+            const [row] = recordOf(`day,call_5d,call_20d\n2027-04-30,${cell},${cell}`);
+
+            expect([row.call_5d, row.call_20d]).toEqual([read, read]);
+        });
+
+        it.each([
+            ['16.20', 16.2],
+            ['16', 16],
+            ['0', 0],
+            ['', null],
+            ['n/a', null],
+            ['Infinity', null],
+        ])('reads where the VIX closed, %p, as %p, that night and at each hold\'s end', (cell, read) => {
+            const [row] = recordOf(`day,close,call_5d,close_5d,close_20d\n2027-04-30,${cell},up,${cell},${cell}`);
+
+            expect([row.close, row.close_5d, row.close_20d]).toEqual([read, read, read]);
+        });
+
+        it.each([
+            ['1', 1, 1],
+            ['0', 0, 1],
+            ['1.0', 1, 1],
+            ['', null, 0],
+            ['n/a', null, 0],
+            ['true', null, 0],
+        ])('reads whether a call was right, %p, as %p, and averages it over %p nights', (cell, read, nights) => {
+            const [row] = recordOf(`day,call_5d,acc_up_5d,baseline_acc_up_5d\n2027-04-30,up,${cell},${cell}`);
+
+            expect([row.score.acc_up_5d, row.baseline.acc_up_5d, row.average.acc_up_5d]).toEqual([read, read, read]);
+            expect([row.average_counts.acc_up_5d, row.baseline_average_counts.acc_up_5d]).toEqual([nights, nights]);
+        });
+
+        it('reads a night whose other columns are missing as none of them, and nights out of order oldest first, passing over one not on the calendar and keeping the later row of a night written twice', () => {
+            const rows = recordOf('day,call_5d,acc_up\n2027-04-30,down,0\n2027-04-28,up,0\n2027-13-01,up,1\n,up,1\n2027-04-28,down,1');
+
+            expect(rows.map((row) => [row.day, row.call_5d, row.score.acc_up, row.average.acc_up])).toEqual([['2027-04-28', 'down', 1, 1], ['2027-04-30', 'down', 0, 0.5]]);
+            rows.forEach((row) => expect(row).toMatchObject({ close: null, close_5d: null, call_20d: null, close_20d: null }));
+        });
+
+        it('reads a record that skips a trading day, a night it said nothing for, as the nights it has, and averages over those alone', () => {
+            //
+            // Tue Jan 26, 2027 has no row
+            //
+            const rows = recordOf(vixRecordOf([
+                ['2027-01-25', '17.00', ['up', '17.50', 1, 1]],
+                ['2027-01-27', '17.20', ['down', '17.50', 0, 1]],
+                ['2027-01-28', '17.10', ['up', '17.50', 1, 0]],
+            ]));
+
+            expect(rows.map((row) => row.day)).toEqual(['2027-01-25', '2027-01-27', '2027-01-28']);
+            expect(rows[2].average.acc_up_5d).toBeCloseTo(2 / 3, 10);
+            expect(rows[2].baseline_average.acc_up_5d).toBeCloseTo(2 / 3, 10);
+            expect(countsOf(rows[2].average_counts)).toEqual([3, 0]);
+        });
+
+        it('is told by its call_5d column, so a stock, a pairs, a refiner, a weather and the chip equipment model\'s have none of its columns, and average as they did', () => {
+            const header = ['day', 'close', 'close_5d', 'call_20d', 'close_20d', 'acc_up', 'acc_up_5d', 'baseline_acc_up', 'baseline_acc_up_5d'];
+            const stock = recordOf(csv(header, weekdaysFrom(25).map((day, at) => [day, 16.2, 16.2, 'up', 16.2, at < 5 ? 0 : 1, at < 5 ? 0 : 1, 1, 1])));
+            const pairs = recordOf(PAIRS_RECORD);
+            const refiner = recordOf(RECORD_17);
+            const weather = recordOf(WEATHER_RECORD, 13);
+            const chip = recordOf(CHIP_RECORD_21);
+
+            [stock, pairs, refiner, weather, chip].forEach((rows) => {
+                expect(rows.length).toBeGreaterThan(0);
+                rows.forEach((row) => VIX_COLUMNS.forEach((column) => expect(row).not.toHaveProperty(column)));
+            });
+            expect(stock[24].average).toMatchObject({ acc_up: 1, acc_up_5d: 1 });
+            expect(stock[24].average_counts).toMatchObject({ acc_up: 20, acc_up_5d: 20 });
+            expect(heldCounts(pairs[24])).toEqual({ '20d': 20, '30d': 15 });
+            expect(refiner[24].average_counts).toMatchObject({ loss: 20, auc_up: 20, acc_up: 20 });
+            expect(chip[0].call).toBe('buy');
+        });
+    });
+
+    describe('its calls, the vix-picks kind', () => {
+        const callsOf = (report) => run({ kind: 'vix-picks', name: TREES_VIX, report: report }).rows;
+
+        it('reads the issue\'s, the newest first: where the VIX closed each night, and on each hold the day it ends, the call, the chance the VIX closes higher, and once it is over where it closed and whether the call was right', () => {
+            const answer = run({ kind: 'vix-picks', name: TREES_VIX, report: VIX_CALLS });
+
+            expect(answer).toEqual({ kind: 'vix-picks', name: TREES_VIX, rows: VIX_CALLS_READ });
+            answer.rows.forEach((row) => expect(Object.keys(row)).toEqual(VIX_CALLS_HEADER.split(',')));
+        });
+
+        it('reads a night without a call with no call, no chance and nothing right or wrong, never false, before its holds are over and after', () => {
+            const none = { call_5d: null, chance_5d: null, right_5d: null, call_20d: null, chance_20d: null, right_20d: null };
+
+            expect(callsOf([
+                VIX_CALLS_HEADER,
+                '2027-05-07,16.20,2027-05-14,,,,,2027-06-07,,,,',
+                '2027-04-09,17.42,2027-04-16,,,16.80,,2027-05-07,,,16.20,',
+            ].join('\n'))).toEqual([{ ...VIX_CALLS_READ[0], ...none }, { ...VIX_CALLS_READ[2], ...none }]);
+        });
+
+        it('reads a call with no chance, as formula-vix\'s have, as that call', () => {
+            const [row] = callsOf(`${VIX_CALLS_HEADER}\n2027-04-30,15.90,2027-05-07,up,,16.20,true,2027-05-28,up,,,`);
+
+            expect(row).toEqual({ ...VIX_CALLS_READ[1], call_5d: 'up', chance_5d: null, right_5d: true, chance_20d: null });
+        });
+
+        it('has a call the VIX closed exactly where it was on as neither right nor wrong', () => {
+            const [row] = callsOf(`${VIX_CALLS_HEADER}\n2027-04-29,16.05,2027-05-06,up,0.521,16.05,,2027-05-27,up,0.548,,`);
+
+            expect(row).toMatchObject({ close: 16.05, call_5d: 'up', close_5d: 16.05, right_5d: null, call_20d: 'up', close_20d: null, right_20d: null });
+        });
+
+        it('keeps the newest night first whatever order the file is in, and the later row of a night written twice', () => {
+            const [header, ...lines] = VIX_CALLS.split('\n');
+            const again = '2027-04-30,15.90,2027-05-07,up,0.501,,,2027-05-28,up,0.551,,';
+
+            expect(callsOf([header, ...lines.slice().reverse()].join('\n'))).toEqual(VIX_CALLS_READ);
+            expect(callsOf([header, lines[1], lines[0], lines[2], again].join('\n'))).toEqual([
+                VIX_CALLS_READ[0],
+                { ...VIX_CALLS_READ[1], call_5d: 'up', chance_5d: 0.501, close_5d: null, right_5d: null },
+                VIX_CALLS_READ[2],
+            ]);
+        });
+
+        it('reads a file with no row for a night it said nothing for, its newest included, as the nights it has', () => {
+            const [header, , ...lines] = VIX_CALLS.split('\n');
+
+            expect(callsOf([header, ...lines].join('\n'))).toEqual(VIX_CALLS_READ.slice(1));
+        });
+
+        it.each([
+            [0, 1, '2027-01-04', 0, 0],
+            [2, 7, '2027-01-12', 2, 0],
+            [12, 17, '2027-01-27', 12, 0],
+            [81, 60, '2027-05-07', 55, 40],
+        ])('reads its file with %p nights scored: %p nights, the newest %p\'s first, %p of them over on 5 days and %p on 20', (nights, count, day, five, twenty) => {
+            VIX_MODELS.forEach((name) => {
+                const rows = callsOf(vixPicksCsv({ name: name, nights: nights }));
+
+                expect(rows).toHaveLength(count);
+                expect(rows[0]).toMatchObject({ day: day, close_5d: null, right_5d: null, close_20d: null, right_20d: null });
+                expect([rows.filter((row) => row.close_5d !== null).length, rows.filter((row) => row.close_20d !== null).length]).toEqual([five, twenty]);
+            });
+        });
+
+        it.each([
+            ['0.534', 0.534],
+            ['1', 1],
+            ['0', 0],
+            ['', null],
+            ['n/a', null],
+            ['Infinity', null],
+        ])('reads a chance, or where the VIX closed, of %p as %p, on each hold', (cell, read) => {
+            const [row] = callsOf(`day,close,chance_5d,close_5d,chance_20d,close_20d\n2027-05-07,${cell},${cell},${cell},${cell},${cell}`);
+
+            expect([row.close, row.chance_5d, row.close_5d, row.chance_20d, row.close_20d]).toEqual([read, read, read, read, read]);
+        });
+
+        it.each([
+            ['up', 'up'],
+            [' Down ', 'down'],
+            ['', null],
+            ['flat', null],
+        ])('reads a call of %p as %p, on each hold', (cell, read) => {
+            const [row] = callsOf(`day,call_5d,call_20d\n2027-05-07,${cell},${cell}`);
+
+            expect([row.call_5d, row.call_20d]).toEqual([read, read]);
+        });
+
+        it.each([
+            ['true', true],
+            ['True', true],
+            ['1', true],
+            ['false', false],
+            ['FALSE', false],
+            ['0', false],
+            ['', null],
+            ['yes', null],
+        ])('reads whether a call was right, %p, as %p, on each hold', (cell, read) => {
+            const [row] = callsOf(`day,right_5d,right_20d\n2027-05-07,${cell},${cell}`);
+
+            expect([row.right_5d, row.right_20d]).toEqual([read, read]);
+        });
+
+        it.each([
+            ['2027-05-14', '2027-05-14'],
+            [' 2027-05-14 ', '2027-05-14'],
+            ['', null],
+            ['soon', null],
+            ['2027-02-30', null],
+        ])('reads the day a hold ends, %p, as %p, on each hold', (cell, read) => {
+            const [row] = callsOf(`day,ends_on_5d,ends_on_20d\n2027-05-07,${cell},${cell}`);
+
+            expect([row.ends_on_5d, row.ends_on_20d]).toEqual([read, read]);
+        });
+
+        it('passes over a row with no night, or one not on the calendar, and reads any cell missing as none', () => {
+            const nothing = Object.fromEntries(VIX_CALLS_HEADER.split(',').map((column) => [column, null]));
+
+            expect(callsOf([
+                VIX_CALLS_HEADER,
+                ',16.20,2027-05-14,up',
+                'tonight,16.20,2027-05-14,up',
+                '2027-13-01,16.20,2027-05-14,up',
+                '2027-05-06,16.05',
+                '2027-05-07',
+            ].join('\n'))).toEqual([{ ...nothing, day: '2027-05-07' }, { ...nothing, day: '2027-05-06', close: 16.05 }]);
+        });
+
+        it.each([
+            ['answered with null', null],
+            ['not answered at all', undefined],
+            ['empty', ''],
+            ['a header alone', VIX_CALLS_HEADER],
+            ['with no row that names a night', `${VIX_CALLS_HEADER}\n,16.20\nsoon,16.20,2027-05-14`],
+            ['not text', { rows: [] }],
+            ['a number', 4],
+        ])('gives none for a file %s', (name, report) => {
+            expect(callsOf(report)).toBeNull();
+        });
+
+        it('leaves the chip equipment model\'s calls and a refiner model\'s as they were', () => {
+            expect(run({ kind: 'chip-picks', name: CHIP_MODEL, report: CHIP_CALLS_21 }).rows).toEqual(CHIP_CALLS_21_READ);
+            expect(run({ kind: 'call-picks', name: MLP, report: CALLS_FILE }).rows[0]).toEqual(VLO_CALL);
+        });
+    });
+});
+
 describe('a report with nothing in it, and one that is not a report', () => {
     it.each(['history', 'track-record'])('%s answered with null, or with no rows, has none yet', (kind) => {
         expect(run({ kind: kind, report: null }).rows).toEqual([]);
@@ -8031,5 +9010,64 @@ describe('the worker as the bundle builds it', () => {
             [4, 0.145975, 1, 1], [4, -0.109233, 1, 2], [null, null, 1, 2], [null, null, 1, 2], [null, null, 1, 2],
         ]);
         expect(calls.rows).toEqual(CHIP_CALLS_21_READ);
+    });
+
+    it('reads format 22 from its text alone, as the imported function does: the VIX models\' two holds in the listing, their summaries, their track records and their calls (#398)', () => {
+        const chosen = [0, 2, 12, 81].flatMap((nights) => VIX_MODELS.map((name) => ({ name: name, nights: nights })));
+        const messages = [
+            {
+                kind: 'list',
+                report: {
+                    format_version: 22,
+                    average_days: 20,
+                    types: [...REFINER_TYPES, TREES_TYPE],
+                    categories: MODEL_CATEGORIES,
+                    ...listingOf([
+                        ...chosen.map((each) => ({ ...vixEntry(each), name: `${each.name} after ${each.nights}` })),
+                        entry({ name: 'tables-gnn', task: 'next-day-move', holds: { '5d': { days: 5, score: { loss: 1.6 }, baseline: { loss: 1.66 } } } }),
+                        refinerEntry(),
+                    ], [VIX_TASK, ...SIXTEEN_TASKS]),
+                },
+            },
+            { kind: 'summary', name: FORMULA_VIX, report: VIX_SUMMARY },
+            { kind: 'track-record', name: TREES_VIX, average_days: 20, report: TREES_RECORD },
+            { kind: 'vix-picks', name: TREES_VIX, report: VIX_CALLS },
+            ...chosen.map((each) => ({ kind: 'summary', name: each.name, report: vixSummaryReport(each) })),
+            { kind: 'summary', report: { task: 'vix-moves' } },
+            {
+                kind: 'summary',
+                report: {
+                    ...VIX_SUMMARY,
+                    averages: { days: 2.5, model: [0.6], baseline: { acc_up_5d: '0.5' }, holds: { '5d': 4 } },
+                    check: { first: 'soon', holds: { '5d': { nights: -1, years: [{ year: 2026 }, { year: 2025, nights: 1 }, 4], shared: 899 } } },
+                    trend: [null, { day: '2027-04-30' }],
+                },
+            },
+            { kind: 'summary', report: { ...VIX_SUMMARY, check: null } },
+            ...chosen.map((each) => ({ kind: 'track-record', name: each.name, average_days: 20, report: vixTrackCsv(each) })),
+            { kind: 'track-record', name: FORMULA_VIX, average_days: 20, report: FORMULA_RECORD },
+            { kind: 'track-record', name: TREES_VIX, average_days: 3, report: VIX_THIRTY },
+            ...chosen.map((each) => ({ kind: 'vix-picks', name: each.name, report: vixPicksCsv(each) })),
+            { kind: 'vix-picks', report: `${VIX_CALLS_HEADER}\n2027-05-07,n/a,soon,flat,,,yes` },
+            { kind: 'vix-picks', report: '' },
+            { kind: 'vix-picks', report: null },
+        ];
+
+        messages.forEach((data) => {
+            expect(runBuilt(SOURCE, data)[0]).toEqual(run(data));
+        });
+
+        const [listed, summarized, record, calls] = messages.slice(0, 4).map((data) => runBuilt(SOURCE, data)[0]);
+
+        expect(listed.models.map((model) => [model.name, Object.keys(model.holds), model.holds['20d'] && model.holds['20d'].days])).toEqual([
+            ...chosen.map(({ name, nights }) => [`${name} after ${nights}`, ['5d', '20d'], nights === 81 ? 67 : 0]),
+            ['tables-gnn', ['5d'], undefined],
+            [MLP, ['20d'], MLP_READ.holds['20d'].days],
+        ]);
+        expect(summarized.summary).toEqual(VIX_SUMMARY_READ);
+        expect(record.rows.map((row) => [row.day, row.close, row.call_5d, row.close_5d, row.average.acc_up_5d, row.average_counts.acc_up_5d])).toEqual([
+            ['2027-04-09', 17.42, 'down', 16.8, 1, 1], ['2027-04-29', 16.05, 'up', 16.05, 1, 1], ['2027-04-30', 15.9, 'down', 16.2, 0.5, 2],
+        ]);
+        expect(calls.rows).toEqual(VIX_CALLS_READ);
     });
 });
