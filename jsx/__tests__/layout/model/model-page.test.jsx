@@ -32,6 +32,12 @@
  * its stages, its card on the call options, those in tonight's call, and how it's
  * graded. Then the same page where a report has no call options, and over a listing
  * without the hold, which draws it as format 20's does.
+ *
+ * From format 22, the three VIX moves models' pages (#398), two that are trained and a
+ * formula: their nine parts, in order, on both holds and at each of their stages,
+ * signed in and out, with no score picker, no bell and neither hold grayed out -- their
+ * charts are in vix-charts.test.jsx and tonight's call in calls-table.test.jsx. And
+ * every other model's page as format 21's listing draws it.
  */
 
 jest.mock('recharts', () => require('../../../test-support/model-fixtures.js').sizedRecharts());
@@ -40,8 +46,8 @@ jest.mock('recharts', () => require('../../../test-support/model-fixtures.js').s
 // the model api, and from #370 a weather model's summary, and its newest
 // prediction for each state, which a signed-in reader is shown, with what
 // source.js says in its place, as zips-page.test.jsx has them -- and from #376
-// a refiner model's calls, and from #393 the chip equipment model's, each of
-// which a signed-in reader is shown
+// a refiner model's calls, from #393 the chip equipment model's, and from #398 a
+// VIX moves model's, each of which a signed-in reader is shown
 //
 jest.mock('../../../import/layout/model/source.js', () => ({
     loadListing: jest.fn(),
@@ -51,6 +57,7 @@ jest.mock('../../../import/layout/model/source.js', () => ({
     loadStatePicks: jest.fn(),
     loadCallPicks: jest.fn(),
     loadChipPicks: jest.fn(),
+    loadVixPicks: jest.fn(),
     PICKS_SIGNED_OUT: 'signed-out',
     NO_PICKS: 'none',
     PICKS_FAILED: 'failed',
@@ -93,6 +100,7 @@ import ModelPageRoute, {
     ATTEMPTS_NOTE,
     BEFORE_LINE,
     BeforeLive,
+    CALLS_NOTE,
     CHECKS_NOTE,
     CHIP_GRADED,
     CardRows,
@@ -155,7 +163,16 @@ import ModelPageRoute, {
 } from '../../../import/layout/model/model-page.jsx';
 import { TITLE as ATTEMPTS_TITLE, WEEKLY_TITLE } from '../../../import/layout/model/attempts-chart.jsx';
 import { MONTH_TITLE } from '../../../import/layout/model/night-panel.jsx';
-import { loadCallPicks, loadChipPicks, loadListing, loadOptionPicks, loadReport, loadStatePicks, loadSummary } from '../../../import/layout/model/source.js';
+import {
+    loadCallPicks,
+    loadChipPicks,
+    loadListing,
+    loadOptionPicks,
+    loadReport,
+    loadStatePicks,
+    loadSummary,
+    loadVixPicks,
+} from '../../../import/layout/model/source.js';
 import { listSubscriptions, signedIn } from '../../../import/general/account-api.js';
 import { setModelHold } from '../../../import/redux/action/model.jsx';
 import { ModelPageState } from '../../../import/redux/container/model.jsx';
@@ -179,13 +196,17 @@ import {
     scoreOf,
 } from '../../../import/layout/model/scores.js';
 import {
+    FORMULA_VIX,
     HOUSING_TASK,
+    MLP_VIX,
     OPTIONS_TASK,
     PAIRS_TASK,
     RATES,
     REFINER_TASK,
     STOCK_TASK,
     TASKS,
+    TREES_VIX,
+    VIX_MODELS,
     WEATHER_TASK,
     behindOf,
     callPicksOf,
@@ -204,6 +225,7 @@ import {
     format16ListingOf,
     format20ListingOf,
     format21ListingOf,
+    format22ListingOf,
     historyOf,
     housingHistoryOf,
     housingModelOf,
@@ -244,6 +266,11 @@ import {
     statePicksOf,
     timedHistoryOf,
     trackOf,
+    vixModelOf,
+    vixPicksOf,
+    vixSummaryOf,
+    vixToday,
+    vixTrackOf,
     weatherHistoryOf,
     weatherModelOf,
     weatherSummaryOf,
@@ -358,6 +385,9 @@ beforeEach(() => {
     // either, the same way
     loadChipPicks.mockReset();
     loadChipPicks.mockResolvedValue('signed-out');
+    // and a VIX moves model's calls (#398), the same way
+    loadVixPicks.mockReset();
+    loadVixPicks.mockResolvedValue('signed-out');
     listSubscriptions.mockReset();
     listSubscriptions.mockResolvedValue(null);
     signedIn.mockReset();
@@ -9405,6 +9435,29 @@ describe('the Chip equipment moves model\'s page (#393)', () => {
             expect(parts()).toEqual(PARTS.map((part) => (part === TRACK ? 'The track record could not be loaded.' : part)));
         });
 
+        it.each([['in', true], ['out', false]])('is the same over format 22\'s listing, beside the VIX moves models, whose page it draws as over format 21\'s, signed %s (#398)', async (signed, reader) => {
+            const drawn = [];
+
+            for (const listing of [format21ListingOf(), format22ListingOf()]) {
+                loadReport.mockClear();
+                loadSummary.mockClear();
+                loadChipPicks.mockClear();
+                chips({ format: 21, reader: reader, listing: listing });
+
+                const view = await open(NAME);
+
+                drawn.push({
+                    text: page().textContent,
+                    shape: [...page().querySelectorAll('*')].map((each) => `${each.tagName}.${each.getAttribute('class') || ''}`),
+                    asked: [loadReport, loadSummary, loadChipPicks].map((load) => load.mock.calls.slice()),
+                });
+                view.unmount();
+            }
+
+            expect(drawn[1]).toEqual(drawn[0]);
+            expect(loadVixPicks).not.toHaveBeenCalled();
+        });
+
         it('leaves out the test on past years where its summary has none', async () => {
             chips({ summary: { ...chipSummaryOf(), check: null } });
             await open(NAME);
@@ -10283,6 +10336,14 @@ describe('every other model\'s page beside the Chip equipment moves model, from 
         expect(loadChipPicks).not.toHaveBeenCalled();
     });
 
+    it.each(PAGES.map(([name]) => name))('draws %s\'s page from format 22, beside the VIX moves models, as from format 21, and never asks for their calls (#398)', async (name) => {
+        const before = await drawnOver(format21ListingOf(), name);
+        const after = await drawnOver(format22ListingOf(), name);
+
+        expect(after).toEqual(before);
+        expect(loadVixPicks).not.toHaveBeenCalled();
+    });
+
     it.each([
         ['mlp-refinery-floods', ['mlp-refinery-floods'], ['mlp-refinery-floods']],
         ['tables-gnn', [], []],
@@ -10302,5 +10363,795 @@ describe('every other model\'s page beside the Chip equipment moves model, from 
 
         expect(cards[cards.length - 1]).toBe('How it works');
         expect(cards).not.toContain('How it’s graded');
+    });
+});
+
+describe('the VIX moves models\' pages (#398)', () => {
+    const TRAINED = [TREES_VIX, MLP_VIX];
+
+    //
+    // the nine parts of each, each by its heading: its header by the model's name, its
+    // hold picker by its own, its cards by their region's, and its foot by its words
+    //
+    const CALL = 'Tonight’s call';
+    const TRACK = 'Track record';
+    const PAST = 'Before it started';
+    const GRADED = 'How it’s graded';
+    const FOOT = 'The model’s guesses, not trading advice.';
+    const partsFor = (name) => [name, 'Hold', CALL, 'Summary', TRACK, PAST, 'When', GRADED, FOOT];
+
+    //
+    // the pages' views: each model with 0, 2, 12 and 81 nights of 5-day results, on
+    // either hold
+    //
+    const MOMENTS = [0, 2, 12, 81];
+    const VIEWS = VIX_MODELS.flatMap((name) => MOMENTS.flatMap((nights) => [[name, nights, 5], [name, nights, 20]]));
+
+    //
+    // the words of its parts, by the hold they are of
+    //
+    const HOLD_LINES = {
+        5: '5-day hold: whether the VIX closes higher 5 trading days later than it closed that day. Scored that night.',
+        20: '20-day hold: whether the VIX closes higher 20 trading days later than it closed that day. Scored that night.',
+    };
+    const FIRST_RESULTS = {
+        5: 'Its first result comes in on Mon, Jan 11.',
+        20: 'Its first result comes in on Tue, Feb 2.',
+    };
+    const TRACK_LINES = {
+        5: 'The share of its 5-day calls that were right so far, night by night since it started. Pick a night to see its numbers.',
+        20: 'The share of its 20-day calls that were right so far, night by night since it started. Pick a night to see its numbers.',
+    };
+    const NO_CALL = 'No call scored yet';
+    const SCORE_NOTE = 'The share of its calls that were right, over every scored night since it started. Higher is better. The baseline is one simple guess, the same for all three models, scored on the same nights.';
+    const COUNT_NOTE = 'Nights next to each other share most of their days, so this counts for less than it looks.';
+
+    //
+    // what the Track record says of the newest night with a result: with 2 and 12
+    // nights, the two trained models' over 5 days, called alike; and on May 8, by the
+    // model and then the hold, as how the test on past years went is
+    //
+    const EARLY_NIGHTS = {
+        2: 'Night of Tue, Jan 5: up, and wrong. The VIX closed at 17.38 that day and at 16.25 on Tue, Jan 12.',
+        12: 'Night of Wed, Jan 20: up, and right. The VIX closed at 17.46 that day and at 18.12 on Wed, Jan 27.',
+    };
+    const NEWEST_NIGHTS = {
+        [TREES_VIX]: {
+            5: 'Night of Fri, Apr 30: down, and wrong. The VIX closed at 15.90 that day and at 16.20 on Fri, May 7.',
+            20: 'Night of Fri, Apr 9: down, and right. The VIX closed at 17.42 that day and at 16.20 on Fri, May 7.',
+        },
+        [MLP_VIX]: {
+            5: 'Night of Fri, Apr 30: down, and wrong. The VIX closed at 15.90 that day and at 16.20 on Fri, May 7.',
+            20: 'Night of Fri, Apr 9: up, and wrong. The VIX closed at 17.42 that day and at 16.20 on Fri, May 7.',
+        },
+        [FORMULA_VIX]: {
+            5: 'Night of Fri, Apr 30: up, and right. The VIX closed at 15.90 that day and at 16.20 on Fri, May 7.',
+            20: 'Night of Fri, Apr 9: no call. The VIX closed at 17.42 that day and at 16.20 on Fri, May 7.',
+        },
+    };
+    const PAST_LINES = {
+        [TREES_VIX]: {
+            5: '1996 to 2026: right on 60.4% of 7,776 nights. Baseline: 58.2%. Ahead of it in 25 of 31 years, behind in 6.',
+            20: '1996 to 2026: right on 61.2% of 7,761 nights. Baseline: 57.9%. Ahead of it in 22 of 31 years, behind in 9.',
+        },
+        [MLP_VIX]: {
+            5: '1996 to 2026: right on 59.8% of 7,776 nights. Baseline: 58.2%. Ahead of it in 21 of 31 years, behind in 9.',
+            20: '1996 to 2026: right on 60.5% of 7,761 nights. Baseline: 57.9%. Ahead of it in 20 of 31 years, behind in 10.',
+        },
+        [FORMULA_VIX]: {
+            5: '1996 to 2026: right on 68.6% of its 899 calls. Baseline on the same nights: 63.5%. Ahead of it in 11 of the 28 years with a call, behind in 6.',
+            20: '1996 to 2026: right on 73.8% of its 898 calls. Baseline on the same nights: 63.0%. Ahead of it in 12 of the 28 years with a call, behind in 2.',
+        },
+    };
+
+    //
+    // how each is graded, every paragraph after its words in bold
+    //
+    const COUNTS = 'What counts. Each call says whether the VIX will close higher on a later day than it closed that day. The score is the share of calls that were right since the model started, and the baseline is scored on the same nights. A night the VIX closes exactly where it was doesn’t count.';
+    const TRAINED_LINES = [
+        COUNTS,
+        'Why two holds. Each night has a call for 5 trading days and one for 20. The shorter one is judged sooner, so it comes first.',
+        'When it’s retrained. On the first night of each month, from scratch. The new version always goes live.',
+    ];
+    const FORMULA_LINES = [
+        `${COUNTS} Nor does a night without a call.`,
+        'Why two holds. Each call is scored after 5 trading days and after 20. The shorter one is judged sooner, so it comes first.',
+        'Why it never trains. It’s a formula: nothing in it is learned from data. A change to it would be a new model with its own name.',
+    ];
+
+    //
+    // by how many nights have a 5-day result, the days its When card has: the night of
+    // the newest call, and the day each hold ends; where the VIX closed that night; and
+    // each model's call then, as a signed-in reader reads it. What one signed out reads
+    // in its place is a title and the line under it
+    //
+    const DAYS = {
+        0: ['Mon, Jan 4', 'Mon, Jan 11', 'Tue, Feb 2'],
+        2: ['Tue, Jan 12', 'Wed, Jan 20', 'Wed, Feb 10'],
+        12: ['Wed, Jan 27', 'Wed, Feb 3', 'Thu, Feb 25'],
+        81: ['Fri, May 7', 'Fri, May 14', 'Mon, Jun 7'],
+    };
+    const CLOSES = { 0: '17.35', 2: '16.25', 12: '18.12', 81: '16.20' };
+    const called = (nights, ...said) => {
+        const [night, five, twenty] = DAYS[nights];
+
+        return [
+            `The VIX closed at ${CLOSES[nights]} on ${night}.`,
+            `5 days: ${said[0]} higher than that on ${five}.`,
+            `20 days: ${said[1]} higher than that on ${twenty}.`,
+        ].join('');
+    };
+    const chance = (way, share) => `${way}. A ${share} chance that it closes`;
+    const uncalled = (nights) => `No call for ${DAYS[nights][0]}.It makes one only on some nights.`;
+    const CALLS = {
+        [TREES_VIX]: {
+            0: called(0, chance('down', '43.9%'), chance('down', '48.4%')),
+            2: called(2, chance('up', '52.4%'), chance('up', '51.0%')),
+            12: called(12, chance('up', '54.4%'), chance('up', '55.8%')),
+            81: called(81, chance('up', '53.4%'), chance('down', '43.9%')),
+        },
+        [MLP_VIX]: {
+            0: called(0, chance('up', '53.0%'), chance('up', '58.0%')),
+            2: called(2, chance('up', '58.6%'), chance('up', '56.9%')),
+            12: called(12, chance('up', '53.9%'), chance('up', '60.9%')),
+            81: called(81, chance('up', '57.2%'), chance('down', '43.0%')),
+        },
+        [FORMULA_VIX]: { 0: uncalled(0), 2: uncalled(2), 12: called(12, 'up,', 'up,'), 81: uncalled(81) },
+    };
+    const SIGN_IN = 'Sign in to see tonight’s callIts newest call is for signed-in readers. Sign in or Sign up.';
+
+    //
+    // the calls up to the night of Mon, May 3, for a model that has said nothing on the
+    // four nights since, and what the page says of the newest of them, that night's
+    //
+    const olderCalls = () => vixPicksOf().filter((row) => row.day <= '2027-05-03');
+    const OLDER_CALL = 'The VIX closed at 15.91 on Mon, May 3.5 days: down. A 47.0% chance that it closes higher than that on Mon, May 10.20 days: up. A 54.9% chance that it closes higher than that on Tue, Jun 1.';
+    const OLDER_DAYS = ['Mon, May 3', 'Mon, May 10', 'Tue, Jun 1'];
+
+    //
+    // format 22's listing at each moment
+    //
+    const LISTINGS = Object.fromEntries(MOMENTS.map((nights) => [nights, format22ListingOf({ nights: nights })]));
+
+    //
+    // what the page of the model `name` is given with `nights` of 5-day results: New
+    // York's today, the listing, its track record and its summary, and a reader signed
+    // out, or with `reader` signed in, for whom the api has its calls -- or what a case
+    // gives in their place, any of them a promise it holds back
+    //
+    function vixes({ name = TREES_VIX, nights = 81, listing, track, summary, reader = false, calls } = {}) {
+        const given = (value, usual) => Promise.resolve(value === undefined ? usual({ name: name, nights: nights }) : value);
+
+        mockToday = vixToday(nights);
+        loadListing.mockImplementation(() => given(listing, () => LISTINGS[nights]));
+        loadReport.mockImplementation((asked, kind) => (kind === 'history' ? Promise.resolve([]) : given(track, vixTrackOf)));
+        loadSummary.mockImplementation(() => given(summary, vixSummaryOf));
+        signedIn.mockImplementation(() => Promise.resolve(reader));
+        loadVixPicks.mockImplementation(() => given(calls, vixPicksOf));
+    }
+
+    //
+    // May 8's listing with the model `name` as `overrides` make it, and its 5-day hold
+    // as `five` does
+    //
+    function listingWith(overrides, five = {}, name = TREES_VIX) {
+        const listing = LISTINGS[81];
+
+        return {
+            ...listing,
+            models: listing.models.map((model) => (model.name === name
+                ? { ...model, holds: { ...model.holds, '5d': { ...model.holds['5d'], ...five } }, ...overrides }
+                : model)),
+        };
+    }
+
+    //
+    // the page at its own address with the site's store behind it, which keeps the hold,
+    // so picking one on the page switches it. The store starts on `hold`, as another
+    // model's page left it, or cold
+    //
+    async function openWithStore({ name = TREES_VIX, hold } = {}) {
+        const store = createStore(combineReducers({ model: modelReducer }));
+        let view;
+
+        if (hold) {
+            store.dispatch(setModelHold(hold));
+        }
+
+        await act(async () => {
+            view = render(
+                <Provider store={store}>
+                    <MemoryRouter initialEntries={[`/model/${name}`]}>
+                        <Routes>
+                            <Route path='/model/:model' element={<ModelPageState />} />
+                        </Routes>
+                    </MemoryRouter>
+                </Provider>
+            );
+        });
+
+        return { ...view, store: store };
+    }
+
+    async function choose(label) {
+        await userEvent.click(within(screen.getByRole('group', { name: 'Hold' })).getByRole('button', { name: label }));
+    }
+
+    //
+    // the page's parts from the top down, but for the way back over them, the hold's
+    // line, which is its picker's, and what only a screen reader is told; what each is
+    // headed; and the one with a heading
+    //
+    const page = () => document.querySelector('.model-page');
+    const own = () => [...page().children].filter((part) => !part.matches('.model-back, .model-hold-line, .visually-hidden'));
+    const headingOf = (part) => {
+        if (part.matches('.model-controls')) {
+            return within(part).getAllByRole('group').map((group) => group.getAttribute('aria-label')).join(', ');
+        }
+
+        return part.matches('.model-summary') ? part.getAttribute('aria-label') : (part.querySelector('h4, h5, .model-stat-label') || part).textContent;
+    };
+    const parts = () => own().map(headingOf);
+    const partOf = (heading) => own().find((part) => headingOf(part) === heading);
+
+    const holdLine = () => document.querySelector('.model-page > .model-hold-line').textContent;
+    const underTitle = (heading) => textsOf('.model-card-sub', partOf(heading));
+    const nightLine = () => within(partOf(TRACK)).getByText(/^Night of /).textContent;
+    const labels = () => textsOf('.model-summary-cards .model-stat-label');
+    const lines = (label) => textsOf('.model-stat-head > *', cardOf(label));
+    const boxes = () => [...document.querySelectorAll('.model-summary-boxes .stream-focus-figure')];
+    const nameIn = (box) => box.querySelector('.stream-focus-figure-label');
+    const valueIn = (box) => box.querySelector('.stream-focus-figure-value');
+    const details = () => textsOf('.model-summary-details > *');
+    const callText = () => partOf(CALL).textContent;
+    const whenText = () => partOf('When').textContent;
+    const whenOn = ([made, five, twenty]) => ['When', 'Call', made, 'made that night', '5 days', five, 'scored that night', '20 days', twenty, 'scored that night'].join('');
+
+    describe('their nine parts', () => {
+        it.each(VIEWS.flatMap((view) => [[...view, 'out'], [...view, 'in']]))(
+            'are in order on %s\'s after %i nights on the %i-day hold, signed %s, with its call and its days the same on either hold',
+            async (name, nights, hold, signed) => {
+                vixes({ name: name, nights: nights, reader: signed === 'in' });
+                await open(name, { hold: hold });
+
+                expect(parts()).toEqual(partsFor(name));
+                expect(picked('Hold')).toEqual([`${hold} days`]);
+                expect(holdLine()).toBe(HOLD_LINES[hold]);
+                expect(callText()).toBe(`${CALL}${signed === 'in' ? CALLS[name][nights] : SIGN_IN}`);
+                expect(whenText()).toBe(whenOn(DAYS[nights]));
+                expect(partOf(PAST)).toHaveTextContent(PAST_LINES[name][hold]);
+            },
+        );
+
+        it.each(VIX_MODELS)('are of the hold picked, and say when the first result comes in, or that no call is scored yet, in place of the track record\'s chart: %s\'s', async (name) => {
+            for (const nights of MOMENTS) {
+                vixes({ name: name, nights: nights });
+
+                const view = await openWithStore({ name: name });
+
+                for (const hold of [5, 20]) {
+                    await choose(`${hold} days`);
+
+                    const waits = nights === 0 || (hold === 20 && nights < 81);
+                    const none = name === FORMULA_VIX && nights < 81;
+
+                    if (waits || none) {
+                        expect(partOf(TRACK).textContent).toBe(`${TRACK}${waits ? FIRST_RESULTS[hold] : `${NO_CALL}.`}`);
+                        expect(within(partOf(TRACK)).queryByRole('img')).toBeNull();
+                    } else {
+                        expect(underTitle(TRACK)).toEqual([TRACK_LINES[hold]]);
+                        expect(within(partOf(TRACK)).getByRole('img')).toBeInTheDocument();
+                        expect(nightLine()).toBe(EARLY_NIGHTS[nights] || NEWEST_NIGHTS[name][hold]);
+                    }
+                }
+
+                view.unmount();
+            }
+        });
+
+        it.each([5, 20])('name the day of the first result on the %i-day hold through that day, and none once it has gone by with nothing in', async (hold) => {
+            const [due, late] = { 5: ['2027-01-11', '2027-01-12'], 20: ['2027-02-02', '2027-02-03'] }[hold];
+            const label = `Up/down accuracy, ${hold}-day hold`;
+
+            vixes({ nights: 0 });
+            mockToday = due;
+
+            const view = await open(TREES_VIX, { hold: hold });
+
+            expect(partOf(TRACK).textContent).toBe(`${TRACK}${FIRST_RESULTS[hold]}`);
+            expect(lines(label)).toEqual([label, '–', FIRST_RESULTS[hold], SCORED_LINE]);
+
+            view.unmount();
+            mockToday = late;
+            await open(TREES_VIX, { hold: hold });
+
+            expect(partOf(TRACK).textContent).toBe(`${TRACK}No nights scored yet.`);
+            expect(lines(label)).toEqual([label, '–', 'No nights scored yet.', SCORED_LINE]);
+            expect(page()).not.toHaveTextContent(/comes in on/);
+        });
+
+        it.each([
+            ...TRAINED.map((name) => [name, TRAINED_LINES, ['What counts.', 'Why two holds.', 'When it’s retrained.']]),
+            [FORMULA_VIX, FORMULA_LINES, ['What counts.', 'Why two holds.', 'Why it never trains.']],
+        ])('close with how it\'s graded, in three paragraphs that each start in bold, and its foot: %s\'s', async (name, graded, leads) => {
+            vixes({ name: name });
+            await open(name);
+
+            expect(textsOf('.model-how-text', partOf(GRADED))).toEqual(graded);
+            expect(textsOf('.model-how-text strong', partOf(GRADED))).toEqual(leads);
+            expect(page().lastElementChild.textContent).toBe(FOOT);
+        });
+
+        it.each([[81, 5], [0, 20]])('fold where they are the track record, the test on past years or how it\'s graded, each on its own, after %i nights on the %i-day hold', async (nights, hold) => {
+            vixes({ nights: nights, reader: true });
+            await open(TREES_VIX, { hold: hold });
+
+            const folding = [TRACK, PAST, GRADED];
+            const headed = (selector) => own().filter((part) => part.querySelector(selector)).map(headingOf);
+
+            expect(headed('.model-fold')).toEqual(folding);
+
+            for (const heading of folding) {
+                await userEvent.click(within(partOf(heading)).getByRole('button', { name: heading }));
+
+                expect(partOf(heading).textContent).toBe(heading);
+                expect(headed('.model-fold[aria-expanded="false"]')).toEqual(folding.slice(0, folding.indexOf(heading) + 1));
+            }
+
+            expect(parts()).toEqual(partsFor(TREES_VIX));
+        });
+    });
+
+    describe('their header', () => {
+        it.each([
+            [TREES_VIX, 'Boosted trees'],
+            [MLP_VIX, 'MLP'],
+            [FORMULA_VIX, 'Formula'],
+        ])('has %s\'s name, how far it has come by its 5-day results, its type, %s, its category and its description, and no bell, for a reader who holds one too', async (name, type) => {
+            listSubscriptions.mockResolvedValue([{ model: name, alarm: 'live', since: '2027-02-01T12:00:00Z', terms: '2026-10' }]);
+
+            for (const [nights, status] of [[0, 'New'], [2, 'New · day 2 of 20'], [12, 'New · day 12 of 20'], [81, 'Live']]) {
+                vixes({ name: name, nights: nights, reader: true });
+
+                const view = await open(name, { hold: 20 });
+
+                expect(textsOf('.model-heading > *')).toEqual([name, status, type, 'Finance']);
+                expect(textsOf('.model-intro > :not(.model-heading)')).toEqual([vixModelOf({ name: name }).description]);
+                expect(page().querySelector('a[href$="/alarm"]')).toBeNull();
+                view.unmount();
+            }
+        });
+    });
+
+    describe('their hold picker', () => {
+        it('offers 5 days, picked, and 20, with a note on what a hold is, and stands alone, as the page has one score', async () => {
+            vixes();
+            await open(TREES_VIX);
+
+            expect(choices('Hold')).toEqual(['5 days', '20 days']);
+            expect(picked('Hold')).toEqual(['5 days']);
+            expect(holdLine()).toBe(HOLD_LINES[5]);
+            expect(document.querySelector('.model-holds > .model-control-label')).toHaveAccessibleDescription('How far ahead each call looks.');
+            expect(screen.queryByRole('group', { name: 'Score' })).toBeNull();
+            expect(screen.queryByRole('combobox', { name: 'Score' })).toBeNull();
+        });
+
+        it.each(VIX_MODELS)('grays out neither hold on %s\'s page, whichever has no result yet', async (name) => {
+            for (const nights of MOMENTS) {
+                vixes({ name: name, nights: nights });
+
+                const view = await open(name, { hold: 20 });
+
+                expect(grayed('Hold')).toEqual([]);
+                expect(picked('Hold')).toEqual(['20 days']);
+                view.unmount();
+            }
+        });
+
+        it('opens on 20 days where another model\'s page was left on it, and on 5 for every hold it doesn\'t have', async () => {
+            vixes();
+
+            for (const [hold, opened] of [[20, 20], [5, 5], [1, 5], [3, 5], [30, 5], ['combined', 5], ['3m', 5], ['15m', 5]]) {
+                const view = await open(TREES_VIX, { hold: hold });
+
+                expect([hold, picked('Hold'), holdLine()]).toEqual([hold, [`${opened} days`], HOLD_LINES[opened]]);
+                view.unmount();
+            }
+        });
+
+        it('shares the hold with the site\'s other pages: 20 days as a stock model\'s left it, then 5 once it is picked here', async () => {
+            vixes();
+
+            const { store } = await openWithStore({ hold: 20 });
+
+            expect(picked('Hold')).toEqual(['20 days']);
+
+            await choose('5 days');
+
+            expect(picked('Hold')).toEqual(['5 days']);
+            expect(store.getState().model.hold).toBe(5);
+
+            await act(async () => store.dispatch(setModelHold(3)));
+
+            expect(picked('Hold')).toEqual(['5 days']);
+            expect(holdLine()).toBe(HOLD_LINES[5]);
+        });
+
+        it('hands up a hold in trading days', async () => {
+            const onHold = jest.fn();
+
+            vixes();
+            await open(TREES_VIX, { onHold: onHold });
+            await choose('20 days');
+
+            expect(onHold.mock.calls).toEqual([[20]]);
+        });
+
+        it('is the same, with its note and its line, where the listing doesn\'t name its task', async () => {
+            vixes({ listing: { ...LISTINGS[81], tasks: LISTINGS[81].tasks.filter((task) => task.id !== 'vix-moves') } });
+            await open(TREES_VIX);
+
+            expect(choices('Hold')).toEqual(['5 days', '20 days']);
+            expect(holdLine()).toBe(HOLD_LINES[5]);
+            expect(document.querySelector('.model-holds > .model-control-label')).toHaveAccessibleDescription('How far ahead each call looks.');
+            expect(within(cardOf('Up/down accuracy, 5-day hold')).getByText('Up/down accuracy, 5-day hold')).toHaveAccessibleDescription(SCORE_NOTE);
+            expect(parts()).toEqual(partsFor(TREES_VIX));
+        });
+
+        it('switches every part of the hold to the one picked, and leaves tonight\'s call and its days as they are', async () => {
+            vixes({ reader: true });
+            await openWithStore();
+
+            for (const hold of [5, 20, 5]) {
+                await choose(`${hold} days`);
+
+                expect(picked('Hold')).toEqual([`${hold} days`]);
+                expect(holdLine()).toBe(HOLD_LINES[hold]);
+                expect(labels()).toEqual([`Up/down accuracy, ${hold}-day hold`, 'Live version', 'Calls']);
+                expect(lines('Calls')).toEqual(['Calls', hold === 5 ? '81 nights' : '67 nights']);
+                expect(underTitle(TRACK)).toEqual([TRACK_LINES[hold]]);
+                expect(nightLine()).toBe(NEWEST_NIGHTS[TREES_VIX][hold]);
+                expect(underTitle(PAST)).toEqual([PAST_LINES[TREES_VIX][hold]]);
+                expect(callText()).toBe(`${CALL}${CALLS[TREES_VIX][81]}`);
+                expect(whenText()).toBe(whenOn(DAYS[81]));
+                expect(parts()).toEqual(partsFor(TREES_VIX));
+            }
+        });
+
+        it('keeps the night picked in the track record, and the year in the test, as it changes', async () => {
+            vixes();
+            await openWithStore();
+            await userEvent.click(within(partOf(TRACK)).getByRole('button', { name: '‹ Night before' }));
+            await userEvent.click(within(partOf(PAST)).getByRole('button', { name: '2005' }));
+
+            expect(nightLine()).toBe('Night of Thu, Apr 29: up. The VIX closed exactly where it was, at 16.05, so this night doesn’t count.');
+
+            await choose('20 days');
+
+            expect(nightLine()).toBe('Night of Thu, Apr 29: not in yet. Its 20 days end on Thu, May 27, and it’s scored that night.');
+            expect(partOf(PAST)).toHaveTextContent('2005: right on 63.9% of 249 nights. Baseline: 55.4%.');
+        });
+    });
+
+    describe('their three cards', () => {
+        const SCORE = (hold) => `Up/down accuracy, ${hold}-day hold`;
+
+        //
+        // each view's figure, the line under it, how the figure is colored, and its
+        // count of nights, or for the formula of its calls among them
+        //
+        it.each([
+            [TREES_VIX, 0, 5, '–', FIRST_RESULTS[5], null, '–'],
+            [TREES_VIX, 0, 20, '–', FIRST_RESULTS[20], null, '–'],
+            [TREES_VIX, 2, 5, '50.0%', '▲ 50.0 pts better than baseline, 0.0%', 'good', '2 nights'],
+            [TREES_VIX, 2, 20, '–', FIRST_RESULTS[20], null, '–'],
+            [TREES_VIX, 12, 5, '50.0%', '▼ 8.3 pts worse than baseline, 58.3%', 'bad', '12 nights'],
+            [TREES_VIX, 12, 20, '–', FIRST_RESULTS[20], null, '–'],
+            [TREES_VIX, 81, 5, '60.5%', '▲ 2.5 pts better than baseline, 58.0%', 'good', '81 nights'],
+            [TREES_VIX, 81, 20, '61.2%', '▲ 3.0 pts better than baseline, 58.2%', 'good', '67 nights'],
+            [MLP_VIX, 2, 5, '0.0%', 'level with baseline, 0.0%', null, '2 nights'],
+            [MLP_VIX, 12, 5, '66.7%', '▲ 8.3 pts better than baseline, 58.3%', 'good', '12 nights'],
+            [MLP_VIX, 81, 5, '59.3%', '▲ 1.2 pts better than baseline, 58.0%', 'good', '81 nights'],
+            [MLP_VIX, 81, 20, '59.7%', '▲ 1.5 pts better than baseline, 58.2%', 'good', '67 nights'],
+            [FORMULA_VIX, 0, 5, '–', FIRST_RESULTS[5], null, '–'],
+            [FORMULA_VIX, 2, 5, '–', NO_CALL, null, '0 of 2 nights'],
+            [FORMULA_VIX, 12, 5, '–', NO_CALL, null, '0 of 12 nights'],
+            [FORMULA_VIX, 12, 20, '–', FIRST_RESULTS[20], null, '–'],
+            [FORMULA_VIX, 81, 5, '66.7%', '▲ 11.1 pts better than baseline, 55.6%', 'good', '9 of 81 nights'],
+            [FORMULA_VIX, 81, 20, '71.4%', '▲ 14.3 pts better than baseline, 57.1%', 'good', '7 of 67 nights'],
+        ])('are %s\'s score, its live version and its nights, after %i nights on the %i-day hold, and on a phone three boxes over their other lines: %s, %s', async (name, nights, hold, figure, line, tone, count) => {
+            vixes({ name: name, nights: nights });
+            await open(name, { hold: hold });
+
+            const label = SCORE(hold);
+            const live = name === FORMULA_VIX || nights < 81 ? 'Jan 5' : 'May 4';
+
+            expect(labels()).toEqual([label, 'Live version', 'Calls']);
+            expect(lines(label)).toEqual([label, figure, line, SCORED_LINE]);
+            expect(lines('Calls')).toEqual(['Calls', count]);
+            expect(phoneBoxes()).toEqual([['Up/down accuracy', figure], ['Live version', live], ['Calls', count.replace(' nights', '')]]);
+            expect(boxes()[0].querySelectorAll('.stream-focus-figure-good, .stream-focus-figure-bad')).toHaveLength(tone ? 1 : 0);
+
+            if (tone) {
+                expect(valueIn(boxes()[0])).toHaveClass(`stream-focus-figure-${tone}`);
+                expect(cardOf(label).querySelector('.model-stat-detail')).toHaveClass(`model-gap-${tone === 'good' ? 'better' : 'worse'}`);
+            } else {
+                expect(cardOf(label).querySelector('.model-stat-detail')).toHaveClass('model-gap-level');
+            }
+
+            //
+            // a phone's line has the score's name before how it stands, and nothing
+            // before when a result comes in
+            //
+            expect(details().slice(0, 2)).toEqual([figure === '–' ? line : `${label}: ${line}`, SCORED_LINE]);
+        });
+
+        it.each([
+            [TREES_VIX, 81, 'May 4', 'a monthly retrain', 'Dec 1990 – Apr 2027'],
+            [MLP_VIX, 81, 'May 4', 'a monthly retrain', 'Dec 1990 – Apr 2027'],
+            [TREES_VIX, 12, 'Jan 5', 'its first version', 'Dec 1990 – Dec 2026'],
+            [MLP_VIX, 0, 'Jan 5', 'its first version', 'Dec 1990 – Dec 2026'],
+            [FORMULA_VIX, 81, 'Jan 5', 'a formula: it never trains', null],
+            [FORMULA_VIX, 0, 'Jan 5', 'a formula: it never trains', null],
+        ])('say the day %s\'s version went live, after %i nights: %s, %s, and what it was trained on, %s', async (name, nights, day, detail, trained) => {
+            vixes({ name: name, nights: nights });
+            await open(name);
+
+            expect(lines('Live version')).toEqual(['Live version', day, detail, ...(trained ? [`Trained on ${trained}`] : [])]);
+            expect(details().slice(2)).toEqual([detail, ...(trained ? [trained] : [])].map((words) => expect.stringContaining(words)));
+        });
+
+        it('say what the score is, and why its count is less than it looks, from their names, and on a phone from its boxes\'', async () => {
+            vixes({ name: FORMULA_VIX });
+            await open(FORMULA_VIX, { hold: 20 });
+
+            expect(within(cardOf(SCORE(20))).getByText(SCORE(20))).toHaveAccessibleDescription(SCORE_NOTE);
+            expect(within(cardOf('Calls')).getByText('Calls')).toHaveAccessibleDescription(COUNT_NOTE);
+            expect(nameIn(boxes()[0])).toHaveAccessibleDescription(SCORE_NOTE);
+            expect(nameIn(boxes()[2])).toHaveAccessibleDescription(COUNT_NOTE);
+            expect(CALLS_NOTE).toBe(COUNT_NOTE);
+        });
+
+        it('say one night as one', async () => {
+            vixes({ nights: 2, listing: listingWith({ scored_days: 1 }, { days: 1 }) });
+            await open(TREES_VIX);
+
+            expect(lines('Calls')).toEqual(['Calls', '1 night']);
+        });
+
+        it.each([
+            [0.5802, '58.0%', 'level with baseline, 58.0%', 'level'],
+            [0.5432, '54.3%', '▼ 3.7 pts worse than baseline, 58.0%', 'worse'],
+            [0.642, '64.2%', '▲ 6.2 pts better than baseline, 58.0%', 'better'],
+        ])('color the score by how it stands against the baseline\'s: %d, %s, %s', async (share, figure, line, stands) => {
+            vixes({ listing: listingWith({}, { score: { acc_up: share } }) });
+            await open(TREES_VIX);
+
+            expect(lines(SCORE(5))).toEqual([SCORE(5), figure, line, SCORED_LINE]);
+            expect(cardOf(SCORE(5)).querySelector('.model-stat-detail')).toHaveClass(`model-gap-${stands}`);
+            expect(details()[0]).toBe(`${SCORE(5)}: ${line}`);
+        });
+
+        it('say the score alone where the listing has nothing to set it beside', async () => {
+            vixes({ listing: listingWith({ baseline: null }, { baseline: null }) });
+            await open(TREES_VIX);
+
+            expect(lines(SCORE(5))).toEqual([SCORE(5), '60.5%', SCORED_LINE]);
+            expect(document.querySelector('.model-summary')).not.toHaveTextContent(/baseline/);
+            expect(details()[0]).toBe(`${SCORE(5)}: 60.5%`);
+        });
+
+        it('hold a bar for the formula\'s calls while its summary is on its way, and a dash where it could not be had, and have a trained model\'s from the listing either way', async () => {
+            for (const [summary, bars, count, short] of [[new Promise(() => {}), 1, '', ''], [null, 0, '–', '–']]) {
+                vixes({ name: FORMULA_VIX, summary: summary });
+
+                const formula = await open(FORMULA_VIX);
+
+                expect(lines(SCORE(5))[1]).toBe('66.7%');
+                expect(lines('Calls')).toEqual(['Calls', count]);
+                expect(cardOf('Calls').querySelectorAll('.model-stat-value .graph-pending-bar')).toHaveLength(bars);
+                expect(phoneBoxes()[2]).toEqual(['Calls', short]);
+                expect(valueIn(boxes()[2]).querySelectorAll('.graph-pending-bar')).toHaveLength(bars);
+
+                formula.unmount();
+                vixes({ summary: summary });
+
+                const trained = await open(TREES_VIX);
+
+                expect(lines('Calls')).toEqual(['Calls', '81 nights']);
+                expect(phoneBoxes()[2]).toEqual(['Calls', '81']);
+                trained.unmount();
+            }
+        });
+
+        it('say the formula had no call on its scored nights without its summary, which the listing\'s count is enough for', async () => {
+            vixes({ name: FORMULA_VIX, nights: 12, summary: null });
+            await open(FORMULA_VIX);
+
+            expect(lines('Calls')).toEqual(['Calls', '0 of 12 nights']);
+        });
+    });
+
+    describe('tonight\'s call, and its days', () => {
+        it('say the formula\'s where it has one, with no chance', async () => {
+            vixes({ name: FORMULA_VIX, reader: true, calls: vixPicksOf({ name: FORMULA_VIX, tonight: 'up' }) });
+            await open(FORMULA_VIX);
+
+            expect(callText()).toBe(`${CALL}The VIX closed at 16.20 on Fri, May 7.5 days: up, higher than that on Fri, May 14.20 days: up, higher than that on Mon, Jun 7.`);
+        });
+
+        it('offer the ways to sign in to a reader signed out, with nothing private asked for', async () => {
+            vixes();
+            await open(TREES_VIX);
+
+            expect([...partOf(CALL).querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['Sign in', '/login'], ['Sign up', '/register']]);
+            expect(loadVixPicks).not.toHaveBeenCalled();
+        });
+
+        it('wait for the calls, with the newest trading day\'s days until they are in, and are both the calls\' from then on: an older night\'s where the model has said nothing since', async () => {
+            const calls = deferred();
+
+            vixes({ reader: true, calls: calls.promise });
+            await open(TREES_VIX);
+
+            expect(within(partOf(CALL)).getByRole('status').textContent).toBe('Loading the calls…');
+            expect(partOf(CALL)).not.toHaveTextContent(/sign in|no calls yet/i);
+            expect(whenText()).toBe(whenOn(DAYS[81]));
+
+            await act(async () => calls.resolve(olderCalls()));
+
+            expect(callText()).toBe(`${CALL}${OLDER_CALL}`);
+            expect(whenText()).toBe(whenOn(OLDER_DAYS));
+        });
+
+        it('wait while the reader\'s session is looked at, and ask for nothing until it is known', async () => {
+            const session = deferred();
+
+            vixes();
+            signedIn.mockReturnValue(session.promise);
+            await open(TREES_VIX);
+
+            expect(within(partOf(CALL)).getByRole('status')).toBeInTheDocument();
+            expect(partOf(CALL)).not.toHaveTextContent(/sign in/i);
+            expect(loadVixPicks).not.toHaveBeenCalled();
+
+            await act(async () => session.resolve(true));
+
+            expect(callText()).toBe(`${CALL}${CALLS[TREES_VIX][81]}`);
+            expect(loadVixPicks).toHaveBeenCalledTimes(1);
+        });
+
+        it.each([
+            ['the ways to sign in where the api no longer takes the reader\'s session', 'signed-out', SIGN_IN],
+            ['that there are none yet where the api has none', 'none', 'No calls yettrees-vix hasn’t published any calls yet.'],
+            ['that they could not be read where they could not', 'failed', 'The calls could not be read. Try again in a few minutes.'],
+        ])('say %s, with the newest trading day\'s days', async (which, calls, said) => {
+            vixes({ reader: true, calls: calls });
+            await open(TREES_VIX);
+
+            expect(callText()).toBe(`${CALL}${said}`);
+            expect(whenText()).toBe(whenOn(DAYS[81]));
+            expect(parts()).toEqual(partsFor(TREES_VIX));
+        });
+
+        it.each([['in', true], ['out', false]])('are named tonight\'s for no model that has retired, whose days are its last night\'s, signed %s', async (signed, reader) => {
+            vixes({ reader: reader, calls: 'none', listing: listingWith({ retired: '2027-03-01' }) });
+            await open(TREES_VIX);
+
+            expect(parts()).toEqual(partsFor(TREES_VIX).filter((part) => part !== CALL));
+            expect(screen.queryByText('Sign in to see tonight’s call')).toBeNull();
+            expect(whenText()).toBe(whenOn(['Fri, Feb 26', 'Fri, Mar 5', 'Mon, Mar 29']));
+            expect(page().querySelector('a[href$="/alarm"]')).toBeNull();
+        });
+
+        it.each([['in', true], ['out', false]])('are where a link to them lands, once, for a reader signed %s', async (signed, reader) => {
+            const scrolled = [];
+
+            Element.prototype.scrollIntoView = function scrollIntoView(options) {
+                scrolled.push([this.id, options]);
+            };
+            window.history.replaceState(null, '', `/model/${TREES_VIX}#calls`);
+
+            try {
+                vixes({ reader: reader });
+                await openWithStore();
+                await choose('20 days');
+
+                expect(partOf(CALL).id).toBe('calls');
+                expect(scrolled).toEqual([['calls', { block: 'start' }]]);
+            } finally {
+                delete Element.prototype.scrollIntoView;
+                window.history.replaceState(null, '', '/');
+            }
+        });
+    });
+
+    describe('what they ask for', () => {
+        it.each(VIX_MODELS.flatMap((name) => [[name, 'in'], [name, 'out']]))('is %s\'s track record and summary, each once, and its calls for a reader signed in alone: signed %s', async (name, signed) => {
+            vixes({ name: name, reader: signed === 'in' });
+            await openWithStore({ name: name });
+            await choose('20 days');
+            await choose('5 days');
+
+            expect(loadReport.mock.calls.map((call) => call.slice(0, 2))).toEqual([[name, 'track-record']]);
+            expect(loadSummary.mock.calls).toEqual([[name]]);
+            expect(loadVixPicks.mock.calls.map((call) => call[0])).toEqual(signed === 'in' ? [name] : []);
+            [loadCallPicks, loadChipPicks, loadOptionPicks, loadStatePicks].forEach((load) => expect(load).not.toHaveBeenCalled());
+        });
+
+        it('has a placeholder in its place while it is on its way', async () => {
+            vixes({ track: new Promise(() => {}), summary: new Promise(() => {}) });
+            await open(TREES_VIX);
+
+            expect(parts()).toEqual(partsFor(TREES_VIX));
+            expect(screen.getAllByRole('status').map((line) => line.textContent)).toContain('Loading the track record…');
+            expect([TRACK, PAST].map((heading) => partOf(heading).getAttribute('aria-hidden'))).toEqual(['true', 'true']);
+        });
+
+        it.each(VIX_MODELS.flatMap((name) => [[name, 81], [name, 0]]))('is said to be missing where it could not be had, in its place, over the rest of the page: %s\'s after %i nights', async (name, nights) => {
+            vixes({ name: name, nights: nights, summary: null });
+
+            const view = await open(name);
+
+            expect(parts()).toEqual(partsFor(name).map((part) => (part === PAST ? 'The summary could not be loaded.' : part)));
+
+            view.unmount();
+            vixes({ name: name, nights: nights, track: null });
+            await open(name);
+
+            expect(parts()).toEqual(partsFor(name).map((part) => (part === TRACK ? 'The track record could not be loaded.' : part)));
+        });
+
+        it('leaves out the test on past years where the summary has none, or none on the hold', async () => {
+            const { check, ...summary } = vixSummaryOf();
+            const without = partsFor(TREES_VIX).filter((part) => part !== PAST);
+
+            vixes({ summary: { ...summary, check: null } });
+
+            const view = await openWithStore();
+
+            expect(parts()).toEqual(without);
+
+            view.unmount();
+            vixes({ summary: { ...summary, check: { ...check, holds: { ...check.holds, '20d': null } } } });
+            await openWithStore();
+
+            expect(parts()).toEqual(partsFor(TREES_VIX));
+
+            await choose('20 days');
+
+            expect(parts()).toEqual(without);
+        });
+
+        it('is let go once the page has gone, and a session known only then has no calls asked for', async () => {
+            const session = deferred();
+            const [track, summary, calls] = [deferred(), deferred(), deferred()];
+
+            vixes({ track: track.promise, summary: summary.promise });
+            signedIn.mockReturnValue(session.promise);
+
+            const early = await open(TREES_VIX);
+
+            early.unmount();
+
+            await act(async () => session.resolve(true));
+
+            expect(loadVixPicks).not.toHaveBeenCalled();
+
+            vixes({ reader: true, track: track.promise, summary: summary.promise, calls: calls.promise });
+
+            const { unmount } = await open(TREES_VIX);
+
+            unmount();
+
+            await act(async () => {
+                track.resolve(vixTrackOf());
+                summary.resolve(vixSummaryOf());
+                calls.resolve(vixPicksOf());
+            });
+
+            expect(loadVixPicks).toHaveBeenCalledTimes(1);
+            expect(page()).toBeNull();
+        });
     });
 });
