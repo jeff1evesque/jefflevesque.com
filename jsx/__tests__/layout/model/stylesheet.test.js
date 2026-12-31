@@ -21,9 +21,11 @@
  * it lands on a phone (#370), and about a Refiner moves model's page: its Pick
  * picker, its attempts by month, its track record's night picker and numbers,
  * and its When card beside its calls, and where a link to them lands on a phone
- * (#376), and about a Chip equipment moves model's page with its 20-day hold: its
- * five days, its six columns of numbers and its call options (#395), read out of
- * the partial.
+ * (#376), about a Chip equipment moves model's page with its 20-day hold: its
+ * five days, its six columns of numbers and its call options (#395), and about the
+ * VIX moves models: their three days, the eight columns of a track record and its
+ * legend on a phone, tonight's call, their list's pickers on a phone, and the past
+ * years under a comparison (#398), read out of the partial.
  *
  * jsdom lays nothing out and resolves no stylesheet, so no suite can see where a
  * cell lands. What can be held is what each rule says: a wide row's cells side
@@ -631,9 +633,10 @@ describe('a model\'s own page, as #300 lays it out', () => {
         expect(ruleOf('.model-lede', 'max-width')).toBeUndefined();
     });
 
-    it('runs the lines under Scores by hold\'s title, the attempts\' and the Against card\'s (#361) across their card, where every other card\'s stops at 860px (#320)', () => {
+    it('runs the lines under Scores by hold\'s title, the attempts\', the Against card\'s (#361) and a VIX moves model\'s past years\' (#398) across their card, where every other card\'s stops at 860px (#320)', () => {
         const across = rule([
             '.model-page .model-by-hold .model-card-sub',
+            '.model-page .model-vix-past .model-card-sub',
             '.model-page .model-attempts > .model-card-head > .model-card-sub',
             '.model-page .model-against .model-card-sub',
         ].join());
@@ -3345,7 +3348,13 @@ describe('a weather model\'s row on /model and its own page (#370)', () => {
         const menu = rulesOf('.model-state-weeks-pick > .model-score-menu');
 
         it('wears the track record\'s rules for its card and chart, and none of its own but its menu\'s, its legend\'s on a phone and its numbers\'', () => {
-            const mine = RULES.filter((each) => each.selectors.some((selector) => /model-state-weeks|model-not-in/.test(selector)));
+            //
+            // a rule for the band on a VIX moves model's track record (#398) is that
+            // card's alone, and reaches nothing here
+            //
+            const mine = RULES.filter((each) => each.selectors.some((selector) => (
+                /model-state-weeks|model-not-in/.test(selector) && !selector.startsWith('.model-vix-track ')
+            )));
 
             expect(mine.map((each) => each.selectors.join())).toEqual([
                 '.model-state-weeks-pick > .model-score-menu',
@@ -3796,5 +3805,82 @@ describe('a Chip equipment moves model\'s page with its 20-day hold (#395)', () 
         const balanced = RULES.filter((each) => each.selectors.some((one) => one.endsWith('.model-card-sub')) && declared(each, 'text-wrap'));
 
         expect(balanced.map((each) => [each.selectors.join(), declared(each, 'text-wrap')])).toEqual([['.model-each-options .model-card-sub', 'balance']]);
+    });
+});
+
+describe('the VIX moves models (#398)', () => {
+    //
+    // the partial's text inside a media rule for phones that holds `selector`, so a
+    // case can say that a rule is a phone's
+    //
+    const onPhone = (selector) => source.split(/(?=@media )/).some((part) => /^@media \(max-width: (767|479)\.98px\)/.test(part) && part.includes(selector));
+
+    it('sets their three days side by side at every width, after the rules for four, which would win otherwise', () => {
+        const days = rulesOf('.model-vix-when .model-picks-when-rows');
+
+        expect(days.map((each) => declared(each, 'grid-template-columns'))).toEqual(['repeat(3, minmax(0, 1fr))']);
+        expect(source.indexOf('.model-vix-when')).toBeGreaterThan(source.lastIndexOf('.model-chip-when .'));
+
+        // and no name is given the room of two lines, as each takes one
+        expect(declared(ruleOf('.model-vix-when .model-picks-when-name', 'min-height'), 'min-height')).toBe('0');
+        expect(onPhone('.model-vix-when .model-picks-when-name')).toBe(true);
+    });
+
+    it('sizes a track record\'s eight columns of numbers by the card they are in on a phone, 10px at the least, each night\'s date under its weekday', () => {
+        const night = ruleOf('.model-vix-track .model-numbers-table td:first-child', 'text-wrap');
+        const [, least] = source.match(/\.model-vix-track \.model-numbers-table \{\s*container-type: inline-size;\s*table \{\s*font-size: clamp\(([\d.]+)px, [\d.]+cqi, 0\.9rem\);/);
+
+        expect(Number(least)).toBeGreaterThanOrEqual(10);
+        expect(onPhone('container-type: inline-size')).toBe(true);
+        expect(declared(night, 'text-wrap')).toBe('balance');
+        expect(declared(night, 'white-space')).toBe('normal');
+        expect(onPhone('.model-vix-track .model-numbers-table td:first-child')).toBe(true);
+    });
+
+    it('keeps a track record\'s legend on a phone, which hides the other charts\', as nothing else on the card says which line is which', () => {
+        const kept = ruleOf('.model-page .model-vix-track .model-legend > li', 'display');
+
+        expect(declared(kept, 'display')).toBe('inline-flex');
+        expect(onPhone('.model-page .model-vix-track .model-legend > li')).toBe(true);
+        expect(source.indexOf('.model-page .model-vix-track .model-legend > li')).toBeGreaterThan(source.indexOf('.model-page .model-chip-track .model-legend > li'));
+    });
+
+    it('prints which way each hold is called larger than the words round it, on a line of its own on a phone', () => {
+        const call = whole('.model-vix-call');
+        const lead = RULES.find((each) => each.selectors.join() === 'strong' && declared(each, 'font-size') === '18px' && declared(each, 'line-height') === '1.35');
+
+        expect(call.body).toMatch(/list-style: none;/);
+        expect(declared(lead, 'color')).toBe('$gray-9');
+        expect(declared(lead, 'font-weight')).toBe('600');
+        expect(source).toMatch(/@media \(max-width: 767\.98px\) \{\s*\.model-vix-call \{\s*ul \{\s*gap: 12px;\s*\}\s*strong \{\s*display: block;/);
+    });
+
+    it('gives their list\'s one score the room of its name on a phone, as the Chip equipment moves list\'s menus have, and no list with more', () => {
+        expect(source).toMatch(/\.model-controls:has\(option\[value='call_wins'\]\),\s*\.model-controls:has\(option\[value='acc_up'\]:only-child\) \{\s*display: flex;/);
+        expect(source.match(/option\[value='acc_up'\]/g)).toHaveLength(1);
+    });
+
+    it('scrolls the numbers of a test\'s 31 years at the height of the other tables\', which a test of 11 has no need of', () => {
+        const [years] = rulesOf('.model-vix-past .model-numbers-table');
+
+        expect(declared(years, 'max-height')).toBe('24rem');
+        expect(source.indexOf('.model-vix-past .model-numbers-table')).toBeGreaterThan(source.indexOf('.model-past .model-numbers-table'));
+    });
+
+    it('sets the past years under a comparison off with a rule, its holds\' nights in gray after their names, and under them on a phone', () => {
+        const past = whole('.model-compare-past');
+
+        expect(declared(past, 'border-top')).toBe('1px solid $gray-2');
+        expect(past.body).toMatch(/thead td \{\s*border-bottom-color: \$gray-2;\s*\}\s*thead th \{\s*border-bottom-color: \$gray-2;/);
+        expect(past.body).toMatch(/span \{\s*color: \$gray-6;\s*white-space: nowrap;/);
+        expect(declared(ruleOf('.model-compare-past thead th span', 'display'), 'display')).toBe('block');
+        expect(onPhone('.model-compare-past thead th span')).toBe(true);
+    });
+
+    it('draws in either theme', () => {
+        const colors = ['.model-vix-call', '.model-vix-none', '.model-compare-past'].flatMap((selector) => whole(selector).body.match(/\$[a-z]+-\d+/g));
+
+        expect(new Set(colors)).toEqual(new Set(['$gray-9', '$gray-7', '$gray-2', '$gray-1', '$gray-6', '$gray-8']));
+        colors.forEach((name) => expect([name, inBothThemes(name)]).toEqual([name, true]));
     });
 });
