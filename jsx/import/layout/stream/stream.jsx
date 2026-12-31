@@ -611,7 +611,7 @@ export function feedRows(stream, chart_data, rate, field_datetime, now = new Dat
 {/*
 
     the line under a row's name: how often the stream runs. the daily closes say
-    first which prices they are, since their title names none of the three (#397).
+    first which prices they are, since their title names none of the four (#397, #404).
     every other title says enough here, so what those streams cover is left to
     /data, which has a column for it
 
@@ -1486,7 +1486,7 @@ class StreamLayout extends Component {
             source_local: 'price'
         },
         //
-        // one series too, 'close' (#388), which counts all three prices (#397)
+        // one series too, 'close' (#388), which counts all four prices (#397, #404)
         //
         [DAILY_CLOSE]: {
             get_data: 'daily-close-ingest',
