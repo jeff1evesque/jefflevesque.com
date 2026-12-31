@@ -10972,6 +10972,79 @@ describe('the VIX moves models\' pages (#398)', () => {
         });
     });
 
+    describe('how far its expected move was off, from format 23 (#403)', () => {
+        //
+        // the line the score card has, and a phone's under its boxes, for the made-up
+        // story's averages on `hold`
+        //
+        function missOf(name, nights, hold) {
+            const { size_miss: miss, usual_size_miss: usual } = vixSummaryOf({ name: name, nights: nights, sized: true }).averages.holds[`${hold}d`];
+
+            return `Expected move off by ${miss.toFixed(1)} pts on average. Always guessing the usual move: off by ${usual.toFixed(1)} pts.`;
+        }
+
+        const missed = () => [...document.querySelectorAll('.model-vix-miss')].map((line) => line.textContent);
+        const SCORE = (hold) => `Up/down accuracy, ${hold}-day hold`;
+
+        it.each([
+            [TREES_VIX, 81, 5],
+            [TREES_VIX, 81, 20],
+            [MLP_VIX, 81, 5],
+            [MLP_VIX, 12, 5],
+        ])('says %s\'s after %i nights on the %i-day hold, under how its score stands, and on a phone under its boxes', async (name, nights, hold) => {
+            vixes({ name: name, nights: nights, summary: vixSummaryOf({ name: name, nights: nights, sized: true }) });
+            await open(name, { hold: hold });
+
+            const line = missOf(name, nights, hold);
+            const label = SCORE(hold);
+
+            expect(line).toMatch(/^Expected move off by \d+\.\d pts on average\. Always guessing the usual move: off by \d+\.\d pts\.$/);
+            expect(lines(label)).toHaveLength(5);
+            expect(lines(label).slice(-2)).toEqual([line, SCORED_LINE]);
+            expect(missed()).toEqual([line, line]);
+            expect(details().slice(1, 3)).toEqual([line, SCORED_LINE]);
+        });
+
+        it('says the first sentence alone where the summary has no usual move\'s', async () => {
+            const summary = vixSummaryOf({ sized: true });
+
+            summary.averages.holds['5d'] = { ...summary.averages.holds['5d'], size_miss: 1.24, usual_size_miss: null };
+            vixes({ summary: summary });
+            await open(TREES_VIX);
+
+            expect(missed()).toEqual(['Expected move off by 1.2 pts on average.', 'Expected move off by 1.2 pts on average.']);
+        });
+
+        it.each([
+            ['before its first result', TREES_VIX, 0, true],
+            ['for a format 22 summary', TREES_VIX, 81, false],
+            ['for the formula', FORMULA_VIX, 81, true],
+        ])('says nothing of it %s, and the card reads as it did', async (_, name, nights, sized) => {
+            vixes({ name: name, nights: nights });
+
+            const before = await open(name);
+            const usual = lines(SCORE(5));
+
+            before.unmount();
+            vixes({ name: name, nights: nights, summary: vixSummaryOf({ name: name, nights: nights, sized: sized }) });
+            await open(name);
+
+            expect(missed()).toEqual([]);
+            expect(lines(SCORE(5))).toEqual(usual);
+        });
+
+        it('says nothing of it while the summary is on its way, or where it could not be had', async () => {
+            for (const summary of [new Promise(() => {}), null]) {
+                vixes({ summary: summary });
+
+                const page = await open(TREES_VIX);
+
+                expect(missed()).toEqual([]);
+                page.unmount();
+            }
+        });
+    });
+
     describe('tonight\'s call, and its days', () => {
         it('say the formula\'s where it has one, with no chance', async () => {
             vixes({ name: FORMULA_VIX, reader: true, calls: vixPicksOf({ name: FORMULA_VIX, tonight: 'up' }) });
