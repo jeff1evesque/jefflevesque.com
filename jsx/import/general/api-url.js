@@ -48,6 +48,7 @@
 
 import {
     STOCK_MARKET,
+    STOCK_TICKERS,
     DAILY_CLOSE,
     STOCK_SPLIT,
     BLS,
@@ -126,8 +127,8 @@ const TERMS = `${DOCUMENTATION}/terms/`;
 // the weather stream's dataset is 'us-weather-alert' -- and the datalake's names
 // are its own, so they are not assumed to stay alike.
 //
-// Note: the stock tickers have no dataset yet (#314), so /data does not list
-//       them, and /stream does
+// Note: the stock tickers' dataset (#400) is named as their stream is, and
+//       answers in the stock market's columns, a row per sector and industry
 //
 // Note: the housing market and consumer rates datasets (#344) are named as their
 //       streams are. Both answer in the bls dataset's shape, a row per category
@@ -136,6 +137,7 @@ const TERMS = `${DOCUMENTATION}/terms/`;
 //
 const DATASETS = {
     [STOCK_MARKET]: 'stock-market',
+    [STOCK_TICKERS]: 'stock-tickers',
     [DAILY_CLOSE]: 'daily-close',
     [STOCK_SPLIT]: 'stock-split',
     [BLS]: 'bls',
