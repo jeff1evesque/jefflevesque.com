@@ -196,9 +196,9 @@ const SCHEDULE_TIMEZONE = 'America/New_York';
           take FIRST_RUN's place
 
     Note: 'daily-close' runs twice each weekday, at 16:20 eastern and, as a
-          backup, at 20:20 (#388). Each run counts three records, one for each
-          price it saves, so a good day holds six -- or two, on a day from when
-          it saved EWY's alone (#397). It names no 'holidays', though it saves
+          backup, at 20:20 (#388). Each run counts a record for each price it
+          saves, four since the VVIX joined (#404), so a good day holds eight --
+          six before it, or two on a day from when it saved EWY's alone (#397). It names no 'holidays', though it saves
           market prices: it runs on a market holiday too, so a run lost that
           day is a miss. With 'market' it would read as not scheduled
 

@@ -98,19 +98,21 @@ way, the listing gives the partition count against the stream.
 
 ### Daily closes
 
-`daily-close` is three closing prices, saved each trading day. Its `category` is always
+`daily-close` is four closing prices, saved each trading day. Its `category` is always
 `close`, and its `series` is the price's symbol:
 
 | `series` | The price |
 |---|---|
 | `EWY` | EWY, a US-listed fund of Korean stocks |
 | `$VIX` | the VIX |
+| `$VVIX` | the VVIX, the volatility of the VIX |
 | `$SPX` | the S&P 500 index |
 
 `total_records` is the days of the month that price was saved, each counted once, and
 `partition` is the trading days saved. A month of 21 trading days holds 21 records of
-each price, 63 in all. EWY was saved alone at first, from December 28, 2026, so its count
-is the larger until the two indexes have a full month.
+each price, 84 in all. EWY was saved alone at first, from December 28, 2026, so its count
+is the larger until the two indexes have a full month. The VVIX joined after them, from
+December 31, 2026, and its count is the smaller until it has a full month.
 
 ### S&P 500 Tickers
 

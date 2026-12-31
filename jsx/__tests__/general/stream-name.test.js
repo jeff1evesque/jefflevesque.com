@@ -103,18 +103,18 @@ describe('streamCoverage', () => {
         // only the stock streams qualify: they sit adjacent in the listing, and
         // the split feed differs from the two S&P 500 streams precisely in
         // scope, which the titles alone leave ambiguous. The daily closes' title
-        // names none of the three prices it is (#397).
+        // names none of the four prices it is (#397, #404).
         //
         expect(streamCoverage('stock-market')).toBe('S&P 500');
         expect(streamCoverage('stock-tickers')).toBe('S&P 500');
-        expect(streamCoverage('daily-close')).toBe('EWY, VIX, S&P 500');
+        expect(streamCoverage('daily-close')).toBe('EWY, VIX, VVIX, S&P 500');
         expect(streamCoverage('stock-split')).toBe('Market-wide');
     });
 
     it('finds it under any name the stream has gone by, like the label', () => {
         expect(streamCoverage('StockMarket')).toBe('S&P 500');
         expect(streamCoverage('stockmarketstocksplit')).toBe('Market-wide');
-        expect(streamCoverage('dailyclose')).toBe('EWY, VIX, S&P 500');
+        expect(streamCoverage('dailyclose')).toBe('EWY, VIX, VVIX, S&P 500');
     });
 
     it('returns null for a stream with no coverage note', () => {

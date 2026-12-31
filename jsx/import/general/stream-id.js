@@ -40,10 +40,10 @@ export const SEC_COMPANYFACTS = 'sec-companyfacts';
 export const STOCK_TICKERS = 'stock-tickers';
 
 //
-// three closing prices (#397): the VIX, the S&P 500 index, and EWY, a US-listed
-// fund of Korean stocks, the one it began with (#388). Two runs each weekday, the
-// second a backup. stock-market and stock-tickers quote the stocks in the S&P 500,
-// and none of the three is one. The performance api answers it as 'dailyclose',
+// four closing prices (#397): the VIX, the VVIX -- the volatility of the VIX
+// (#404) -- the S&P 500 index, and EWY, a US-listed fund of Korean stocks, the one
+// it began with (#388). Two runs each weekday, the second a backup. stock-market
+// and stock-tickers quote the stocks in the S&P 500, and none of the four is one. The performance api answers it as 'dailyclose',
 // and takes this id as its alias
 //
 export const DAILY_CLOSE = 'daily-close';

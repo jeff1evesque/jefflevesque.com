@@ -196,9 +196,9 @@ function ratesSample(today) {
 
 //
 // the daily closes' local fixture (#388): on each weekday of the last seven days,
-// a run at 16:20 eastern and a backup at 20:20. Each counts three records, one for
-// each price, stored or failed (#397). On the third of the five the first run saved
-// two and lost one, and the backup saved all three
+// a run at 16:20 eastern and a backup at 20:20. Each counts four records, one for
+// each price, stored or failed (#397, #404). On the third of the five the first run
+// saved three and lost one, and the backup saved all four
 //
 function dailyCloseSample(today) {
     const weekdays = [6, 5, 4, 3, 2, 1, 0].filter((back) => {
@@ -209,8 +209,8 @@ function dailyCloseSample(today) {
 
     return feedCsv(
         weekdays.flatMap((back, index) => [
-            ['close', back, '16:20:00', index === 2 ? 2 : 3, index === 2 ? 1 : 0],
-            ['close', back, '20:20:00', 3, 0],
+            ['close', back, '16:20:00', index === 2 ? 3 : 4, index === 2 ? 1 : 0],
+            ['close', back, '20:20:00', 4, 0],
         ]),
         today
     );
@@ -408,8 +408,8 @@ function get(type, url, callback, worker, source, stream, on_error) {
 
     } else if (type === 'daily-close-ingest') {
         //
-        // a row per run, two each weekday (#388): how many of the three closing
-        // prices it saved, and how many it did not (#397)
+        // a row per run, two each weekday (#388): how many of the four closing
+        // prices it saved, and how many it did not (#397, #404)
         //
         if (url) {
             var promise = get_promise(url, callback, source, stream, on_error);

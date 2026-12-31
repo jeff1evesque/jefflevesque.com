@@ -18,8 +18,8 @@ built from what was ingested. Sign-in is backed by Cognito.
 
 The ten streams it reports on are all public feeds: the Bureau of Labor Statistics,
 the SEC's filings and its company facts, the S&P 500's option chains every 20 minutes
-and its stocks every minute, the daily closes of the VIX, the S&P 500 index and a
-US-listed fund of Korean stocks (EWY), stock splits, a housing market's prices and
+and its stocks every minute, the daily closes of the VIX, the VVIX, the S&P 500 index
+and a US-listed fund of Korean stocks (EWY), stock splits, a housing market's prices and
 listings, consumer rates from five sources, and US National Weather alerts.
 
 The application is a static bundle with no server of its own. Everything it displays

@@ -142,7 +142,7 @@ describe('the coverage row', () => {
         expect(coverage['S&P 500 Options']).toHaveTextContent('S&P 500');
         expect(coverage['S&P 500 Tickers']).toHaveTextContent('S&P 500');
         expect(coverage['Stock Splits']).toHaveTextContent('Market-wide');
-        expect(coverage['Daily Closes']).toHaveTextContent('EWY, VIX, S&P 500');
+        expect(coverage['Daily Closes']).toHaveTextContent('EWY, VIX, VVIX, S&P 500');
 
         ['Bureau of Labor Statistics', 'SEC Filings', 'SEC Company Facts', 'US Weather Alerts'].forEach((name) => {
             expect(coverage[name]).toHaveClass('listing-table-blank');

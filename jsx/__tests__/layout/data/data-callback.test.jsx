@@ -571,25 +571,31 @@ describe('the daily closes on the chart (#397)', () => {
     }
 
     it('draws a bar for each price, named as /stream names it, all in one color', () => {
-        const tree = landed({ EWY: 21, $VIX: 21, $SPX: 21 }, 21);
+        const tree = landed({ EWY: 21, $VIX: 21, $VVIX: 21, $SPX: 21 }, 21);
 
-        expect(bars(tree)).toEqual({ EWY: 21, VIX: 21, 'S&P 500': 21 });
+        expect(bars(tree)).toEqual({ EWY: 21, VIX: 21, VVIX: 21, 'S&P 500': 21 });
         expect(tree.nested).toBe(false);
         expect(new Set(tree.groups.map((group) => group.members[0].shade)).size).toBe(1);
         expect(tree.groups[0].members.map((member) => member.name)).toEqual(['Closing price']);
     });
 
     it('lists what they cover, the records and trading days saved, and no RDF', () => {
-        landed({ EWY: 21, $VIX: 21, $SPX: 21 }, 21);
+        landed({ EWY: 21, $VIX: 21, $VVIX: 21, $SPX: 21 }, 21);
 
         expect(listed()).toEqual(expect.objectContaining({
-            Coverage: 'EWY, VIX, S&P 500', Records: '63', Partitions: '21', RDF: 'None',
+            Coverage: 'EWY, VIX, VVIX, S&P 500', Records: '84', Partitions: '21', RDF: 'None',
         }));
     });
 
     it('draws the month the two indexes joined in, whose counts differ from EWY\'s', () => {
         expect(bars(landed({ EWY: 20, $VIX: 18, $SPX: 18 }, 20))).toEqual({ EWY: 20, VIX: 18, 'S&P 500': 18 });
         expect(listed()).toEqual(expect.objectContaining({ Records: '56', Partitions: '20' }));
+    });
+
+    it('names the VVIX\'s bar VVIX, in the month it joined, whose count differs from the rest\'s (#404)', () => {
+        expect(bars(landed({ EWY: 21, $VIX: 21, $VVIX: 2, $SPX: 21 }, 21)))
+            .toEqual({ EWY: 21, VIX: 21, VVIX: 2, 'S&P 500': 21 });
+        expect(listed()).toEqual(expect.objectContaining({ Records: '65', Partitions: '21' }));
     });
 
     it('shows a symbol it has no name for as the api sends it', () => {

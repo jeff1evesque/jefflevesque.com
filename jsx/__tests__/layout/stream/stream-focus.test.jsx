@@ -177,7 +177,7 @@ describe('a stream opened from its name', () => {
             .toBe('weekdays, every 20 min · Last 20 Days, one bar per day');
     });
 
-    it('says of the daily closes which three they are, ahead of the schedule (#397)', () => {
+    it('says of the daily closes which four they are, ahead of the schedule (#397, #404)', () => {
         setup();
 
         clickName('Daily Closes');
@@ -186,7 +186,7 @@ describe('a stream opened from its name', () => {
 
         expect(within(intro).getByRole('heading')).toHaveTextContent('Daily Closes');
         expect(intro.querySelector('span').textContent)
-            .toBe('EWY, VIX, S&P 500 · weekdays, twice a day · Last 20 Days, one bar per day');
+            .toBe('EWY, VIX, VVIX, S&P 500 · weekdays, twice a day · Last 20 Days, one bar per day');
     });
 
     it('counts the streams beside the title, and not over one on its own', () => {

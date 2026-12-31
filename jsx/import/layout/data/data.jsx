@@ -335,10 +335,10 @@ const GROUP_NAMES = {
             .map((source) => [source, SOURCE_LABELS[source] || source])
     ),
     //
-    // the daily closes' bars are their prices, and the api names the two indexes by
-    // symbol. EWY is its own name, and so is any symbol not named here (#397)
+    // the daily closes' bars are their prices, and the api names the indexes by
+    // symbol. EWY is its own name, and so is any symbol not named here (#397, #404)
     //
-    [DAILY_CLOSE]: { $VIX: 'VIX', $SPX: 'S&P 500' },
+    [DAILY_CLOSE]: { $VIX: 'VIX', $VVIX: 'VVIX', $SPX: 'S&P 500' },
 };
 
 {/*

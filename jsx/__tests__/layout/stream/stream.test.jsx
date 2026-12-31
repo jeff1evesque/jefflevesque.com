@@ -117,11 +117,11 @@ describe('the stream rows', () => {
         expect(rowNames()).toEqual(STREAMS.map((stream) => NAMES[stream]));
     });
 
-    it('says how often each stream runs, from its schedule, and first, for the daily closes alone, which three they are (#397)', () => {
+    it('says how often each stream runs, from its schedule, and first, for the daily closes alone, which four they are (#397, #404)', () => {
         const SCHEDULES = {
             'stock-market': 'weekdays, every 20 min',
             'stock-tickers': 'weekdays, every minute',
-            'daily-close': 'EWY, VIX, S&P 500 · weekdays, twice a day',
+            'daily-close': 'EWY, VIX, VVIX, S&P 500 · weekdays, twice a day',
             'stock-split': 'weekdays, once a day',
             sec: 'weekdays, every 5 min',
             'sec-companyfacts': 'Mon-Sat, once a day',
