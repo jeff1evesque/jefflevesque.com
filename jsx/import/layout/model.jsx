@@ -106,6 +106,19 @@
  * second one needs no change here: compareBlocked is told every model the listing
  * holds.
  *
+ * From format 22 a task of VIX moves (#398) is listed after Chip equipment moves,
+ * before Home values -- see scores.js's orderTasks. Each night its three models say
+ * whether the VIX will close higher 5 and 20 trading days later than it closed that
+ * day, so its list has a hold picker of those two, opens on 5 days, and says under
+ * its pickers what the hold is. One of them makes a call only on some nights, so each
+ * score is over a model's own calls, and ranking them by it would be misleading: its
+ * rows keep the listing's order -- see sortedOn. A fair comparison is the three
+ * ticked, over the nights when all of them made a call -- see
+ * model/compare-chart.jsx's VixCompare. They have one score, Up/down accuracy, which
+ * the list's score picker offers alone, as Home values' offers Loss. Each one's
+ * summary is asked for beside its track record: its row's trend line, how many calls
+ * it has made, and its test on past years, which the comparison has a table of.
+ *
  * Ticking two or three models of one task draws their track records on one chart
  * over the lists, on the score its list shows; see model/compare-chart.jsx. A
  * model of another task can be ticked beside them only on a score of what each
@@ -173,6 +186,7 @@ import {
     inChips,
     inMonths,
     inRefiners,
+    inVix,
     inWeeks,
     listLine,
     modelTypeName,
@@ -207,9 +221,15 @@ function tasksOf(models, tasks) {
 // scores.js's sortModels -- and a Refiner moves list's on the figures its rows
 // print (#376): each one's hold's, or its own for a score the hold gives none
 // of, as from format 17 its loss and Up/down AUC may be -- see
-// model/model-row.jsx's refinerOn. `records` are the track records by name
+// model/model-row.jsx's refinerOn. `records` are the track records by name. A VIX
+// moves list keeps the listing's order, as each score is over that model's own calls
+// (#398)
 //
 function sortedOn(models, task, score, hold, records) {
+    if (inVix(task)) {
+        return models;
+    }
+
     if (!inRefiners(task)) {
         return sortModels(models, 'score', score, hold, records);
     }
@@ -431,10 +451,10 @@ class ModelLayout extends Component {
         // the hold each task's list is on, by its id, and the way to choose
         // another (#300): the store's, kept apart from a model page's. A task
         // with none is on 1 day, Home values on 1 month, '1m' (#350), 5-minute
-        // moves on 5 minutes, '5m' (#361), Option pairs on 20 days (#365), and
-        // Chip equipment moves on 3 (#393). Weather alerts has one hold, '2w',
-        // the week that starts the Monday after it runs, and no picker to
-        // choose another (#370), and so has Refiner moves, 20 days (#376)
+        // moves on 5 minutes, '5m' (#361), Option pairs on 20 days (#365), Chip
+        // equipment moves on 3 (#393), and VIX moves on 5 (#398). Weather alerts has
+        // one hold, '2w', the week that starts the Monday after it runs, and no
+        // picker to choose another (#370), and so has Refiner moves, 20 days (#376)
         //
         holds: PropTypes.objectOf(PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(NAMED_HOLDS)])),
         onHold: PropTypes.func,
@@ -465,10 +485,10 @@ class ModelLayout extends Component {
             // A weather model's is never asked for: see summaries (#370)
             records: {},
             // each weather model's summary by name, asked for in place of its
-            // track record (#370), and each refiner model's (#376) and chip
-            // equipment model's (#393), asked for beside it: undefined while it
-            // is on its way, null where it could not be had, and the summary
-            // once it is in -- see source.js's loadSummary
+            // track record (#370), and each refiner model's (#376), chip equipment
+            // model's (#393) and VIX model's (#398), asked for beside it: undefined
+            // while it is on its way, null where it could not be had, and the
+            // summary once it is in -- see source.js's loadSummary
             summaries: {},
             // the statuses, the categories (#370), the tasks and the types of
             // model (#365) unticked in the filters: at first Retired alone, so
@@ -622,10 +642,11 @@ class ModelLayout extends Component {
     // summary beside it (#376), as its row's trend line and the picks the
     // comparison's note names are the summary's, and the comparison draws its
     // track record. A chip equipment model's is asked for beside it too (#393),
-    // for its row's trend line and how many buy calls it has made
+    // for its row's trend line and how many buy calls it has made, and a VIX model's
+    // (#398), for those and the comparison's table of past years
     //
     loadReports(model) {
-        if (inWeeks(model) || inRefiners(model) || inChips(model)) {
+        if (inWeeks(model) || inRefiners(model) || inChips(model) || inVix(model)) {
             this.loadSummaryOf(model.name);
         }
 
@@ -660,7 +681,9 @@ class ModelLayout extends Component {
     // 20-night average beside always calling up's, and its picks. And a chip
     // equipment model's (#393): its trend, its averages as of each scored night
     // beside buying every night's, on each of its holds, and how many of a
-    // hold's nights had a buy call. Null where it could not be had
+    // hold's nights had a buy call. And a VIX model's (#398): the same of its calls,
+    // beside the baseline's, and its test on past years. Null where it could not be
+    // had
     //
     loadSummaryOf(name) {
         loadSummary(name).then((summary) => {
@@ -674,9 +697,9 @@ class ModelLayout extends Component {
     // a model's status, as its row's pill says it: a weather model's by how
     // many weeks its summary says its scores average, once that is in (#370)
     // -- see scores.js's withSummary -- and every other model's by the listing
-    // alone, a refiner model's (#376) and a chip equipment model's (#393) among
-    // them, whose summaries are in too. What the Status filter counts and hides
-    // each model by
+    // alone, a refiner model's (#376), a chip equipment model's (#393) and a VIX
+    // model's (#398) among them, whose summaries are in too. What the Status filter
+    // counts and hides each model by
     //
     statusFor(model) {
         return statusOf(inWeeks(model) ? withSummary(model, this.state.summaries[model.name]) : model);
@@ -1020,7 +1043,8 @@ class ModelLayout extends Component {
     // until then, how to start or finish one -- each on or under the lists'
     // first line (#306). The comparison is handed the summaries too, as one of
     // Refiner moves models says under its title whose score is over which
-    // picks (#376) -- see model/compare-chart.jsx's picksNote
+    // picks (#376) -- see model/compare-chart.jsx's picksNote -- and one of VIX moves
+    // models has a table of past years (#398)
     //
     comparison() {
         const { picked, records, summaries } = this.state;
@@ -1065,9 +1089,10 @@ class ModelLayout extends Component {
     // one list per task the filters leave, each sorted, and none for a task
     // they leave no model of. Each under a score picker of its own, of the
     // scores its task has (#279), in the listing's order, Refiner moves after
-    // the other daily tasks (#376) and Chip equipment moves after it (#393),
-    // then Home values (#350), and Weather alerts last (#370). A list shows only
-    // the models that have the score and hold it is on (#361)
+    // the other daily tasks (#376), Chip equipment moves after it (#393) and VIX
+    // moves after those (#398), then Home values (#350), and Weather alerts last
+    // (#370). A list shows only the models that have the score and hold it is on
+    // (#361)
     //
     groups(shown) {
         const { listing, records, summaries, picked, subscribed } = this.state;
@@ -1089,7 +1114,7 @@ class ModelLayout extends Component {
         // (#376), so the days are those of its trend rather than its record's,
         // the same nights whatever the score its list is on. So does a chip
         // equipment model's (#393), its trend read on the score and the hold its
-        // list is on
+        // list is on, and a VIX model's (#398)
         //
         const held = { day: {}, month: {}, week: {} };
 
@@ -1101,7 +1126,7 @@ class ModelLayout extends Component {
                 rows = summary && summary.trend;
             } else if (inRefiners(model)) {
                 rows = refinerTrend(summary);
-            } else if (inChips(model)) {
+            } else if (inChips(model) || inVix(model)) {
                 const [task] = tasksOf([model], listing.tasks);
 
                 rows = refinerTrend(summary, columnOf(this.scoreFor(task), this.holdFor(task).hold));
@@ -1169,7 +1194,8 @@ class ModelLayout extends Component {
             // line from. Chip equipment moves has a hold picker, of its 3 and 5
             // days, and 20 from format 21 on (#395), and the line under it (#393),
             // and its model's row is handed its summary too, which it draws its
-            // trend line and counts its buy calls from
+            // trend line and counts its buy calls from. So has VIX moves, of 5 days
+            // and 20 (#398)
             //
             return (
                 <TaskGroup key={task.id} task={task} index={index} count={models.length} listed={listed.length}>
