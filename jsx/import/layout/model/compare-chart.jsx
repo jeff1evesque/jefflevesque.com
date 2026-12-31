@@ -32,6 +32,11 @@
  * keeps its place on the line, the average so far carried over it -- see
  * scores.js's rowScored.
  *
+ * From format 22 models of VIX moves are compared on the same nights alone (#398),
+ * those when every one ticked made a call, as one of them makes a call only on some
+ * -- see VixCompare. On the same nights they have the same baseline, so it is one
+ * line, and under the chart is how each did in a test on past years.
+ *
  * Each model is drawn in the color it was given when it was ticked, which it
  * keeps for as long as it stays ticked -- see ModelLayout.pick -- so unticking
  * one does not repaint the others. The legend names each in the page's own text
@@ -63,6 +68,7 @@ import {
     YAxis,
 } from 'recharts';
 import { ThemeModeContext } from '../../general/theme-mode.jsx';
+import { PendingBar } from '../graph/pending.jsx';
 import { Legend, Mark, NoBox, Numbers, Readout, ScorePicker, axisNote, axisStyle, tickGap, usePanelDay } from './parts.jsx';
 import {
     BASELINE_DASH,
@@ -70,6 +76,8 @@ import {
     DEFAULT_HOLD,
     EVERY_NIGHT,
     NAMED_HOLDS,
+    VIX_HOLDS,
+    VIX_SCORE,
     WITHOUT_FLOODS,
     alignDays,
     averageDays,
@@ -78,20 +86,25 @@ import {
     daysWaiting,
     formatScore,
     formatTick,
+    holdKey,
     holdLabel,
     holdsFor,
     holdsOf,
     inChips,
     inRefiners,
+    inVix,
+    isFormula,
     isMinuteHold,
     longDay,
     namedHold,
+    nightsWords,
     refinerBaseline,
     resultDays,
     resultName,
     rowScored,
     scoreIn,
     scoreOf,
+    sharedCalls,
     sharedScores,
     shortDay,
     tradesOptions,
@@ -214,7 +227,27 @@ function baselineOf(name) {
     return `${name}’s baseline`;
 }
 
-function CompareChart({ picks, records, score, task, tasks = [task], summaries = {}, onScore = null, onClear }) {
+//
+// the card's title, naming the models compared, and the way to clear them
+//
+function CompareTitle({ names, onClear }) {
+    return (
+        <div className='model-card-title'>
+            <h5>{`Comparing ${together(names)}`}</h5>
+            <button type='button' className='model-clear' onClick={onClear}>Clear</button>
+        </div>
+    );
+}
+
+CompareTitle.propTypes = {
+    names: PropTypes.arrayOf(PropTypes.string).isRequired,
+    onClear: PropTypes.func.isRequired,
+};
+
+//
+// the models compared of any task but VIX moves
+//
+function DaysCompare({ picks, records, score, task, tasks = [task], summaries = {}, onScore = null, onClear }) {
     const { theme } = useContext(ThemeModeContext);
     const colors = chartColors(theme);
     const names = picks.map((pick) => pick.model.name);
@@ -443,10 +476,7 @@ function CompareChart({ picks, records, score, task, tasks = [task], summaries =
     return (
         <section className='model-card model-compare' aria-label='Comparison'>
             <div className='model-card-head'>
-                <div className='model-card-title'>
-                    <h5>{`Comparing ${together(names)}`}</h5>
-                    <button type='button' className='model-clear' onClick={onClear}>Clear</button>
-                </div>
+                <CompareTitle names={names} onClear={onClear} />
                 {across && onScore
                     ? (
                         <div className='model-controls model-compare-controls'>
@@ -561,6 +591,325 @@ function CompareChart({ picks, records, score, task, tasks = [task], summaries =
     );
 }
 
+//
+// the values' axis of a comparison of shares (#398): from one round tenth to another
+// past every one of `values`, never under 0% or over 100%, with a line every 10%, or
+// every 20% where they are further apart than half. At least one step long, where
+// every value is the same
+//
+export function shareAxis(values) {
+    const low = Math.min(...values);
+    const high = Math.max(...values);
+    const steps = high - low > 0.5 ? 5 : 10;
+    let from = Math.floor(low * steps + 1e-6);
+    let to = Math.ceil(high * steps - 1e-6);
+
+    if (from >= to) {
+        from = Math.max(0, from - 1);
+        to = Math.min(steps, to + 1);
+    }
+
+    const ticks = Array.from({ length: to - from + 1 }, (each, at) => (from + at) / steps);
+
+    return { domain: [ticks[0], ticks[ticks.length - 1]], ticks: ticks };
+}
+
+//
+// how the models of VIX moves compared did in a test on past years (#398), each by its
+// name, on each hold: from its summary's `check`, over the nights the formula made a
+// call, `shared`, where it is one of them, `few`, and over every night where it isn't.
+// So on a hold the nights and the baseline are the same for every one of them
+//
+function pastOf(summary, hold, few) {
+    const held = summary && summary.check ? summary.check.holds[holdKey(hold)] : null;
+
+    return (held && (few ? held.shared : held)) || null;
+}
+
+/**
+ * 'On past years' (#398), a table under a comparison of VIX moves models, `picks`: how
+ * often each was right in a test on past years, a row each and one for the baseline, on
+ * each hold, over the nights its column names -- see pastOf. New nights are few for a
+ * long time, and this is there from the first day. Under it, that it is a test, and of
+ * which years.
+ *
+ * Bars stand in for a model whose summary is on its way, and dashes for one whose
+ * summary could not be had, or has no test. Nothing where none of them has one.
+ */
+export function PastNights({ picks, summaries }) {
+    const few = picks.some((pick) => isFormula(pick.model));
+    const names = picks.map((pick) => pick.model.name);
+    const checks = names.map((name) => (summaries[name] ? summaries[name].check : null)).filter(Boolean);
+    const loading = names.some((name) => summaries[name] === undefined);
+
+    if (!checks.length && !loading) {
+        return null;
+    }
+
+    //
+    // on each hold, the numbers of the first model that has them, whose nights and
+    // baseline are every one's
+    //
+    const columns = VIX_HOLDS.map((hold) => ({
+        ...hold,
+        any: names.map((name) => pastOf(summaries[name], hold.days, few)).find(Boolean) || null,
+    }));
+    const bar = <PendingBar width='3rem' />;
+    const share = (value) => formatScore(value, VIX_SCORE);
+    const [{ first, last }] = checks.length ? checks : [{}];
+    const years = first && last ? `, ${first.slice(0, 4)} to ${last.slice(0, 4)}` : '';
+
+    return (
+        <div className='model-compare-past'>
+            <h6 id='model-compare-past'>On past years</h6>
+            <table aria-labelledby='model-compare-past'>
+                <thead>
+                    <tr>
+                        <td />
+                        {columns.map((column) => (
+                            <th key={column.days} scope='col'>
+                                {`${column.label}${column.any ? ', ' : ''}`}
+                                {column.any ? <span>{nightsWords(column.any.nights)}</span> : null}
+                            </th>
+                        ))}
+                    </tr>
+                </thead>
+                <tbody>
+                    {names.map((name) => (
+                        <tr key={name}>
+                            <th scope='row'>{name}</th>
+                            {columns.map((column) => {
+                                const past = pastOf(summaries[name], column.days, few);
+
+                                return <td key={column.days}>{summaries[name] === undefined ? bar : share(past && past.acc_up)}</td>;
+                            })}
+                        </tr>
+                    ))}
+                    <tr>
+                        <th scope='row'>Baseline</th>
+                        {columns.map((column) => (
+                            <td key={column.days}>{!column.any && loading ? bar : share(column.any && column.any.baseline_acc_up)}</td>
+                        ))}
+                    </tr>
+                </tbody>
+            </table>
+            <p className='model-chart-note'>{`A test on past years${years}, not their own calls.`}</p>
+        </div>
+    );
+}
+
+PastNights.propTypes = {
+    //
+    // the models compared, and every model's summary by name: undefined while one is on
+    // its way, null where it could not be had
+    //
+    picks: PropTypes.arrayOf(PropTypes.shape({
+        model: PropTypes.shape({
+            name: PropTypes.string.isRequired,
+            type: PropTypes.string,
+        }).isRequired,
+    })).isRequired,
+    summaries: PropTypes.object.isRequired,
+};
+
+/**
+ * two or three models of VIX moves compared (#398), on the hold their list is on, over
+ * the nights when every one of them made a call that has a result -- see scores.js's
+ * sharedCalls. One of them, a formula, makes a call only on some nights, and an average
+ * over each one's own nights would set its few beside all of theirs. Without it, they
+ * are every scored night. A line for each model in its color, the share of those nights
+ * it called right so far, and one dashed for the baseline, the same for all of them on
+ * the same nights. The panel under the chart and the table say the same numbers, and
+ * then comes how each did on past years -- see PastNights.
+ *
+ * Until there is such a night, it says so in place of the chart, and the past years
+ * stay.
+ */
+function VixCompare({ picks, records, task, summaries = {}, onClear }) {
+    const { theme } = useContext(ThemeModeContext);
+    const colors = chartColors(theme);
+    const names = picks.map((pick) => pick.model.name);
+    const hold = picks[0].hold || VIX_HOLDS[0].days;
+    const waiting = names.some((name) => records[name] === undefined);
+    const missing = names.filter((name) => records[name] === null);
+    const held = {};
+
+    if (!waiting && !missing.length) {
+        names.forEach((name) => {
+            held[name] = records[name];
+        });
+    }
+
+    const nights = sharedCalls(held, hold);
+    const data = nights.map((night) => {
+        const point = { day: night.day, baseline: night.baseline };
+
+        picks.forEach((pick) => {
+            point[`slot${pick.slot}`] = night.right[pick.model.name];
+        });
+
+        return point;
+    });
+    const newest = nights.length ? nights[nights.length - 1] : null;
+    const panel = usePanelDay(newest ? newest.day : null);
+    const every = picks.length > 2 ? 'all three' : 'both';
+    const share = (value) => formatScore(value, VIX_SCORE);
+
+    //
+    // nothing to draw once every record is in: no night yet when all of them made a call
+    //
+    const none = !waiting && !missing.length && !newest;
+
+    //
+    // a line needs two points, so on the first night each is a dot
+    //
+    const alone = (color) => (data.length === 1 ? { r: 3.5, fill: color, stroke: 'none' } : false);
+
+    //
+    // the panel's night: the models best first, then the baseline, and how many nights
+    // their shares are of
+    //
+    const tipOf = (day) => {
+        const night = nights.find((each) => each.day === day);
+
+        if (!night) {
+            return null;
+        }
+
+        return {
+            title: longDay(night.day),
+            rows: picks
+                .slice()
+                .sort((a, b) => night.right[b.model.name] - night.right[a.model.name])
+                .map((pick) => ({
+                    key: pick.model.name,
+                    mark: <Mark kind='line' color={COMPARE_COLORS[pick.slot]} />,
+                    name: pick.model.name,
+                    value: share(night.right[pick.model.name]),
+                }))
+                .concat([{
+                    key: 'baseline',
+                    mark: <Mark kind='dashed' color={colors.baseline} />,
+                    name: 'Baseline',
+                    value: share(night.baseline),
+                }]),
+            foot: `${nightsWords(night.count)} so far`,
+        };
+    };
+
+    return (
+        <section className='model-card model-compare' aria-label='Comparison'>
+            <div className='model-card-head'>
+                <CompareTitle names={names} onClear={onClear} />
+                {none ? null : (
+                    <>
+                        <p className='model-card-sub'>
+                            {`${task.name}, on the ${newest ? nightsWords(newest.count) : 'nights'} when ${every} made a call. Lines are averages of every such night so far.`}
+                        </p>
+                        <Legend
+                            items={[
+                                ...picks.map((pick) => ({
+                                    key: pick.model.name,
+                                    kind: 'line',
+                                    color: COMPARE_COLORS[pick.slot],
+                                    label: (
+                                        <>
+                                            <span className='model-legend-name'>{pick.model.name}</span>
+                                            {namedHold(hold)}
+                                        </>
+                                    ),
+                                })),
+                                { key: 'baseline', kind: 'dashed', color: colors.baseline, label: 'Baseline' },
+                            ]}
+                            note={axisNote(VIX_SCORE)}
+                        />
+                    </>
+                )}
+            </div>
+            {missing.length ? <p className='model-note'>{`The track record of ${together(missing)} could not be loaded.`}</p> : null}
+            {waiting ? <p className='model-status'>Loading the track records&hellip;</p> : null}
+            {none ? <p className='model-status'>{`No scored night yet when ${every} made a call.`}</p> : null}
+            {newest
+                ? (
+                    <>
+                        <div
+                            className='model-chart'
+                            role='img'
+                            aria-label={`${scoreOf(VIX_SCORE).label} of ${together(names)}, averages of every night so far when ${every} made a call, beside baseline. The numbers are in the table below.`}
+                        >
+                            <ResponsiveContainer width='100%' height={HEIGHT}>
+                                <ComposedChart data={data} margin={{ top: 12, right: 12, bottom: 4, left: 0 }} {...panel.events()}>
+                                    <CartesianGrid stroke={colors.grid} vertical={false} />
+                                    <XAxis
+                                        dataKey='day'
+                                        tickFormatter={shortDay}
+                                        minTickGap={tickGap(panel.phone)}
+                                        {...axisStyle(colors)}
+                                    />
+                                    <YAxis
+                                        width={56}
+                                        {...shareAxis(nights.flatMap((night) => [night.baseline, ...names.map((name) => night.right[name])]))}
+                                        interval={0}
+                                        tickFormatter={(value) => formatTick(value, VIX_SCORE)}
+                                        {...axisStyle(colors)}
+                                    />
+                                    <Tooltip content={NoBox} cursor={{ stroke: colors.muted, strokeWidth: 1 }} />
+                                    <Line
+                                        dataKey='baseline'
+                                        name='Baseline'
+                                        stroke={colors.baseline}
+                                        strokeWidth={1.5}
+                                        strokeDasharray={BASELINE_DASH}
+                                        dot={alone(colors.baseline)}
+                                        isAnimationActive={false}
+                                    />
+                                    {picks.map((pick) => (
+                                        <Line
+                                            key={pick.model.name}
+                                            dataKey={`slot${pick.slot}`}
+                                            name={pick.model.name}
+                                            stroke={COMPARE_COLORS[pick.slot]}
+                                            strokeWidth={2}
+                                            dot={alone(COMPARE_COLORS[pick.slot])}
+                                            isAnimationActive={false}
+                                        />
+                                    ))}
+                                </ComposedChart>
+                            </ResponsiveContainer>
+                        </div>
+                        <Readout tip={tipOf(panel.dayFor())} line={!panel.phone} />
+                        <Numbers
+                            label={`${scoreOf(VIX_SCORE).label}, averages of every night so far when ${every} made a call`}
+                            columns={[
+                                { key: 'day', label: 'Day', text: true },
+                                ...picks.map((pick) => ({ key: `slot${pick.slot}`, label: pick.model.name })),
+                                { key: 'baseline', label: 'Baseline' },
+                            ]}
+                            rows={data.slice().reverse().map((point) => {
+                                const row = { key: point.day, day: shortDay(point.day), baseline: share(point.baseline) };
+
+                                picks.forEach((pick) => {
+                                    row[`slot${pick.slot}`] = share(point[`slot${pick.slot}`]);
+                                });
+
+                                return row;
+                            })}
+                        />
+                    </>
+                ) : null}
+            <PastNights picks={picks} summaries={summaries} />
+        </section>
+    );
+}
+
+//
+// the comparison over /model's lists: of VIX moves models on the nights they share
+// (#398), and of any others on every day any of them was scored on
+//
+function CompareChart(props) {
+    return inVix(props.task) ? <VixCompare {...props} /> : <DaysCompare {...props} />;
+}
+
 CompareChart.propTypes = {
     //
     // the models compared, each with the color slot it keeps while it is ticked
@@ -572,6 +921,7 @@ CompareChart.propTypes = {
             started: PropTypes.string,
             retired: PropTypes.string,
             average_days: PropTypes.number,
+            type: PropTypes.string,
         }).isRequired,
         slot: PropTypes.number.isRequired,
         //
@@ -602,11 +952,15 @@ CompareChart.propTypes = {
     //
     // every model's summary, by name, as the lists have them (#376): undefined
     // while one is on its way, null where it could not be had. A comparison of
-    // Refiner moves models names each one's picks from its own -- see picksNote
+    // Refiner moves models names each one's picks from its own -- see picksNote -- and
+    // one of VIX moves models has each one's test on past years (#398)
     //
     summaries: PropTypes.object,
     onScore: PropTypes.func,
     onClear: PropTypes.func.isRequired,
 };
+
+DaysCompare.propTypes = CompareChart.propTypes;
+VixCompare.propTypes = CompareChart.propTypes;
 
 export default CompareChart;
