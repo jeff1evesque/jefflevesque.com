@@ -183,11 +183,11 @@ describe('selecting a stream', () => {
 
         spy.mockClear();
         selectStream('Bureau of Labor');
-        expect(streams().size).toBe(9);
+        expect(streams().size).toBe(10);
 
         spy.mockClear();
         selectStream('SEC Filings');
-        expect(streams().size).toBe(9);
+        expect(streams().size).toBe(10);
 
         spy.mockClear();
         selectStream('S&P 500 Options');
