@@ -41,6 +41,7 @@ import ErrorFallback from '../../formatter/boundary-error.jsx';
 import streamName, { streamCoverage } from '../../general/stream-name.js';
 import {
     STOCK_MARKET,
+    STOCK_TICKERS,
     DAILY_CLOSE,
     STOCK_SPLIT,
     BLS,
@@ -61,8 +62,8 @@ import scrollMargin from '../../general/scroll-margin.js';
 
 //
 // the streams this page lists: those with a datalake dataset, in the order
-// /stream lists them. The stock tickers have none yet (#314), so they are on
-// /stream and not here -- see DATASETS in api-url.js
+// /stream lists them. All ten have one since the S&P 500 Tickers' (#400) --
+// see DATASETS in api-url.js
 //
 const DATA_STREAMS = STREAMS.filter((stream) => Boolean(DATASETS[stream]));
 
@@ -84,7 +85,7 @@ const DATA_STREAMS = STREAMS.filter((stream) => Boolean(DATASETS[stream]));
 
     the housing market and consumer rates (#344) carry one too: every stored
     row of both holds a Turtle value, checked by reading them (#346). the daily
-    closes carry none (#397)
+    closes carry none (#397), and nor do the S&P 500 Tickers (#400)
 
     kept as a constant because it is a property of the stored data, not of the
     query the api runs, so nothing in the response reports it
@@ -92,6 +93,7 @@ const DATA_STREAMS = STREAMS.filter((stream) => Boolean(DATASETS[stream]));
 */}
 const RDF_ENABLED = {
     [STOCK_MARKET]: true,
+    [STOCK_TICKERS]: false,
     [DAILY_CLOSE]: false,
     [STOCK_SPLIT]: false,
     [BLS]: true,
@@ -239,6 +241,7 @@ const LISTING_COLUMNS = [
 */}
 const DISTRIBUTION_NAMES = {
     [STOCK_MARKET]: { group: ['sector', 'sectors'], member: ['industry', 'industries'], unit: ['record', 'records'] },
+    [STOCK_TICKERS]: { group: ['sector', 'sectors'], member: ['industry', 'industries'], unit: ['record', 'records'] },
     //
     // the daily closes are charted a bar per price, a cube for each day it was
     // saved (#397)
@@ -805,6 +808,7 @@ class DataLayout extends Component {
             local: is_local,
             promise_data_distribution: false,
             'promise_get_data_stock-market': false,
+            'promise_get_data_stock-tickers': false,
             'promise_get_data_daily-close': false,
             'promise_get_data_stock-split': false,
             promise_get_data_bls: false,
@@ -882,6 +886,7 @@ class DataLayout extends Component {
             //
             data_map: Object.fromEntries(DATA_STREAMS.map((stream) => [stream, [DATASETS[stream]]])),
             'records_stock-market': 'n/a',
+            'records_stock-tickers': 'n/a',
             'records_daily-close': 'n/a',
             'records_stock-split': 'n/a',
             records_bls: 'n/a',
@@ -891,6 +896,7 @@ class DataLayout extends Component {
             records_rates: 'n/a',
             'records_us-national-weather': 'n/a',
             'partitions_stock-market': 'n/a',
+            'partitions_stock-tickers': 'n/a',
             'partitions_daily-close': 'n/a',
             'partitions_stock-split': 'n/a',
             partitions_bls: 'n/a',
@@ -900,6 +906,7 @@ class DataLayout extends Component {
             partitions_rates: 'n/a',
             'partitions_us-national-weather': 'n/a',
             'data_distribution_stock-market': [],
+            'data_distribution_stock-tickers': [],
             'data_distribution_daily-close': [],
             'data_distribution_stock-split': [],
             data_distribution_bls: [],
@@ -1295,7 +1302,11 @@ class DataLayout extends Component {
                 //
                 const url = datalakeUrl(dataset, this.state.yyyy, this.state.mm);
 
-                if ([STOCK_MARKET, STOCK_SPLIT].includes(type)) {
+                //
+                // the S&P 500 Tickers answer in the Options' columns, and are
+                // read by the Options' loader and worker (#400)
+                //
+                if ([STOCK_MARKET, STOCK_TICKERS, STOCK_SPLIT].includes(type)) {
                     getStockMarketDistribution(
                         'data-distribution',
                         this.state.local ? null : url,
@@ -1358,7 +1369,7 @@ class DataLayout extends Component {
         }
 
         if (item && checkValidObject('stream', item)) {
-            if ([STOCK_MARKET, STOCK_SPLIT].includes(item.stream)) {
+            if ([STOCK_MARKET, STOCK_TICKERS, STOCK_SPLIT].includes(item.stream)) {
                 var worker = new WorkerBuilder(workerStockMarket);
             } else if (item.stream === US_NATIONAL_WEATHER) {
                 var worker = new WorkerBuilder(workerUSWeatherAlert);
