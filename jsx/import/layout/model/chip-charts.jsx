@@ -139,10 +139,10 @@ const MONTH_NAMES = { phone: 7, wide: 16 };
 // how wide its band of the nights not in yet has to be, in px, to have its name
 // written on it (#393): a few nights beside ninety leave no room for one, and on 20
 // days the 21 beside 75 have it on a wide screen and not on a phone (#395). Its
-// legend names the band either way
+// legend names the band either way. A VIX moves model's has the same band (#398)
 //
-const NOT_IN = 'Not in yet';
-const NOT_IN_ROOM = 76;
+export const NOT_IN = 'Not in yet';
+export const NOT_IN_ROOM = 76;
 
 /**
  * each night the Track record draws (#393), oldest first: the newest 90 of the
@@ -923,9 +923,10 @@ function tradesWords({ trades, gain, wins }, after = '') {
 
 //
 // the years the test ran over (#393), ahead of its totals: '2016 to 2026: ', or
-// '2026: ' for one. Nothing where the test doesn't say
+// '2026: ' for one. Nothing where the test doesn't say. A VIX moves model's test is
+// said the same way (#398)
 //
-function pastSpan({ first, last }) {
+export function pastSpan({ first, last }) {
     if (!first || !last) {
         return '';
     }
