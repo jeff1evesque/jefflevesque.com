@@ -790,6 +790,7 @@ without it is format 0.
 | 20 | the chip equipment task, `chip-moves`: its model's entry, with the scores `call_gain` and `call_wins` and the holds `3d` and `5d`, and its summary, with its `picks`, `averages.holds` and `check`; a history's `kind` `first` and `reason` `fixed_rule`; a track record's `call`, and its `_3d` and `_5d` columns, each stock's among them, such as `KLAC_gain_3d`; and a chip equipment model's calls, for signed-in readers |
 | 21 | a chip equipment model's 20-day hold: `20d` in its entry's `holds` and in its summary's `averages.holds` and `check.holds`, `20d_days` in the summary's `averages`, and the names ending `_20d` in its summary, its track record and its calls. Over the same 20 days, also one call option on each of its four stocks: `options` in the summary's `averages.holds.20d`, columns such as `KLAC_option_gain_20d` in the track record and the calls, and columns such as `KLAC_option_strike` in the calls |
 | 22 | the VIX task, `vix-moves`: its models' entries, with the score `acc_up` and the holds `5d` and `20d`, and their summary, with its `averages.holds` and `check`; a history's `fitting_days` with no `stopping_days`; a track record's `close`, `call_5d`, `close_5d`, `call_20d` and `close_20d`; and a VIX model's calls, for signed-in readers. Also the type `trees` |
+| 23 | trees-vix's and mlp-vix's expected move: `size_5d`, `moved_5d`, `size_20d` and `moved_20d` in their calls, and `size_miss` and `usual_size_miss` in their summary's `averages.holds` |
 
 It goes up with any change to the reports' keys or columns, or to what a value means,
 added columns included. A listing is published after every model's reports, so its
@@ -1079,6 +1080,16 @@ What is `null`, and when:
   still `null`: the baseline's too, as it's scored on the same nights.
 - `trend` is empty before the first 5-day result. Its `acc_up_20d` is `null` on a night
   with no 20-day result yet, as on the newest 14 below.
+
+From format 23, each of trees-vix's and mlp-vix's `holds` also has two figures in VIX
+points, over the nights with a result on the hold, each `null` before the first:
+
+| Key | What it is |
+|---|---|
+| `size_miss` | how far its expected move was off on average |
+| `usual_size_miss` | how far the usual move was off on average, on the same nights |
+
+formula-vix's have neither.
 
 `check` is a test on past years, not the model's own calls:
 
@@ -1893,6 +1904,16 @@ two calls, one for each hold:
 A night without a call has no `call`, `chance` or `right`, but has its days, and its
 closes once they're in. formula-vix never has a `chance`.
 
+From format 23, trees-vix's and mlp-vix's calls have four more columns, after the others:
+
+- `size_5d`, how far the VIX is expected to move by the end of the 5-day hold, either way,
+  in VIX points: `2.6` is 2.6 points up or down from `close`;
+- `moved_5d`, how far it moved, without its sign, empty until the night is scored on the
+  hold;
+- `size_20d` and `moved_20d`, the same, 20 trading days later.
+
+formula-vix's are empty.
+
 Days are `YYYY-MM-DD`. trees-vix's calls for three of its 60 nights after the run on Fri,
 May 7, 2027, with made-up values. May 7's aren't scored yet on either hold, Apr 30's has
 its 5-day result alone, and Apr 9's has both:
@@ -2066,6 +2087,12 @@ for a model the listing names. A 404 means only that no model has that name.
   sees a line asking them to sign in, and no request is made. Its page also names the day
   each hold ends, from the calls' `ends_on_5d` and `ends_on_20d`, or from the calendar of
   trading days where there are no calls to read.
+- From format 23, trees-vix's and mlp-vix's pages give each hold's expected move under its
+  call, "Expected move: about 3.0 points, either way.", from the calls' `size_5d` and
+  `size_20d`, to a tenth of a point. Once a night is scored on the hold, its score card says
+  how far that was off, "Expected move off by 1.2 pts on average. Always guessing the usual
+  move: off by 1.5 pts.", from `size_miss` and `usual_size_miss`. formula-vix's page, and a
+  page before format 23, have neither.
 - It has no bell: a bell says a new version was ahead of the one before it, and that isn't
   measured here.
 
