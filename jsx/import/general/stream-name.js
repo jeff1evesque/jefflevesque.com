@@ -16,7 +16,7 @@
  *
  * 'daily-close' is labeled for what it saves, the day's closing prices (#397).
  * It was labeled for EWY while that fund's was the only one (#388). The label
- * names none of the three now, so its 'Coverage' does, and its row on /stream
+ * names none of the four now, so its 'Coverage' does, and its row on /stream
  * gives it ahead of the schedule -- see stream.jsx.
  *
  * 'stock-split' is labeled for what it is rather than given the index name:
@@ -83,15 +83,15 @@ export default function streamName(name) {
 
     the universe a stream covers, for streams where the title alone would leave
     it ambiguous. only the four stock streams qualify: the split feed differs from
-    the two S&P 500 streams precisely in scope, and the daily closes are three
-    prices the title does not name (#397). a stream absent from this map renders
+    the two S&P 500 streams precisely in scope, and the daily closes are four
+    prices the title does not name (#397, #404). a stream absent from this map renders
     no 'Coverage' row rather than an empty one
 
 */}
 const STREAM_COVERAGE = {
     [STOCK_MARKET]: 'S&P 500',
     [STOCK_TICKERS]: 'S&P 500',
-    [DAILY_CLOSE]: 'EWY, VIX, S&P 500',
+    [DAILY_CLOSE]: 'EWY, VIX, VVIX, S&P 500',
     [STOCK_SPLIT]: 'Market-wide'
 };
 
