@@ -16,7 +16,9 @@
  * filters' first set, and its Retired opens unticked. From #393, a format 20
  * listing's Chip equipment moves list, on its holds of 3 days and 5, and two
  * models of its task compared, and from #395 a format 21 listing's, with its hold
- * of 20 days too.
+ * of 20 days too. From #398, a format 22 listing's VIX moves list, on its holds of 5
+ * days and 20, its three models in the listing's order, and any of them compared on
+ * the nights they share.
  */
 
 jest.mock('recharts', () => require('../../test-support/model-fixtures.js').sizedRecharts());
@@ -117,6 +119,18 @@ import {
     chipTrackOf,
     format20ListingOf,
     format21ListingOf,
+} from '../../test-support/model-fixtures.js';
+import {
+    FORMULA_VIX,
+    MLP_VIX,
+    TREES_VIX,
+    VIX_MODELS,
+    VIX_TASK,
+    format22ListingOf,
+    vixModelOf,
+    vixSummaryOf,
+    vixToday,
+    vixTrackOf,
 } from '../../test-support/model-fixtures.js';
 import { holdClockOn } from '../../test-support/pinned-clock.js';
 
@@ -5485,6 +5499,491 @@ describe('a format 20 listing: the Chip equipment moves list, on its holds of 3 
 
                 expect(figuresOf(CHIP_MODEL)).toEqual(onThree);
             });
+        });
+    });
+});
+
+describe('a format 22 listing: the VIX moves list, on its holds of 5 days and 20 (#398)', () => {
+    //
+    // noon on the day `nights` of the three models' nights have a 5-day result: Tue Jan
+    // 5, 2027 with none, Wed Jan 13 with 2, Thu Jan 28 with 12, none of them over 20
+    // days, Thu Feb 4 with 17, 2 of them over 20, and Sat May 8 with 81, and 67
+    //
+    const noonWith = (nights) => {
+        const [year, month, day] = vixToday(nights).split('-').map(Number);
+
+        return new Date(year, month - 1, day, 12);
+    };
+
+    holdClockOn(noonWith(81));
+
+    const VIX = 'VIX moves';
+    const WEATHER_MODEL = 'linear-flood-alerts';
+    const BEFORE = ['5-minute moves', 'Stock moves', 'Option pairs', 'Option picks', 'Refiner moves', 'Chip equipment moves'];
+    const AFTER = ['Home values', 'Alert counts'];
+    const OTHERS = [...BEFORE, ...AFTER];
+    const KEPT = { holds: { 'vix-moves': 20 } };
+
+    const HELD = 'How far ahead each call looks.';
+    const GRAYED = 'A hold is grayed out until its first results come in.';
+    const lineOf = (days) => `${days}-day hold: whether the VIX closes higher ${days} trading days later than it closed that day. Scored that night.`;
+
+    //
+    // the summaries and the track records the page asks for, by name, those of the three
+    // with `nights` scored, and every other model's as a format 21 listing's cases have
+    // them
+    //
+    const summariesOf = (nights = 81) => ({
+        [WEATHER_MODEL]: weatherSummaryOf(),
+        ...Object.fromEntries(REFINER_MODELS.map((name) => [name, refinerSummaryOf(name)])),
+        [CHIP_MODEL]: chipSummaryOf({ format: 21 }),
+        ...Object.fromEntries(VIX_MODELS.map((name) => [name, vixSummaryOf({ name: name, nights: nights })])),
+    });
+    const recordsAt = (nights = 81) => ({
+        ...recordsOf(),
+        ...Object.fromEntries(REFINER_MODELS.map((name) => [name, refinerTrackOf(name, 105)])),
+        [CHIP_MODEL]: chipTrackOf({ format: 21 }),
+        ...Object.fromEntries(VIX_MODELS.map((name) => [name, vixTrackOf({ name: name, nights: nights })])),
+    });
+
+    //
+    // the page over format 22's listing with `nights` scored, `change`d where a case
+    // says so, and each summary as `summaries` has it by name: a summary, or a promise
+    // of one, for a case that holds it back
+    //
+    const twentyTwo = (props = {}, { nights = 81, change = (listing) => listing, summaries = summariesOf(nights) } = {}) => {
+        loadSummary.mockImplementation((name) => Promise.resolve(summaries[name]));
+
+        return stored(change(format22ListingOf({ nights: nights })), recordsAt(nights), props);
+    };
+
+    const filters = () => screen.getByRole('complementary', { name: 'Filters' });
+    const setOf = (name) => within(filters()).getByRole('region', { name: name });
+    const rowsOf = (name) => within(setOf(name)).getAllByRole('button').map((row) => row.textContent);
+    const filter = (name) => fireEvent.click(within(filters()).getByRole('button', { name: new RegExp(`^${name} \\d+$`) }));
+    const picker = (name, which) => within(within(group(name)).getByRole('group', { name: which }));
+    const buttons = (name, which) => picker(name, which).getAllByRole('button');
+    const offered = (name, which) => buttons(name, which).map((button) => button.textContent);
+    const offIn = (name, which) => buttons(name, which).filter((button) => button.disabled).map((button) => button.textContent);
+    const pressedIn = (name, which) => buttons(name, which).filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent);
+    const press = (name, which, label) => fireEvent.click(picker(name, which).getByRole('button', { name: label }));
+    const holdLine = () => group(VIX).querySelector('.model-hold-line').textContent;
+    const holdName = () => group(VIX).querySelector('.model-holds > .model-control-label');
+    const lists = () => [...document.querySelectorAll('.model-group .model-fold-title')].map((title) => title.textContent);
+    const rowOf = (name) => screen.getByRole('link', { name: name }).closest('.model-row');
+    const daysOf = (name) => rowOf(name).querySelector('.model-cell-score .model-score-days');
+    const pillOf = (name) => rowOf(name).querySelector('.model-name-line > .model-pill').textContent;
+
+    //
+    // a row's figure, the line of its nights or its calls, and its line against the
+    // baseline
+    //
+    const figuresOf = (name) => [
+        rowOf(name).querySelector('.model-score-value').textContent,
+        daysOf(name).textContent,
+        rowOf(name).querySelector('.model-gap').textContent,
+    ];
+
+    describe('the VIX moves list', () => {
+        it('comes after Chip equipment moves and before Home values, in the filters and the lists, with the listing\'s description and its three models', async () => {
+            await twentyTwo();
+
+            const tasks = [...setOf('What it predicts').querySelectorAll('.model-filter-name')].map((name) => name.textContent);
+
+            expect(tasks).toEqual([...BEFORE, VIX, ...AFTER]);
+            expect(lists()).toEqual([...BEFORE, VIX, ...AFTER]);
+            expect(group(VIX).querySelector('.model-group-count')).toHaveTextContent(/^3 models$/);
+            expect(group(VIX).querySelector('.model-group-detail')).toHaveTextContent(VIX_TASK.description);
+            expect(document.querySelector('.model-count')).toHaveTextContent(/^19$/);
+        });
+
+        it('counts its models in the filters, by task, type and category, and goes with its task, or one row with its type', async () => {
+            await twentyTwo();
+
+            expect(rowsOf('What it predicts')).toContain('VIX moves3');
+            expect(rowsOf('Category')).toEqual(['Finance18', 'Weather1']);
+            expect(rowsOf('Model type')).toEqual(['GNN9', 'RNN1', 'Linear regression3', 'Formula3', 'MLP2', 'Boosted trees1']);
+
+            filter(VIX);
+
+            expect(screen.queryByRole('region', { name: VIX })).toBeNull();
+            expect(lists()).toEqual(OTHERS);
+
+            filter(VIX);
+            filter('Boosted trees');
+
+            expect(namesIn(VIX)).toEqual([MLP_VIX, FORMULA_VIX]);
+        });
+
+        it('keeps the listing\'s order, whatever each one\'s score on the hold picked, as each is over that model\'s own calls', async () => {
+            const { unmount } = await twentyTwo();
+
+            ['5 days', '20 days'].forEach((hold) => {
+                press(VIX, 'Hold', hold);
+
+                expect(namesIn(VIX)).toEqual(VIX_MODELS);
+            });
+            unmount();
+
+            await twentyTwo({}, { change: (listing) => ({ ...listing, models: listing.models.slice().reverse() }) });
+
+            expect(namesIn(VIX)).toEqual(VIX_MODELS.slice().reverse());
+        });
+
+        it('offers Up/down accuracy alone, and 5 and 20 days, on 5 days, with no Combined, its rows laid out as on any score but Loss', async () => {
+            await twentyTwo();
+
+            expect(offered(VIX, 'Score')).toEqual(['Up/down accuracy']);
+            expect(pressedIn(VIX, 'Score')).toEqual(['Up/down accuracy']);
+            expect(offered(VIX, 'Hold')).toEqual(['5 days', '20 days']);
+            expect(pressedIn(VIX, 'Hold')).toEqual(['5 days']);
+            expect([...offIn(VIX, 'Score'), ...offIn(VIX, 'Hold')]).toEqual([]);
+            expect(group(VIX).querySelector('.model-list').className).toBe('model-list');
+        });
+
+        it('says under its pickers what the hold it is on is, and after Hold how far ahead each call looks', async () => {
+            await twentyTwo();
+
+            expect(holdLine()).toBe(lineOf(5));
+            expect(holdName()).toHaveAccessibleDescription(HELD);
+
+            press(VIX, 'Hold', '20 days');
+
+            expect(pressedIn(VIX, 'Hold')).toEqual(['20 days']);
+            expect(holdLine()).toBe(lineOf(20));
+
+            press(VIX, 'Hold', '5 days');
+
+            expect(holdLine()).toBe(lineOf(5));
+        });
+
+        it('hands a hold picked up with its task', async () => {
+            const onHold = jest.fn();
+            const records = recordsAt();
+
+            answer(format22ListingOf(), (name) => records[name]);
+            await open({ onHold: onHold });
+
+            press(VIX, 'Hold', '20 days');
+
+            expect(onHold.mock.calls).toEqual([['vix-moves', 20]]);
+        });
+
+        it('opens on the hold the store keeps for it', async () => {
+            await twentyTwo(KEPT);
+
+            expect(pressedIn(VIX, 'Hold')).toEqual(['20 days']);
+            expect(holdLine()).toBe(lineOf(20));
+        });
+
+        it.each([
+            ['Loss, which it doesn\'t have', { scores: { 'vix-moves': 'loss' } }],
+            ['Combined', { holds: { 'vix-moves': 'combined' } }],
+            ['1 day', { holds: { 'vix-moves': 1 } }],
+            ['3 days', { holds: { 'vix-moves': 3 } }],
+            ['a hold of minutes', { holds: { 'vix-moves': '5m' } }],
+        ])('opens on Up/down accuracy and 5 days where the store keeps %s for it', async (which, props) => {
+            await twentyTwo(props);
+
+            expect(pressedIn(VIX, 'Score')).toEqual(['Up/down accuracy']);
+            expect(pressedIn(VIX, 'Hold')).toEqual(['5 days']);
+            expect(holdLine()).toBe(lineOf(5));
+        });
+
+        it('asks for each one\'s summary and its track record, once each, whatever is picked after', async () => {
+            await twentyTwo();
+
+            press(VIX, 'Hold', '20 days');
+            filter(VIX);
+            filter(VIX);
+
+            expect(loadSummary.mock.calls.map(([name]) => name)).toEqual([WEATHER_MODEL, ...REFINER_MODELS, CHIP_MODEL, ...VIX_MODELS]);
+            VIX_MODELS.forEach((name) => {
+                expect(loadReport.mock.calls.filter(([asked]) => asked === name).map(([, kind]) => kind)).toEqual(['track-record']);
+            });
+        });
+
+        describe.each([0, 2, 12])('with %i nights scored over 5 days, and none over 20', (nights) => {
+            holdClockOn(noonWith(nights));
+
+            it('grays out 20 days, says so after Hold, and stays on 5 days where 20 is kept', async () => {
+                await twentyTwo(KEPT, { nights: nights });
+
+                expect(offered(VIX, 'Hold')).toEqual(['5 days', '20 days']);
+                expect(offIn(VIX, 'Hold')).toEqual(['20 days']);
+                expect(pressedIn(VIX, 'Hold')).toEqual(['5 days']);
+                expect(holdLine()).toBe(lineOf(5));
+                expect(holdName()).toHaveAccessibleDescription(`${HELD} ${GRAYED}`);
+            });
+        });
+
+        describe('with 17 nights scored over 5 days, and 2 over 20', () => {
+            holdClockOn(noonWith(17));
+
+            it('offers 20 days, and opens on it where it is kept, the formula in a stage of its own on each hold', async () => {
+                await twentyTwo(KEPT, { nights: 17 });
+
+                expect(offIn(VIX, 'Hold')).toEqual([]);
+                expect(pressedIn(VIX, 'Hold')).toEqual(['20 days']);
+                expect(holdName()).toHaveAccessibleDescription(HELD);
+                expect(figuresOf(FORMULA_VIX)).toEqual(['–', '0 of 2 nights', 'No call scored yet']);
+
+                press(VIX, 'Hold', '5 days');
+
+                expect(figuresOf(FORMULA_VIX).slice(0, 2)).toEqual(['100.0%', '1 call in 17 nights']);
+            });
+        });
+    });
+
+    describe('its rows', () => {
+        it.each([
+            ['5 days', [
+                ['60.5%', '81 nights so far', '▲ 2.5 pts better than baseline, 58.0%'],
+                ['59.3%', '81 nights so far', '▲ 1.2 pts better than baseline, 58.0%'],
+                ['66.7%', '9 calls in 81 nights', '▲ 11.1 pts better than baseline, 55.6%'],
+            ]],
+            ['20 days', [
+                ['61.2%', '67 nights so far', '▲ 3.0 pts better than baseline, 58.2%'],
+                ['59.7%', '67 nights so far', '▲ 1.5 pts better than baseline, 58.2%'],
+                ['71.4%', '7 calls in 67 nights', '▲ 14.3 pts better than baseline, 57.1%'],
+            ]],
+        ])('are on the hold the list is on, %s, each with its trend line since it started', async (hold, figures) => {
+            await twentyTwo();
+            press(VIX, 'Hold', hold);
+
+            expect(VIX_MODELS.map(figuresOf)).toEqual(figures);
+            VIX_MODELS.forEach((name) => {
+                expect(rowOf(name).querySelector('.model-trend-span')).toHaveTextContent(/^Average since it started$/);
+                expect(rowOf(name).querySelectorAll('.recharts-line')).toHaveLength(2);
+                expect(pillOf(name)).toBe('Live');
+            });
+        });
+
+        it('have the listing\'s descriptions, no bell, for a reader who holds alarms too, and a link to tonight\'s call', async () => {
+            listSubscriptions.mockResolvedValue(VIX_MODELS.map((name) => ({ model: name, alarm: 'live', since: '2027-04-18T12:00:00Z', terms: '2026-10' })));
+            await twentyTwo();
+
+            VIX_MODELS.forEach((name) => {
+                expect(rowOf(name).querySelector('.model-description')).toHaveTextContent(vixModelOf({ name: name }).description);
+                expect(rowOf(name).querySelector('.model-bell')).toBeNull();
+                expect(document.querySelector(`a[href="/model/${name}/alarm"]`)).toBeNull();
+                expect(within(rowOf(name)).getByRole('link', { name: 'See tonight’s call ›' })).toHaveAttribute('href', `/model/${name}#calls`);
+            });
+        });
+
+        it('hold a bar in a trend line\'s place, and in the formula\'s calls\', until the summary lands', async () => {
+            const late = deferred();
+
+            await twentyTwo({}, { summaries: { ...summariesOf(), [FORMULA_VIX]: late.promise } });
+
+            expect(rowOf(FORMULA_VIX).querySelector('.model-trend-pending')).not.toBeNull();
+            expect(daysOf(FORMULA_VIX).querySelector('.graph-pending-bar')).not.toBeNull();
+            expect(rowOf(TREES_VIX).querySelector('.model-trend-pending')).toBeNull();
+
+            await act(async () => late.resolve(vixSummaryOf({ name: FORMULA_VIX })));
+
+            expect(rowOf(FORMULA_VIX).querySelector('.model-trend-pending')).toBeNull();
+            expect(daysOf(FORMULA_VIX)).toHaveTextContent(/^9 calls in 81 nights$/);
+        });
+
+        it('have a dash for a trend line whose summary could not be had, rather than their track record\'s', async () => {
+            await twentyTwo({}, { summaries: { ...summariesOf(), [TREES_VIX]: null } });
+
+            expect(rowOf(TREES_VIX).querySelector('.model-trend-none')).toHaveAttribute('title', 'Could not be loaded');
+            expect(figuresOf(TREES_VIX)).toEqual(['60.5%', '81 nights so far', '▲ 2.5 pts better than baseline, 58.0%']);
+        });
+
+        describe('with 12 nights scored, and no call of the formula\'s among them', () => {
+            holdClockOn(noonWith(12));
+
+            it('say so of the formula, score the other two, and count every one\'s nights in its status', async () => {
+                await twentyTwo({}, { nights: 12 });
+
+                expect(VIX_MODELS.map(figuresOf)).toEqual([
+                    ['50.0%', '12 nights so far', '▼ 8.3 pts worse than baseline, 58.3%'],
+                    ['66.7%', '12 nights so far', '▲ 8.3 pts better than baseline, 58.3%'],
+                    ['–', '0 of 12 nights', 'No call scored yet'],
+                ]);
+                expect(VIX_MODELS.map(pillOf)).toEqual(['New · day 12 of 20', 'New · day 12 of 20', 'New · day 12 of 20']);
+
+                filter('New');
+
+                expect(screen.queryByRole('region', { name: VIX })).toBeNull();
+            });
+        });
+
+        describe('the morning after their first night', () => {
+            holdClockOn(noonWith(0));
+
+            it('say when their first result comes in, with no line against the baseline', async () => {
+                await twentyTwo({}, { nights: 0 });
+
+                VIX_MODELS.forEach((name) => {
+                    expect(figuresOf(name)).toEqual(['–', 'Its first result comes in on Mon, Jan 11.', '']);
+                    expect(rowOf(name).querySelector('.model-trend-none')).toHaveAttribute('title', 'No night scored yet');
+                    expect(pillOf(name)).toBe('New');
+                });
+            });
+        });
+    });
+
+    describe('ticked to compare', () => {
+        const ALL = `?compare=${VIX_MODELS.join(',')}`;
+        const comparison = () => screen.getByRole('region', { name: 'Comparison' });
+        const said = () => comparison().querySelector('.model-card-sub').textContent;
+        const legend = () => within(within(comparison()).getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((item) => item.textContent);
+        const past = () => [...within(comparison()).getByRole('table', { name: 'On past years' }).rows]
+            .map((row) => [...row.cells].map((cell) => cell.textContent));
+
+        it('compares two once both are ticked, on every scored night, and all three on the nights when all made a call', async () => {
+            await twentyTwo();
+
+            fireEvent.click(box(TREES_VIX));
+
+            expect(screen.getByText(`Tick one or two more ${VIX} models to compare them with ${TREES_VIX}.`)).toHaveClass('model-hint');
+
+            fireEvent.click(box(MLP_VIX));
+
+            expect(within(comparison()).getByRole('heading', { name: 'Comparing trees-vix and mlp-vix' })).toBeInTheDocument();
+            expect(said()).toMatch(/^VIX moves, on the 81 nights when both made a call\. /);
+            expect(past()[0]).toEqual(['', '5 days, 7,776 nights', '20 days, 7,761 nights']);
+
+            fireEvent.click(box(FORMULA_VIX));
+
+            expect(within(comparison()).getByRole('heading', { name: 'Comparing trees-vix, mlp-vix and formula-vix' })).toBeInTheDocument();
+            expect(said()).toMatch(/^VIX moves, on the 9 nights when all three made a call\. /);
+            expect(past()).toEqual([
+                ['', '5 days, 899 nights', '20 days, 898 nights'],
+                [TREES_VIX, '67.4%', '67.0%'],
+                [MLP_VIX, '68.2%', '68.0%'],
+                [FORMULA_VIX, '68.6%', '73.8%'],
+                ['Baseline', '63.5%', '63.0%'],
+            ]);
+            expect(window.location.search).toBe(ALL);
+        });
+
+        it('opens on the three an address compares, on the hold the store keeps for their list, and follows the list to the other', async () => {
+            const { models, tasks } = format22ListingOf();
+
+            expect(linkedCompare(ALL, models, tasks)).toEqual(VIX_MODELS.map((name, slot) => ({ name: name, slot: slot })));
+
+            at(`/model${ALL}`);
+            await twentyTwo(KEPT);
+
+            VIX_MODELS.forEach((name) => expect(box(name)).toBeChecked());
+            expect(said()).toMatch(/^VIX moves, on the 7 nights when all three made a call\. /);
+            expect(legend()).toEqual([...VIX_MODELS.map((name) => `${name}, 20-day hold`), 'Baseline', 'Higher is better.']);
+
+            press(VIX, 'Hold', '5 days');
+
+            expect(said()).toMatch(/^VIX moves, on the 9 nights when all three made a call\. /);
+            expect(legend()).toEqual([...VIX_MODELS.map((name) => `${name}, 5-day hold`), 'Baseline', 'Higher is better.']);
+        });
+
+        it('has bars in the past years\' table for a model whose summary is on its way, and its numbers once it lands', async () => {
+            const late = deferred();
+
+            at(`/model${ALL}`);
+            await twentyTwo({}, { summaries: { ...summariesOf(), [MLP_VIX]: late.promise } });
+
+            expect(past()[2]).toEqual([MLP_VIX, '', '']);
+
+            await act(async () => late.resolve(vixSummaryOf({ name: MLP_VIX })));
+
+            expect(past()[2]).toEqual([MLP_VIX, '68.2%', '68.0%']);
+        });
+
+        it('lets no other task\'s model be ticked beside one, nor one beside another task\'s', async () => {
+            await twentyTwo();
+            fireEvent.click(box(FORMULA_VIX));
+
+            const enabled = screen.getAllByRole('checkbox', { name: /^Compare / }).filter((each) => !each.disabled);
+
+            expect(enabled).toEqual(VIX_MODELS.map(box));
+
+            fireEvent.click(box(FORMULA_VIX));
+            fireEvent.click(box('tables-gnn'));
+
+            VIX_MODELS.forEach((name) => expect(box(name)).toBeDisabled());
+        });
+
+        it('unticks all three on Clear, and drops them from the address', async () => {
+            at(`/model${ALL}`);
+            await twentyTwo();
+
+            fireEvent.click(within(comparison()).getByRole('button', { name: 'Clear' }));
+
+            expect(screen.queryByRole('region', { name: 'Comparison' })).toBeNull();
+            VIX_MODELS.forEach((name) => expect(box(name)).not.toBeChecked());
+            expect(window.location.search).toBe('');
+        });
+
+        describe('before the formula\'s first scored call', () => {
+            holdClockOn(noonWith(12));
+
+            it('says there is no night to compare all three on yet, over how each did on past years, and compares the other two', async () => {
+                at(`/model${ALL}`);
+                await twentyTwo({}, { nights: 12 });
+
+                expect(within(comparison()).getByText('No scored night yet when all three made a call.')).toBeInTheDocument();
+                expect(past()).toHaveLength(5);
+
+                fireEvent.click(box(FORMULA_VIX));
+
+                expect(said()).toMatch(/^VIX moves, on the 12 nights when both made a call\. /);
+            });
+        });
+    });
+
+    describe('every other list', () => {
+        //
+        // a list as it is drawn, but for the two kinds of id no reader sees -- see
+        // format 13's "every other list"
+        //
+        const drawn = () => OTHERS.map((name) => group(name).outerHTML
+            .replace(/model-group-\d+/g, 'model-group')
+            .replace(/recharts\d+-clip/g, 'recharts-clip'));
+
+        it.each([
+            ['as it opens', {}],
+            ['on other scores and holds', {
+                scores: { 'next-5-minutes': 'auc_up', 'next-day-move': 'top10_gain', 'option-pairs': 'loss', 'option-picks': 'top10_wins', 'chip-moves': 'call_wins' },
+                holds: { 'next-5-minutes': '15m', 'next-day-move': 5, 'option-pairs': 30, 'chip-moves': 20, 'home-values': '3m' },
+            }],
+        ])('is drawn as a format 21 listing draws it, its pickers and all, %s, whichever hold the new list is on', async (which, props) => {
+            const summaries = summariesOf();
+
+            loadSummary.mockImplementation((name) => Promise.resolve(summaries[name]));
+
+            const first = await stored(format21ListingOf(), recordsAt(), props);
+            const before = drawn();
+
+            first.unmount();
+            await twentyTwo(props);
+
+            expect(drawn()).toEqual(before);
+
+            press(VIX, 'Hold', '20 days');
+
+            expect(drawn()).toEqual(before);
+        });
+
+        it('compares its own models as before', async () => {
+            const both = '?compare=tables-gnn,pt-gnn';
+            const compared = () => screen.getByRole('region', { name: 'Comparison' }).outerHTML.replace(/recharts\d+-clip/g, 'recharts-clip');
+            const summaries = summariesOf();
+
+            loadSummary.mockImplementation((name) => Promise.resolve(summaries[name]));
+            at(`/model${both}`);
+
+            const first = await stored(format21ListingOf(), recordsAt());
+            const before = compared();
+
+            first.unmount();
+            at(`/model${both}`);
+            await twentyTwo();
+
+            expect(compared()).toBe(before);
         });
     });
 });
