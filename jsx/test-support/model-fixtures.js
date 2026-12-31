@@ -37,6 +37,14 @@
  *       api's, as the refiner models' are, all from one made-up story, at four
  *       moments of it: before any night has a result, once 2 have a 3-day one,
  *       once 12 do with no buy call among them, and once 87 do.
+ *
+ * Note: from format 22, the three VIX models (#398) say after each trading day
+ *       whether the VIX will close higher 5 and 20 trading days later, one of them
+ *       on some nights alone. Their listing entries, summaries, track records and
+ *       calls are the real worker's reading of the api's, as the chip equipment
+ *       model's are, all from one made-up story, at four moments of it: before any
+ *       night has a result, once 2 have a 5-day one, once 12 do with no call by
+ *       formula-vix among them, and once 81 do.
  */
 
 import { marketHoliday } from '../import/general/market-calendar.js';
@@ -5956,4 +5964,704 @@ export function chipPicksCsv({ nights = 87, format = 20, options = true, prices 
  */
 export function chipPicksOf(chosen = {}) {
     return workerAnswer({ kind: 'chip-picks', report: chipPicksCsv(chosen), name: CHIP_MODEL }).rows;
+}
+
+/**
+ * the task of VIX moves as format 22's listing names it (#398): each night, whether
+ * the VIX will close higher 5 and 20 trading days later than it closed that day, on
+ * one score. Its description, and its models', are written as the trainer writes
+ * them.
+ *
+ * Its three models' reports are the real worker's reading of the api's, as the chip
+ * equipment model's are, by the moment, `nights`, how many nights have a 5-day
+ * result that counts, 81 by default:
+ *
+ *     nights   today               5-day results        20-day results
+ *     0        Tue Jan 5, 2027     none                 none
+ *     2        Wed Jan 13, 2027    Jan 4 and Jan 5      none
+ *     12       Thu Jan 28, 2027    Jan 4 to Jan 20      none
+ *     81       Sat May 8, 2027     Jan 4 to Apr 30      67, Jan 4 to Apr 9
+ *
+ * Each is the morning after a night's run, and all are one story, so a night's
+ * calls and their results are the same at each. Nights and the days their holds end
+ * are counted on the market's calendar. On one of the 82 nights to Apr 30, Thu Apr
+ * 29, the VIX closed exactly where it was 5 trading days later, so it doesn't count.
+ *
+ * All of it is made up, but for the numbers the issue gives, so nothing about a
+ * model or the baseline can be read from it.
+ */
+export const VIX_TASK = {
+    id: 'vix-moves',
+    name: 'VIX moves',
+    description: 'Whether the VIX will close higher 5 and 20 trading days later than it closed that day. Called after each trading day, and scored on the night each hold ends.',
+    scores: ['acc_up'],
+};
+
+/**
+ * the type of model format 22's listing names after MLP_TYPE (#398): trees-vix's.
+ */
+export const TREES_TYPE = { id: 'trees', name: 'Boosted trees' };
+
+/**
+ * the three models of VIX moves (#398), in the listing's order: two that make a call
+ * every night and are retrained once a month, and a formula, which makes one on some
+ * nights and never trains.
+ */
+export const TREES_VIX = 'trees-vix';
+export const MLP_VIX = 'mlp-vix';
+export const FORMULA_VIX = 'formula-vix';
+export const VIX_MODELS = [TREES_VIX, MLP_VIX, FORMULA_VIX];
+
+//
+// the first night of all three, Mon Jan 4, 2027 (#398); how many scored nights a
+// model needs before it is no longer New, as the listing says; how many of the
+// newest scored nights its summary's trend has; and how many of the newest nights
+// its signed-in calls hold
+//
+const VIX_FIRST = '2027-01-04';
+const VIX_AVERAGE = 20;
+const VIX_TREND = 60;
+const VIX_CALL_NIGHTS = 60;
+
+//
+// their holds (#398), by the names their reports give them, 5 trading days first,
+// and how many trading days after a night each one ends: nothing is bought, so they
+// are counted from the night itself
+//
+const VIX_ENDS = { '5d': 5, '20d': 20 };
+
+//
+// each model's entry in the listing (#398): its type, and its description
+//
+const VIX_ABOUT = {
+    [TREES_VIX]: { type: 'trees', description: 'Boosted trees that say each night whether the VIX will close higher 5 and 20 trading days later' },
+    [MLP_VIX]: { type: 'mlp', description: 'Neural network that says each night whether the VIX will close higher 5 and 20 trading days later' },
+    [FORMULA_VIX]: { type: 'formula', description: 'Formula that says on some nights that the VIX will close higher 5 and 20 trading days later' },
+};
+
+//
+// their 87 nights, Mon Jan 4 to Fri May 7, 2027 (#398), each [the night, where the
+// VIX closed, trees-vix's calls, mlp-vix's calls, formula-vix's call, and whether
+// the baseline was right on each hold]. A trained model's calls are [its 5-day
+// call, the chance it gave that the VIX closes higher, and the same two of its
+// 20-day call], and formula-vix's is 'up' on both holds, or null on a night without
+// one. The baseline's are 1 or 0, or null where the hold hasn't ended by May 7, or
+// ended exactly where it began.
+//
+// Every number is made up, but for those the issue gives, drawn at random until all
+// of this held at once:
+//
+//     5 days    of 81 nights, trees-vix is right on 49, mlp-vix on 48 and the
+//               baseline on 47. Of formula-vix's 9 with a call, it is right on 6,
+//               the baseline on 5, trees-vix on 7 and mlp-vix on 4
+//     20 days   of 67 nights, trees-vix is right on 41, mlp-vix on 40 and the
+//               baseline on 39. Of formula-vix's 7 with a call, it is right on 5,
+//               the baseline on 4, trees-vix on 3 and mlp-vix on 6
+//
+// Of the first 12 nights on 5 days, trees-vix is right on 6, mlp-vix on 8 and the
+// baseline on 7, and formula-vix has no call among them: its first is Wed Jan 27's
+//
+const VIX_NIGHTS = [
+    ['2027-01-04', 17.35, ['down', 0.439, 'down', 0.484], ['up', 0.53, 'up', 0.58], null, [0, 1]],
+    ['2027-01-05', 17.38, ['up', 0.551, 'up', 0.543], ['up', 0.551, 'up', 0.61], null, [0, 1]],
+    ['2027-01-06', 17.06, ['up', 0.519, 'down', 0.41], ['down', 0.388, 'up', 0.529], null, [1, 1]],
+    ['2027-01-07', 16.66, ['up', 0.565, 'up', 0.52], ['down', 0.447, 'up', 0.52], null, [1, 0]],
+    ['2027-01-08', 16.38, ['down', 0.473, 'up', 0.576], ['down', 0.474, 'up', 0.579], null, [0, 0]],
+    ['2027-01-11', 16.2, ['up', 0.535, 'up', 0.551], ['down', 0.467, 'up', 0.558], null, [0, 0]],
+    ['2027-01-12', 16.25, ['up', 0.524, 'up', 0.51], ['up', 0.586, 'up', 0.569], null, [1, 1]],
+    ['2027-01-13', 16.57, ['up', 0.513, 'up', 0.512], ['down', 0.413, 'up', 0.535], null, [0, 0]],
+    ['2027-01-14', 16.11, ['down', 0.469, 'up', 0.502], ['up', 0.616, 'up', 0.58], null, [1, 1]],
+    ['2027-01-15', 16.15, ['up', 0.548, 'up', 0.553], ['up', 0.538, 'down', 0.494], null, [1, 1]],
+    ['2027-01-19', 16.12, ['up', 0.603, 'up', 0.556], ['up', 0.563, 'down', 0.431], null, [1, 1]],
+    ['2027-01-20', 17.46, ['up', 0.585, 'down', 0.441], ['up', 0.553, 'down', 0.46], null, [1, 1]],
+    ['2027-01-21', 15.93, ['down', 0.467, 'up', 0.569], ['up', 0.574, 'down', 0.484], null, [1, 1]],
+    ['2027-01-22', 15.88, ['up', 0.53, 'down', 0.436], ['up', 0.537, 'down', 0.452], null, [1, 1]],
+    ['2027-01-25', 16.11, ['down', 0.453, 'up', 0.53], ['down', 0.443, 'up', 0.507], null, [0, 1]],
+    ['2027-01-26', 16.99, ['down', 0.385, 'up', 0.511], ['down', 0.447, 'up', 0.532], null, [0, 0]],
+    ['2027-01-27', 18.12, ['up', 0.544, 'up', 0.558], ['up', 0.539, 'up', 0.609], 'up', [1, 0]],
+    ['2027-01-28', 18.79, ['down', 0.496, 'up', 0.514], ['down', 0.495, 'down', 0.436], null, [0, 0]],
+    ['2027-01-29', 18.09, ['up', 0.599, 'down', 0.425], ['down', 0.46, 'down', 0.452], 'up', [0, 1]],
+    ['2027-02-01', 18.82, ['up', 0.515, 'down', 0.445], ['down', 0.415, 'up', 0.553], null, [0, 1]],
+    ['2027-02-02', 19.09, ['up', 0.59, 'down', 0.475], ['up', 0.517, 'up', 0.589], 'up', [1, 1]],
+    ['2027-02-03', 21.25, ['down', 0.487, 'up', 0.517], ['up', 0.513, 'up', 0.566], null, [0, 0]],
+    ['2027-02-04', 23.09, ['up', 0.564, 'down', 0.482], ['up', 0.647, 'up', 0.532], null, [1, 1]],
+    ['2027-02-05', 21.73, ['down', 0.448, 'down', 0.463], ['down', 0.45, 'up', 0.575], null, [1, 0]],
+    ['2027-02-08', 22.98, ['up', 0.609, 'down', 0.378], ['down', 0.477, 'up', 0.612], null, [1, 1]],
+    ['2027-02-09', 20.55, ['down', 0.454, 'down', 0.487], ['down', 0.49, 'up', 0.535], null, [1, 1]],
+    ['2027-02-10', 20.12, ['up', 0.575, 'down', 0.475], ['down', 0.469, 'down', 0.44], null, [1, 1]],
+    ['2027-02-11', 20.63, ['down', 0.463, 'down', 0.456], ['down', 0.482, 'up', 0.512], null, [1, 0]],
+    ['2027-02-12', 19.8, ['down', 0.461, 'up', 0.512], ['down', 0.455, 'up', 0.598], 'up', [0, 1]],
+    ['2027-02-16', 20.89, ['down', 0.467, 'up', 0.503], ['up', 0.519, 'up', 0.515], null, [1, 1]],
+    ['2027-02-17', 20.79, ['up', 0.547, 'down', 0.485], ['down', 0.49, 'down', 0.487], null, [0, 0]],
+    ['2027-02-18', 20.96, ['up', 0.51, 'down', 0.483], ['down', 0.447, 'up', 0.531], 'up', [1, 1]],
+    ['2027-02-19', 19.54, ['up', 0.582, 'up', 0.558], ['up', 0.627, 'up', 0.606], null, [1, 0]],
+    ['2027-02-22', 19.54, ['up', 0.556, 'up', 0.605], ['down', 0.445, 'down', 0.464], null, [1, 1]],
+    ['2027-02-23', 20.27, ['down', 0.491, 'up', 0.523], ['up', 0.517, 'down', 0.468], null, [1, 1]],
+    ['2027-02-24', 20.67, ['down', 0.432, 'up', 0.532], ['down', 0.45, 'up', 0.523], null, [1, 0]],
+    ['2027-02-25', 20.98, ['up', 0.544, 'down', 0.444], ['up', 0.523, 'down', 0.497], null, [1, 1]],
+    ['2027-02-26', 21.53, ['down', 0.483, 'down', 0.486], ['up', 0.515, 'down', 0.423], null, [1, 1]],
+    ['2027-03-01', 21.52, ['down', 0.487, 'up', 0.51], ['up', 0.525, 'up', 0.55], null, [0, 0]],
+    ['2027-03-02', 20.88, ['up', 0.514, 'up', 0.507], ['up', 0.561, 'down', 0.447], null, [1, 0]],
+    ['2027-03-03', 20.45, ['up', 0.508, 'down', 0.437], ['down', 0.451, 'down', 0.482], 'up', [0, 0]],
+    ['2027-03-04', 19.64, ['up', 0.564, 'down', 0.411], ['down', 0.494, 'up', 0.528], null, [0, 0]],
+    ['2027-03-05', 18.79, ['up', 0.626, 'up', 0.505], ['up', 0.549, 'down', 0.431], null, [1, 0]],
+    ['2027-03-08', 20.72, ['down', 0.471, 'up', 0.634], ['down', 0.422, 'down', 0.454], null, [1, 1]],
+    ['2027-03-09', 21.37, ['down', 0.397, 'down', 0.494], ['down', 0.468, 'up', 0.54], null, [1, 0]],
+    ['2027-03-10', 21.53, ['down', 0.419, 'down', 0.476], ['down', 0.292, 'down', 0.427], null, [1, 1]],
+    ['2027-03-11', 20.2, ['up', 0.543, 'down', 0.426], ['up', 0.53, 'up', 0.543], null, [1, 0]],
+    ['2027-03-12', 20.49, ['up', 0.537, 'down', 0.439], ['up', 0.549, 'down', 0.495], null, [1, 1]],
+    ['2027-03-15', 20.23, ['down', 0.495, 'up', 0.522], ['up', 0.601, 'up', 0.536], null, [1, 1]],
+    ['2027-03-16', 21.33, ['up', 0.571, 'down', 0.452], ['up', 0.63, 'down', 0.442], null, [0, 0]],
+    ['2027-03-17', 22.72, ['down', 0.432, 'up', 0.517], ['up', 0.543, 'down', 0.411], null, [0, 1]],
+    ['2027-03-18', 21.15, ['down', 0.446, 'down', 0.419], ['down', 0.495, 'down', 0.431], null, [0, 0]],
+    ['2027-03-19', 21.76, ['up', 0.536, 'up', 0.511], ['up', 0.542, 'down', 0.399], null, [1, 0]],
+    ['2027-03-22', 21.91, ['up', 0.535, 'down', 0.46], ['down', 0.405, 'up', 0.529], null, [1, 0]],
+    ['2027-03-23', 21.43, ['down', 0.49, 'up', 0.569], ['down', 0.492, 'down', 0.462], null, [0, 1]],
+    ['2027-03-24', 23, ['up', 0.528, 'up', 0.512], ['up', 0.535, 'down', 0.404], null, [1, 1]],
+    ['2027-03-25', 22.84, ['down', 0.491, 'down', 0.48], ['up', 0.526, 'down', 0.395], null, [1, 1]],
+    ['2027-03-29', 21.45, ['down', 0.465, 'down', 0.44], ['down', 0.417, 'down', 0.46], null, [0, 1]],
+    ['2027-03-30', 19.88, ['up', 0.539, 'down', 0.471], ['down', 0.388, 'up', 0.524], null, [0, 1]],
+    ['2027-03-31', 19.78, ['up', 0.542, 'up', 0.594], ['down', 0.457, 'up', 0.585], null, [1, 1]],
+    ['2027-04-01', 19.38, ['down', 0.411, 'up', 0.592], ['down', 0.484, 'down', 0.485], 'up', [0, 0]],
+    ['2027-04-02', 19.71, ['down', 0.489, 'down', 0.485], ['up', 0.535, 'down', 0.447], null, [1, 0]],
+    ['2027-04-05', 18.04, ['down', 0.491, 'up', 0.541], ['down', 0.357, 'up', 0.558], null, [0, 1]],
+    ['2027-04-06', 18.34, ['down', 0.495, 'down', 0.397], ['down', 0.48, 'down', 0.476], null, [1, 0]],
+    ['2027-04-07', 17.61, ['down', 0.468, 'down', 0.435], ['down', 0.443, 'up', 0.632], null, [1, 0]],
+    ['2027-04-08', 17.1, ['down', 0.458, 'down', 0.484], ['up', 0.587, 'down', 0.458], null, [1, 1]],
+    ['2027-04-09', 17.42, ['down', 0.398, 'down', 0.412], ['down', 0.468, 'up', 0.533], null, [0, 1]],
+    ['2027-04-12', 16.91, ['up', 0.509, 'up', 0.536], ['up', 0.558, 'up', 0.534], null, [0, null]],
+    ['2027-04-13', 17.07, ['down', 0.398, 'down', 0.478], ['up', 0.555, 'up', 0.518], null, [0, null]],
+    ['2027-04-14', 17.07, ['up', 0.519, 'down', 0.42], ['up', 0.509, 'down', 0.427], null, [0, null]],
+    ['2027-04-15', 17.39, ['up', 0.523, 'up', 0.573], ['up', 0.529, 'down', 0.485], null, [0, null]],
+    ['2027-04-16', 16.8, ['down', 0.453, 'up', 0.536], ['up', 0.503, 'down', 0.488], null, [1, null]],
+    ['2027-04-19', 17.82, ['down', 0.491, 'down', 0.489], ['up', 0.552, 'down', 0.456], null, [1, null]],
+    ['2027-04-20', 17.57, ['down', 0.386, 'up', 0.551], ['down', 0.391, 'down', 0.497], null, [0, null]],
+    ['2027-04-21', 17.48, ['up', 0.545, 'up', 0.543], ['down', 0.445, 'up', 0.556], null, [0, null]],
+    ['2027-04-22', 16.31, ['down', 0.495, 'down', 0.406], ['up', 0.528, 'up', 0.513], null, [0, null]],
+    ['2027-04-23', 15.81, ['up', 0.515, 'up', 0.536], ['up', 0.585, 'up', 0.539], null, [0, null]],
+    ['2027-04-26', 15.52, ['up', 0.617, 'up', 0.555], ['up', 0.584, 'up', 0.506], null, [0, null]],
+    ['2027-04-27', 16.51, ['up', 0.538, 'down', 0.414], ['up', 0.568, 'down', 0.486], 'up', [1, null]],
+    ['2027-04-28', 16.47, ['up', 0.528, 'up', 0.516], ['down', 0.493, 'up', 0.527], null, [1, null]],
+    ['2027-04-29', 16.05, ['up', 0.518, 'up', 0.514], ['down', 0.467, 'down', 0.49], null, [null, null]],
+    ['2027-04-30', 15.9, ['down', 0.472, 'up', 0.551], ['down', 0.406, 'up', 0.507], 'up', [1, null]],
+    ['2027-05-03', 15.91, ['down', 0.47, 'up', 0.549], ['up', 0.532, 'up', 0.508], null, [null, null]],
+    ['2027-05-04', 16.21, ['down', 0.484, 'up', 0.509], ['up', 0.621, 'up', 0.507], null, [null, null]],
+    ['2027-05-05', 16.14, ['up', 0.581, 'up', 0.544], ['down', 0.485, 'down', 0.493], null, [null, null]],
+    ['2027-05-06', 16.05, ['up', 0.535, 'down', 0.454], ['up', 0.512, 'down', 0.424], null, [null, null]],
+    ['2027-05-07', 16.2, ['up', 0.534, 'down', 0.439], ['up', 0.572, 'down', 0.43], null, [null, null]],
+];
+
+//
+// how a test of each model on past years went on each hold, Tue Jan 2, 1996 to Tue
+// Dec 29, 2026 (#398): each year's [the year, how many nights had a call, how many
+// of those it called right, and the baseline on the same nights]. The totals, and
+// trees-vix's and formula-vix's 2026 on 5 days, are the issue's, and formula-vix's
+// one call in 2022 and 70 in 2021. Every other year's are made up, at random, to add
+// up to them
+//
+const VIX_YEARS = {
+    [TREES_VIX]: {
+        '5d': [
+            [1996, 249, 151, 157], [1997, 253, 144, 140], [1998, 248, 148, 135], [1999, 253, 133, 132],
+            [2000, 252, 169, 156], [2001, 250, 151, 142], [2002, 253, 172, 163], [2003, 249, 163, 151],
+            [2004, 249, 149, 139], [2005, 249, 130, 139], [2006, 253, 163, 159], [2007, 251, 164, 159],
+            [2008, 253, 142, 135], [2009, 253, 151, 138], [2010, 249, 150, 140], [2011, 250, 139, 141],
+            [2012, 253, 140, 133], [2013, 250, 159, 153], [2014, 253, 152, 139], [2015, 249, 161, 157],
+            [2016, 252, 155, 151], [2017, 249, 175, 161], [2018, 251, 146, 136], [2019, 253, 150, 136],
+            [2020, 252, 170, 163], [2021, 253, 123, 136], [2022, 253, 128, 133], [2023, 249, 153, 148],
+            [2024, 253, 162, 148], [2025, 248, 158, 157], [2026, 244, 146, 149],
+        ],
+        '20d': [
+            [1996, 249, 163, 144], [1997, 253, 182, 158], [1998, 248, 111, 120], [1999, 253, 165, 143],
+            [2000, 252, 187, 158], [2001, 250, 137, 141], [2002, 253, 143, 125], [2003, 249, 127, 120],
+            [2004, 249, 159, 145], [2005, 249, 159, 138], [2006, 253, 154, 171], [2007, 251, 139, 122],
+            [2008, 253, 171, 146], [2009, 253, 138, 149], [2010, 249, 147, 164], [2011, 250, 171, 160],
+            [2012, 253, 174, 160], [2013, 250, 169, 165], [2014, 253, 184, 163], [2015, 249, 148, 152],
+            [2016, 252, 136, 148], [2017, 249, 134, 145], [2018, 251, 165, 140], [2019, 253, 163, 154],
+            [2020, 252, 157, 143], [2021, 253, 143, 132], [2022, 253, 121, 127], [2023, 249, 157, 149],
+            [2024, 253, 143, 132], [2025, 248, 174, 158], [2026, 229, 129, 122],
+        ],
+    },
+    [MLP_VIX]: {
+        '5d': [
+            [1996, 249, 158, 157], [1997, 253, 128, 140], [1998, 248, 151, 135], [1999, 253, 147, 132],
+            [2000, 252, 156, 156], [2001, 250, 151, 142], [2002, 253, 169, 163], [2003, 249, 145, 151],
+            [2004, 249, 155, 139], [2005, 249, 127, 139], [2006, 253, 147, 159], [2007, 251, 170, 159],
+            [2008, 253, 151, 135], [2009, 253, 135, 138], [2010, 249, 149, 140], [2011, 250, 149, 141],
+            [2012, 253, 140, 133], [2013, 250, 140, 153], [2014, 253, 140, 139], [2015, 249, 172, 157],
+            [2016, 252, 159, 151], [2017, 249, 168, 161], [2018, 251, 152, 136], [2019, 253, 148, 136],
+            [2020, 252, 156, 163], [2021, 253, 125, 136], [2022, 253, 141, 133], [2023, 249, 156, 148],
+            [2024, 253, 135, 148], [2025, 248, 168, 157], [2026, 244, 162, 149],
+        ],
+        '20d': [
+            [1996, 249, 127, 144], [1997, 253, 173, 158], [1998, 248, 134, 120], [1999, 253, 126, 143],
+            [2000, 252, 150, 158], [2001, 250, 159, 141], [2002, 253, 113, 125], [2003, 249, 110, 120],
+            [2004, 249, 164, 145], [2005, 249, 157, 138], [2006, 253, 189, 171], [2007, 251, 140, 122],
+            [2008, 253, 168, 146], [2009, 253, 153, 149], [2010, 249, 183, 164], [2011, 250, 180, 160],
+            [2012, 253, 165, 160], [2013, 250, 165, 165], [2014, 253, 162, 163], [2015, 249, 135, 152],
+            [2016, 252, 133, 148], [2017, 249, 156, 145], [2018, 251, 139, 140], [2019, 253, 153, 154],
+            [2020, 252, 158, 143], [2021, 253, 151, 132], [2022, 253, 135, 127], [2023, 249, 169, 149],
+            [2024, 253, 147, 132], [2025, 248, 178, 158], [2026, 229, 123, 122],
+        ],
+    },
+    [FORMULA_VIX]: {
+        '5d': [
+            [1996, 48, 30, 30], [1997, 0, 0, 0], [1998, 42, 30, 31], [1999, 14, 14, 11],
+            [2000, 34, 30, 21], [2001, 14, 14, 11], [2002, 38, 17, 18], [2003, 36, 22, 23],
+            [2004, 46, 22, 25], [2005, 50, 26, 26], [2006, 31, 19, 20], [2007, 55, 27, 27],
+            [2008, 0, 0, 0], [2009, 25, 14, 14], [2010, 0, 0, 0], [2011, 57, 53, 43],
+            [2012, 16, 9, 9], [2013, 10, 9, 6], [2014, 28, 24, 21], [2015, 29, 23, 23],
+            [2016, 16, 16, 13], [2017, 45, 35, 25], [2018, 24, 15, 15], [2019, 29, 24, 19],
+            [2020, 24, 19, 19], [2021, 70, 47, 47], [2022, 1, 1, 1], [2023, 62, 33, 33],
+            [2024, 14, 14, 10], [2025, 13, 12, 9], [2026, 28, 18, 21],
+        ],
+        '20d': [
+            [1996, 48, 40, 32], [1997, 0, 0, 0], [1998, 42, 42, 32], [1999, 14, 13, 9],
+            [2000, 34, 26, 27], [2001, 14, 11, 11], [2002, 38, 35, 21], [2003, 36, 26, 22],
+            [2004, 46, 45, 29], [2005, 50, 24, 24], [2006, 31, 19, 19], [2007, 55, 31, 31],
+            [2008, 0, 0, 0], [2009, 25, 19, 19], [2010, 0, 0, 0], [2011, 57, 35, 35],
+            [2012, 16, 12, 12], [2013, 10, 5, 6], [2014, 28, 22, 22], [2015, 29, 26, 20],
+            [2016, 16, 14, 12], [2017, 45, 40, 20], [2018, 24, 14, 14], [2019, 28, 24, 14],
+            [2020, 24, 19, 19], [2021, 70, 49, 49], [2022, 1, 1, 0], [2023, 62, 31, 31],
+            [2024, 14, 13, 9], [2025, 13, 10, 10], [2026, 28, 17, 17],
+        ],
+    },
+};
+
+//
+// the same test on the nights formula-vix made a call (#398), by model and hold:
+// how many of them each model called right. How many there were, and the baseline on
+// them, are formula-vix's own
+//
+const VIX_SHARED = {
+    [TREES_VIX]: { '5d': 606, '20d': 602 },
+    [MLP_VIX]: { '5d': 613, '20d': 611 },
+    [FORMULA_VIX]: { '5d': 617, '20d': 663 },
+};
+
+/**
+ * today in New York at the moment `nights` have a 5-day result (#398), the morning
+ * after the newest night's run: '2027-01-05' with 0, '2027-01-13' with 2,
+ * '2027-01-28' with 12, and '2027-05-08' with 81.
+ */
+export function vixToday(nights = 81) {
+    return dayAfter(vixNights(TREES_VIX, nights).pop().day);
+}
+
+//
+// a trained model's version on `night` (#398), the night it was made: the first
+// trading day of the month, as each is retrained then. The formula has one version,
+// its first
+//
+function vixVersionOn(name, night) {
+    return name === FORMULA_VIX ? VIX_FIRST : VIX_NIGHTS.map(([day]) => day).find((day) => day.slice(0, 7) === night.slice(0, 7));
+}
+
+//
+// a model's nights by the moment `nights` have a 5-day result that counts (#398),
+// oldest first -- those, the one that doesn't count, and the 5 after them, not in
+// yet; or, before any has one, the first night alone. Each has its `day`, where the
+// VIX closed, `close`, the `version` that made its calls, and on each hold, in
+// `holds`, the day it ends, `ends_on`; its `call`, 'up', 'down' or null; the
+// `chance` it gave, or null; where the VIX closed on the day it ends, `end`, or null
+// while that is after the newest night; and whether the call was `right`, 1 or 0,
+// and the `baseline`, each null without a call, without a result, and where the VIX
+// closed exactly where it was. `tonight` takes the place of the formula's call on
+// the newest night, 'up' or null
+//
+function vixNights(name, nights, tonight = undefined) {
+    const counted = (at) => VIX_NIGHTS[at + VIX_ENDS['5d']] && VIX_NIGHTS[at + VIX_ENDS['5d']][1] !== VIX_NIGHTS[at][1];
+    let scored = 0;
+    let made = 1;
+
+    for (let at = 0; scored < nights; at += 1) {
+        scored += counted(at) ? 1 : 0;
+        made = at + 1 + VIX_ENDS['5d'];
+    }
+
+    return VIX_NIGHTS.slice(0, made).map(([day, close, trees, mlp, formula, baseline], at) => {
+        const own = { [TREES_VIX]: trees, [MLP_VIX]: mlp }[name];
+        const said = at === made - 1 && tonight !== undefined ? tonight : formula;
+        const holds = {};
+
+        Object.keys(VIX_ENDS).forEach((hold, which) => {
+            const [call, chance] = own ? own.slice(which * 2, which * 2 + 2) : [said, null];
+            const end = at + VIX_ENDS[hold] < made ? VIX_NIGHTS[at + VIX_ENDS[hold]][1] : null;
+            const judged = call !== null && end !== null && end !== close;
+
+            holds[hold] = {
+                ends_on: tradingDayAfter(day, VIX_ENDS[hold]),
+                call: call,
+                chance: chance,
+                end: end,
+                right: judged ? Number((end > close) === (call === 'up')) : null,
+                baseline: judged ? baseline[which] : null,
+            };
+        });
+
+        return { day: day, close: close, version: attemptName(vixVersionOn(name, day), name), holds: holds };
+    });
+}
+
+//
+// the share of `values` that are 1 (#398), to 4 places, as the listing and the
+// summary have it, or null for none of them
+//
+function vixShare(values) {
+    return values.length ? Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(4)) : null;
+}
+
+//
+// a model's figures over `made`, its nights, on `hold` (#398): how many have a result
+// that counts, `days`, with a call or without one, and how many of those had a call,
+// `call_nights`; and the share of its calls that were right, `score`, and the
+// baseline's on the same nights, each null for no call
+//
+function vixFigures(made, hold) {
+    const scored = made.filter((night) => night.holds[hold].end !== null && night.holds[hold].end !== night.close);
+    const called = scored.filter((night) => night.holds[hold].call !== null);
+
+    return {
+        days: scored.length,
+        call_nights: called.length,
+        score: vixShare(called.map((night) => night.holds[hold].right)),
+        baseline: vixShare(called.map((night) => night.holds[hold].baseline)),
+    };
+}
+
+function vixHeld(made) {
+    return Object.fromEntries(Object.keys(VIX_ENDS).map((hold) => [hold, vixFigures(made, hold)]));
+}
+
+//
+// a set of the summary's and the trend's shares (#398), `set` 'score' or 'baseline',
+// from each hold's figures, `held`: the 5-day hold's under its plain name, and each
+// hold's again, ending `_5d` and `_20d`
+//
+function vixSet(held, set) {
+    return { acc_up: held['5d'][set], acc_up_5d: held['5d'][set], acc_up_20d: held['20d'][set] };
+}
+
+/**
+ * a VIX moves model's entry in the api's listing, before the worker reads it (#398),
+ * as the issue gives it. Its one score is `acc_up`, the share of its calls that were
+ * right, beside the baseline's on the same nights, on its two holds, `5d` and `20d`.
+ * The 5-day hold's are its own `score` and `baseline` too, and its nights its
+ * `scored_days`; those two also have `loss`, `auc_up` and `auc_beats`, always null.
+ * By `nights`, with trees-vix's, mlp-vix's and formula-vix's shares in that order:
+ *
+ *     81    over 5 days, 0.6049, 0.5926 and 0.6667, against 0.5802, 0.5802 and
+ *           0.5556, over 81 nights; over 20, 0.6119, 0.597 and 0.7143, against
+ *           0.5821, 0.5821 and 0.5714, over 67
+ *     12    over 5 days, 0.5, 0.6667 and null, against 0.5833, 0.5833 and null, over
+ *           12. With no 20-day result, that hold's `score` and `baseline` are null
+ *           themselves
+ *     2     over 5 days, 0.5, 0 and null, against the baseline's on the two
+ *     0     every `score` and `baseline` is null
+ *
+ * A trained model's live version is the one made on the first night of the newest
+ * month, `since`, and went live the next morning. It learned from every day from
+ * Dec 3, 1990 whose 5-day result was in by then. The formula's is its first.
+ */
+export function vixEntry({ name = TREES_VIX, nights = 81 } = {}) {
+    const made = vixNights(name, nights);
+    const held = vixHeld(made);
+    const listed = (set) => (held['5d'].days ? { loss: null, auc_up: null, auc_beats: null, acc_up: held['5d'][set] } : null);
+    const holds = {};
+
+    Object.keys(held).forEach((hold) => {
+        const { days, score, baseline } = held[hold];
+
+        holds[hold] = { days: days, score: days ? { acc_up: score } : null, baseline: days ? { acc_up: baseline } : null };
+    });
+
+    const versions = made.map((night) => night.version).filter((version, at, all) => all.indexOf(version) === at);
+    const since = vixVersionOn(name, made[made.length - 1].day);
+
+    return {
+        name: name,
+        task: VIX_TASK.id,
+        type: VIX_ABOUT[name].type,
+        category: 'finance',
+        description: VIX_ABOUT[name].description,
+        started: VIX_FIRST,
+        retired: null,
+        scored_days: held['5d'].days,
+        down: null,
+        behind: [],
+        live: {
+            since: since,
+            went_live_on: dayAfter(since),
+            version: versions[versions.length - 1],
+            kind: versions.length > 1 ? 'monthly' : 'first',
+            fine_tune: null,
+            days: name === FORMULA_VIX ? null : { training: 9000 + versions.length * 20, first: '1990-12-03', last: tradingDayAfter(since, -VIX_ENDS['5d']) },
+            held_out: null,
+        },
+        attempts: { total: versions.length, went_live: versions.length },
+        score: listed('score'),
+        baseline: listed('baseline'),
+        holds: holds,
+    };
+}
+
+/**
+ * a format 22 listing as the api answers it, before the worker reads it (#398):
+ * format21ListingReport's tasks and models, with the task of VIX moves in its place
+ * by id, its three models' entries last, vixEntry's with `nights`, and the type
+ * trees-vix is of, last.
+ */
+export function format22ListingReport({ nights = 81 } = {}) {
+    const before = format21ListingReport();
+
+    return {
+        ...before,
+        format_version: 22,
+        types: before.types.concat([{ ...TREES_TYPE }]),
+        tasks: before.tasks.concat([{ ...VIX_TASK, scores: VIX_TASK.scores.slice() }]).sort((a, b) => (a.id < b.id ? -1 : 1)),
+        models: before.models.concat(VIX_MODELS.map((name) => vixEntry({ name: name, nights: nights }))),
+    };
+}
+
+/**
+ * a format 22 listing as the worker hands it (#398), the real worker's reading of
+ * format22ListingReport's, with `nights`.
+ */
+export function format22ListingOf({ nights = 81 } = {}) {
+    return chipListingOf(format22ListingReport({ nights: nights }));
+}
+
+/**
+ * a VIX moves model as the listing holds it, after the worker (#398): the real
+ * worker's reading of vixEntry's, with `name` and `nights`, its holds read as `5d`
+ * and `20d`. It carries the listing's `average_days`, 20, how many scored nights it
+ * needs before it is no longer New, though its scores average every one. `overrides`
+ * take the place of any field.
+ */
+export function vixModelOf({ name = TREES_VIX, nights = 81, ...overrides } = {}) {
+    const read = workerAnswer({
+        kind: 'list',
+        report: {
+            format_version: 22,
+            average_days: VIX_AVERAGE,
+            types: MODEL_TYPES.concat([MLP_TYPE, TREES_TYPE]),
+            categories: MODEL_CATEGORIES,
+            tasks: [VIX_TASK],
+            models: [vixEntry({ name: name, nights: nights })],
+        },
+    });
+
+    return { ...read.models[0], ...overrides };
+}
+
+//
+// how a test of a model on past years went (#398), as its summary writes it: on each
+// hold, how many nights it made a call, `nights`, the share of them called right,
+// `acc_up`, and the baseline's on them, each share to 6 places; how many years it was
+// ahead of the baseline, and behind it; each year's; and the same over the nights
+// formula-vix made a call, `shared`
+//
+function vixCheck(name) {
+    const holds = {};
+
+    Object.keys(VIX_ENDS).forEach((hold) => {
+        const sharesOf = (nights, right, baseline) => ({
+            nights: nights,
+            acc_up: nights ? sixPlaces(right / nights) : null,
+            baseline_acc_up: nights ? sixPlaces(baseline / nights) : null,
+        });
+        const totalOf = (years, which) => years.reduce((sum, year) => sum + year[which], 0);
+        const years = VIX_YEARS[name][hold];
+        const shared = VIX_YEARS[FORMULA_VIX][hold];
+
+        holds[hold] = {
+            ...sharesOf(totalOf(years, 1), totalOf(years, 2), totalOf(years, 3)),
+            years_ahead: years.filter(([, , right, baseline]) => right > baseline).length,
+            years_behind: years.filter(([, , right, baseline]) => right < baseline).length,
+            years: years.map(([year, ...of]) => ({ year: year, ...sharesOf(...of) })),
+            shared: sharesOf(totalOf(shared, 1), VIX_SHARED[name][hold], totalOf(shared, 3)),
+        };
+    });
+
+    return { first: '1996-01-02', last: '2026-12-29', holds: holds };
+}
+
+/**
+ * a VIX moves model's summary as the api answers it, before the worker reads it
+ * (#398), with `name` and `nights`: the listing's fields, vixEntry's, and
+ *
+ *     status          'new' until 20 nights have a 5-day result, then 'live'
+ *     average_days    null, as its averages take in every scored night
+ *     averages        `days`, how many nights have a 5-day result, and again as
+ *                     `5d_days`; `20d_days`, how many have a 20-day one; its share
+ *                     right and the baseline's, `model` and `baseline`, each plain and
+ *                     again ending `_5d` and `_20d`; and by hold, in `holds`, its
+ *                     `days` and how many of them had a call, `call_nights`
+ *     check           its test on past years, the same at every moment -- see VIX_YEARS
+ *     trend           an entry for each of the newest 60 nights with a 5-day result,
+ *                     oldest first: its `day`, and its share right and the baseline's
+ *                     over every scored night up to it, `score` and `baseline`, each
+ *                     named as `model` and `baseline` name theirs. The `_20d` ones are
+ *                     null on a night with no 20-day result yet, as the newest are,
+ *                     and all are until a call has a result. With 81, Wed Feb 3 to Fri
+ *                     Apr 30, 2027
+ *
+ * The keys of every object are in alphabetical order, as the api's file has them.
+ */
+export function vixSummaryReport({ name = TREES_VIX, nights = 81 } = {}) {
+    const made = vixNights(name, nights);
+    const held = vixHeld(made);
+    const scored = made.filter((night) => night.holds['5d'].end !== null && night.holds['5d'].end !== night.close);
+    const counts = {};
+    const holds = {};
+
+    Object.keys(held).forEach((hold) => {
+        counts[`${hold}_days`] = held[hold].days;
+        holds[hold] = { days: held[hold].days, call_nights: held[hold].call_nights };
+    });
+
+    return inKeyOrder({
+        ...vixEntry({ name: name, nights: nights }),
+        status: held['5d'].days < VIX_AVERAGE ? 'new' : 'live',
+        average_days: null,
+        averages: {
+            days: held['5d'].days,
+            ...counts,
+            model: vixSet(held, 'score'),
+            baseline: vixSet(held, 'baseline'),
+            holds: holds,
+        },
+        check: vixCheck(name),
+        trend: scored.map((night, at) => {
+            const upTo = vixHeld(scored.slice(0, at + 1));
+
+            if (night.holds['20d'].end === null) {
+                upTo['20d'] = vixFigures([], '20d');
+            }
+
+            return { day: night.day, score: vixSet(upTo, 'score'), baseline: vixSet(upTo, 'baseline') };
+        }).slice(-VIX_TREND),
+    });
+}
+
+/**
+ * a VIX moves model's summary (#398), as the pages get it: the real worker's reading
+ * of vixSummaryReport's, with `name` and `nights`. The listing's fields are passed
+ * over.
+ */
+export function vixSummaryOf({ name = TREES_VIX, nights = 81 } = {}) {
+    return workerAnswer({ kind: 'summary', report: vixSummaryReport({ name: name, nights: nights }), name: name }).summary;
+}
+
+/**
+ * the csv a VIX moves model's track record is read from (#398), as the api answers
+ * it, with `name` and `nights`: a row for each night whose 5 trading days are over,
+ * oldest first, or with none, its header alone. Its `_20d` columns are filled in 15
+ * trading days after the row is written, so the newest rows' are empty. The columns
+ * with no ending repeat the 5-day hold's. On each hold, a night without a call has
+ * where the VIX closed and nothing else, and one it closed exactly where it was, the
+ * call too. The lines the issue gives are as it writes them, trees-vix's Apr 30's
+ * `2027-04-30,20270401_trees-vix,15.90,0,1,down,16.20,0,1,,,,`.
+ */
+export function vixTrackCsv({ name = TREES_VIX, nights = 81 } = {}) {
+    const columns = ['day', 'version', 'close', 'acc_up', 'baseline_acc_up']
+        .concat(Object.keys(VIX_ENDS).flatMap((hold) => ['call', 'close', 'acc_up', 'baseline_acc_up'].map((column) => `${column}_${hold}`)));
+    const rows = vixNights(name, nights).filter((night) => night.holds['5d'].end !== null).map((night) => {
+        const cells = { day: night.day, version: night.version, close: night.close.toFixed(2) };
+
+        Object.keys(VIX_ENDS).forEach((hold) => {
+            const { call, end, right, baseline } = night.holds[hold];
+
+            cells[`call_${hold}`] = end === null ? '' : textIn(call);
+            cells[`close_${hold}`] = end === null ? '' : end.toFixed(2);
+            cells[`acc_up_${hold}`] = textIn(right);
+            cells[`baseline_acc_up_${hold}`] = textIn(baseline);
+        });
+
+        return { ...cells, acc_up: cells.acc_up_5d, baseline_acc_up: cells.baseline_acc_up_5d };
+    });
+
+    return csvOf(columns, rows);
+}
+
+/**
+ * a VIX moves model's track record (#398), as the pages get it: the real worker's
+ * reading of vixTrackCsv's, with `name` and `nights`. By default 82 nights, Mon Jan 4
+ * to Fri Apr 30, 2027, one of which, Thu Apr 29, doesn't count. Each row's averages
+ * take in every night up to it with a right or wrong call on the hold, so the newest
+ * row's 5-day ones are the listing's.
+ */
+export function vixTrackOf({ name = TREES_VIX, nights = 81 } = {}) {
+    return workerAnswer({ kind: 'track-record', report: vixTrackCsv({ name: name, nights: nights }), name: name, average_days: VIX_AVERAGE }).rows;
+}
+
+/**
+ * the csv a VIX moves model's history is read from (#398), as the api answers it, with
+ * `name` and `nights`: a row for each version, oldest first, each of which went live.
+ * The formula has one, for the reason `fixed_rule`, with no time spent training.
+ */
+export function vixHistoryCsv({ name = TREES_VIX, nights = 81 } = {}) {
+    const versions = vixNights(name, nights).map((night) => night.version).filter((version, at, all) => all.indexOf(version) === at);
+    const formula = name === FORMULA_VIX;
+    const rows = versions.map((version, at) => {
+        const day = `${version.slice(0, 4)}-${version.slice(4, 6)}-${version.slice(6, 8)}`;
+
+        return {
+            day: day,
+            kind: at ? 'monthly' : 'first',
+            went_live: 'true',
+            reason: formula ? 'fixed_rule' : 'monthly_refit',
+            attempt: version,
+            fitting_days: formula ? '' : String(9020 + at * 20),
+            started: `${dayAfter(day)}T07:10:00+00:00`,
+            training_seconds: formula ? '' : '41.5',
+            total_seconds: formula ? '2.5' : '63.0',
+        };
+    });
+
+    return csvOf(['day', 'kind', 'went_live', 'reason', 'attempt', 'fitting_days', 'started', 'training_seconds', 'total_seconds'], rows);
+}
+
+/**
+ * the csv a VIX moves model's calls are read from (#398), as the api answers a
+ * signed-in reader, with `name` and `nights`: its newest 60 nights, newest first, or
+ * all it has made while there are fewer, 1 with 0. On each hold, the day it ends, the
+ * call, and the chance it gave that the VIX closes higher, which the formula never
+ * has; and once the hold is over, where the VIX closed and whether the call was right.
+ * A night without a call has no call, chance or right. The lines the issue gives are
+ * as it writes them, trees-vix's May 7's
+ * `2027-05-07,16.20,2027-05-14,up,0.534,,,2027-06-07,down,0.439,,`.
+ *
+ * With 81 nights the formula makes no call on the newest, Fri May 7: `tonight` 'up'
+ * gives it one.
+ */
+export function vixPicksCsv({ name = TREES_VIX, nights = 81, tonight = undefined } = {}) {
+    const fields = ['ends_on', 'call', 'chance', 'close', 'right'];
+    const columns = ['day', 'close'].concat(Object.keys(VIX_ENDS).flatMap((hold) => fields.map((field) => `${field}_${hold}`)));
+    const rows = vixNights(name, nights, tonight).slice(-VIX_CALL_NIGHTS).reverse().map((night) => {
+        const cells = { day: night.day, close: night.close.toFixed(2) };
+
+        Object.keys(VIX_ENDS).forEach((hold) => {
+            const { ends_on: endsOn, call, chance, end, right } = night.holds[hold];
+
+            cells[`ends_on_${hold}`] = endsOn;
+            cells[`call_${hold}`] = textIn(call);
+            cells[`chance_${hold}`] = textIn(chance);
+            cells[`close_${hold}`] = end === null ? '' : end.toFixed(2);
+            cells[`right_${hold}`] = right === null ? '' : String(right === 1);
+        });
+
+        return cells;
+    });
+
+    return csvOf(columns, rows);
+}
+
+/**
+ * a VIX moves model's calls for signed-in readers (#398), as the page gets them: the
+ * real worker's reading of vixPicksCsv's, with `name`, `nights` and `tonight`. The
+ * newest is tonight's.
+ */
+export function vixPicksOf({ name = TREES_VIX, nights = 81, tonight = undefined } = {}) {
+    return workerAnswer({ kind: 'vix-picks', report: vixPicksCsv({ name: name, nights: nights, tonight: tonight }), name: name }).rows;
 }
