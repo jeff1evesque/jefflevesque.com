@@ -3,13 +3,13 @@
 `GET https://api.jefflevesque.com/v1/public/model`
 
 The site's models, and how each one scores. `/model` lists them, and `/model/<name>`
-draws one model's track record and, for every model but a chip equipment model, its
-nightly attempts. It serves scores to anyone, and to signed-in readers alone, on a path
-of their own, an options model's nightly picks, a home-values model's predictions for
-each ZIP code, an option-pairs model's nightly pairs, a weather model's predictions for
-each state, and a refiner model's and a chip equipment model's nightly calls: see
-[Signed-in readers: the picks](#signed-in-readers-the-picks). Nothing here says how a
-model is built.
+draws one model's track record and, for every model but a chip equipment model and a VIX
+model, its nightly attempts. It serves scores to anyone, and to signed-in readers alone,
+on a path of their own, an options model's nightly picks, a home-values model's
+predictions for each ZIP code, an option-pairs model's nightly pairs, a weather model's
+predictions for each state, and a refiner model's, a chip equipment model's and a VIX
+model's nightly calls: see [Signed-in readers: the picks](#signed-in-readers-the-picks).
+Nothing here says how a model is built.
 
 Each model has a task, what it predicts. A stock model predicts the same three things
 about each of the roughly 500 stocks in the S&P 500 for the next trading day, the three
@@ -41,11 +41,13 @@ four makers of chip equipment at the 9:40 AM ask on the next trading day: Applie
 Materials, KLA, Lam Research and Teradyne. Each call has two results: what the four made
 when sold at the 3:40 PM bid 3 trading days later, and 5. From format 21 it has a third,
 20 trading days later, and beside that one, what one call option on each of the four
-made over the same days. The api serves how those predictions score, and to a signed-in
+made over the same days. From format 22, a VIX model says, after each trading day,
+whether the VIX will close higher 5 and 20 trading days later than it closed that day.
+Nothing is bought or sold. The api serves how those predictions score, and to a signed-in
 reader, each night's picks of an options model, the options it ranks best, a home-values
 model's newest predictions, an option-pairs model's newest pairs, a weather model's
-newest predictions for each state, and a refiner model's and a chip equipment model's
-calls for their newest 60 nights.
+newest predictions for each state, and a refiner model's, a chip equipment model's and a
+VIX model's calls for their newest 60 nights.
 
 Each night the trainer builds a new version of every model, then scores it and the
 live version on the same held-out days. The new version goes live only if its loss is
@@ -68,11 +70,15 @@ first night of each month instead, and goes live at once, with no test. Its loss
 validation days is reported beside that of a copy of it trained without the floods, but
 it doesn't have to beat anything to go live. A chip equipment model is a formula too:
 nothing in it is learned from data. It never trains or gets a new version, and it has no
-go-live check. A change to it would be a new model, with its own name.
+go-live check. A change to it would be a new model, with its own name. Two of the three
+VIX models, trees-vix and mlp-vix, are built from scratch on the first night of each month
+instead, and the new version always goes live, with no test. The third, formula-vix, is a
+formula, and never trains.
 
 A model that keeps doing worse than the baseline has its live version taken down, and
 predicts nothing until a new version beats the baseline. A home-values model is never
-taken down, and neither is a weather model, a refiner model or a chip equipment model.
+taken down, and neither is a weather model, a refiner model, a chip equipment model or a
+VIX model.
 
 !!! note "Built after the pages that read it"
 
@@ -87,19 +93,19 @@ One path, four calls:
 |---|---|---|
 | The listing | none | JSON: every task, and every model with its latest scores |
 | A model's summary | `Model=<name>&Report=summary` | JSON: one model's summary |
-| A model's history | `Model=<name>&Report=history` | CSV: one row per nightly attempt, tables-gnn-prices' weekly one, a home-values model's monthly retrain, an option-pairs model's go-live check, a weather model's run each Monday night, a refiner model's monthly attempt, or a chip equipment model's one version |
+| A model's history | `Model=<name>&Report=history` | CSV: one row per nightly attempt, tables-gnn-prices' weekly one, a home-values model's monthly retrain, an option-pairs model's go-live check, a weather model's run each Monday night, a refiner model's monthly attempt, a chip equipment model's one version, or a VIX model's versions |
 | A model's track record | `Model=<name>&Report=track-record` | CSV: one row per day it predicted, a home-values model's month, or a weather model's scored week |
 
 | Parameter | Values | The application sends |
 |---|---|---|
 | `Model` | a model's `name`, from the listing | the model whose page is open, each model on `/model` for its trend line, and each one compared |
-| `Report` | `summary`, `history`, `track-record` | `summary` for a weather model's row on `/model` and its page, from format 16 a refiner model's, and from format 20 a chip equipment model's; `history` for every model's page but a chip equipment model's; `track-record` for a model's page, every other model's trend line, a comparison, and an options model's picks page |
+| `Report` | `summary`, `history`, `track-record` | `summary` for a weather model's row on `/model` and its page, from format 16 a refiner model's, from format 20 a chip equipment model's, and from format 22 a VIX model's; `history` for every model's page but a chip equipment model's and a VIX model's; `track-record` for a model's page, every other model's trend line, a comparison, and an options model's picks page |
 
 `Model` and `Report` go together: either one alone is answered with a 400. This path
 answers `Report=picks` with a 403: an options model's picks, and a home-values model's
 predictions, are for signed-in readers, on the path below, and so are an option-pairs
-model's pairs, a weather model's predictions for each state, and a refiner model's and a
-chip equipment model's calls.
+model's pairs, a weather model's predictions for each state, and a refiner model's, a
+chip equipment model's and a VIX model's calls.
 
 ## The scores
 
@@ -313,6 +319,29 @@ as buy calls can be few and far between. Its first night is Mon, Dec 28, 2026. I
 first 20-day result, the call options' with it, on Thu, Jan 28. It has no `loss`, and
 `/model` compares it only with others of its task.
 
+A VIX model's, from format 22, is `acc_up` alone: up/down accuracy, the share of its calls
+that were right. Higher is better. Its baseline is one simple guess, the same for all
+three models, scored on the same nights. The three:
+
+| Model | Its calls |
+|---|---|
+| trees-vix, mlp-vix | up or down every night, each with its chance that the VIX closes higher |
+| formula-vix | up on some nights, about 29 a year on past years, and no call on the others. It never says down, and gives no chance |
+
+Each call is on one of two holds, and each hold is scored on its own. Nothing is bought,
+so a hold is counted from the night of the call:
+
+| Hold | The call | Its result comes in |
+|---|---|---|
+| `5d` | whether the VIX closes higher 5 trading days later than it closed that day | 5 trading days after the night |
+| `20d` | the same, 20 trading days later | 20 trading days after the night |
+
+The score takes in every scored night since the model started, not just its latest 20. A
+night the VIX closes exactly where it was doesn't count, nor does a night without a call.
+The models' first night is Mon, Jan 4, 2027. Its 5-day result comes in on Mon, Jan 11, and
+its 20-day result on Tue, Feb 2. They have no `loss`, and `/model` compares them only with
+each other.
+
 A stock model's `loss` is not a single log loss. It is three scores added up, each
 lower-is-better:
 
@@ -400,20 +429,22 @@ latest 12 scored months instead, whatever `average_days` says, and is New until 
 New until it has 13: the 13 is its summary's `average_days`, not the listing's. From
 format 20, a chip equipment model averages every scored night since it started instead,
 so its summary's `average_days` is `null`. It is New until it has 20 nights with a 3-day
-result. The listing also has `updated`, when it was written, in UTC with its offset,
-e.g. `2026-10-30T10:58:39+00:00`.
+result. From format 22, a VIX model averages every scored night too, and is New until it
+has 20 nights with a 5-day result, with a call or without one. The listing also has
+`updated`, when it was written, in UTC with its offset, e.g. `2026-10-30T10:58:39+00:00`.
 
 From format 13 it also has `types`, the types of model there are, each an `id` and a
 `name`, in the order `/model`'s Model type filter lists them. Each model's `type` is one
 of the `id`s. From format 16 it lists only the types in use, in this order, with the
-new `mlp`, "MLP", last:
+new `mlp`, "MLP", last, and from format 22 `trees`, "Boosted trees", after it:
 
 ```json
 "types": [{"id": "gnn", "name": "Graph neural network"},
           {"id": "rnn", "name": "Recurrent neural network"},
           {"id": "linear", "name": "Linear regression"},
           {"id": "formula", "name": "Formula"},
-          {"id": "mlp", "name": "MLP"}]
+          {"id": "mlp", "name": "MLP"},
+          {"id": "trees", "name": "Boosted trees"}]
 ```
 
 From format 14 it also has `categories`, the categories of the models it lists, each an
@@ -458,23 +489,33 @@ days later":
  "scores": ["call_gain", "call_wins"]}
 ```
 
+From format 22, VIX moves, `vix-moves`, comes between Refiner moves, `refiner-moves`, and
+the weather task, `weather-alerts`, and `/model` lists it after Chip equipment moves,
+before Home values. Its one score is `acc_up`:
+
+```json
+{"id": "vix-moves", "name": "VIX moves",
+ "description": "Whether the VIX will close higher 5 and 20 trading days later than it closed that day. Called after each trading day, and scored on the night each hold ends.",
+ "scores": ["acc_up"]}
+```
+
 A **model** has:
 
 | Field | |
 |---|---|
 | `name` | what `Model` takes, and the last part of its address on the site, `/model/<name>` |
 | `task` | the `id` of the task it predicts |
-| `type` | from format 13, what type of model it is: one of the `id`s in `types`, `gnn`, `rnn`, `linear` or `formula`, or from format 16 `mlp` |
+| `type` | from format 13, what type of model it is: one of the `id`s in `types`, `gnn`, `rnn`, `linear` or `formula`, from format 16 `mlp`, or from format 22 `trees` |
 | `category` | from format 14, which category it is in: one of the `id`s in `categories`, `finance` or `weather`. A weather model's is `weather`, and every other one's `finance` |
 | `description` | one line about it |
 | `started` | the first day it predicted, as `YYYY-MM-DD` |
 | `retired` | the day it stopped being trained, or `null` while it still is |
 | `scored_days` | the rows of its track record. Under `average_days`, the model is New |
-| `live` | the version making its predictions: `since`, the day it was built from, not the night it went live, and `kind`, `first` while its first version is still live, or `nightly` or `weekly` for the update or retrain that made it, or from format 12 `monthly`, a home-values model's monthly retrain, as from format 16 a refiner model's monthly version is. For a retired model, or one whose live version was taken down, the last version that predicted. From format 19, `went_live_on`, the date it went live, Eastern time: the morning after `since` on most nights, or days later when the run was late. The versions built from 2026-12-24 went live on 2026-12-27. `null` where it isn't known. From format 4, `days`, what it learned from, or `null` where the trainer has no record of it: `training`, how many days it trained on, `stopping`, how many decided when it stopped, and `first` and `last`, the oldest and newest of all those days. From format 6, a version that trained again with its held-out days counts every day it trained on, held-out days included, and its `stopping` is 0. Also from format 6, `fine_tune`, the trainer's check of that second run, on the 3 days its first run stopped on, which the second run never trained on: `passed`, whether it passed; `by`, the first run's loss on those days less the second run's, above 0 where the second run did better; and `slack`, how much worse it may do and still pass. A second run that fails leaves the first run live. `null` where there was no check, as for a version from before format 6. From format 10, `held_out`, how the version did on the held-out days its go-live was decided on, which it never trained on: `days`, those days; `loss`, its loss on them, as it was tested, before any second run; `replaced_loss`, the loss of the version it replaced on the same days, `null` for a first version; and `baseline_loss`, the know-nothing baseline's. `null` for a version with no row in its history. From format 11, `held_out` also has `reason`, why it went live, as its row of the history says: `ahead_of_baseline`, or for a version that went live before format 11, `ahead_of_live` or `first`. From format 16, a refiner model's is `monthly_refit`, below |
+| `live` | the version making its predictions: `since`, the day it was built from, not the night it went live, and `kind`, `first` while its first version is still live, or `nightly` or `weekly` for the update or retrain that made it, or from format 12 `monthly`, a home-values model's monthly retrain, as from format 16 a refiner model's monthly version is, and from format 22 a VIX model's. For a retired model, or one whose live version was taken down, the last version that predicted. From format 19, `went_live_on`, the date it went live, Eastern time: the morning after `since` on most nights, or days later when the run was late. The versions built from 2026-12-24 went live on 2026-12-27. `null` where it isn't known. From format 4, `days`, what it learned from, or `null` where the trainer has no record of it: `training`, how many days it trained on, `stopping`, how many decided when it stopped, and `first` and `last`, the oldest and newest of all those days. From format 6, a version that trained again with its held-out days counts every day it trained on, held-out days included, and its `stopping` is 0. Also from format 6, `fine_tune`, the trainer's check of that second run, on the 3 days its first run stopped on, which the second run never trained on: `passed`, whether it passed; `by`, the first run's loss on those days less the second run's, above 0 where the second run did better; and `slack`, how much worse it may do and still pass. A second run that fails leaves the first run live. `null` where there was no check, as for a version from before format 6. From format 10, `held_out`, how the version did on the held-out days its go-live was decided on, which it never trained on: `days`, those days; `loss`, its loss on them, as it was tested, before any second run; `replaced_loss`, the loss of the version it replaced on the same days, `null` for a first version; and `baseline_loss`, the know-nothing baseline's. `null` for a version with no row in its history. From format 11, `held_out` also has `reason`, why it went live, as its row of the history says: `ahead_of_baseline`, or for a version that went live before format 11, `ahead_of_live` or `first`. From format 16, a refiner model's is `monthly_refit`, below. From format 22, a VIX model's `held_out` is `null` |
 | `attempts` | the rows of its history: `total`, and `went_live`, those that replaced the live version |
-| `score` | each score averaged over the last `average_days` rows of its track record, or all of them while it has fewer; `null` while it has none. `loss`, `auc_up`, `auc_beats` and `acc_up` are always there, `null` where its task has none of them, and from format 3 `profit_auc`, `top10_gain` and `top10_wins` where it has them, and from format 13 `top10_right`. An options model's are its 1-day hold's, and from format 5 a stock model's too. An option-pairs model's are its 20-day hold's. From format 20, a chip equipment model has `call_gain` and `call_wins`, its 3-day hold's, over every scored night since it started, below |
-| `baseline` | the baseline's scores averaged over the same days. A chip equipment model's take in every scored night, with a buy call or without one |
-| `holds` | from format 5, the model's scores on each hold: `1d`, `5d` and `20d`, and for a stock model `combined`. Each has `days`, how many scored days it has, and `score` and `baseline`: its task's scores averaged over its own latest `average_days` scored days, or all of them while it has fewer, and `null` before its first. `combined` has no top 10 scores. The model's own `score` and `baseline` are its `1d`'s. tables-gnn-prices has a stock model's four, but predicts the 1-day hold alone, so only its `1d` ever has scores. The 5-minute model's are `5m`, `15m` and `30m` instead, and its own `score` and `baseline` its `5m`'s. From format 12, a home-values model's are `1m`, `3m` and `12m` instead, below, and from format 13 an option-pairs model's `20d` and `30d`, below too. From format 14, a weather model's is `2w` alone, below, and from format 16 a refiner model's is `20d` alone, below too. From format 20, a chip equipment model's are `3d` and `5d`, and from format 21 `20d` too, over every scored night, below as well |
+| `score` | each score averaged over the last `average_days` rows of its track record, or all of them while it has fewer; `null` while it has none. `loss`, `auc_up`, `auc_beats` and `acc_up` are always there, `null` where its task has none of them, and from format 3 `profit_auc`, `top10_gain` and `top10_wins` where it has them, and from format 13 `top10_right`. An options model's are its 1-day hold's, and from format 5 a stock model's too. An option-pairs model's are its 20-day hold's. From format 20, a chip equipment model has `call_gain` and `call_wins`, its 3-day hold's, over every scored night since it started, below. From format 22, a VIX model has `acc_up` alone, its 5-day hold's, over every scored night too |
+| `baseline` | the baseline's scores averaged over the same days. A chip equipment model's take in every scored night, with a buy call or without one. A VIX model's take in the same nights as its own score |
+| `holds` | from format 5, the model's scores on each hold: `1d`, `5d` and `20d`, and for a stock model `combined`. Each has `days`, how many scored days it has, and `score` and `baseline`: its task's scores averaged over its own latest `average_days` scored days, or all of them while it has fewer, and `null` before its first. `combined` has no top 10 scores. The model's own `score` and `baseline` are its `1d`'s. tables-gnn-prices has a stock model's four, but predicts the 1-day hold alone, so only its `1d` ever has scores. The 5-minute model's are `5m`, `15m` and `30m` instead, and its own `score` and `baseline` its `5m`'s. From format 12, a home-values model's are `1m`, `3m` and `12m` instead, below, and from format 13 an option-pairs model's `20d` and `30d`, below too. From format 14, a weather model's is `2w` alone, below, and from format 16 a refiner model's is `20d` alone, below too. From format 20, a chip equipment model's are `3d` and `5d`, and from format 21 `20d` too, over every scored night, below as well. From format 22, a VIX model's are `5d` and `20d`, over every scored night, below too |
 | `down` | `null` while its live version is live. Otherwise `since`, the night it was taken down, and the check that did it: `days`, 1 for each scored day on its own or 5 or 20 for an average over its latest scored days, and `in_a_row`, how many scored days in a row it was worse. From format 3, `hold`: for an options model, the hold the check ran on, in trading days, and from format 5 for a stock model too, and from format 13 for an option-pairs model, 20 or 30. From format 4, `reason`: `worse`, a check as above; `not_ahead`, its live version went live without beating the baseline; or `track_record`, its track record showed nothing better than the baseline. For the last two, no check did it, and `days` and `in_a_row` are `null`. From format 5, a take-down for `worse` or `track_record` names its `hold`, and one for `not_ahead` none, since an attempt is judged on the 1-day hold |
 | `behind` | one entry per check, as of the newest scored day: `days`; `in_a_row`, how many scored days in a row it has been worse, or `null` until it has enough days; and `limit`, the count that takes the live version down. From format 3, `hold`, as in `down`: an options model has every check for each hold, and from format 5 a stock model too, and from format 13 an option-pairs model, on its 20 and 30-day holds |
 | `rates` | from format 12, a rates model's: the three rates its newest predictions read, below. Left out until the model's live version reads the rates |
@@ -678,6 +719,51 @@ of all 87 nights, 0.6207. Over 5 days they did after 11 of the 18, 0.6111, and a
 all 85, 0.5647. 14 of the 18 have a 20-day result. Over 20 days the four made money after
 11 of those 14, 0.7857, and after 47 of all 70, 0.6714.
 
+From format 22, a **VIX model**'s entry has only the fields every model's has too. There
+are three: trees-vix, boosted trees, `trees`; mlp-vix, an MLP, `mlp`; and formula-vix, a
+`formula`. What's particular to them:
+
+- `scored_days` counts its nights with a 5-day result, with a call or without one. A
+  night the VIX closed exactly where it was isn't counted.
+- `score` and `baseline` are its `5d` hold's: `acc_up`, beside `loss`, `auc_up` and
+  `auc_beats`, which are always `null`. Both are over the same nights: every scored night
+  with a call since it started.
+- `holds` are `5d` and `20d`. Each has `days`, how many nights have a result on it,
+  counted as `scored_days` is, and its own `score` and `baseline`, of `acc_up` alone.
+- Before its first result, a hold is `{"days": 0, "score": null, "baseline": null}`.
+  After that, until a call of its own has a result, its `score` and its `baseline` are
+  both `{"acc_up": null}`. formula-vix can be there for months.
+- The entry's own `score` and `baseline` go by the 5-day hold: both are `null` before its
+  first result. After that, until a call has one, their `acc_up` is `null`.
+- `live.kind` is `first` for its first version, then `monthly`. formula-vix's is always
+  `first`, as it never gets a new version. `live.days` is what the live version learned
+  from: how many days, the first and the last. It's `null` for formula-vix.
+- `live.held_out` is `null` for all three: there's no go-live check.
+- `attempts.total` always equals `attempts.went_live`: each monthly version goes live.
+  formula-vix's are both 1.
+- `down` is always `null`, and `behind` is always empty: it is never taken down.
+
+formula-vix's entry, with made-up values, as it might be on the morning of Sat, May 8,
+2027:
+
+```json
+{"name": "formula-vix", "task": "vix-moves", "type": "formula", "category": "finance",
+ "description": "Formula that says on some nights that the VIX will close higher 5 and 20 trading days later",
+ "started": "2027-01-04", "retired": null, "scored_days": 81, "down": null, "behind": [],
+ "live": {"since": "2027-01-04", "went_live_on": "2027-01-05", "kind": "first"},
+ "attempts": {"total": 1, "went_live": 1},
+ "score": {"loss": null, "auc_up": null, "auc_beats": null, "acc_up": 0.6667},
+ "baseline": {"loss": null, "auc_up": null, "auc_beats": null, "acc_up": 0.5556},
+ "holds": {"5d": {"days": 81, "score": {"acc_up": 0.6667}, "baseline": {"acc_up": 0.5556}},
+           "20d": {"days": 67, "score": {"acc_up": 0.7143}, "baseline": {"acc_up": 0.5714}}}}
+```
+
+Its 81 nights with a 5-day result run from Jan 4, 2027, its `started`, to Apr 30, and the
+67 with a 20-day result to Apr 9. Apr 29 isn't one of the 81: the VIX closed exactly where
+it was. On 5 days, 9 of the 81 nights had a call. It was right on 6 of those 9, 0.6667,
+and the baseline on 5, 0.5556. On 20 days, 7 of the 67 did. It was right on 5 of those 7,
+0.7143, and the baseline on 4, 0.5714.
+
 **`format_version`** is a whole number: the layout every model report follows. A listing
 without it is format 0.
 
@@ -703,6 +789,7 @@ without it is format 0.
 | 19 | `live`'s `went_live_on`, the date the live version went live |
 | 20 | the chip equipment task, `chip-moves`: its model's entry, with the scores `call_gain` and `call_wins` and the holds `3d` and `5d`, and its summary, with its `picks`, `averages.holds` and `check`; a history's `kind` `first` and `reason` `fixed_rule`; a track record's `call`, and its `_3d` and `_5d` columns, each stock's among them, such as `KLAC_gain_3d`; and a chip equipment model's calls, for signed-in readers |
 | 21 | a chip equipment model's 20-day hold: `20d` in its entry's `holds` and in its summary's `averages.holds` and `check.holds`, `20d_days` in the summary's `averages`, and the names ending `_20d` in its summary, its track record and its calls. Over the same 20 days, also one call option on each of its four stocks: `options` in the summary's `averages.holds.20d`, columns such as `KLAC_option_gain_20d` in the track record and the calls, and columns such as `KLAC_option_strike` in the calls |
+| 22 | the VIX task, `vix-moves`: its models' entries, with the score `acc_up` and the holds `5d` and `20d`, and their summary, with its `averages.holds` and `check`; a history's `fitting_days` with no `stopping_days`; a track record's `close`, `call_5d`, `close_5d`, `call_20d` and `close_20d`; and a VIX model's calls, for signed-in readers. Also the type `trees` |
 
 It goes up with any change to the reports' keys or columns, or to what a value means,
 added columns included. A listing is published after every model's reports, so its
@@ -712,9 +799,10 @@ added columns included. A listing is published after every model's reports, so i
 
 `report` is an object: one model's summary. From format 14, `/model` and a weather
 model's page read a weather model's summary, from format 16, `/model` and a refiner
-model's page read a refiner model's, and from format 20, `/model` and a chip equipment
-model's page read a chip equipment model's, all below. No page reads any other model's,
-so its fields are not listed here.
+model's page read a refiner model's, from format 20, `/model` and a chip equipment
+model's page read a chip equipment model's, and from format 22, `/model` and a VIX model's
+page read a VIX model's, all below. No page reads any other model's, so its fields are not
+listed here.
 
 A weather model's summary counts weeks:
 
@@ -972,6 +1060,76 @@ option on each of them made 12.14%, against 3.87%. In `trend`, the newest two ni
 the test on past years, 11 of the 1,000 copies made as much on the 3-day hold, 62 on the
 5-day hold and 2 on the 20-day hold.
 
+From format 22, a VIX model's summary counts nights too. It has the fields of the model's
+entry in the listing, and:
+
+| Field | |
+|---|---|
+| `status` | `new` until it has 20 nights with a 5-day result, with a call or without one, then `live`, or `retired` for a retired model |
+| `average_days` | `null`: its averages take in every scored night since it started |
+| `averages` | `days` and `5d_days`, how many nights have a 5-day result, and `20d_days`, how many have a 20-day one; `model`, the model's `acc_up`, and `baseline`, the baseline's: the 5-day hold's, and again for each hold, `acc_up_5d` and `acc_up_20d`; and `holds`, keyed `5d` and `20d`, each hold's `days`, how many nights have a result on it, and `call_nights`, how many of them had a call |
+| `check` | a test on past years, before it started, below |
+| `trend` | one entry per night with a 5-day result, up to the newest 60: `day`, the night, and `score` and `baseline`, the model's and the baseline's scores, named as in `averages`. Each is averaged from the first scored night to that one |
+
+What is `null`, and when:
+
+- `averages` is there from the first night. Before a hold's first result, its counts are
+  0, and its scores are `null`.
+- After that, until a call has a result on it, its `call_nights` is 0, and its scores are
+  still `null`: the baseline's too, as it's scored on the same nights.
+- `trend` is empty before the first 5-day result. Its `acc_up_20d` is `null` on a night
+  with no 20-day result yet, as on the newest 14 below.
+
+`check` is a test on past years, not the model's own calls:
+
+| Key | What it is |
+|---|---|
+| `first`, `last` | the first and the last day it covers |
+| `holds` | how the test did on each hold, keyed `5d` and `20d`, below |
+
+Each hold in `check.holds` has:
+
+| Key | What it is |
+|---|---|
+| `nights` | how many nights it takes in: every one for trees-vix and mlp-vix, 7,776 on the 5-day hold, and the ones with a call for formula-vix, 899 |
+| `acc_up`, `baseline_acc_up` | the share of them the model was right on, and the baseline |
+| `years_ahead`, `years_behind` | how many years it was ahead of the baseline, and behind it. A year it was level in, or had no call in, is in neither |
+| `years` | one entry per year, oldest first: `year`, and that year's `nights`, `acc_up` and `baseline_acc_up`. In a year with no call, `nights` is 0 and the other two are `null` |
+| `shared` | `nights`, `acc_up` and `baseline_acc_up` again, on the nights formula-vix made a call alone, so that the three can be compared. For formula-vix, they're the same as its own |
+
+For trees-vix and mlp-vix, each month of the test was called by a version that had learned
+only from the months before it.
+
+formula-vix's summary, with the same nights as its entry in the listing above. Its values
+are made up, but for `check`'s, which may differ a little from the api's. The fields from
+its entry are left out here. Each `years` is cut to the newest of its 31, and `trend`,
+which has 60 entries, Feb 3 to Apr 30, 2027, to the newest:
+
+```json
+{"status": "live", "average_days": null,
+ "averages": {"days": 81, "5d_days": 81, "20d_days": 67,
+              "model": {"acc_up": 0.6667, "acc_up_5d": 0.6667, "acc_up_20d": 0.7143},
+              "baseline": {"acc_up": 0.5556, "acc_up_5d": 0.5556, "acc_up_20d": 0.5714},
+              "holds": {"5d": {"days": 81, "call_nights": 9}, "20d": {"days": 67, "call_nights": 7}}},
+ "check": {"first": "1996-01-02", "last": "2026-12-29",
+           "holds": {"5d": {"nights": 899, "acc_up": 0.686318, "baseline_acc_up": 0.63515,
+                            "years_ahead": 11, "years_behind": 6,
+                            "years": ["...", {"year": 2026, "nights": 28, "acc_up": 0.642857, "baseline_acc_up": 0.75}],
+                            "shared": {"nights": 899, "acc_up": 0.686318, "baseline_acc_up": 0.63515}},
+                     "20d": {"nights": 898, "acc_up": 0.738307, "baseline_acc_up": 0.63029,
+                             "years_ahead": 12, "years_behind": 2,
+                             "years": ["...", {"year": 2026, "nights": 28, "acc_up": 0.607143, "baseline_acc_up": 0.607143}],
+                             "shared": {"nights": 898, "acc_up": 0.738307, "baseline_acc_up": 0.63029}}}},
+ "trend": ["...",
+           {"day": "2027-04-30",
+            "score": {"acc_up": 0.6667, "acc_up_5d": 0.6667, "acc_up_20d": null},
+            "baseline": {"acc_up": 0.5556, "acc_up_5d": 0.5556, "acc_up_20d": null}}]}
+```
+
+In the test on past years, formula-vix was right on 68.6% of its 899 calls on the 5-day
+hold, and the baseline on 63.5% of the same nights. On those 899 nights, trees-vix was
+right on 67.4% and mlp-vix on 68.2%, which their own summaries give as `shared`.
+
 ## Response: a history
 
 A CSV string with a header row, oldest night first. Each row is one nightly attempt:
@@ -980,7 +1138,8 @@ A CSV string with a header row, oldest night first. Each row is one nightly atte
 - `kind`, `nightly` for a nightly update or `weekly` for a weekly retrain, or from
   format 12, `monthly`, a home-values model's monthly retrain, as from format 16 a
   refiner model's monthly attempt is, or from format 13, `check`, a formula's go-live
-  check, or from format 20, `first`, a chip equipment model's one version;
+  check, or from format 20, `first`, a chip equipment model's one version, as from
+  format 22 a VIX model's first is, with `monthly` for those after it;
 - `went_live`, `true` when it replaced the live version;
 - `attempt`, the attempt's name: its night and the model's, e.g. `20261029_pt-gnn`;
 - `held_out_days`, the days it was tested on, the newest whose results were known,
@@ -1057,8 +1216,8 @@ back.
 | `behind_baseline` | was kept back: it wasn't ahead of the baseline |
 | `same_for_every_stock` | was kept back: it was ahead of the baseline, but gave every stock the same answer |
 | `same_for_every_zip` | from format 12, a home-values model's: was kept back, though it beat the better simple guess, for giving every ZIP code the same prediction for one of its holds |
-| `monthly_refit` | from format 16, a refiner model's: went live on schedule, as each monthly version does, with no test to pass |
-| `fixed_rule` | from format 20, a chip equipment model's: its one version, a formula that never trains, went live with no go-live check |
+| `monthly_refit` | from format 16, a refiner model's, and from format 22, trees-vix's and mlp-vix's: went live on schedule, as each monthly version does, with no test to pass |
+| `fixed_rule` | from format 20, a chip equipment model's, and from format 22, formula-vix's: its one version, a formula that never trains, went live with no go-live check |
 
 Rows from before format 11 have a `reason` too, worked out from their losses. Where the
 rule then decided otherwise, they have what it decided: `ahead_of_live`, it went live for
@@ -1181,6 +1340,31 @@ page of the site reads this history. formula-chip-equipment's:
 ```
 day,kind,went_live,reason,attempt
 2026-12-28,first,true,fixed_rule,20261228_formula-chip-equipment
+```
+
+From format 22, a VIX model's history has a row per version, oldest first: its first, then
+for trees-vix and mlp-vix, one on the first night of each month. formula-vix never trains,
+so it has one row. Its columns, in order:
+
+| Columns | |
+|---|---|
+| `day` | the night it was made, as above |
+| `kind`, `went_live`, `reason`, `attempt` | as above. `kind` is `first`, then `monthly`. `went_live` is always `true`, and `reason` is `monthly_refit`, or `fixed_rule` for formula-vix |
+| `fitting_days` | how many days it trained on, as one count. Empty for formula-vix |
+| `started`, `training_seconds`, `total_seconds` | as above. `training_seconds` is empty for formula-vix |
+
+It has no scores: they're in the track record. No page of the site reads this history.
+With made-up values, trees-vix's version made on the night of Mon, May 3, 2027:
+
+```
+day,kind,went_live,reason,attempt,fitting_days,started,training_seconds,total_seconds
+2027-05-03,monthly,true,monthly_refit,20270503_trees-vix,9100,2027-05-04T07:10:00+00:00,41.5,63.0
+```
+
+formula-vix's one row:
+
+```
+2027-01-04,first,true,fixed_rule,20270104_formula-vix,,2027-01-05T07:10:00+00:00,,2.5
 ```
 
 ## Response: a track record
@@ -1358,6 +1542,54 @@ day,version,call,stocks,call_gain,call_wins,baseline_call_gain,baseline_call_win
 2027-05-03,20261228_formula-chip-equipment,,4,,,-0.0033,0,4,,,-0.0033,0,0.0011,0.0037,-0.0188,0.0008,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ```
 
+From format 22, a VIX model's track record has a row per night, oldest first, with a call
+or without one. A night's row is written once its 5-day result is in, 5 trading days after
+the night, and its `_20d` cells fill in 15 trading days later. Its columns:
+
+| Columns | |
+|---|---|
+| `day` | the night the call was made |
+| `version` | the version that made it, as the history names it in `attempt` |
+| `close` | where the VIX closed that day |
+| `acc_up`, `baseline_acc_up` | the 5-day hold's, below |
+| `call_5d` | the 5-day call: `up`, higher than `close`, or `down`. Empty on a night without one |
+| `close_5d` | where the VIX closed 5 trading days later |
+| `acc_up_5d`, `baseline_acc_up_5d` | `1` where the model was right that night, else `0`, and the same for the baseline |
+| the last four again, each ending `_20d` | the same, 20 trading days later |
+
+How to read a hold's cells:
+
+| `close_5d` | `call_5d` | `acc_up_5d` | What it means |
+|---|---|---|---|
+| empty | empty | empty | not in yet |
+| there | empty | empty | no call that night |
+| there | there | empty | the VIX closed exactly where it was, so the night doesn't count |
+| there | there | `1` or `0` | right or wrong |
+
+`baseline_acc_up_5d` is there only where `acc_up_5d` is. Now and then a model says nothing
+for a night, which then has no row here or in its calls, below. The record has no
+`down_days` or `down_in_a_row`.
+
+trees-vix's rows for three nights, with made-up values, as they are after the run on Fri,
+May 7, 2027. Apr 9's calls were both right. On Apr 29 the VIX closed at 16.05, and 5
+trading days later it closed there again. Apr 30's 5-day call was wrong, and its 20-day
+result isn't in yet:
+
+```
+day,version,close,acc_up,baseline_acc_up,call_5d,close_5d,acc_up_5d,baseline_acc_up_5d,call_20d,close_20d,acc_up_20d,baseline_acc_up_20d
+2027-04-09,20270401_trees-vix,17.42,1,0,down,16.80,1,0,down,16.20,1,1
+2027-04-29,20270401_trees-vix,16.05,,,up,16.05,,,,,,
+2027-04-30,20270401_trees-vix,15.90,0,1,down,16.20,0,1,,,,
+```
+
+formula-vix's rows for two of the same nights. It made no call on Apr 9, and it was right
+on Apr 30:
+
+```
+2027-04-09,20270104_formula-vix,17.42,,,,16.80,,,,16.20,,
+2027-04-30,20270104_formula-vix,15.90,1,1,up,16.20,1,1,,,,
+```
+
 The pages work out each day's average themselves, over the model's own last
 `average_days` rows, so a day it was not running neither counts nor shortens the window.
 Loss's three parts are averaged over the same rows, so on a model's page they add up to
@@ -1371,7 +1603,9 @@ refiner model's are worked out from its track record, over its latest 20 rows, b
 row's trend line on `/model` is its summary's `trend`. A chip equipment model's are
 worked out over every row so far, whatever `average_days` says: the model's over those
 with a buy call, the baseline's over them all, and each hold's over those with its
-result in. Its row's trend line is its summary's `trend` too.
+result in. Its row's trend line is its summary's `trend` too. A VIX model's are worked out
+over every row so far as well, each hold's over those with its `acc_up`, the baseline's
+over the same ones, and its row's trend line is its summary's `trend`.
 
 An empty cell is a score the day does not have, and is left out of an average rather
 than read as zero.
@@ -1384,13 +1618,13 @@ An options model's picks, from format 12 a home-values model's predictions, from
 format 13 an option-pairs model's pairs, and from format 14 a weather model's
 predictions for each state, are served to signed-in readers alone, on a path of their
 own, as the [Account API](account.md) serves a reader's subscriptions. From format 16,
-so are a refiner model's calls. From format 20, so are a chip equipment model's.
-`/model/<name>/picks` shows the picks, `/model/<name>/zips` the predictions,
-`/model/<name>/pairs` the pairs, a weather model's own page, `/model/<name>`, its
-predictions for each state, and a refiner model's own page its calls. A chip equipment
-model's own page shows its newest call. Each request carries the reader's ID token, as a
-bearer token. A signed-in reader can copy theirs from Account Settings, under API
-access:
+so are a refiner model's calls. From format 20, so are a chip equipment model's, and from
+format 22, a VIX model's. `/model/<name>/picks` shows the picks, `/model/<name>/zips` the
+predictions, `/model/<name>/pairs` the pairs, a weather model's own page, `/model/<name>`,
+its predictions for each state, and a refiner model's own page its calls. A chip equipment
+model's own page shows its newest call, and a VIX model's its newest night's. Each request
+carries the reader's ID token, as a bearer token. A signed-in reader can copy theirs from
+Account Settings, under API access:
 
 ```
 Authorization: Bearer <ID token>
@@ -1634,6 +1868,44 @@ day,buy_on,sell_on_3d,sell_on_5d,sell_on_20d,call,AMAT_gain_3d,KLAC_gain_3d,LRCX
 
 They are the model's guesses, not trading advice.
 
+### A VIX model's calls
+
+From format 22, the same request answers a VIX model's calls, with no `Ticker`, as for a
+chip equipment model: `Model=trees-vix&Report=picks`. A CSV string with a header row, of
+its newest 60 nights, a row per night, the newest first. Now and then a model says nothing
+for a night, which then has no row here or in the track record. Each row is one night's
+two calls, one for each hold:
+
+- `day`, the night the calls were made, as in a track record;
+- `close`, where the VIX closed that day;
+- `ends_on_5d`, the day the 5-day hold ends, 5 trading days later;
+- `call_5d`, `up` or `down`: whether it says the VIX will close higher on that day than
+  `close`;
+- `chance_5d`, its chance that the VIX closes higher, even on a night it says down:
+  `0.472` is 47.2%;
+- `close_5d`, where the VIX closed on that day, and `right_5d`, `true` or `false`, where a
+  track record has `1` or `0`. Both are empty until the night is scored on the hold, so
+  the newest nights' always are. `right_5d` stays empty where the VIX closed exactly
+  where it was;
+- `ends_on_20d`, `call_20d`, `chance_20d`, `close_20d` and `right_20d`, the same, 20
+  trading days later.
+
+A night without a call has no `call`, `chance` or `right`, but has its days, and its
+closes once they're in. formula-vix never has a `chance`.
+
+Days are `YYYY-MM-DD`. trees-vix's calls for three of its 60 nights after the run on Fri,
+May 7, 2027, with made-up values. May 7's aren't scored yet on either hold, Apr 30's has
+its 5-day result alone, and Apr 9's has both:
+
+```
+day,close,ends_on_5d,call_5d,chance_5d,close_5d,right_5d,ends_on_20d,call_20d,chance_20d,close_20d,right_20d
+2027-05-07,16.20,2027-05-14,up,0.534,,,2027-06-07,down,0.439,,
+2027-04-30,15.90,2027-05-07,down,0.472,16.20,false,2027-05-28,up,0.551,,
+2027-04-09,17.42,2027-04-16,down,0.398,16.80,true,2027-05-07,down,0.412,16.20,true
+```
+
+They are the model's guesses, not trading advice.
+
 ### Answers
 
 The private path answers the picks, the predictions, the pairs and the calls alike:
@@ -1643,7 +1915,7 @@ The private path answers the picks, the predictions, the pairs and the calls ali
 | 200 | the picks, the predictions, the pairs or the calls, as above, with `Cache-Control: private, no-store`: no cache keeps them |
 | 400 | `Report` other than `picks`, a `Ticker` that is not a stock's symbol, or any other parameter |
 | 401 | no valid ID token: none, a malformed one, or one past its hour. Most are refused before they reach the API, with `{"message": "Unauthorized", ...}` |
-| 404 | a model with no picks, as no stock model has, or a stock it has none for; a chip equipment model before its first call; a refiner model before its first calls; a weather model before its first prediction; an option-pairs model before its first pairs; or a home-values model before its first prediction |
+| 404 | a model with no picks, as no stock model has, or a stock it has none for; a chip equipment model or a VIX model before its first call; a refiner model before its first calls; a weather model before its first prediction; an option-pairs model before its first pairs; or a home-values model before its first prediction |
 
 ## Errors
 
@@ -1667,10 +1939,10 @@ for a model the listing names. A 404 means only that no model has that name.
   which refuses a `Ticker` that is not a stock's symbol. A home-values model's
   predictions, an option-pairs model's pairs, a weather model's predictions for each
   state and a refiner model's calls are the same request, with no `Ticker`. So are a
-  chip equipment model's calls.
+  chip equipment model's calls, and a VIX model's.
 - Fetched by `loadListing`, `loadSummary`, `loadReport`, `loadOptionPicks`,
-  `loadZipPicks`, `loadPairPicks`, `loadStatePicks`, `loadCallPicks` and
-  `loadChipPicks`, in
+  `loadZipPicks`, `loadPairPicks`, `loadStatePicks`, `loadCallPicks`, `loadChipPicks`
+  and `loadVixPicks`, in
   [`jsx/import/layout/model/source.js`](https://github.com/jeff1evesque/jefflevesque.com/blob/master/jsx/import/layout/model/source.js).
   The picks, the predictions, the pairs and the calls are asked as the signed-in
   reader, by `readAsReader` in
@@ -1681,8 +1953,8 @@ for a model the listing names. A 404 means only that no model has that name.
   which also works out each day's averages, over the listing's `average_days`, or a
   home-values model's over its latest 12 months, and reads a weather model's summary,
   and from format 16 a refiner model's. From format 20 it reads a chip equipment model's
-  too, and works out its averages over every scored night. It reads the predictions'
-  quoted cells whole, and keeps each ZIP code as text.
+  too, and works out its averages over every scored night, and from format 22 a VIX
+  model's. It reads the predictions' quoted cells whole, and keeps each ZIP code as text.
 - From format 14, each model's `category` is a badge after its type on its row and its
   page, named as `categories` names it: Finance or Weather. The Category filter, at the
   top of `/model`'s filters, shows or hides each category's models, with how many each
@@ -1771,6 +2043,31 @@ for a model the listing names. A 404 means only that no model has that name.
   all three where the listing gives no `20d`.
 - It has no bell, as a formula has none. It can't be compared while no other model has
   its task.
+- From format 22, VIX moves is a list of its own, after Chip equipment moves and before
+  Home values, its rows in the listing's order, not best first: each model's score is over
+  its own calls. It has one score, `acc_up`, and two holds, 5 days first, then 20. On the
+  list, 20 days can't be picked until it has a result. On a model's page it can.
+- A VIX model's row and page give its score on the picked hold beside the baseline's, from
+  the listing's `holds`. Both read its summary and its track record, and neither reads its
+  history. Its trend line is the summary's `trend`, and formula-vix's count, "9 calls in
+  81 nights", is `call_nights` and `days`, in `averages.holds`.
+- A comparison of VIX models counts only the nights when every model in it made a call
+  that has a result on the hold, worked out from their track records. On the same nights
+  the baseline is the same for each, so it's one line. "On past years", under the chart,
+  is from each summary's `check`: `shared` where formula-vix is one of them, and every
+  night where it isn't.
+- Its page also draws its track record night by night, from `track-record`, and "Before it
+  started", from `check.holds`.
+- It is New until it has 20 nights with a 5-day result, "New · day 5 of 20". Before a
+  hold's first result, its row and page say when that comes in: 5 trading days after its
+  first night, its `started`, for the 5-day hold, and 20 for the 20-day hold. Until a call
+  has a result, they say no call is scored yet.
+- Its newest night's calls, on its page, are for signed-in readers. A signed-out reader
+  sees a line asking them to sign in, and no request is made. Its page also names the day
+  each hold ends, from the calls' `ends_on_5d` and `ends_on_20d`, or from the calendar of
+  trading days where there are no calls to read.
+- It has no bell: a bell says a new version was ahead of the one before it, and that isn't
+  measured here.
 
 ## Try it
 
