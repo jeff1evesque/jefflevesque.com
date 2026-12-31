@@ -6487,6 +6487,54 @@ function vixCheck(name) {
 }
 
 /**
+ * a made-up expected move for a VIX moves model's night on `hold`, in VIX points, as
+ * format 23 gives one for trees-vix and mlp-vix (#403): a number of 1 to 4.6 on 5
+ * days, and of 2 to 5.6 on 20, to a hundredth, that changes from night to night.
+ * None for the formula
+ */
+function vixSize(name, night, hold) {
+    if (name === FORMULA_VIX) {
+        return null;
+    }
+
+    const day = Number(night.day.replace(/-/g, ''));
+
+    return Math.round(((day % 37) / 10 + (hold === '20d' ? 2 : 1)) * 100) / 100;
+}
+
+//
+// how far the VIX moved on `hold` from where it closed that night, without its sign,
+// to a hundredth, or null until the hold is over (#403)
+//
+function vixMoved(night, hold) {
+    const { end } = night.holds[hold];
+
+    return end === null ? null : Math.round(Math.abs(end - night.close) * 100) / 100;
+}
+
+//
+// a format 23 summary's figures on `hold` (#403): over the nights it is over on, how
+// far the expected move was off on average, and how far the average of those
+// nights' moves was off. None for the formula, or before a night is over
+//
+function vixSizeMisses(name, made, hold) {
+    const over = made.filter((night) => vixMoved(night, hold) !== null);
+
+    if (name === FORMULA_VIX || !over.length) {
+        return {};
+    }
+
+    const moves = over.map((night) => vixMoved(night, hold));
+    const usual = moves.reduce((sum, moved) => sum + moved, 0) / moves.length;
+    const mean = (values) => Math.round(values.reduce((sum, value) => sum + value, 0) / values.length * 100) / 100;
+
+    return {
+        size_miss: mean(over.map((night, at) => Math.abs(vixSize(name, night, hold) - moves[at]))),
+        usual_size_miss: mean(moves.map((moved) => Math.abs(usual - moved))),
+    };
+}
+
+/**
  * a VIX moves model's summary as the api answers it, before the worker reads it
  * (#398), with `name` and `nights`: the listing's fields, vixEntry's, and
  *
@@ -6506,9 +6554,12 @@ function vixCheck(name) {
  *                     and all are until a call has a result. With 81, Wed Feb 3 to Fri
  *                     Apr 30, 2027
  *
+ * With `sized`, format 23's (#403): each of trees-vix's and mlp-vix's holds also has
+ * `size_miss` and `usual_size_miss` once a night is over on it -- see vixSizeMisses.
+ *
  * The keys of every object are in alphabetical order, as the api's file has them.
  */
-export function vixSummaryReport({ name = TREES_VIX, nights = 81 } = {}) {
+export function vixSummaryReport({ name = TREES_VIX, nights = 81, sized = false } = {}) {
     const made = vixNights(name, nights);
     const held = vixHeld(made);
     const scored = made.filter((night) => night.holds['5d'].end !== null && night.holds['5d'].end !== night.close);
@@ -6517,7 +6568,11 @@ export function vixSummaryReport({ name = TREES_VIX, nights = 81 } = {}) {
 
     Object.keys(held).forEach((hold) => {
         counts[`${hold}_days`] = held[hold].days;
-        holds[hold] = { days: held[hold].days, call_nights: held[hold].call_nights };
+        holds[hold] = {
+            days: held[hold].days,
+            call_nights: held[hold].call_nights,
+            ...(sized ? vixSizeMisses(name, made, hold) : {}),
+        };
     });
 
     return inKeyOrder({
@@ -6549,8 +6604,8 @@ export function vixSummaryReport({ name = TREES_VIX, nights = 81 } = {}) {
  * of vixSummaryReport's, with `name` and `nights`. The listing's fields are passed
  * over.
  */
-export function vixSummaryOf({ name = TREES_VIX, nights = 81 } = {}) {
-    return workerAnswer({ kind: 'summary', report: vixSummaryReport({ name: name, nights: nights }), name: name }).summary;
+export function vixSummaryOf({ name = TREES_VIX, nights = 81, sized = false } = {}) {
+    return workerAnswer({ kind: 'summary', report: vixSummaryReport({ name: name, nights: nights, sized: sized }), name: name }).summary;
 }
 
 /**
@@ -6634,9 +6689,13 @@ export function vixHistoryCsv({ name = TREES_VIX, nights = 81 } = {}) {
  *
  * With 81 nights the formula makes no call on the newest, Fri May 7: `tonight` 'up'
  * gives it one.
+ *
+ * With `sized`, format 23's columns too (#403): on each hold the expected move,
+ * `size_5d`, and once the hold is over, how far the VIX moved, `moved_5d` -- see
+ * vixSize and vixMoved. The formula's are empty.
  */
-export function vixPicksCsv({ name = TREES_VIX, nights = 81, tonight = undefined } = {}) {
-    const fields = ['ends_on', 'call', 'chance', 'close', 'right'];
+export function vixPicksCsv({ name = TREES_VIX, nights = 81, tonight = undefined, sized = false } = {}) {
+    const fields = ['ends_on', 'call', 'chance', 'close', 'right'].concat(sized ? ['size', 'moved'] : []);
     const columns = ['day', 'close'].concat(Object.keys(VIX_ENDS).flatMap((hold) => fields.map((field) => `${field}_${hold}`)));
     const rows = vixNights(name, nights, tonight).slice(-VIX_CALL_NIGHTS).reverse().map((night) => {
         const cells = { day: night.day, close: night.close.toFixed(2) };
@@ -6649,6 +6708,14 @@ export function vixPicksCsv({ name = TREES_VIX, nights = 81, tonight = undefined
             cells[`chance_${hold}`] = textIn(chance);
             cells[`close_${hold}`] = end === null ? '' : end.toFixed(2);
             cells[`right_${hold}`] = right === null ? '' : String(right === 1);
+
+            if (sized) {
+                const size = vixSize(name, night, hold);
+                const moved = vixMoved(night, hold);
+
+                cells[`size_${hold}`] = size === null ? '' : size.toFixed(2);
+                cells[`moved_${hold}`] = size === null || moved === null ? '' : moved.toFixed(2);
+            }
         });
 
         return cells;
@@ -6662,6 +6729,6 @@ export function vixPicksCsv({ name = TREES_VIX, nights = 81, tonight = undefined
  * real worker's reading of vixPicksCsv's, with `name`, `nights` and `tonight`. The
  * newest is tonight's.
  */
-export function vixPicksOf({ name = TREES_VIX, nights = 81, tonight = undefined } = {}) {
-    return workerAnswer({ kind: 'vix-picks', report: vixPicksCsv({ name: name, nights: nights, tonight: tonight }), name: name }).rows;
+export function vixPicksOf({ name = TREES_VIX, nights = 81, tonight = undefined, sized = false } = {}) {
+    return workerAnswer({ kind: 'vix-picks', report: vixPicksCsv({ name: name, nights: nights, tonight: tonight, sized: sized }), name: name }).rows;
 }
