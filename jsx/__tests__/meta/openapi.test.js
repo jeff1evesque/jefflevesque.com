@@ -3563,7 +3563,11 @@ describe('model.json, format 22: the VIX moves models (#398)', () => {
     }
 
     it('names format 22, and what it added', () => {
-        expect(listing.properties.format_version.description).toContain(' 22: the VIX task, vix-moves: its models\' listing entries, with the holds 5d and 20d and the score acc_up; their summary, with each hold\'s averages and check, a test on past years; their history, with fitting_days and no stopping_days; their track record, with close, and call_5d, close_5d, call_20d and close_20d; and their calls, for signed-in readers. Also the type trees. It goes up with any change');
+        expect(listing.properties.format_version.description).toContain(' 22: the VIX task, vix-moves: its models\' listing entries, with the holds 5d and 20d and the score acc_up; their summary, with each hold\'s averages and check, a test on past years; their history, with fitting_days and no stopping_days; their track record, with close, and call_5d, close_5d, call_20d and close_20d; and their calls, for signed-in readers. Also the type trees. 23:');
+    });
+
+    it('names format 23, trees-vix\'s and mlp-vix\'s expected move, last (#403)', () => {
+        expect(listing.properties.format_version.description).toContain(' 23: trees-vix\'s and mlp-vix\'s expected move: size_5d, moved_5d, size_20d and moved_20d in their calls, and size_miss and usual_size_miss in their summary\'s averages.holds. It goes up with any change');
     });
 
     it('documents trees, the new type, last among the types, and VIX moves\' place among the tasks', () => {
@@ -5125,7 +5129,8 @@ describe('model.md, format 22: the VIX models\' entry, summary, history, track r
         expect([shownJson('{"id": "vix-moves"')]).toEqual(tasks);
         expect(page).toContain('From format 22, VIX moves, `vix-moves`, comes between Refiner moves, `refiner-moves`, and the weather task, `weather-alerts`, and `/model` lists it after Chip equipment moves, before Home values. Its one score is `acc_up`:');
         expect(page).toContain('| 22 | the VIX task, `vix-moves`: its models\' entries, with the score `acc_up` and the holds `5d` and `20d`, and their summary, with its `averages.holds` and `check`;');
-        expect(page).toContain('Also the type `trees` | It goes up with any change to the reports\' keys or columns');
+        expect(page).toContain('Also the type `trees` | | 23 |');
+        expect(page).toContain('| 23 | trees-vix\'s and mlp-vix\'s expected move: `size_5d`, `moved_5d`, `size_20d` and `moved_20d` in their calls, and `size_miss` and `usual_size_miss` in their summary\'s `averages.holds` | It goes up with any change to the reports\' keys or columns');
         expect(types.map(({ id, name }) => page.includes(`{"id": "${id}", "name": "${name}"}`))).toEqual([true, true, true]);
     });
 
