@@ -73,6 +73,7 @@ describe('choosing a worker', () => {
         ['housing'],
         ['rates'],
         ['daily-close'],
+        ['stock-tickers'],
     ])('builds a worker for %s', (stream) => {
         const page = setup();
 
@@ -91,6 +92,15 @@ describe('choosing a worker', () => {
 
         page.callbackGetData({ stream: 'stock-market' });
         page.callbackGetData({ stream: 'stock-split' });
+
+        expect(global.__workers[0].script).toBe(global.__workers[1].script);
+    });
+
+    it('gives the S&P 500 Tickers the Options\' worker, whose columns they answer in (#400)', () => {
+        const page = setup();
+
+        page.callbackGetData({ stream: 'stock-market' });
+        page.callbackGetData({ stream: 'stock-tickers' });
 
         expect(global.__workers[0].script).toBe(global.__workers[1].script);
     });
@@ -589,6 +599,86 @@ describe('the daily closes on the chart (#397)', () => {
     it('draws no bar, and counts none, in a month with nothing saved', () => {
         expect(landed({}, 0).groups).toEqual([]);
         expect(listed()).toEqual(expect.objectContaining({ Records: '0', Partitions: '0' }));
+    });
+});
+
+describe('the S&P 500 Tickers on the chart (#400)', () => {
+    //
+    // the page once the Options' worker has answered a month of them: a row per
+    // sector, its industries' prices saved, and the trading days saved
+    //
+    function landed(stream, sectors, days) {
+        const page = setup();
+        const rows = Object.entries(sectors).map(([sector, industries]) => ({ sector: sector, ...industries }));
+
+        page.callbackGetData({ stream: stream });
+        deliver(global.__workers[0], {
+            selected_stream: stream,
+            aggregate_key: 'sector',
+            records: rows.reduce((sum, row) => sum + Object.values(row).filter(Number.isFinite)
+                .reduce((each, count) => each + count, 0), 0),
+            data_distribution: rows,
+        });
+        deliver(global.__workers[0], { selected_stream: stream, count: days });
+
+        return page.treeFor(stream, 'light');
+    }
+
+    const bars = (tree) => Object.fromEntries(tree.groups.map((group) => [group.name, group.value]));
+
+    //
+    // a row of the listing, by column
+    //
+    function listed(name) {
+        const row = [...document.querySelectorAll('.listing-table tbody tr')]
+            .find((each) => each.querySelector('th').textContent === name);
+
+        return Object.fromEntries([...row.querySelectorAll('td[data-label]')]
+            .map((cell) => [cell.dataset.label, cell.textContent.trim()]));
+    }
+
+    const month = {
+        'Information Technology': { Semiconductors: 114660, 'Systems Software': 49140 },
+        Utilities: { 'Water Utilities': 8190 },
+    };
+
+    it('draws a bar for each sector, its industries in it, each in a color of its own', () => {
+        const tree = landed('stock-tickers', month, 21);
+
+        expect(bars(tree)).toEqual({ 'Information Technology': 163800, Utilities: 8190 });
+        expect(tree.nested).toBe(true);
+
+        const technology = tree.groups.find((group) => group.name === 'Information Technology');
+
+        expect(technology.members.map((member) => member.name).sort()).toEqual(['Semiconductors', 'Systems Software']);
+        expect(new Set(technology.members.map((member) => member.shade)).size).toBe(2);
+    });
+
+    it('lists what they cover, the prices and trading days saved, and no RDF', () => {
+        landed('stock-tickers', month, 21);
+
+        expect(listed('S&P 500 Tickers')).toEqual(expect.objectContaining({
+            Coverage: 'S&P 500', Records: '171,990', Partitions: '21', RDF: 'None',
+        }));
+    });
+
+    it('leaves the Options\' row as it was', () => {
+        landed('stock-tickers', month, 21);
+
+        expect(listed('S&P 500 Options')).toEqual(expect.objectContaining({
+            Coverage: 'S&P 500', Records: 'n/a', Partitions: 'n/a', RDF: 'Available',
+        }));
+    });
+
+    it('draws the Options as before, from the same columns', () => {
+        expect(bars(landed('stock-market', month, 20))).toEqual({ 'Information Technology': 163800, Utilities: 8190 });
+        expect(listed('S&P 500 Options')).toEqual(expect.objectContaining({ Records: '171,990', Partitions: '20' }));
+        expect(listed('S&P 500 Tickers')).toEqual(expect.objectContaining({ Records: 'n/a', Partitions: 'n/a' }));
+    });
+
+    it('draws no bar, and counts none, in a month with nothing saved, as before October 2026', () => {
+        expect(landed('stock-tickers', {}, 0).groups).toEqual([]);
+        expect(listed('S&P 500 Tickers')).toEqual(expect.objectContaining({ Records: '0', Partitions: '0' }));
     });
 });
 
