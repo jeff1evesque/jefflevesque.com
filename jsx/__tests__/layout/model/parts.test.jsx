@@ -11,7 +11,8 @@
  * four scores and their 20 and 30 days, and no bell for a formula. From #370, a
  * model's category's badge. From #376, the pick picker of a Refiner moves
  * model's page, with its note, and the bell of either Refiner moves model, drawn
- * as any trained model's.
+ * as any trained model's. From #398, no bell for a VIX moves model, as none has an
+ * alarm.
  */
 
 import React from 'react';
@@ -47,11 +48,12 @@ import {
     usePopup,
     valueAxis,
 } from '../../../import/layout/model/parts.jsx';
-import { MINUTE_HOLDS, PAIR_HOLDS, PAIR_SCORES, PICK_NOTE, REFINERS, holdNote, inPairs } from '../../../import/layout/model/scores.js';
+import { MINUTE_HOLDS, PAIR_HOLDS, PAIR_SCORES, PICK_NOTE, REFINERS, holdNote, inPairs, inVix } from '../../../import/layout/model/scores.js';
 import { readLayout, writeLayout } from '../../../import/general/layout-preference.js';
 import { downModelOf, minutesListingOf, modelOf, phoneScreen, wideScreen } from '../../../test-support/model-fixtures.js';
 import { PAIRS_TASK, format12Of, format13ListingOf, pairsModelOf } from '../../../test-support/model-fixtures.js';
 import { MODEL_CATEGORIES } from '../../../test-support/model-fixtures.js';
+import { VIX_MODELS, format21ListingOf, format22ListingOf, vixModelOf } from '../../../test-support/model-fixtures.js';
 
 describe('ScorePicker', () => {
     it('offers the four scores as buttons, the one shown pressed', () => {
@@ -903,6 +905,48 @@ describe('AlarmBell (#255)', () => {
             });
 
             expect(screen.queryByRole('link')).toBeNull();
+        });
+    });
+
+    describe('beside the VIX moves models, from format 22 (#398)', () => {
+        it.each(VIX_MODELS)('is not drawn for %s, new or live, which has no alarm, held or not', (name) => {
+            [0, 2, 12, 81].forEach((nights) => {
+                [false, true].forEach((held) => {
+                    const { container, unmount } = bell({ model: vixModelOf({ name: name, nights: nights }), held: held });
+
+                    expect(container).toBeEmptyDOMElement();
+                    unmount();
+                });
+            });
+
+            expect(screen.queryByRole('link')).toBeNull();
+        });
+
+        //
+        // every other model of format 22's listing, each beside format 21's reading of
+        // the same one
+        //
+        const older = format21ListingOf().models;
+        const others = format22ListingOf().models.filter((model) => !inVix(model));
+
+        it('leaves the models it was drawn for before', () => {
+            expect(others.map((model) => model.name)).toEqual(older.map((model) => model.name));
+        });
+
+        it.each(others.map((model) => [model.name, model]))('draws %s\'s bell, or none, as a format 21 listing does, held or not', (name, model) => {
+            const before = older.find((each) => each.name === name);
+
+            [false, true].forEach((held) => {
+                const was = bell({ model: before, held: held });
+                const drawn = was.container.innerHTML;
+
+                was.unmount();
+
+                const now = bell({ model: model, held: held });
+
+                expect(now.container.innerHTML).toBe(drawn);
+                now.unmount();
+            });
         });
     });
 });
