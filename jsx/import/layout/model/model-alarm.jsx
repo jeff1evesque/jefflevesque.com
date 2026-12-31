@@ -51,7 +51,9 @@
  *       is a formula in place of retired: it is checked, not trained, so it never
  *       gets a new version, and its alarm would never go off. Its bells are not
  *       drawn either -- see parts.jsx's AlarmBell -- and its alarms are never
- *       asked for.
+ *       asked for. From format 22 the same goes for every VIX moves model (#398):
+ *       a retrained one gets new versions, but whether one beats the version
+ *       before it isn't measured, so it has no alarm, and its page says that.
  */
 
 import React, { Component } from 'react';
@@ -73,16 +75,34 @@ import {
 } from '../../general/account-api.js';
 import { emailSettingsPath } from '../../general/settings-path.js';
 import { loadListing } from './source.js';
-import { inMonths, inRefiners, inWeeks, isFormula, periodOf, shortDay, statusOf } from './scores.js';
+import { inMonths, inRefiners, inVix, inWeeks, isFormula, periodOf, shortDay, statusOf } from './scores.js';
 
 //
 // whether a model's alarm can be subscribed to: not once it has retired, as it
 // can't go live again, nor ever for a formula (#365), which never gets a new
 // version. A Refiner moves model's can (#376): its versions go live on a
-// schedule, and its alarm goes off for one that is also ahead
+// schedule, and its alarm goes off for one that is also ahead. No VIX moves
+// model's can (#398), as whether its new version is ahead isn't measured
 //
 function subscribable(model) {
-    return statusOf(model) !== 'retired' && !isFormula(model);
+    return statusOf(model) !== 'retired' && !isFormula(model) && !inVix(model);
+}
+
+//
+// why a model's alarm can't be subscribed to, as its page says it: a formula says
+// it is one, retired or not (#365), as "no longer trained" is no formula's, and a
+// VIX moves model still running that it has no alarm (#398)
+//
+function whyClosed(model) {
+    if (isFormula(model)) {
+        return `${model.name} is a formula, so it never gets a new version, and its alarm can’t be subscribed to.`;
+    }
+
+    if (inVix(model) && statusOf(model) !== 'retired') {
+        return `${model.name} has no alarm. An alarm says that a new version beat the one before it, and that isn’t measured for this model.`;
+    }
+
+    return `${model.name} retired ${shortDay(model.retired)}. It is no longer trained, so it can’t go live again, and its alarm can’t be subscribed to.`;
 }
 
 class ModelAlarm extends Component {
@@ -377,10 +397,9 @@ class ModelAlarm extends Component {
 
     //
     // a model whose alarm can't be subscribed to: a retired model, since it can't
-    // go live again, or a formula, which never gets a new version (#365) -- a
-    // formula says it is one, retired or not, as "no longer trained" is no
-    // formula's. No terms and no switch, and an Unsubscribe for each of its alarms
-    // the reader still holds
+    // go live again, a formula, which never gets a new version (#365), or a VIX
+    // moves model, which has none (#398) -- see whyClosed. No terms and no switch,
+    // and an Unsubscribe for each of its alarms the reader still holds
     //
     closed(model) {
         const { subscribed, busy } = this.state;
@@ -388,11 +407,7 @@ class ModelAlarm extends Component {
 
         return (
             <>
-                <p className='model-status'>
-                    {isFormula(model)
-                        ? `${model.name} is a formula, so it never gets a new version, and its alarm can’t be subscribed to.`
-                        : `${model.name} retired ${shortDay(model.retired)}. It is no longer trained, so it can’t go live again, and its alarm can’t be subscribed to.`}
-                </p>
+                <p className='model-status'>{whyClosed(model)}</p>
                 {held.map((alarm) => (
                     <div key={alarm} className='model-alarm-held'>
                         <span>{`You still hold its ${alarm} alarm.`}</span>
