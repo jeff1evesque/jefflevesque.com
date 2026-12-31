@@ -44,7 +44,7 @@ import {
     TICKER,
     performanceStream,
 } from '../../import/general/api-url.js';
-import { STREAMS, DAILY_CLOSE, HOUSING, RATES, canonicalStream } from '../../import/general/stream-id.js';
+import { STREAMS, STOCK_TICKERS, DAILY_CLOSE, HOUSING, RATES, canonicalStream } from '../../import/general/stream-id.js';
 import { hasFeeds } from '../../import/general/stream-feeds.js';
 
 //
@@ -247,6 +247,17 @@ describe('the housing market and consumer rates streams (#344)', () => {
             expect(group.description).toContain(stream);
             expect(group.schema.enum).toContain(performanceUrl(stream, 'day', 'UTC').searchParams.get('Group'));
         });
+    });
+});
+
+describe('the S&P 500 Tickers (#400)', () => {
+    it('have a dataset of their own, named as the stream is, so /data lists them', () => {
+        expect(DATASETS[STOCK_TICKERS]).toBe('stock-tickers');
+        expect(datalakeUrl(DATASETS[STOCK_TICKERS], 2026, 11).searchParams.get('Data')).toBe('stock-tickers');
+    });
+
+    it('leave every stream with a dataset, so /data lists all ten', () => {
+        expect(STREAMS.filter((stream) => !DATASETS[stream])).toEqual([]);
     });
 });
 
