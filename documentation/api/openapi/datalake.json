@@ -15,7 +15,7 @@
       "get": {
         "operationId": "getDatalake",
         "summary": "One dataset's distribution and partition count for a month",
-        "description": "Data names a dataset, not a stream: the stream id 'us-national-weather' is answered with a 400, where the dataset is 'us-weather-alert'. The sec stream has two datasets: 'sec', its filings, and 'sec-companyfacts', the XBRL numbers the S&P 500 companies filed. housing and rates count each row by the day it was stored, so a month holds what was collected in it, and a feed's first month holds its whole history. daily-close counts each of its three prices once for each trading day it was saved. stock-tickers answers in stock-market's columns, a price a minute for each stock, from the end of October 2026.",
+        "description": "Data names a dataset, not a stream: the stream id 'us-national-weather' is answered with a 400, where the dataset is 'us-weather-alert'. The sec stream has two datasets: 'sec', its filings, and 'sec-companyfacts', the XBRL numbers the S&P 500 companies filed. housing and rates count each row by the day it was stored, so a month holds what was collected in it, and a feed's first month holds its whole history. daily-close counts each of its four prices once for each trading day it was saved. stock-tickers answers in stock-market's columns, a price a minute for each stock, from the end of October 2026.",
         "parameters": [
           {
             "name": "Data",
@@ -43,7 +43,7 @@
                 "value": "bls"
               },
               "daily-close": {
-                "summary": "daily-close: the closing prices of EWY, the VIX and the S&P 500",
+                "summary": "daily-close: the closing prices of EWY, the VIX, the VVIX and the S&P 500",
                 "value": "daily-close"
               },
               "housing": {
@@ -129,7 +129,7 @@
                       "properties": {
                         "data-distribution": {
                           "type": "string",
-                          "description": "CSV with a header row. The grouping columns differ by dataset: bls has category and series; daily-close, category and series, its category always close and its series a price's symbol (EWY, $VIX or $SPX); housing, category and series, its category always housing and its series a feed; rates, category and series, its category a source code (fed, fdic, cfpb, fhfa or ncua) and its series that source's feed; sec, category and form; sec-companyfacts, category and form as well, its category each fact's status, new, repeated or changed; stock-market and stock-tickers, sector, industry and total_tickers; us-weather-alert, severity and event; stock-split, split_date, sector, industry, total_tickers and tickers."
+                          "description": "CSV with a header row. The grouping columns differ by dataset: bls has category and series; daily-close, category and series, its category always close and its series a price's symbol (EWY, $VIX, $VVIX or $SPX); housing, category and series, its category always housing and its series a feed; rates, category and series, its category a source code (fed, fdic, cfpb, fhfa or ncua) and its series that source's feed; sec, category and form; sec-companyfacts, category and form as well, its category each fact's status, new, repeated or changed; stock-market and stock-tickers, sector, industry and total_tickers; us-weather-alert, severity and event; stock-split, split_date, sector, industry, total_tickers and tickers."
                         },
                         "partition": {
                           "type": "string",
@@ -150,10 +150,10 @@
                     }
                   },
                   "daily-close": {
-                    "summary": "daily-close, a month: 3 prices, each saved on 21 trading days",
+                    "summary": "daily-close, a month: 4 prices, each saved on 21 trading days",
                     "value": {
                       "report": {
-                        "data-distribution": "category,series,total_records\nclose,EWY,21\nclose,$VIX,21\nclose,$SPX,21\n",
+                        "data-distribution": "category,series,total_records\nclose,EWY,21\nclose,$VIX,21\nclose,$VVIX,21\nclose,$SPX,21\n",
                         "partition": "count\n21\n"
                       }
                     }
