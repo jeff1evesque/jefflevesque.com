@@ -57,6 +57,14 @@
  * scored with call options too, and that every other task's holds are as they
  * were.
  *
+ * From #398, the VIX moves: their task, told by its id, which /model lists after the
+ * Chip equipment moves, its one score, whatever the listing names, and its note, its
+ * holds of 5 days and 20, and their lines, the stage each of its models is in on each,
+ * what became of a night on a hold -- not in yet, no call, the VIX exactly where it
+ * was, right or wrong -- the days its holds end, counted from the night itself and past
+ * a market holiday, the nights not in yet, its trend from the summary, that its models
+ * are compared with each other alone, and the nights every one of them made a call.
+ *
  * The rule every chart and figure leans on is betterBy's: a difference is
  * positive where it is better, whichever way the score runs. Loss is lower-is-
  * better and the other three higher-is-better, so a sign written the wrong way
@@ -92,6 +100,7 @@ import {
     MONTH_HOLDS,
     NAMED_HOLDS,
     NEVER_TRAINS,
+    NO_CALL_SCORED,
     NOAA_NAME,
     NOAA_NOTE,
     OPTIONS_HOLD,
@@ -118,6 +127,10 @@ import {
     TRADE_SCORES,
     TREND_MONTHS,
     TREND_WEEKS,
+    VIX_HOLDS,
+    VIX_MOVES,
+    VIX_NOTE,
+    VIX_SCORE,
     WEATHER_ALERTS,
     WEATHER_LOSS_NOTE,
     WEEK_BASELINE,
@@ -135,6 +148,7 @@ import {
     betterBy,
     buyCallsLine,
     buyDay,
+    callsLine,
     categoriesOf,
     categoryOf,
     chartColors,
@@ -159,6 +173,7 @@ import {
     firstResultDay,
     firstResultLine,
     firstTradingDay,
+    formatClose,
     formatDuration,
     formatGain,
     formatGap,
@@ -172,6 +187,7 @@ import {
     hasOptionsHold,
     hasScore,
     heldOut,
+    holdEnd,
     holdKey,
     holdLabel,
     holdLine,
@@ -186,6 +202,7 @@ import {
     inMonths,
     inPairs,
     inRefiners,
+    inVix,
     inWeeks,
     isFormula,
     modelTypeName,
@@ -258,6 +275,7 @@ import {
     scoresAt,
     scoresOn,
     sellDay,
+    sharedCalls,
     sharedScores,
     shortDay,
     shortMonth,
@@ -276,6 +294,8 @@ import {
     typesOf,
     twoPasses,
     newYorkToday,
+    vixResult,
+    vixStage,
     weekDay,
     weekEnd,
     weekMade,
@@ -294,12 +314,17 @@ import {
 import { colors_categorical, themeColors } from '../../../import/general/colors.js';
 import {
     CHIP_TASK,
+    FORMULA_VIX,
+    MLP_VIX,
     MODEL_CATEGORIES,
     OPTIONS_TASK,
     OPTION_GAIN_PINBALL,
     PAIRS_TASK,
     STOCK_SCORES,
     TASKS,
+    TREES_VIX,
+    VIX_MODELS,
+    VIX_TASK,
     WEATHER_TASK,
     behindOf,
     chipModelOf,
@@ -313,6 +338,7 @@ import {
     format14ListingOf,
     format20ListingOf,
     format21ListingOf,
+    format22ListingOf,
     heldListingOf,
     heldModelOf,
     heldTrackOf,
@@ -332,6 +358,11 @@ import {
     ptGnnHistory,
     ptOptionsHistory,
     trackOf,
+    vixModelOf,
+    vixPicksOf,
+    vixSummaryOf,
+    vixToday,
+    vixTrackOf,
     weatherHistoryOf,
     weatherModelOf,
     weatherSummaryOf,
@@ -6400,5 +6431,614 @@ describe('what a Chip equipment moves model can be compared with (#393)', () => 
                 });
             });
         });
+    });
+});
+
+//
+// the VIX moves (#398), whose three models the fixtures give at four moments, by how
+// many nights have a 5-day result that counts: none, 2 and 12, with no 20-day result
+// yet and none of formula-vix's calls among them, and 81, with 67 on 20 days, of which
+// formula-vix made a call on 9 and 7
+//
+const VIX_MOMENTS = [0, 2, 12, 81];
+const VIX_EACH = VIX_MOMENTS.flatMap((nights) => VIX_MODELS.map((name) => ({ name: name, nights: nights })));
+
+//
+// the lines its holds have, on /model and on its models' pages alike, and its score's
+// note, as the issue gives them
+//
+const VIX_FIVE_LINE = '5-day hold: whether the VIX closes higher 5 trading days later than it closed that day. Scored that night.';
+const VIX_TWENTY_LINE = '20-day hold: whether the VIX closes higher 20 trading days later than it closed that day. Scored that night.';
+const VIX_SCORE_NOTE = 'The share of its calls that were right, over every scored night since it started. Higher is better. The baseline is one simple guess, the same for all three models, scored on the same nights.';
+
+//
+// the nights formula-vix made a call on that have a 5-day result, and a 20-day one
+//
+const FORMULA_NIGHTS = ['2027-01-27', '2027-01-29', '2027-02-02', '2027-02-12', '2027-02-18', '2027-03-03', '2027-04-01', '2027-04-27', '2027-04-30'];
+
+//
+// the track records of `names`, by name, as the comparison has them
+//
+const vixRecordsOf = (names, nights = 81) => Object.fromEntries(names.map((name) => [name, vixTrackOf({ name: name, nights: nights })]));
+
+describe('the VIX moves, a task of their own (#398)', () => {
+    it('are told by their id, a task by its `id` and a model by its `task`', () => {
+        expect(VIX_MOVES).toBe('vix-moves');
+        [VIX_TASK, { id: VIX_MOVES }, { task: VIX_MOVES }].forEach((source) => expect(inVix(source)).toBe(true));
+        VIX_EACH.forEach((chosen) => expect(inVix(vixModelOf(chosen))).toBe(true));
+    });
+
+    it('are no other task, and no other task or model is of theirs, nor nothing', () => {
+        [modelOf(), TASKS[0], OPTIONS_TASK, PAIRS_TASK, pairsModelOf(), REFINER, refinerOf(), CHIP_TASK, chipModelOf(), MINUTES, WEATHER, HOUSING, { name: VIX_MOVES }, {}].forEach((source) => {
+            expect(inVix(source)).toBe(false);
+        });
+        [null, undefined].forEach((source) => expect(inVix(source)).toBe(false));
+        [VIX_TASK].concat(VIX_MODELS.map((name) => vixModelOf({ name: name }))).forEach((source) => {
+            [inChips, inRefiners, inPairs, inWeeks, inMonths, inMinutes, tradesOptions].forEach((told) => expect(told(source)).toBe(false));
+        });
+    });
+
+    it('count days, and say so in the pill until 20 nights are scored on 5 days, with a call or without one', () => {
+        expect(periodOf(VIX_TASK)).toBe('day');
+        VIX_MODELS.forEach((name) => {
+            expect(periodOf(vixModelOf({ name: name }))).toBe('day');
+            expect(VIX_MOMENTS.map((nights) => statusLabel(vixModelOf({ name: name, nights: nights })))).toEqual(['New', 'New · day 2 of 20', 'New · day 12 of 20', 'Live']);
+            expect(statusLabel(vixModelOf({ name: name, scored_days: 19 }))).toBe('New · day 19 of 20');
+            expect(statusLabel(vixModelOf({ name: name, scored_days: 20 }))).toBe('Live');
+        });
+    });
+
+    it('have live versions from the day after the night they were made, a new one a month for two of them, and a formula, which never trains', () => {
+        const wentLive = (nights) => VIX_MODELS.map((name) => wentLiveOn(vixModelOf({ name: name, nights: nights })));
+
+        expect(wentLive(12)).toEqual(['2027-01-05', '2027-01-05', '2027-01-05']);
+        expect(wentLive(81)).toEqual(['2027-05-04', '2027-05-04', '2027-01-05']);
+        expect(VIX_MODELS.map((name) => isFormula(vixModelOf({ name: name })))).toEqual([false, false, true]);
+    });
+
+    it('name their models\' types from the listing: boosted trees, MLP and formula', () => {
+        const listing = format22ListingOf();
+
+        expect(typesOf(listing).map((type) => type.id)).toEqual(['gnn', 'rnn', 'linear', 'formula', 'mlp', 'trees']);
+        expect(VIX_MODELS.map((name) => modelTypeName(vixModelOf({ name: name }), listing))).toEqual(['Boosted trees', 'MLP', 'Formula']);
+    });
+});
+
+describe('the VIX moves\' one score (#398)', () => {
+    it('is the share of its calls that were right, whatever else the listing names, on its list and its models\' pages', () => {
+        expect(VIX_SCORE).toBe('acc_up');
+        [VIX_TASK, { id: VIX_MOVES }, { ...VIX_TASK, scores: ['loss', 'auc_up', 'auc_beats', 'acc_up'] }, { ...VIX_TASK, scores: [] }].forEach((task) => {
+            expect(scoresFor(task)).toEqual(['acc_up']);
+            VIX_MODELS.forEach((name) => expect(scoresBy(vixModelOf({ name: name }), task)).toEqual(['acc_up']));
+        });
+    });
+
+    it('is the one they open on, whatever is picked, for them or for another task', () => {
+        [{}, { [VIX_MOVES]: 'acc_up' }, { [VIX_MOVES]: 'loss' }, { 'next-day-move': 'loss' }].forEach((picked) => {
+            expect(chosenScore(picked, VIX_TASK)).toBe('acc_up');
+            expect(chosenScore(picked, VIX_TASK, vixModelOf())).toBe('acc_up');
+        });
+        [null, 5, 20].forEach((hold) => expect(scoreOnHold(VIX_SCORE, hold)).toBe('acc_up'));
+    });
+
+    it('prints as a percent to one place, and its distance from the baseline\'s in points, as the issue has them', () => {
+        const saysOf = (name) => {
+            const { score, baseline } = vixModelOf({ name: name });
+            const gap = betterBy(score.acc_up, baseline.acc_up, 'acc_up');
+
+            return `${formatScore(score.acc_up, 'acc_up', VIX_TASK)}, ${formatGap(gap, 'acc_up')} ${standing(gap, 'acc_up')} than ${formatScore(baseline.acc_up, 'acc_up', VIX_TASK)}`;
+        };
+
+        expect(VIX_MODELS.map(saysOf)).toEqual([
+            '60.5%, 2.5 pts better than 58.0%',
+            '59.3%, 1.2 pts better than 58.0%',
+            '66.7%, 11.1 pts better than 55.6%',
+        ]);
+        expect(formatScore(0, 'acc_up', VIX_TASK)).toBe('0.0%');
+        expect(formatScore(null, 'acc_up', VIX_TASK)).toBe('–');
+    });
+
+    it('has the issue\'s note, the same on every hold or none, for the task or any of its models', () => {
+        expect(VIX_NOTE).toBe(VIX_SCORE_NOTE);
+        [null, 5, 20].forEach((hold) => {
+            [VIX_TASK].concat(VIX_MODELS.map((name) => vixModelOf({ name: name }))).forEach((source) => expect(noteOf('acc_up', source, hold)).toBe(VIX_SCORE_NOTE));
+        });
+    });
+
+    it('leaves every other task\'s note on its Up/down accuracy as it was', () => {
+        const { note } = SCORES.find((score) => score.key === 'acc_up');
+
+        expect(noteOf('acc_up', TASKS[0])).toBe(note);
+        expect(noteOf('acc_up', REFINER, 20)).toBe(REFINER_NOTE);
+        [TASKS[0], STOCKS, REFINER, MINUTES, PAIRS_TASK, CHIP_TASK].forEach((task) => [null, 5, 20].forEach((hold) => expect(noteOf('acc_up', task, hold)).not.toBe(VIX_NOTE)));
+    });
+});
+
+describe('the VIX moves\' holds: 5 days and 20 (#398)', () => {
+    it('are the stock models\' own 5 days and 20, 5 first, with no 1 day and no Combined', () => {
+        expect(VIX_HOLDS).toEqual([{ days: 5, label: '5 days' }, { days: 20, label: '20 days' }]);
+        expect([VIX_HOLDS[0], VIX_HOLDS[1]].map((hold, at) => hold === HOLDS[at + 1])).toEqual([true, true]);
+        expect(holdsFor(VIX_TASK)).toBe(VIX_HOLDS);
+        expect(VIX_HOLDS.map((hold) => columnOf(VIX_SCORE, hold.days))).toEqual(['acc_up_5d', 'acc_up_20d']);
+    });
+
+    it('leave the holds every other task is offered as they were', () => {
+        expect(HOLDS.map((hold) => hold.days)).toEqual([1, 5, 20]);
+        expect(holdsFor(TASKS[0]).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
+        expect(holdsFor(REFINER).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
+        expect([OPTIONS_TASK, PAIRS_TASK, CHIP_TASK, MINUTES, HOUSING, WEATHER].map(holdsFor)).toEqual([HOLDS, PAIR_HOLDS, CHIP_HOLDS, MINUTE_HOLDS, MONTH_HOLDS, WEEK_HOLDS]);
+    });
+
+    it('are a model\'s from its listing at every moment, and both are named beside a score, on /model too', () => {
+        VIX_EACH.forEach((chosen) => {
+            const model = vixModelOf(chosen);
+
+            expect(listedHolds(model)).toEqual(VIX_HOLDS);
+            expect(holdsAmong([model])).toEqual(VIX_HOLDS);
+        });
+        [false, true].forEach((quiet) => expect([5, 20].map((hold) => namedHold(hold, quiet))).toEqual([', 5-day hold', ', 20-day hold']));
+    });
+
+    it('add none to those a listing has, and leave every other model\'s as they were', () => {
+        const before = format21ListingOf();
+        const { models } = format22ListingOf();
+
+        expect(holdsAmong(models)).toEqual(holdsAmong(before.models));
+        expect(models.slice(0, before.models.length).map(listedHolds)).toEqual(before.models.map(listedHolds));
+    });
+
+    it('have scores of their own, the listing\'s the 5-day hold\'s, each over the nights it has results on', () => {
+        VIX_MODELS.forEach((name) => {
+            const model = vixModelOf({ name: name });
+
+            expect([scoresOn(model, 5).score, scoresOn(model, 5).baseline]).toEqual([model.score, model.baseline]);
+            expect([5, 20].map((hold) => [scoresOn(model, hold).hold, scoresOn(model, hold).days])).toEqual([[5, 81], [20, 67]]);
+            [5, 20].forEach((hold) => expect(hasScore(model, VIX_SCORE, hold)).toBe(true));
+        });
+        expect(VIX_MODELS.map((name) => formatScore(scoresOn(vixModelOf({ name: name }), 20).score.acc_up, 'acc_up'))).toEqual(['61.2%', '59.7%', '71.4%']);
+    });
+
+    it('come in on the day they end, 5 and 20 trading days after the night, where a hold that is bought the next morning takes one more', () => {
+        expect([5, 20].map((hold) => resultDays(VIX_TASK, hold))).toEqual([5, 20]);
+        VIX_MODELS.forEach((name) => expect([5, 20].map((hold) => resultDays(vixModelOf({ name: name }), hold))).toEqual([5, 20]));
+        expect([5, 20].map((hold) => resultDays(CHIP_TASK, hold))).toEqual([6, 21]);
+        expect([5, 20].map((hold) => resultDays(TASKS[0], hold))).toEqual([6, 21]);
+        expect([5, 20].map((hold) => resultLag(VIX_TASK, hold))).toEqual(['5 trading days later', '20 trading days later']);
+    });
+
+    it('are a track record\'s by its columns, before its first 20-day result and before formula-vix\'s first call too, and none without a row', () => {
+        VIX_EACH.forEach((chosen) => expect(holdsOf(vixTrackOf(chosen))).toEqual(chosen.nights ? VIX_HOLDS : []));
+    });
+
+    it('leave every other record\'s holds as they were', () => {
+        expect(holdsOf(heldTrackOf(20)).map((hold) => hold.days)).toEqual([1, 5, 20, COMBINED]);
+        expect(holdsOf(optionsTrackOf()).map((hold) => hold.days)).toEqual([1, 5, 20]);
+        expect(holdsOf(pairsRecordOf()).map((hold) => hold.days)).toEqual([20, 30]);
+        expect(holdsOf(chipTrackOf({ format: 21 }))).toEqual(CHIP_HOLDS);
+        expect(holdsOf(minutesTrackOf()).map((hold) => hold.days)).toEqual(MINUTE_KEYS);
+        expect(holdsOf(monthRowsOf()).map((hold) => hold.days)).toEqual(['1m', '3m', '12m']);
+        expect(holdsOf(trackOf())).toEqual([]);
+    });
+
+    it('say what is called and when it is scored, on /model and on a model\'s page alike', () => {
+        [VIX_TASK, vixModelOf(), vixModelOf({ name: FORMULA_VIX })].forEach((source) => {
+            [holdLine, listLine].forEach((lineOf) => {
+                expect(lineOf(source, 5)).toBe(VIX_FIVE_LINE);
+                expect(lineOf(source, 20)).toBe(VIX_TWENTY_LINE);
+            });
+        });
+    });
+
+    it('note how far ahead each call looks, with no Combined, and what a grayed-out hold waits on', () => {
+        expect(holdNote(VIX_TASK)).toBe('How far ahead each call looks.');
+        expect(holdNote(VIX_TASK, true)).toBe('How far ahead each call looks. A hold is grayed out until its first results come in.');
+    });
+
+    it('leave every other task\'s line and note as they were', () => {
+        expect([5, 20].map((hold) => holdLine(CHIP_TASK, hold))).toEqual([FIVE_LINE, TWENTY_LINE]);
+        expect(listLine(TASKS[0], 5)).toBe('5-day hold: bought at 9:40 AM on the next trading day and sold at 3:40 PM 5 trading days later. Each result comes in 6 trading days after its prediction.');
+        expect(listLine(REFINER, 20)).toBe(REFINER_LINE);
+        expect(holdNote(TASKS[0])).toBe('How long each stock is held before it’s sold. Combined is the average of the three.');
+        expect(holdNote(CHIP_TASK)).toBe('How long the four are held before they’re sold.');
+    });
+
+    it('gray 20 days out of the list\'s picker until its first result, with a call or without one, and never 5', () => {
+        VIX_MODELS.forEach((name) => {
+            const emptyAt = (nights, rows) => {
+                const model = vixModelOf({ name: name, nights: nights });
+
+                return emptyHolds(model, rows, listedHolds(model));
+            };
+
+            expect(VIX_MOMENTS.map((nights) => emptyAt(nights))).toEqual([[20], [20], [20], []]);
+            VIX_MOMENTS.forEach((nights) => expect(emptyAt(nights, vixTrackOf({ name: name, nights: nights }))).toEqual(emptyAt(nights)));
+        });
+    });
+});
+
+describe('the stage a VIX moves model is in, on each hold (#398)', () => {
+    const stagesOf = (name) => VIX_MOMENTS.map((nights) => [5, 20].map((hold) => vixStage(vixModelOf({ name: name, nights: nights }), hold)));
+
+    it('is waiting before a hold\'s first result, and scored from it for a model with a call every night', () => {
+        [TREES_VIX, MLP_VIX].forEach((name) => {
+            expect(stagesOf(name)).toEqual([['waiting', 'waiting'], ['scored', 'waiting'], ['scored', 'waiting'], ['scored', 'scored']]);
+        });
+    });
+
+    it('is no call while nights are scored and none has a call, which the formula can be in for months, and scored from the first that has', () => {
+        expect(stagesOf(FORMULA_VIX)).toEqual([['waiting', 'waiting'], ['no-call', 'waiting'], ['no-call', 'waiting'], ['scored', 'scored']]);
+    });
+
+    it('is each hold\'s own: no call on 20 days while 5 days has a scored one', () => {
+        const none = { days: 6, score: { acc_up: null }, baseline: { acc_up: null } };
+        const model = vixModelOf({ name: FORMULA_VIX, holds: { ...vixModelOf({ name: FORMULA_VIX }).holds, '20d': none } });
+
+        expect([5, 20].map((hold) => vixStage(model, hold))).toEqual(['scored', 'no-call']);
+    });
+
+    it('is the 5-day hold\'s for no hold, whose scores are the listing\'s own', () => {
+        VIX_MODELS.forEach((name) => {
+            expect(VIX_MOMENTS.map((nights) => vixStage(vixModelOf({ name: name, nights: nights })))).toEqual(stagesOf(name).map(([five]) => five));
+        });
+    });
+
+    it('is scored where every call was wrong, a share of 0 being a number', () => {
+        const model = vixModelOf({ name: MLP_VIX, nights: 2 });
+
+        expect(model.score.acc_up).toBe(0);
+        expect(vixStage(model, 5)).toBe('scored');
+    });
+
+    it('says in words that no call is scored yet', () => {
+        expect(NO_CALL_SCORED).toBe('No call scored yet');
+    });
+});
+
+describe('vixResult, what became of a night on a hold (#398)', () => {
+    const rowOf = (name, day) => vixTrackOf({ name: name }).find((row) => row.day === day);
+
+    it.each([
+        [TREES_VIX, '2027-04-09', 'right', 'right'],
+        [TREES_VIX, '2027-04-29', 'same', 'waiting'],
+        [TREES_VIX, '2027-04-30', 'wrong', 'waiting'],
+        [MLP_VIX, '2027-04-09', 'right', 'wrong'],
+        [FORMULA_VIX, '2027-04-09', 'no-call', 'no-call'],
+        [FORMULA_VIX, '2027-04-30', 'right', 'waiting'],
+    ])('reads %s\'s night of %s as %s on 5 days, and %s on 20', (name, day, five, twenty) => {
+        expect([5, 20].map((hold) => vixResult(rowOf(name, day), hold))).toEqual([five, twenty]);
+    });
+
+    it('is no call on a night without one that the VIX closed exactly where it was too', () => {
+        const row = rowOf(FORMULA_VIX, '2027-04-29');
+
+        expect([row.close, row.close_5d, row.call_5d]).toEqual([16.05, 16.05, null]);
+        expect(vixResult(row, 5)).toBe('no-call');
+    });
+
+    it('is waiting for a night with no row, as one before its 5-day result is in', () => {
+        [null, undefined, {}, { day: '2027-05-03', close: 16.4 }].forEach((row) => [5, 20].forEach((hold) => expect(vixResult(row, hold)).toBe('waiting')));
+    });
+
+    it('counts up to the listing\'s nights and shares on each hold: the right of the right and wrong, over every night but the same and the waiting', () => {
+        VIX_MODELS.forEach((name) => {
+            const model = vixModelOf({ name: name });
+
+            [5, 20].forEach((hold) => {
+                const results = vixTrackOf({ name: name }).map((row) => vixResult(row, hold));
+                const count = (...kinds) => results.filter((result) => kinds.includes(result)).length;
+
+                expect(Number((count('right') / count('right', 'wrong')).toFixed(4))).toBe(scoresOn(model, hold).score.acc_up);
+                expect(count('waiting')).toBe({ 5: 0, 20: 15 }[hold]);
+                expect(results).toHaveLength(82);
+            });
+        });
+
+        const formula = vixTrackOf({ name: FORMULA_VIX });
+
+        expect(formula.filter((row) => ['right', 'wrong'].includes(vixResult(row, 5))).map((row) => row.day)).toEqual(FORMULA_NIGHTS);
+        expect(formula.filter((row) => ['right', 'wrong'].includes(vixResult(row, 20))).map((row) => row.day)).toEqual(FORMULA_NIGHTS.slice(0, 7));
+    });
+});
+
+describe('a VIX moves model\'s counts and closes, in words (#398)', () => {
+    it('says how many nights had a call, and the nights alone where there is no count', () => {
+        expect(callsLine(9, 81)).toBe('9 calls in 81 nights');
+        expect(callsLine(1, 5)).toBe('1 call in 5 nights');
+        expect(callsLine(0, 12)).toBe('0 calls in 12 nights');
+        expect(callsLine(0, 1)).toBe('0 calls in 1 night');
+        expect(callsLine(1020, 5040)).toBe('1,020 calls in 5,040 nights');
+        [null, undefined, 1.5, '9'].forEach((calls) => expect(callsLine(calls, 81)).toBe('81 nights so far'));
+        expect(callsLine(null, 1)).toBe('1 night so far');
+    });
+
+    it('says the same of the calls the summary counts on each hold', () => {
+        const model = vixModelOf({ name: FORMULA_VIX });
+        const { holds } = vixSummaryOf({ name: FORMULA_VIX }).averages;
+
+        expect([5, 20].map((hold) => callsLine(holds[holdKey(hold)].call_nights, scoresOn(model, hold).days))).toEqual(['9 calls in 81 nights', '7 calls in 67 nights']);
+    });
+
+    it('prints where the VIX closed to two places, and a dash for none', () => {
+        expect([16.2, 17.42, 16, 9.999, 0, 1234.5].map(formatClose)).toEqual(['16.20', '17.42', '16.00', '10.00', '0.00', '1234.50']);
+        [null, undefined, NaN, Infinity, '16.20'].forEach((value) => expect(formatClose(value)).toBe('–'));
+    });
+});
+
+describe('a VIX moves call\'s days (#398)', () => {
+    it('end 5 and 20 trading days after the night itself: Mon, Jan 4\'s on Mon, Jan 11, and on Tue, Feb 2 past Martin Luther King, Jr. Day', () => {
+        const ends = [5, 20].map((hold) => holdEnd('2027-01-04', hold));
+
+        expect(ends).toEqual(['2027-01-11', '2027-02-02']);
+        expect(ends.map(weekDay)).toEqual(['Mon, Jan 11', 'Tue, Feb 2']);
+    });
+
+    it('end past a weekend, Presidents\' Day, Good Friday and Memorial Day', () => {
+        expect(holdEnd('2027-04-30', 5)).toBe('2027-05-07');
+        expect(holdEnd('2027-02-12', 5)).toBe('2027-02-22');
+        expect(holdEnd('2027-03-22', 5)).toBe('2027-03-30');
+        expect([5, 20].map((hold) => weekDay(holdEnd('2027-05-07', hold)))).toEqual(['Fri, May 14', 'Mon, Jun 7']);
+        ['', null].forEach((night) => [5, 20].forEach((hold) => expect(holdEnd(night, hold)).toBe('')));
+    });
+
+    it('end as each night\'s calls say they do, one trading day before a chip equipment call of that night is sold', () => {
+        vixPicksOf().forEach((night) => {
+            [5, 20].forEach((hold) => {
+                expect(holdEnd(night.day, hold)).toBe(night[`ends_on_${holdKey(hold)}`]);
+                expect(tradingDaysAfter(holdEnd(night.day, hold), 1)).toBe(sellDay(night.day, hold));
+            });
+        });
+    });
+
+    it('bring a model\'s first result in on Mon, Jan 11 on 5 days, or for no hold, and on Tue, Feb 2 on 20, at every moment', () => {
+        VIX_EACH.forEach((chosen) => {
+            const model = vixModelOf(chosen);
+
+            expect(firstNight(model)).toBe('2027-01-04');
+            expect([undefined, null, 5, 20].map((hold) => firstCallResult(model, hold))).toEqual(['2027-01-11', '2027-01-11', '2027-01-11', '2027-02-02']);
+        });
+        [5, 20].forEach((hold) => expect(firstCallResult({ task: VIX_MOVES }, hold)).toBeNull());
+    });
+
+    it('count the first night from the live version where the listing gives no start, and from the next trading day where it started on a day off', () => {
+        const model = vixModelOf({ nights: 0, started: null });
+
+        expect([firstNight(model), firstCallResult(model, 5)]).toEqual(['2027-01-04', '2027-01-11']);
+        expect(firstCallResult(vixModelOf({ nights: 0, started: '2027-01-01' }), 5)).toBe('2027-01-11');
+        expect(firstCallResult(vixModelOf({ nights: 0, started: '2027-01-16' }), 5)).toBe('2027-01-26');
+    });
+
+    it('leave a chip equipment and a Refiner moves model\'s first results as they were', () => {
+        expect([undefined, 3, 5, 20].map((hold) => firstCallResult(chipModelOf({ format: 21 }), hold))).toEqual(['2027-01-04', '2027-01-04', '2027-01-06', '2027-01-28']);
+        [undefined, null, 5, 20].forEach((hold) => expect(firstCallResult(refinerOf(), hold)).toBe('2027-01-22'));
+    });
+});
+
+describe('the nights of a VIX moves model that aren\'t in yet (#398)', () => {
+    it('are the record\'s newest 15 on 20 days, Mon, Apr 12 to Fri, Apr 30, and none on 5, whichever nights had a call', () => {
+        VIX_MODELS.forEach((name) => {
+            const rows = vixTrackOf({ name: name });
+            const waiting = daysWaiting(rows, VIX_SCORE, 20);
+
+            expect(waiting).toEqual(rows.slice(-15).map((row) => row.day));
+            expect([waiting[0], waiting[14]]).toEqual(['2027-04-12', '2027-04-30']);
+            expect(daysWaiting(rows, VIX_SCORE, 5)).toEqual([]);
+        });
+    });
+
+    it('leave out a night without a call and one the VIX closed exactly where it was, whose results are in, though it is the newest', () => {
+        const upTo = (name, day) => vixTrackOf({ name: name }).filter((row) => row.day <= day);
+
+        expect(upTo(TREES_VIX, '2027-04-29').map((row) => vixResult(row, 5)).pop()).toBe('same');
+        expect(upTo(FORMULA_VIX, '2027-04-28').map((row) => vixResult(row, 5)).pop()).toBe('no-call');
+        expect(daysWaiting(upTo(TREES_VIX, '2027-04-29'), VIX_SCORE, 5)).toEqual([]);
+        expect(daysWaiting(upTo(FORMULA_VIX, '2027-04-28'), VIX_SCORE, 5)).toEqual([]);
+        expect(daysWaiting(upTo(FORMULA_VIX, '2027-04-13'), VIX_SCORE, 20)).toEqual(['2027-04-12', '2027-04-13']);
+    });
+
+    it('are every night on 20 days before its first result, and none before the first night has one', () => {
+        VIX_MODELS.forEach((name) => {
+            const rows = vixTrackOf({ name: name, nights: 12 });
+
+            expect(daysWaiting(rows, VIX_SCORE, 20)).toEqual(rows.map((row) => row.day));
+            expect(daysWaiting(rows, VIX_SCORE, 5)).toEqual([]);
+            [5, 20].forEach((hold) => expect(daysWaiting(vixTrackOf({ name: name, nights: 0 }), VIX_SCORE, hold)).toEqual([]));
+        });
+        expect(daysWaiting(vixTrackOf(), VIX_SCORE, null)).toEqual([]);
+        expect(daysWaiting(null, VIX_SCORE, 5)).toEqual([]);
+    });
+
+    it('are, with the nights the record has no row for yet, the newest 5 on 5 days and 20 on 20, each hold ending today or later', () => {
+        const newestOn = (hold) => vixTrackOf().filter((row) => vixResult(row, hold) !== 'waiting').pop().day;
+        const waitingOn = (hold) => nightsWaiting(newestOn(hold), vixToday());
+
+        expect(newestNight(vixToday())).toBe('2027-05-07');
+        expect([newestOn(5), newestOn(20)]).toEqual(['2027-04-30', '2027-04-09']);
+        expect(waitingOn(5)).toEqual(['2027-05-03', '2027-05-04', '2027-05-05', '2027-05-06', '2027-05-07']);
+        expect([waitingOn(20).length, waitingOn(20)[0], waitingOn(20)[19]]).toEqual([20, '2027-04-12', '2027-05-07']);
+        [5, 20].forEach((hold) => {
+            waitingOn(hold).forEach((night) => expect(holdEnd(night, hold) >= vixToday()).toBe(true));
+            expect(holdEnd(newestOn(hold), hold) < vixToday()).toBe(true);
+        });
+    });
+});
+
+describe('a VIX moves model\'s trend, from its summary (#398)', () => {
+    const trendOf = (name, nights, hold) => refinerTrend(vixSummaryOf({ name: name, nights: nights }), columnOf(VIX_SCORE, hold));
+
+    it('is its share right since it started beside the baseline\'s, on the hold picked, ending on the listing\'s own', () => {
+        VIX_MODELS.forEach((name) => {
+            [[5, 'acc_up_5d', '2027-04-30'], [20, 'acc_up_20d', '2027-04-09']].forEach(([hold, column, newest]) => {
+                const rows = trendOf(name, 81, hold);
+                const last = rows.filter((row) => scoreIn(row.baseline_average, column) !== null).pop();
+                const { score, baseline } = scoresOn(vixModelOf({ name: name }), hold);
+
+                expect(rows).toHaveLength(60);
+                expect([last.day, scoreIn(last.average, column), scoreIn(last.baseline_average, column)]).toEqual([newest, score.acc_up, baseline.acc_up]);
+            });
+        });
+    });
+
+    it('has nothing on 20 days on the newest nights, whose results aren\'t in, nor the model\'s or the baseline\'s share before its first scored call', () => {
+        const rows = trendOf(FORMULA_VIX, 12, 5);
+
+        expect(trendOf(TREES_VIX, 81, 20).filter((row) => row.day > '2027-04-09').map((row) => scoreIn(row.average, 'acc_up_20d'))).toEqual(Array(14).fill(null));
+        expect(rows).toHaveLength(12);
+        rows.forEach((row) => expect([scoreIn(row.average, 'acc_up_5d'), scoreIn(row.baseline_average, 'acc_up_5d')]).toEqual([null, null]));
+    });
+
+    it('has no rows before a night is scored', () => {
+        VIX_MODELS.forEach((name) => [5, 20].forEach((hold) => expect(trendOf(name, 0, hold)).toEqual([])));
+    });
+});
+
+describe('orderTasks, with the VIX moves after the Chip equipment moves (#398)', () => {
+    const { tasks } = format22ListingOf();
+    const ORDER = ['next-5-minutes', 'next-day-move', 'option-pairs', 'option-picks', REFINERS, CHIP_MOVES, VIX_MOVES, 'home-values', 'weather-alerts'];
+
+    it('lists them after the Chip equipment moves and before Home values, where the listing, sorting by id, puts them last but one', () => {
+        expect(tasks.map((task) => task.id)).toEqual([CHIP_MOVES, 'home-values', 'next-5-minutes', 'next-day-move', 'option-pairs', 'option-picks', REFINERS, VIX_MOVES, 'weather-alerts']);
+        expect(orderTasks(tasks).map((task) => task.id)).toEqual(ORDER);
+    });
+
+    it('lists them there whatever the listing\'s order, and after every other task of days with neither of the two before them', () => {
+        expect(orderTasks(tasks.slice().reverse()).map((task) => task.id).slice(4)).toEqual(ORDER.slice(4));
+        expect(orderTasks([WEATHER, VIX_TASK, HOUSING, { id: 'yield-moves' }]).map((task) => task.id)).toEqual(['yield-moves', VIX_MOVES, 'home-values', 'weather-alerts']);
+        expect(orderTasks([VIX_TASK, REFINER]).map((task) => task.id)).toEqual([REFINERS, VIX_MOVES]);
+        expect(orderTasks([VIX_TASK])).toEqual([VIX_TASK]);
+    });
+
+    it('lists every other task as it did without them', () => {
+        expect(orderTasks(tasks).filter((task) => task.id !== VIX_MOVES)).toEqual(orderTasks(format21ListingOf().tasks));
+    });
+});
+
+describe('what a VIX moves model can be compared with (#398)', () => {
+    const { tasks, models } = format22ListingOf();
+    const vix = models.filter((model) => inVix(model));
+
+    it('is the other two, with none of them ticked, one, two or all three', () => {
+        const picks = [[], [vix[0]], [vix[2]], [vix[0], vix[1]], [vix[1], vix[2]], vix];
+
+        expect(vix.map((model) => model.name)).toEqual(VIX_MODELS);
+        picks.forEach((picked) => vix.forEach((model) => expect(compareBlocked(model, picked, VIX_SCORE, tasks, picked, models)).toBeNull()));
+    });
+
+    it('is never another task\'s model, either way round, on any score, theirs among them, which other tasks have too', () => {
+        const others = models.filter((model) => ['next-day-move', 'option-picks', 'option-pairs', 'next-5-minutes', REFINERS].includes(model.task));
+
+        expect(others.length).toBeGreaterThan(4);
+        others.forEach((other) => vix.forEach((model) => ['acc_up', 'loss', 'auc_up', 'top10_gain'].forEach((score) => {
+            expect(compareBlocked(model, [other], score, tasks, [other], models)).toMatch(/Predicts something else/);
+            expect(compareBlocked(other, [model], score, tasks, [model], models)).toMatch(/Predicts something else/);
+        })));
+    });
+
+    it('leaves the models with nothing to be compared with as they were', () => {
+        const blockedOf = (task) => compareBlocked(models.find((model) => model.task === task), [], 'loss', tasks, [], models);
+
+        expect(blockedOf(CHIP_MOVES)).toBe('No other model predicts chip equipment moves, so there’s nothing to compare it with.');
+        expect(blockedOf('home-values')).toBe('No other model predicts home values, so there’s nothing to compare it with.');
+        expect(blockedOf('weather-alerts')).toBe('No other model predicts alert counts, so there’s nothing to compare it with.');
+    });
+});
+
+describe('sharedCalls, the nights every VIX moves model compared made a call (#398)', () => {
+    const lastOf = (names, hold, nights = 81) => sharedCalls(vixRecordsOf(names, nights), hold).pop();
+
+    //
+    // a night of a record made by hand: whether the call was right and whether the
+    // baseline was, on 5 days, or none for a night without a call that counts
+    //
+    const nightOf = (day, right = null, baseline = null) => ({ day: day, score: { acc_up_5d: right }, baseline: { acc_up_5d: baseline } });
+
+    it('are, with all three, the nights formula-vix made a call on that have a result on the hold, oldest first, counted up to each', () => {
+        [[5, FORMULA_NIGHTS], [20, FORMULA_NIGHTS.slice(0, 7)]].forEach(([hold, nights]) => {
+            const shared = sharedCalls(vixRecordsOf(VIX_MODELS), hold);
+
+            expect(shared.map((night) => night.day)).toEqual(nights);
+            expect(shared.map((night) => night.count)).toEqual(nights.map((night, at) => at + 1));
+            shared.forEach((night) => expect(Object.keys(night.right)).toEqual(VIX_MODELS));
+        });
+    });
+
+    it('have each model\'s share right on those nights, and one baseline, which are not the shares over each one\'s own nights', () => {
+        const [five, twenty] = [5, 20].map((hold) => lastOf(VIX_MODELS, hold));
+
+        [[five, 9, [7, 4, 6], 5], [twenty, 7, [3, 6, 5], 4]].forEach(([night, count, rights, baseline]) => {
+            VIX_MODELS.forEach((name, at) => expect(night.right[name]).toBeCloseTo(rights[at] / count, 10));
+            expect(night.baseline).toBeCloseTo(baseline / count, 10);
+        });
+        expect(five.right[TREES_VIX]).not.toBeCloseTo(vixModelOf().score.acc_up, 2);
+        expect(five.right[FORMULA_VIX]).toBeCloseTo(vixModelOf({ name: FORMULA_VIX }).score.acc_up, 4);
+    });
+
+    it('are every scored night for the two with a call every night, ending on the shares the listing gives them', () => {
+        const trained = [TREES_VIX, MLP_VIX];
+
+        [[5, 81, '2027-04-30'], [20, 67, '2027-04-09']].forEach(([hold, count, newest]) => {
+            const shared = sharedCalls(vixRecordsOf(trained), hold);
+            const last = shared[shared.length - 1];
+
+            expect([shared.length, last.count, shared[0].day, last.day]).toEqual([count, count, '2027-01-04', newest]);
+            trained.forEach((name) => {
+                const { score, baseline } = scoresOn(vixModelOf({ name: name }), hold);
+
+                expect(last.right[name]).toBeCloseTo(score.acc_up, 4);
+                expect(last.baseline).toBeCloseTo(baseline.acc_up, 4);
+            });
+        });
+    });
+
+    it('are formula-vix\'s call nights with either of the others, each share the same as with all three', () => {
+        [TREES_VIX, MLP_VIX].forEach((name) => [5, 20].forEach((hold) => {
+            const all = lastOf(VIX_MODELS, hold);
+
+            expect(lastOf([name, FORMULA_VIX], hold)).toEqual({
+                day: all.day,
+                count: all.count,
+                right: { [name]: all.right[name], [FORMULA_VIX]: all.right[FORMULA_VIX] },
+                baseline: all.baseline,
+            });
+        }));
+    });
+
+    it('are none before a night every one of them made a call on has a result, though the others have had theirs', () => {
+        [0, 2, 12].forEach((nights) => [5, 20].forEach((hold) => {
+            expect(sharedCalls(vixRecordsOf(VIX_MODELS, nights), hold)).toEqual([]);
+            expect(sharedCalls(vixRecordsOf([TREES_VIX, FORMULA_VIX], nights), hold)).toEqual([]);
+        }));
+        expect(sharedCalls(vixRecordsOf([TREES_VIX, MLP_VIX], 12), 5)).toHaveLength(12);
+        expect(sharedCalls(vixRecordsOf([TREES_VIX, MLP_VIX], 12), 20)).toEqual([]);
+    });
+
+    it('leave out the night the VIX closed exactly where it was, which both of the others made a call on', () => {
+        const records = vixRecordsOf([TREES_VIX, MLP_VIX]);
+        const same = Object.values(records).map((rows) => rows.find((row) => row.day === '2027-04-29'));
+
+        same.forEach((row) => expect([row.call_5d !== null, vixResult(row, 5)]).toEqual([true, 'same']));
+        expect(sharedCalls(records, 5).map((night) => night.day)).not.toContain('2027-04-29');
+    });
+
+    it('add up night by night over the nights they share alone, passing over one a model has no row for or no call on', () => {
+        const records = {
+            one: [nightOf('2027-01-04', 1, 0), nightOf('2027-01-05', 0, 1), nightOf('2027-01-06', 1, 1), nightOf('2027-01-07'), nightOf('2027-01-08', 0, 0)],
+            two: [nightOf('2027-01-04', 0, 0), nightOf('2027-01-06', 1, 1), nightOf('2027-01-07', 1, 1), nightOf('2027-01-08', 1, 0), nightOf('2027-01-11', 1, 1)],
+        };
+
+        expect(sharedCalls(records, 5)).toEqual([
+            { day: '2027-01-04', count: 1, right: { one: 1, two: 0 }, baseline: 0 },
+            { day: '2027-01-06', count: 2, right: { one: 1, two: 0.5 }, baseline: 0.5 },
+            { day: '2027-01-08', count: 3, right: { one: 2 / 3, two: 2 / 3 }, baseline: 1 / 3 },
+        ]);
+        expect(sharedCalls(records, 20)).toEqual([]);
+    });
+
+    it('are none while a record isn\'t in, or could not be had, and for no records', () => {
+        const [trees, mlp] = [TREES_VIX, MLP_VIX].map((name) => vixTrackOf({ name: name }));
+
+        [undefined, null, []].forEach((rows) => {
+            expect(sharedCalls({ [TREES_VIX]: trees, [MLP_VIX]: mlp, [FORMULA_VIX]: rows }, 5)).toEqual([]);
+        });
+        expect(sharedCalls({}, 5)).toEqual([]);
     });
 });
