@@ -26,6 +26,11 @@
  * A case hands them the two holds of a format 20 listing unless it says
  * otherwise. From format 21 there are three (#395), and the calls have each
  * stock's call option, which Tonight's call lists under a buy call.
+ *
+ * From format 22 a VIX moves model's two cards are held here (#398), handed what its
+ * page would as the Chip equipment moves model's are: trees-vix's and mlp-vix's, with a
+ * call on both holds every night, and formula-vix's, which has one only on some, and
+ * none on Fri May 7 but where a case gives it one -- see vixPicksOf.
  */
 
 jest.mock('../../../import/layout/model/source.js', () => ({
@@ -45,11 +50,12 @@ import React from 'react';
 import { act, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
-import RefinerCalls, { ChipCall, ChipWhen, RefinerWhen, newestCalls, pickName } from '../../../import/layout/model/calls-table.jsx';
+import RefinerCalls, { ChipCall, ChipWhen, RefinerWhen, VixCall, VixWhen, newestCalls, pickName } from '../../../import/layout/model/calls-table.jsx';
 import { NO_PICKS, PICKS_FAILED, PICKS_SIGNED_OUT, loadCallPicks } from '../../../import/layout/model/source.js';
 import { listedHolds } from '../../../import/layout/model/scores.js';
 import { signedIn } from '../../../import/general/account-api.js';
 import { CHIP_MODEL, REFINER_MODELS, callPicksOf, chipModelOf, chipPicksOf, chipToday } from '../../../test-support/model-fixtures.js';
+import { FORMULA_VIX, MLP_VIX, TREES_VIX, vixModelOf, vixPicksOf, vixToday } from '../../../test-support/model-fixtures.js';
 
 const [MLP, GNN] = REFINER_MODELS;
 
@@ -168,6 +174,32 @@ const DEC_28 = chipDaysOn('Mon, Dec 28', 'Tue, Dec 29', 'Mon, Jan 4', 'Wed, Jan 
 const MAY_7_ON_THREE = chipDaysOn('Fri, May 7', 'Mon, May 10', 'Thu, May 13', 'Mon, May 17', 'Tue, Jun 8');
 const DEC_28_ON_THREE = chipDaysOn('Mon, Dec 28', 'Tue, Dec 29', 'Mon, Jan 4', 'Wed, Jan 6', 'Thu, Jan 28');
 
+//
+// a VIX moves model's holds, 5 and 20 trading days, as the page hands them to its two
+// cards (#398), and the days of its When card, each its name, the day and what happens
+// on it: the night of the call, and the day each hold ends
+//
+const VIX_HOLDS = listedHolds(vixModelOf());
+
+function vixDaysOn(night, five, twenty) {
+    return [
+        ['Call', night, 'made that night'],
+        ['5 days', five, 'scored that night'],
+        ['20 days', twenty, 'scored that night'],
+    ];
+}
+
+//
+// what its card says of Fri May 7's calls, trees-vix's, as the issue words them, and
+// those of a night without one, formula-vix's
+//
+const TREES_CALL = [
+    'The VIX closed at 16.20 on Fri, May 7.',
+    '5 days: up. A 53.4% chance that it closes higher than that on Fri, May 14.',
+    '20 days: down. A 43.9% chance that it closes higher than that on Mon, Jun 7.',
+];
+const NO_VIX_CALL = ['No call for Fri, May 7.', 'It makes one only on some nights.'];
+
 function deferred() {
     let resolve;
     const promise = new Promise((done) => { resolve = done; });
@@ -269,6 +301,42 @@ function callOf(calls, holds = TWO_HOLDS) {
 
 function daysOf(props) {
     const { container, unmount } = render(<ChipWhen today={chipToday()} holds={TWO_HOLDS} {...props} />);
+    const days = [...container.querySelectorAll('.model-picks-when-row')]
+        .map((row) => [...row.children].map((cell) => cell.textContent));
+
+    unmount();
+
+    return days;
+}
+
+//
+// tonight's call as a VIX moves model's page draws it (#398), for a signed-in reader
+// with the calls to May 7, or what a case hands it; its lines, as they read; and the
+// days of its When on May 8, or on the day the case hands it
+//
+function vixCall({ name = TREES_VIX, ...props } = {}) {
+    return (
+        <MemoryRouter>
+            <VixCall name={name} reader={true} calls={vixPicksOf({ name: name })} holds={VIX_HOLDS} few={name === FORMULA_VIX} {...props} />
+        </MemoryRouter>
+    );
+}
+
+function vixLines() {
+    return [...callsCard().querySelectorAll('.model-vix-call p, .model-vix-call li, .model-vix-none p')].map((line) => line.textContent);
+}
+
+function vixLinesOf(props) {
+    const { unmount } = render(vixCall(props));
+    const lines = vixLines();
+
+    unmount();
+
+    return lines;
+}
+
+function vixDaysOf(props) {
+    const { container, unmount } = render(<VixWhen today={vixToday()} holds={VIX_HOLDS} {...props} />);
     const days = [...container.querySelectorAll('.model-picks-when-row')]
         .map((row) => [...row.children].map((cell) => cell.textContent));
 
@@ -880,6 +948,38 @@ describe('a link to #calls', () => {
             expect(scrolled).toEqual([]);
         });
     });
+
+    describe('on a VIX moves model’s page', () => {
+        beforeEach(() => {
+            window.history.replaceState(null, '', '/model/trees-vix#calls');
+        });
+
+        it('lands on tonight’s call once it has drawn, and once however often the page draws the card again', () => {
+            const { rerender } = render(vixCall({ reader: null, calls: undefined }));
+
+            rerender(vixCall({ calls: undefined }));
+
+            expect(scrolled).toEqual([]);
+
+            rerender(vixCall());
+            rerender(vixCall());
+
+            expect(vixLines()).toEqual(TREES_CALL);
+            expect(scrolled).toEqual([['calls', { block: 'start' }]]);
+        });
+
+        it.each([
+            ['a night without a call', { name: FORMULA_VIX }],
+            ['the ways to sign in, for a reader signed out', { reader: false, calls: undefined }],
+            ['the ways to sign in, for a session the api no longer takes', { calls: PICKS_SIGNED_OUT }],
+            ['no calls yet', { calls: NO_PICKS }],
+            ['calls that could not be read', { calls: PICKS_FAILED }],
+        ])('lands on what stands in its place: %s', (what, props) => {
+            render(vixCall(props));
+
+            expect(scrolled).toEqual([['calls', { block: 'start' }]]);
+        });
+    });
 });
 
 describe('the newest night of the calls', () => {
@@ -1397,7 +1497,7 @@ describe('the styles of a Chip equipment moves model’s two cards', () => {
     it('draw tonight’s call larger than its card’s 18px title, on a phone too, and keep each day and time on one line', () => {
         expect(scss).toMatch(/\.model-page \.model-card-head \{[^}]*h5 \{[^}]*font-size: 18px;/);
         expect(scss).toMatch(/\.model-chip-call \{[^}]*font-size: 22px;/);
-        expect(scss.match(/\.model-chip-call \{/g)).toHaveLength(1);
+        expect(scss.match(/\.model-chip-call \{[^}]*font-size/g)).toHaveLength(1);
         expect(scss).toMatch(/\.model-chip-sentence \{\s*display: inline-block;\s*\}/);
         expect(scss).toMatch(/\.model-chip-kept \{\s*white-space: nowrap;\s*\}/);
     });
@@ -1436,5 +1536,271 @@ describe('the styles of a Chip equipment moves model’s two cards', () => {
         expect(scss).toMatch(/\.model-chip-options-list \{\s*display: grid;[^}]*list-style: none;[^}]*padding: 0;/);
         expect(scss).toMatch(/\.model-chip-options-name \{[^}]*font-weight: 600;/);
         expect(scss).toMatch(/\.model-chip-options-note \{[^}]*font-size: 13px;/);
+    });
+});
+
+describe('tonight’s call, on a VIX moves model’s page (#398)', () => {
+    it('says where the VIX closed, and for each hold which way it’s called, the chance that it closes higher, and the day that’s judged on, in the issue’s words: May 7’s', () => {
+        render(vixCall());
+
+        const card = screen.getByRole('region', { name: 'Tonight’s call' });
+
+        expect(within(card).getByRole('heading', { level: 5 })).toHaveTextContent(/^Tonight’s call$/);
+        expect(vixLines()).toEqual(TREES_CALL);
+        expect([...card.children].map((part) => part.className)).toEqual(['model-card-head', 'model-vix-call']);
+        expect(within(card).getAllByRole('listitem').map((item) => item.querySelector('strong').textContent)).toEqual(['5 days: up.', '20 days: down.']);
+        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.queryByRole('link')).toBeNull();
+    });
+
+    it('says the other trained model’s the same way, on that night and on its first', () => {
+        expect(vixLinesOf({ name: MLP_VIX })).toEqual([
+            'The VIX closed at 16.20 on Fri, May 7.',
+            '5 days: up. A 57.2% chance that it closes higher than that on Fri, May 14.',
+            '20 days: down. A 43.0% chance that it closes higher than that on Mon, Jun 7.',
+        ]);
+        expect(vixLinesOf({ name: MLP_VIX, calls: vixPicksOf({ name: MLP_VIX, nights: 0 }) })).toEqual([
+            'The VIX closed at 17.35 on Mon, Jan 4.',
+            '5 days: up. A 53.0% chance that it closes higher than that on Mon, Jan 11.',
+            '20 days: up. A 58.0% chance that it closes higher than that on Tue, Feb 2.',
+        ]);
+    });
+
+    it('says the formula’s call with no chance, as it gives none', () => {
+        expect(vixLinesOf({ name: FORMULA_VIX, calls: vixPicksOf({ name: FORMULA_VIX, nights: 12 }) })).toEqual([
+            'The VIX closed at 18.12 on Wed, Jan 27.',
+            '5 days: up, higher than that on Wed, Feb 3.',
+            '20 days: up, higher than that on Thu, Feb 25.',
+        ]);
+
+        render(vixCall({ name: FORMULA_VIX, calls: vixPicksOf({ name: FORMULA_VIX, tonight: 'up' }) }));
+
+        expect(vixLines()).toEqual([
+            'The VIX closed at 16.20 on Fri, May 7.',
+            '5 days: up, higher than that on Fri, May 14.',
+            '20 days: up, higher than that on Mon, Jun 7.',
+        ]);
+        expect([...callsCard().querySelectorAll('strong')].map((way) => way.textContent)).toEqual(['5 days: up,', '20 days: up,']);
+    });
+
+    it('says a night without a call has none, and that the formula makes one only on some nights', () => {
+        expect(vixLinesOf({ name: FORMULA_VIX, calls: vixPicksOf({ name: FORMULA_VIX, nights: 0 }) })).toEqual(['No call for Mon, Jan 4.', NO_VIX_CALL[1]]);
+
+        render(vixCall({ name: FORMULA_VIX }));
+
+        expect(vixLines()).toEqual(NO_VIX_CALL);
+        expect(callsCard().lastChild).toHaveClass('model-vix-none');
+        expect(callsCard().querySelector('.model-chip-call')).toHaveTextContent(/^No call for Fri, May 7\.$/);
+        expect(callsCard()).not.toHaveTextContent('16.20');
+    });
+
+    //
+    // May 7's row with what a case changes of it
+    //
+    const tonight = (changes, name = TREES_VIX) => [{ ...vixPicksOf({ name: name })[0], ...changes }];
+
+    it('says only that there is none for a model with a call every night, where the file has none that night', () => {
+        expect(vixLinesOf({ calls: tonight({ call_5d: null, chance_5d: null, call_20d: null, chance_20d: null }) })).toEqual(['No call for Fri, May 7.']);
+    });
+
+    it('says a hold alone has no call, beside the other’s', () => {
+        expect(vixLinesOf({ calls: tonight({ call_20d: null, chance_20d: null }) })).toEqual([...TREES_CALL.slice(0, 2), '20 days: no call.']);
+        expect(vixLinesOf({ calls: tonight({ call_5d: null, chance_5d: null }) })).toEqual([TREES_CALL[0], '5 days: no call.', TREES_CALL[2]]);
+    });
+
+    it('says a call down with no chance as lower', () => {
+        expect(vixLinesOf({ calls: tonight({ call_5d: 'down', chance_5d: null }) })[1]).toBe('5 days: down, lower than that on Fri, May 14.');
+    });
+
+    it.each([
+        [0.08, 'An 8.0%'],
+        [0.113, 'An 11.3%'],
+        [0.18, 'An 18.0%'],
+        [0.8, 'An 80.0%'],
+        [0.856, 'An 85.6%'],
+        [0, 'A 0.0%'],
+        [0.018, 'A 1.8%'],
+        [0.1, 'A 10.0%'],
+        [0.12, 'A 12.0%'],
+        [0.481, 'A 48.1%'],
+        [0.78, 'A 78.0%'],
+        [1, 'A 100.0%'],
+    ])('gives a chance of %p the article its number is read with: %s', (chance, printed) => {
+        expect(vixLinesOf({ calls: tonight({ chance_5d: chance }) })[1]).toBe(`5 days: up. ${printed} chance that it closes higher than that on Fri, May 14.`);
+    });
+
+    it('takes the days the file gives, and the calendar’s where it gives none, as When does', () => {
+        const later = { ends_on_5d: '2027-05-17', ends_on_20d: '2027-06-08' };
+        const none = { ends_on_5d: null, ends_on_20d: undefined };
+        const daysIn = (calls) => vixLinesOf({ calls: calls }).slice(1).map((line) => line.match(/ on (.*)\.$/)[1]);
+
+        expect(daysIn(tonight(later))).toEqual(['Mon, May 17', 'Tue, Jun 8']);
+        expect(vixDaysOf({ calls: tonight(later) })).toEqual(vixDaysOn('Fri, May 7', 'Mon, May 17', 'Tue, Jun 8'));
+        expect(daysIn(tonight(none))).toEqual(['Fri, May 14', 'Mon, Jun 7']);
+        expect(vixDaysOf({ calls: tonight(none) })).toEqual(vixDaysOn('Fri, May 7', 'Fri, May 14', 'Mon, Jun 7'));
+    });
+
+    it('is the newest night’s alone of the 60 the calls hold, found by its day, whatever order they come in', () => {
+        const calls = vixPicksOf();
+
+        expect(calls).toHaveLength(60);
+        expect(vixLinesOf({ calls: calls.slice().reverse() })).toEqual(TREES_CALL);
+        expect(vixLinesOf({ calls: calls.slice(1) })[0]).toBe('The VIX closed at 16.05 on Thu, May 6.');
+    });
+
+    it('is a card the link on /model lands on, by its id, and asks for nothing itself', () => {
+        render(vixCall());
+
+        expect(callsCard()).toBe(screen.getByRole('region', { name: 'Tonight’s call' }));
+        expect(callsCard()).toHaveClass('model-card', 'model-calls-card');
+        expect(signedIn).not.toHaveBeenCalled();
+        expect(loadCallPicks).not.toHaveBeenCalled();
+    });
+
+    it('marks where the VIX closed and each day to be kept on one line', () => {
+        const kept = () => [...callsCard().querySelectorAll('.model-chip-kept')].map((part) => part.textContent);
+        const { rerender } = render(vixCall());
+
+        expect(kept()).toEqual(['16.20', 'Fri, May 7', 'Fri, May 14', 'Mon, Jun 7']);
+
+        rerender(vixCall({ name: FORMULA_VIX }));
+
+        expect(kept()).toEqual(['Fri, May 7']);
+    });
+
+    it.each([
+        ['a reader signed out', { reader: false, calls: undefined }],
+        ['a reader signed out, of the formula', { name: FORMULA_VIX, reader: false, calls: undefined }],
+        ['a session the api no longer takes', { calls: PICKS_SIGNED_OUT }],
+    ])('shows the ways to sign in and up in its place to %s', (who, props) => {
+        render(vixCall(props));
+
+        const message = callsCard().querySelector('.model-calls-message');
+
+        expect(message.querySelector('.model-calls-message-title')).toHaveTextContent(/^Sign in to see tonight’s call$/);
+        expect(message.lastChild.textContent).toBe('Its newest call is for signed-in readers. Sign in or Sign up.');
+        expect(within(message).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+        expect(within(message).getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/register');
+        expect(callsCard().lastChild).toBe(message);
+        expect(vixLines()).toEqual([]);
+        expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    it.each([
+        ['the session is looked at', { reader: null, calls: undefined }],
+        ['a signed-in reader’s calls are on their way', { calls: undefined }],
+    ])('has bars in its place while %s, as many as its lines, and says it is loading, until the calls are in', (what, props) => {
+        [[TREES_VIX, 3, '.model-vix-call', TREES_CALL], [FORMULA_VIX, 2, '.model-vix-none', NO_VIX_CALL]].forEach(([name, count, place, lines]) => {
+            const { rerender, unmount } = render(vixCall({ name: name, ...props }));
+
+            expect(screen.getByRole('status')).toHaveTextContent('Loading the calls…');
+            expect(callsCard().querySelectorAll(`${place} .graph-pending-bar`)).toHaveLength(count);
+            expect(callsCard().querySelector(place)).toHaveAttribute('aria-hidden', 'true');
+            expect(callsCard().querySelector(place)).toHaveTextContent(/^$/);
+
+            rerender(vixCall({ name: name }));
+
+            expect(screen.queryByRole('status')).toBeNull();
+            expect(callsCard().querySelector('.graph-pending-bar')).toBeNull();
+            expect(vixLines()).toEqual(lines);
+            unmount();
+        });
+    });
+
+    it.each([
+        ['the api answers none', NO_PICKS],
+        ['their file has no rows', []],
+    ])('says the model hasn’t published any calls yet where %s', (why, calls) => {
+        render(vixCall({ calls: calls }));
+
+        const message = callsCard().querySelector('.model-calls-message');
+
+        expect(message.querySelector('.model-calls-message-title')).toHaveTextContent(/^No calls yet$/);
+        expect(message.lastChild.textContent).toBe('trees-vix hasn’t published any calls yet.');
+        expect(callsCard().lastChild).toBe(message);
+        expect(screen.queryByRole('link')).toBeNull();
+    });
+
+    it('says calls that could not be read could not be', () => {
+        render(vixCall({ calls: PICKS_FAILED }));
+
+        const line = screen.getByText('The calls could not be read. Try again in a few minutes.');
+
+        expect(line).toHaveClass('model-status', 'model-status-empty');
+        expect(callsCard().lastChild).toBe(line);
+    });
+});
+
+describe('the When card, on a VIX moves model’s page (#398)', () => {
+    //
+    // the days of May 7's calls, the 20-day hold's past Memorial Day, and of the first
+    // night's, past Martin Luther King, Jr. Day
+    //
+    const FRIDAY = vixDaysOn('Fri, May 7', 'Fri, May 14', 'Mon, Jun 7');
+    const FIRST = vixDaysOn('Mon, Jan 4', 'Mon, Jan 11', 'Tue, Feb 2');
+
+    it('gives three days, each under its name and over what happens on it: the night of the newest call, and the day each hold ends and is scored', () => {
+        const { container } = render(<VixWhen calls={vixPicksOf()} today={vixToday()} holds={VIX_HOLDS} />);
+
+        expect(container.firstChild).toHaveClass('model-stat', 'model-picks-when', 'model-chip-when', 'model-vix-when');
+        expect(container.querySelector('.model-stat-label')).toHaveTextContent(/^When$/);
+        expect([...container.querySelectorAll('.model-picks-when-row')].map((row) => [...row.children].map((cell) => cell.className)))
+            .toEqual(Array(3).fill(['model-picks-when-name', 'model-picks-when-day', 'model-picks-when-time']));
+        expect(vixDaysOf({ calls: vixPicksOf() })).toEqual(FRIDAY);
+        expect(vixDaysOf({ calls: vixPicksOf({ name: FORMULA_VIX }) })).toEqual(FRIDAY);
+    });
+
+    it.each([
+        ['signed out, or whose calls are on their way', undefined],
+        ['whose session the api no longer takes', PICKS_SIGNED_OUT],
+        ['with no calls yet', NO_PICKS],
+        ['whose calls have no rows', []],
+        ['whose calls could not be read', PICKS_FAILED],
+    ])('is of the newest trading day before today, by the calendar, for a reader %s', (who, calls) => {
+        expect(vixDaysOf({ calls: calls })).toEqual(FRIDAY);
+        expect(vixDaysOf({ calls: calls, today: vixToday(0) })).toEqual(FIRST);
+    });
+
+    it.each([
+        ['Mon May 10, over the weekend, for Fri May 7 still', '2027-05-10', FRIDAY],
+        ['Mon Jan 18, a holiday, for Fri Jan 15, whose 20 days run past Washington’s Birthday too', '2027-01-18', vixDaysOn('Fri, Jan 15', 'Mon, Jan 25', 'Tue, Feb 16')],
+        ['Mon Mar 29, for Thu Mar 25, past Good Friday', '2027-03-29', vixDaysOn('Thu, Mar 25', 'Fri, Apr 2', 'Fri, Apr 23')],
+    ])('counts the calendar’s days over weekends and holidays, on %s', (what, today, days) => {
+        expect(vixDaysOf({ today: today })).toEqual(days);
+    });
+
+    it('is the newest night the model made calls on, where it said nothing for a later one', () => {
+        expect(vixDaysOf({ calls: vixPicksOf(), today: '2027-05-11' })).toEqual(FRIDAY);
+        expect(vixDaysOf({ today: '2027-05-11' })).toEqual(vixDaysOn('Mon, May 10', 'Mon, May 17', 'Tue, Jun 8'));
+    });
+
+    it('is the last trading day before a retired model’s retire day, not a night it never called, and the newest before today where that day hasn’t come', () => {
+        expect(vixDaysOf({ retired: '2027-03-01' })).toEqual(vixDaysOn('Fri, Feb 26', 'Fri, Mar 5', 'Mon, Mar 29'));
+        expect(vixDaysOf({ retired: vixToday() })).toEqual(FRIDAY);
+    });
+});
+
+describe('the styles of a VIX moves model’s two cards (#398)', () => {
+    const scss = fs.readFileSync(path.resolve(__dirname, '../../../../scss/_model.scss'), 'utf8').replace(/\/\/.*$/gm, '');
+
+    //
+    // each rule weighs the same as the Chip equipment moves model's it takes the place
+    // of, so it wins by coming after the last of them
+    //
+    it('stand its three days side by side on a phone of any width, each name on one line', () => {
+        const chips = scss.lastIndexOf('.model-chip-when');
+        const days = scss.search(/\.model-vix-when \.model-picks-when-rows \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
+
+        expect(chips).toBeGreaterThan(-1);
+        expect(days).toBeGreaterThan(chips);
+        expect(scss.slice(days)).toMatch(/@media \(max-width: 767\.98px\) \{\s*\.model-vix-when \.model-picks-when-name \{\s*min-height: 0;/);
+    });
+
+    it('draw which way each hold is called larger and bolder than its words, on a line of its own on a phone', () => {
+        const wide = scss.search(/\.model-vix-call \{[^@]*strong \{[^}]*font-size: 18px;\s*font-weight: 600;/);
+        const phone = scss.search(/@media \(max-width: 767\.98px\) \{\s*\.model-vix-call \{[^@]*strong \{\s*display: block;/);
+
+        expect(wide).toBeGreaterThan(-1);
+        expect(phone).toBeGreaterThan(wide);
     });
 });
