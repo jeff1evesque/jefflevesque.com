@@ -47,9 +47,11 @@ NYSE holiday, and on a day the market closes early, at 13:00, it polls nothing f
 ## The daily closes
 
 The `daily-close` stream saves four closing prices: the VIX, the VVIX, the S&P 500 index,
-and EWY, a US-listed fund of Korean stocks. It runs twice a day, Monday to Friday, NYSE holidays
-included: at 16:20 Eastern, and again at 20:20 as a backup. `/stream` draws it as one
-row, Daily Closes, right after S&P 500 Tickers.
+and EWY, a US-listed fund of Korean stocks. It runs twice a day, Monday to Friday: at
+16:20 Eastern, and again at 20:20 as a backup. On an NYSE holiday it collects nothing and
+writes no row, unless the session before is still missing a price, which it then fetches.
+A day the market closes early has both runs. `/stream` draws it as one row, Daily Closes,
+right after S&P 500 Tickers.
 
 A `daily-close` run writes one row, in one series, `close`, and counts four records, one
 for each price: its `total_success` is the prices it saved, and its `total_fail` the ones

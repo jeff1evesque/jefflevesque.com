@@ -1196,8 +1196,9 @@ describe('a report, from its text to its row (#382)', () => {
         // two runs a weekday, at 4:20 PM and, as a backup, at 8:20 PM, from the
         // first on Thursday the 17th to 5 PM on Monday the 28th. The 21st's first
         // run failed and its backup worked, both of the 22nd's were lost, and both
-        // of the 23rd's failed. The market was closed on Friday the 25th, and they
-        // run on such a day all the same
+        // of the 23rd's failed. The market closed early on Thursday the 24th, which
+        // both runs come after, and was closed on Friday the 25th, when neither is due
+        // and a row is still drawn (#409)
         //
         const good = (d, hour) => line('close', d, 1, { hour, minute: 20 });
         const failed = (d, hour) => line('close', d, 0, { hour, minute: 20, failed: 1 });
@@ -1226,7 +1227,11 @@ describe('a report, from its text to its row (#382)', () => {
                 [27, OFF],
                 [28, '1 record'],
             ]);
-            expect(row.figures).toEqual({ health: '76.92%', coverage: '75.00%', total: '10' });
+
+            //
+            // seven days were due, without the 25th, and five of them brought a price
+            //
+            expect(row.figures).toEqual({ health: '76.92%', coverage: '71.43%', total: '10' });
         });
 
         it.each([
@@ -1241,10 +1246,15 @@ describe('a report, from its text to its row (#382)', () => {
             expect(row.figures).toEqual(figures);
         });
 
-        it('is missed on a market holiday whose runs were lost, as on any weekday', () => {
-            const row = drawn('daily-close', RUNS.filter((run) => !run.includes('2026-12-25')));
+        it.each([
+            ['no row', []],
+            ['a row of nothing', [line('close', 25, 0, { hour: 16, minute: 20 })]],
+        ])('is not scheduled on a market holiday with %s, and does not count it (#409)', (_, rows) => {
+            const row = drawn('daily-close', [...RUNS.filter((run) => !run.includes('2026-12-25')), ...rows]);
 
-            expect(says(row, dec(25))).toBe(MISSED);
+            expect(barAt(row, dec(25))).toEqual({ start: dec(25), kind: 'off', holiday: 'Christmas Day' });
+            expect(says(row, dec(25))).toBe('Not scheduled: Christmas Day');
+            expect(row.figures).toEqual({ health: '72.73%', coverage: '71.43%', total: '8' });
         });
 
         it.each([

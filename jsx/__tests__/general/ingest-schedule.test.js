@@ -893,22 +893,23 @@ describe('the stock tickers (#314)', () => {
 
 describe('EWY\'s daily close (#388)', () => {
     //
-    // two runs every weekday, at 16:20 eastern and, as a backup, at 20:20, a market
-    // holiday's included. Due from its first run, here Monday 2026-11-02, dated to
-    // the start of its interval at each rate. The fixtures are local times, which
+    // two runs every weekday, at 16:20 eastern and, as a backup, at 20:20, but for a
+    // market holiday's (#409). Due from its first run, here Monday 2026-11-02, dated
+    // to the start of its interval at each rate. The fixtures are local times, which
     // jest.config.js pins to New York
     //
     const at = (month, d, h = 0, m = 0) => new Date(2026, month - 1, d, h, m);
     const FIRST = { minute: at(11, 2, 16, 20), hour: at(11, 2, 16), day: at(11, 2), month: at(11, 1) };
     const due = (rate, date) => intervalExpected('daily-close', rate, date, FIRST[rate]);
 
-    it('runs twice a weekday, on no calendar of holidays', () => {
+    it('runs twice a weekday, on the market\'s calendar', () => {
         expect(INGEST_SCHEDULE['daily-close']).toEqual({
             hours: [16, 20],
             hours_named: true,
             opens: [16, 20],
             closes: [20, 20],
             weekdays: true,
+            holidays: 'market',
             since: FIRST_RUN,
             every: null,
             minutes_named: false,
@@ -936,19 +937,6 @@ describe('EWY\'s daily close (#388)', () => {
             .toEqual([at(11, 3, 16), at(11, 3, 20)]);
     });
 
-    it('is due on a market holiday and an early close too, where the S&P 500\'s streams are not', () => {
-        //
-        // Thanksgiving, Thursday 2026-11-26, and the day after, when the market
-        // closes at 13:00
-        //
-        [at(11, 26, 16), at(11, 27, 16)].forEach((hour) => {
-            expect(due('hour', hour)).toBe(true);
-            expect(intervalExpected('stock-tickers', 'hour', hour, FIRST.hour)).toBe(false);
-        });
-        expect(due('day', at(11, 26))).toBe(true);
-        expect(intervalHoliday('daily-close', 'day', at(11, 26))).toBeNull();
-    });
-
     it('owes nothing before its first run, nor at all until it has run', () => {
         expect(due('day', at(10, 30))).toBe(false);   // Fri
         expect(due('day', at(11, 2))).toBe(true);
@@ -958,9 +946,9 @@ describe('EWY\'s daily close (#388)', () => {
         expect(expectedIntervals('daily-close', 'day', at(11, 30, 12))).toEqual([]);
     });
 
-    it('counts every weekday of a window, Thanksgiving among them', () => {
+    it('counts every weekday of a window but Thanksgiving, the early close after it among them (#409)', () => {
         expect(expectedIntervals('daily-close', 'day', at(11, 30, 12), FIRST.day))
-            .toEqual([11, 12, 13, 16, 17, 18, 19, 20, 23, 24, 25, 26, 27, 30].map((d) => at(11, d)));
+            .toEqual([11, 12, 13, 16, 17, 18, 19, 20, 23, 24, 25, 27, 30].map((d) => at(11, d)));
     });
 
     it('is graded at every rate but the minute', () => {
@@ -1121,6 +1109,77 @@ describe('the Stock Splits\' market holidays (#407)', () => {
         expect(due('day', midnight('2027-01-01'))).toBe(false);
         expect(named('day', midnight('2027-01-01'))).toBeNull();
         expect(due('day', midnight('2027-01-03'))).toBe(true);
+    });
+});
+
+describe('the Daily Closes\' market holidays (#409)', () => {
+    //
+    // two runs each weekday, at 16:20 and 20:20, both after the close of any day. The
+    // stream reads the market's calendar, so neither is due on a market holiday, and
+    // both still are on a day the market closes early, at 13:00. Due from the first
+    // run, here Monday 2026-11-02, dated to the start of its interval at each rate.
+    // Local times, which jest.config.js pins to New York
+    //
+    const at = ([year, month, d], h = 0) => new Date(year, month - 1, d, h);
+    const FIRST = { hour: at([2026, 11, 2], 16), day: at([2026, 11, 2]) };
+    const due = (rate, date, stream = 'daily-close') => intervalExpected(stream, rate, date, FIRST[rate]);
+    const named = (rate, date) => intervalHoliday('daily-close', rate, date);
+    const hoursDue = (day, stream) => Array.from({ length: 24 }, (_, h) => h).filter((h) => due('hour', at(day, h), stream));
+
+    it.each([
+        ['Thanksgiving Day', [2026, 11, 26]],
+        ['New Year\'s Day', [2027, 1, 1]],
+        ['Martin Luther King, Jr. Day', [2027, 1, 18]],
+    ])('owes nothing on %s, and names it', (holiday, day) => {
+        expect(due('day', at(day))).toBe(false);
+        expect(hoursDue(day)).toEqual([]);
+        expect(named('day', at(day))).toBe(holiday);
+
+        //
+        // nothing is due between the two runs on any day, so the holiday is not why
+        // those hours are empty
+        //
+        expect([15, 16, 17, 19, 20, 21].map((h) => named('hour', at(day, h))))
+            .toEqual([null, holiday, null, null, holiday, null]);
+    });
+
+    it.each([
+        ['the day before a holiday, Thursday 2026-12-31', [2026, 12, 31]],
+        ['the day after one, Tuesday 2027-01-19', [2027, 1, 19]],
+        ['Veterans Day 2026, which the market trades through', [2026, 11, 11]],
+    ])('owes both runs on %s', (_, day) => {
+        expect(due('day', at(day))).toBe(true);
+        expect(hoursDue(day)).toEqual([16, 20]);
+        expect(named('day', at(day))).toBeNull();
+    });
+
+    it.each([
+        ['2026-11-27, the day after Thanksgiving', [2026, 11, 27]],
+        ['2026-12-24, Christmas Eve', [2026, 12, 24]],
+        ['2027-07-02, in summer', [2027, 7, 2]],
+    ])('owes both runs on the early close of %s, where it ends the S&P 500\'s day at 13:00', (_, day) => {
+        expect(due('day', at(day))).toBe(true);
+        expect(hoursDue(day)).toEqual([16, 20]);
+        expect(named('day', at(day))).toBeNull();
+
+        expect(hoursDue(day, 'stock-market')).toEqual([9, 10, 11, 12]);
+        expect(hoursDue(day, 'stock-tickers')).toEqual([9, 10, 11, 12]);
+    });
+
+    it('names the holiday in London on Saturday, the day that holds its backup alone', () => {
+        //
+        // London's Friday the 1st begins at 19:00 on Thursday in New York, so it holds
+        // Thursday's backup, which was due, and then the holiday's 16:20. Its Saturday
+        // holds the holiday's 20:20, and its Monday an ordinary day's 16:20
+        //
+        const midnight = (day) => new Date(`${day}T00:00:00Z`);
+
+        expect(due('day', midnight('2027-01-01'))).toBe(true);
+        expect(due('day', midnight('2027-01-02'))).toBe(false);
+        expect(named('day', midnight('2027-01-02'))).toBe('New Year\'s Day');
+        expect(due('day', midnight('2027-01-03'))).toBe(false);
+        expect(named('day', midnight('2027-01-03'))).toBeNull();
+        expect(due('day', midnight('2027-01-04'))).toBe(true);
     });
 });
 

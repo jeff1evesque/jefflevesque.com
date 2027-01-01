@@ -78,7 +78,8 @@ const SCHEDULE_TIMEZONE = 'America/New_York';
       - 'holidays' 'federal' when nothing is due on a US federal holiday, as
                    for 'sec': EDGAR takes no filings that day. 'market' when
                    nothing is due on a market holiday, nor from an early
-                   close on -- see market-calendar.js. optional
+                   close on, unless the day's first run is later than it --
+                   see lastMinute, and market-calendar.js. optional
       - 'opens'    the first minute of a day a run is due, [hour, minute], for
                    a stream whose runs begin partway through its first hour.
                    optional
@@ -198,14 +199,25 @@ const SCHEDULE_TIMEZONE = 'America/New_York';
     Note: 'daily-close' runs twice each weekday, at 16:20 eastern and, as a
           backup, at 20:20 (#388). Each run counts a record for each price it
           saves, four since the VVIX joined (#404), so a good day holds eight --
-          six before it, or two on a day from when it saved EWY's alone (#397). It names no 'holidays', though it saves
-          market prices: it runs on a market holiday too, so a run lost that
-          day is a miss. With 'market' it would read as not scheduled
+          six before it, or two on a day from when it saved EWY's alone (#397)
 
-    Note: its 'opens' and 'closes' record the two minutes, and change nothing it
-          is graded on, as for the prime rate below: the hour and the day are
-          graded, and the minute is not. Its first run was not known when it was
-          written down either, so it is due from FIRST_RUN
+    Note: it reads the market's calendar, as 'stock-market' and 'stock-tickers'
+          do (#409): a market holiday has no close to save, so its runs collect
+          nothing and write no row, and the day reads as not scheduled, by the
+          holiday's name. One exception: when the session before is still
+          missing a close, a run on the holiday fetches it, and writes a row. A
+          bar whose run brought prices, or failed, is never asked whether it was
+          due, and still shows them
+
+    Note: an early close ends the day of those two at 13:00, and takes neither
+          of its runs: both come after the close of any day. So both are due on
+          an early-close day, and a lost one is a miss. Its 'opens' says so,
+          being later than the early close -- see lastMinute
+
+    Note: beyond that, its 'opens' and 'closes' record the two minutes, and
+          change nothing it is graded on, as for the prime rate below: the hour
+          and the day are graded, and the minute is not. Its first run was not
+          known when it was written down either, so it is due from FIRST_RUN
 
     Note: 'stock-split' runs on a market holiday too, and keeps what it finds: 13
           splits on Thanksgiving 2026, and 3 on Christmas. It reads the market's
@@ -268,6 +280,7 @@ export const INGEST_SCHEDULE = {
         opens: [16, 20],
         closes: [20, 20],
         weekdays: true,
+        holidays: 'market',
         since: FIRST_RUN,
         every: null,
         minutes_named: false,
@@ -454,8 +467,8 @@ function hourExpected(schedule, hour) {
 {/*
 
     the holiday a day is on the schedule's own calendar, or null: the federal
-    one for 'sec', the market's for 'stock-tickers', 'stock-market' and
-    'stock-split'
+    one for 'sec', the market's for 'stock-tickers', 'stock-market',
+    'stock-split' and 'daily-close'
 
 */}
 const HOLIDAYS = {
@@ -477,6 +490,11 @@ function scheduleHoliday(schedule, day) {
     ends the day at the minute before it, for a schedule on the market's
     calendar
 
+    Note: unless the day's first run is later than the early close, which then
+          has nothing to end. 'daily-close' first runs at 16:20, so both its
+          runs are due on an early-close day too (#409). A schedule that names
+          no first minute may run from midnight
+
 */}
 const minutesOf = ([hour, minute]) => hour * 60 + minute;
 
@@ -485,7 +503,7 @@ function firstMinute(schedule) {
 }
 
 function lastMinute(schedule, day) {
-    if (schedule.holidays === 'market' && earlyClose(day)) {
+    if (schedule.holidays === 'market' && earlyClose(day) && (firstMinute(schedule) || 0) < minutesOf(EARLY_CLOSE)) {
         return minutesOf(EARLY_CLOSE) - 1;
     }
 
@@ -629,7 +647,8 @@ export function intervalExpected(stream, rate, date, first_run = null) {
     the holiday no run was due on in the interval starting at 'date', for a
     chart drawn at 'rate', or null: what a bar names as the reason it is not
     scheduled (#261). The federal one for 'sec', the market's for
-    'stock-tickers' (#314), 'stock-market' (#341) and 'stock-split' (#407).
+    'stock-tickers' (#314), 'stock-market' (#341), 'stock-split' (#407) and
+    'daily-close' (#409).
 
     Note: an hour or a minute is named only inside the hours the stream runs.
           outside them nothing is due on any day, so the holiday is not why

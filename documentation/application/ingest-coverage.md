@@ -56,12 +56,14 @@ Three kinds of interval are not misses, and are drawn apart from them:
   as failed: neither is covered;
 - an interval no run was due in -- a weekend on a weekday-only stream, a federal
   holiday for the SEC filings, a market holiday or the afternoon of an early close for
-  the S&P 500 Tickers and Options, a market holiday for the Stock Splits, an hour
-  outside its hours, a minute between its runs, or any time before the first run of a
-  stream graded from it (see [Its color](#its-color)) -- is a thin hatched strip. The
-  Stock Splits run on a market holiday anyway, and a run that finds splits is drawn
-  with them, as Christmas 2026's 3 are. The Daily Closes save prices on a market
-  holiday too, so for them one with no run is a miss;
+  the S&P 500 Tickers and Options, a market holiday for the Daily Closes and the Stock
+  Splits, an hour outside its hours, a minute between its runs, or any time before the
+  first run of a stream graded from it (see [Its color](#its-color)) -- is a thin
+  hatched strip. The Stock Splits run on a market holiday anyway, and a run that finds
+  splits is drawn with them, as Christmas 2026's 3 are. The Daily Closes collect nothing
+  on a market holiday, unless the session before is still missing a price: a run then
+  fetches it, and is drawn with it. An early close, at 13:00, changes nothing for them:
+  their runs are at 16:20 and 20:20, so both are due that day, and a lost one is a miss;
 - an interval older than the first row the report returned, or the one still filling,
   is left empty: neither can be called a miss yet. The first is a miss after all when
   the stream was already running then: its schedule began earlier, or the report holds
@@ -118,9 +120,12 @@ the window, so nothing before it counts as due, and a window with no run reads `
   runs worked and found nothing new is covered, rather than missed.
 - [#388](https://github.com/jeff1evesque/jefflevesque.com/issues/388): the Daily
   Closes, graded twice a weekday from their first run on, at 16:20 and at their 20:20
-  backup, market holidays included.
+  backup, market holidays included at first.
 - [#390](https://github.com/jeff1evesque/jefflevesque.com/issues/390): a reader's day is
   due when any hour of it is. It went by the weekday in New York as the day began, so
   outside eastern time some days off read as missed.
 - [#407](https://github.com/jeff1evesque/jefflevesque.com/issues/407): the Stock Splits,
   on the market's own calendar: a market holiday with no splits is not scheduled.
+- [#409](https://github.com/jeff1evesque/jefflevesque.com/issues/409): the Daily Closes,
+  on the market's own calendar too: a market holiday with no prices is not scheduled,
+  and an early close is still due both runs.
