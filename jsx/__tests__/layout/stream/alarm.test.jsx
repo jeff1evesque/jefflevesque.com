@@ -294,7 +294,7 @@ describe('the page body', () => {
         expect(text).toContain(
             'The Daily Closes ingest stream runs daily at 4:20pm and 8:20pm ET (M-F). '
             + 'It saves four closing prices: the VIX, the VVIX, the S&P 500 index, and EWY, a US-listed fund of Korean stocks. '
-            + 'The 8:20pm run is a backup.'
+            + 'The 8:20pm run is a backup. Nothing is saved on a market holiday.'
         );
         expect(screen.getByText('Each run saves four records, one for each price')).toBeInTheDocument();
         expect(screen.getByText('1day')).toBeInTheDocument();
