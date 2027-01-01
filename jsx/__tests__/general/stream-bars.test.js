@@ -527,7 +527,8 @@ describe('EWY\'s daily close, by the day (#388)', () => {
     // on Tuesday 2026-12-01, in a window from Thursday 2026-11-12: its first runs
     // here are Monday the 16th's. On the 18th the first failed and the backup
     // worked, on the 19th both failed, on the 20th neither wrote a row, and on the
-    // 23rd one of them did. Thanksgiving, the 26th, had both
+    // 23rd one of them did. Thanksgiving, the 26th, had both, though neither was due
+    // (#409)
     //
     const nov = (d) => new Date(2026, 10, d);
     const RUNS = [
@@ -553,10 +554,10 @@ describe('EWY\'s daily close, by the day (#388)', () => {
         expect(said(RUNS, nov(d))).toBe(summary);
     });
 
-    it('says a market holiday that lost both runs was missed, rather than naming the holiday', () => {
-        const lost = RUNS.filter((item) => item[FIELD].valueOf() !== nov(26).valueOf());
+    it('names a market holiday with no run, rather than calling it missed (#409)', () => {
+        const none = RUNS.filter((item) => item[FIELD].valueOf() !== nov(26).valueOf());
 
-        expect(said(lost, nov(26))).toBe('Missed: a run was due, and nothing reported');
+        expect(said(none, nov(26))).toBe('Not scheduled: Thanksgiving Day');
     });
 
     it('waits for today\'s run until the day is over', () => {
@@ -567,7 +568,8 @@ describe('EWY\'s daily close, by the day (#388)', () => {
         const bars = drawn([]);
 
         expect(bars).toHaveLength(20);
-        expect(new Set(bars.map(barSummary))).toEqual(new Set(['Not scheduled']));
+        expect(new Set(bars.map(barSummary)))
+            .toEqual(new Set(['Not scheduled', 'Not scheduled: Thanksgiving Day']));
     });
 });
 
@@ -671,6 +673,142 @@ describe('the Stock Splits around New Year\'s Day (#407)', () => {
 
     it('still draws a weekday with no row as missed', () => {
         expect(barAt(drawn(RUNS), jan(4)).kind).toBe('missed');
+    });
+});
+
+describe('the Daily Closes on the market\'s calendar (#409)', () => {
+    //
+    // two runs each weekday, at 16:20 and 20:20, four prices each. On a market holiday
+    // a run has nothing to collect and writes no row, unless the session before was
+    // still missing a price. On an early close, at 13:00, both runs still come
+    //
+    const nov = (d, h = 0, m = 0) => new Date(2026, 10, d, h, m);
+    const dec = (d, h = 0, m = 0) => new Date(2026, 11, d, h, m);
+    const jan = (d, h = 0, m = 0) => new Date(2027, 0, d, h, m);
+    const prices = (date, saved, lost = 0) => row('close', date, saved, saved + lost);
+
+    //
+    // a run that worked and found nothing: a row of the series itself, with nothing
+    // in it -- see ran-key.js
+    //
+    const empty = (date) => ({ ...prices(date, 0), [`close${RAN_KEY}`]: true });
+    const said = (rows, rate, now, date) => (
+        barSummary(barAt(streamBars(rows, 'daily-close', rate, FIELD, ['close'], now), date))
+    );
+
+    const MISSED = 'Missed: a run was due, and nothing reported';
+    const NEW_YEAR = 'Not scheduled: New Year\'s Day';
+    const FAILED = 'Failed: 4 failed, nothing succeeded';
+
+    describe('around New Year\'s Day, by the day', () => {
+        //
+        // Friday 2027-01-01, read at noon on Tuesday the 5th. The first runs are Monday
+        // 2026-12-28's
+        //
+        const WEEK = [28, 29, 30, 31].map((d) => prices(dec(d), 8));
+        const byDay = (rows, date) => said(rows, 'day', jan(5, 12), date);
+
+        it.each([
+            ['no row', [], NEW_YEAR],
+            ['a row of nothing', [empty(jan(1))], NEW_YEAR],
+            ['the four prices a run saved', [prices(jan(1), 4)], '4 records'],
+            ['a run that failed', [prices(jan(1), 0, 4)], FAILED],
+        ])('draws the holiday with %s', (_, rows, summary) => {
+            expect(byDay([...WEEK, ...rows], jan(1))).toBe(summary);
+        });
+
+        it('does not name it on the weekend after it', () => {
+            expect([2, 3].map((d) => byDay(WEEK, jan(d)))).toEqual(['Not scheduled', 'Not scheduled']);
+        });
+
+        it.each([
+            ['no row', [], MISSED],
+            ['a row of nothing', [empty(jan(4))], 'Ran, nothing new'],
+            ['both its runs', [prices(jan(4), 8)], '8 records'],
+        ])('draws the next session, Monday the 4th, with %s', (_, rows, summary) => {
+            expect(byDay([...WEEK, ...rows], jan(4))).toBe(summary);
+        });
+
+        it('still draws an ordinary weekday with no row as missed', () => {
+            const lost = WEEK.filter((item) => item[FIELD].valueOf() !== dec(30).valueOf());
+
+            expect(byDay([...lost, prices(jan(4), 8)], dec(30))).toBe(MISSED);
+        });
+    });
+
+    it('draws a holiday on a Monday by its name, and the Tuesday after it, with no row, as missed', () => {
+        //
+        // Martin Luther King, Jr. Day, 2027-01-18, read at noon on Thursday the 21st
+        //
+        const rows = [13, 14, 15, 20].map((d) => prices(jan(d), 8));
+
+        expect([15, 18, 19, 20].map((d) => said(rows, 'day', jan(21, 12), jan(d)))).toEqual([
+            '8 records', 'Not scheduled: Martin Luther King, Jr. Day', MISSED, '8 records',
+        ]);
+    });
+
+    describe('around New Year\'s Day, by the hour', () => {
+        //
+        // read at 17:30, in a window that the evening before's 20:20 run is still in,
+        // or at 21:30, in one that begins at 22:00 the evening before
+        //
+        it.each([
+            ['no row', [], NEW_YEAR],
+            ['a row of nothing', [empty(jan(1, 16))], NEW_YEAR],
+            ['the four prices a run saved', [prices(jan(1, 16), 4)], '4 records'],
+            ['a run that failed', [prices(jan(1, 16), 0, 4)], FAILED],
+        ])('draws the holiday\'s 4 PM hour with %s', (_, rows, summary) => {
+            expect(said([prices(dec(31, 20), 4), ...rows], 'hour', jan(1, 17, 30), jan(1, 16))).toBe(summary);
+        });
+
+        it('names the holiday in the 8 PM hour too, after a 4 PM run that saved prices, and in no hour between', () => {
+            const rows = [prices(jan(1, 16), 4)];
+
+            expect([16, 17, 19, 20, 21].map((h) => said(rows, 'hour', jan(1, 21, 30), jan(1, h))))
+                .toEqual(['4 records', 'Not scheduled', 'Not scheduled', NEW_YEAR, 'Not scheduled']);
+        });
+
+        it('draws the next session\'s lost backup as missed', () => {
+            expect(said([prices(jan(4, 16), 4)], 'hour', jan(4, 21, 30), jan(4, 20))).toBe(MISSED);
+        });
+
+        it('still draws an ordinary weekday\'s lost first run as missed', () => {
+            expect(said([prices(dec(29, 20), 4)], 'hour', dec(30, 17, 30), dec(30, 16))).toBe(MISSED);
+        });
+    });
+
+    describe('on an early close', () => {
+        //
+        // the market closed at 13:00 on Friday 2026-11-27, the day after Thanksgiving
+        //
+        it.each([
+            ['both runs', [prices(nov(27), 8)], '8 records'],
+            ['one of the two', [prices(nov(27), 4)], '4 records'],
+            ['both failed', [prices(nov(27), 0, 8)], 'Failed: 8 failed, nothing succeeded'],
+            ['neither', [], MISSED],
+        ])('draws the day with %s', (_, rows, summary) => {
+            const week = [prices(nov(24), 8), prices(nov(25), 8), ...rows, prices(nov(30), 8)];
+
+            expect(said(week, 'day', dec(1, 12), nov(27))).toBe(summary);
+        });
+
+        it.each([
+            ['both runs', [prices(nov(27, 16), 4), prices(nov(27, 20), 4)], ['4 records', '4 records']],
+            ['its backup lost', [prices(nov(27, 16), 4)], ['4 records', MISSED]],
+        ])('draws its 4 PM and 8 PM hours with %s', (_, rows, summaries) => {
+            expect([16, 20].map((h) => said(rows, 'hour', nov(27, 21, 30), nov(27, h)))).toEqual(summaries);
+        });
+
+        it('draws its lost first run as missed, and no hour of the afternoon before it', () => {
+            //
+            // Thursday 2026-12-24 closed early too. Read at 17:30, in a window that
+            // Wednesday's 20:20 run is still in
+            //
+            const rows = [prices(dec(23, 20), 4)];
+
+            expect([13, 14, 15, 16].map((h) => said(rows, 'hour', dec(24, 17, 30), dec(24, h))))
+                .toEqual(['Not scheduled', 'Not scheduled', 'Not scheduled', MISSED]);
+        });
     });
 });
 
