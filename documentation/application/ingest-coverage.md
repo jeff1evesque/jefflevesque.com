@@ -56,10 +56,12 @@ Three kinds of interval are not misses, and are drawn apart from them:
   as failed: neither is covered;
 - an interval no run was due in -- a weekend on a weekday-only stream, a federal
   holiday for the SEC filings, a market holiday or the afternoon of an early close for
-  the S&P 500 Tickers and Options, an hour outside its hours, a minute between its
-  runs, or any time before the first run of a stream graded from it (see
-  [Its color](#its-color)) -- is a thin hatched strip. The Daily Closes run on market
-  holidays too, so for them a market holiday with no run is a miss;
+  the S&P 500 Tickers and Options, a market holiday for the Stock Splits, an hour
+  outside its hours, a minute between its runs, or any time before the first run of a
+  stream graded from it (see [Its color](#its-color)) -- is a thin hatched strip. The
+  Stock Splits run on a market holiday anyway, and a run that finds splits is drawn
+  with them, as Christmas 2026's 3 are. The Daily Closes save prices on a market
+  holiday too, so for them one with no run is a miss;
 - an interval older than the first row the report returned, or the one still filling,
   is left empty: neither can be called a miss yet. The first is a miss after all when
   the stream was already running then: its schedule began earlier, or the report holds
@@ -120,3 +122,5 @@ the window, so nothing before it counts as due, and a window with no run reads `
 - [#390](https://github.com/jeff1evesque/jefflevesque.com/issues/390): a reader's day is
   due when any hour of it is. It went by the weekday in New York as the day began, so
   outside eastern time some days off read as missed.
+- [#407](https://github.com/jeff1evesque/jefflevesque.com/issues/407): the Stock Splits,
+  on the market's own calendar: a market holiday with no splits is not scheduled.

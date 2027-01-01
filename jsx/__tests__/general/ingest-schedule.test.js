@@ -1069,6 +1069,61 @@ describe('the S&P 500 Options\' market holidays (#341)', () => {
     });
 });
 
+describe('the Stock Splits\' market holidays (#407)', () => {
+    //
+    // one run each weekday, at midnight. It runs on a market holiday too, and the
+    // stream reads the market's calendar all the same, so a holiday with no splits
+    // is not scheduled. Local times, which jest.config.js pins to New York
+    //
+    const at = (year, month, d, h = 0) => new Date(year, month - 1, d, h);
+    const due = (rate, date) => intervalExpected('stock-split', rate, date);
+    const named = (rate, date) => intervalHoliday('stock-split', rate, date);
+
+    it('reads the market calendar', () => {
+        expect(INGEST_SCHEDULE['stock-split'].holidays).toBe('market');
+    });
+
+    it('owes nothing on New Year\'s Day, and names it', () => {
+        ['day', 'hour'].forEach((rate) => {
+            expect(due(rate, at(2027, 1, 1))).toBe(false);
+            expect(named(rate, at(2027, 1, 1))).toBe('New Year\'s Day');
+        });
+
+        //
+        // nothing is due at 01:00 on any day, so the holiday is not why that hour is
+        // empty
+        //
+        expect(due('hour', at(2027, 1, 1, 1))).toBe(false);
+        expect(named('hour', at(2027, 1, 1, 1))).toBeNull();
+    });
+
+    it.each([
+        ['the day before, Thursday 2026-12-31', at(2026, 12, 31)],
+        ['Veterans Day 2026, which the market trades through', at(2026, 11, 11)],
+        ['the early close of 2026-11-27, whose run is long before 13:00', at(2026, 11, 27)],
+    ])('stays due on %s', (_, midnight) => {
+        ['day', 'hour'].forEach((rate) => {
+            expect(due(rate, midnight)).toBe(true);
+            expect(named(rate, midnight)).toBeNull();
+        });
+    });
+
+    it('names the holiday in Los Angeles on Thursday, the day that holds its run', () => {
+        //
+        // midnight on New Year's Day in New York is 21:00 on Thursday there. Its
+        // Friday holds no run at all: the next one is Monday's, on its Sunday
+        //
+        const midnight = (day) => new Date(`${day}T08:00:00Z`);
+
+        expect(due('day', midnight('2026-12-30'))).toBe(true);
+        expect(due('day', midnight('2026-12-31'))).toBe(false);
+        expect(named('day', midnight('2026-12-31'))).toBe('New Year\'s Day');
+        expect(due('day', midnight('2027-01-01'))).toBe(false);
+        expect(named('day', midnight('2027-01-01'))).toBeNull();
+        expect(due('day', midnight('2027-01-03'))).toBe(true);
+    });
+});
+
 describe('scheduleDay', () => {
     it('is the eastern day an instant falls on, however it is written', () => {
         expect(scheduleDay(new Date('2026-11-24T03:30:00Z'))).toBe('2026-11-23');   // Mon 22:30
