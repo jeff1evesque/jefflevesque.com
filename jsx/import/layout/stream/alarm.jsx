@@ -435,8 +435,8 @@ class StreamAlarm extends Component {
                     a window a day, holding that day's two runs (#388): four
                     records each, one for each price it saved (#397, #404)
 
-                    Note: a run saves the latest closes, not the day's, since it
-                          runs on a market holiday too, when there are no new ones
+                    Note: on a market holiday a run saves nothing, or only what
+                          the session before is still missing (#409)
 
                 */}
 
@@ -444,7 +444,7 @@ class StreamAlarm extends Component {
                 var ingest_content_1 = `
                     It saves four closing prices: the VIX, the VVIX, the S&P 500
                     index, and EWY, a US-listed fund of Korean stocks. The 8:20pm run is a
-                    backup`;
+                    backup. Nothing is saved on a market holiday`;
                 var ingest_content_2_mobile = `
                     Each run saves four records, one for each price`;
                 var ingest_content_2 = `
