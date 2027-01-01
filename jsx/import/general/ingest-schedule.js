@@ -207,6 +207,14 @@ const SCHEDULE_TIMEZONE = 'America/New_York';
           graded, and the minute is not. Its first run was not known when it was
           written down either, so it is due from FIRST_RUN
 
+    Note: 'stock-split' runs on a market holiday too, and keeps what it finds: 13
+          splits on Thanksgiving 2026, and 3 on Christmas. It reads the market's
+          calendar all the same (#407), so a holiday whose run found nothing, or
+          never came, reads as not scheduled, by the holiday's name. A bar whose
+          run brought splits, or failed, is never asked whether it was due, and
+          still shows them. An early close changes nothing, since the run is at
+          midnight
+
     Note: 'housing' and 'rates' (#344) each merge feeds that run on schedules
           of their own -- see FEED_SCHEDULE below -- and, like 'bls', the
           stream's entry is their union. Every housing feed runs at 18:00
@@ -265,7 +273,7 @@ export const INGEST_SCHEDULE = {
         minutes_named: false,
         partition: 'year'
     },
-    [STOCK_SPLIT]: { hours: [0, 0], weekdays: true, every: null, minutes_named: false, partition: 'year' },
+    [STOCK_SPLIT]: { hours: [0, 0], weekdays: true, holidays: 'market', every: null, minutes_named: false, partition: 'year' },
     [BLS]: { hours: [15], weekdays: false, every: null, minutes_named: false, partition: 'year' },
     [HOUSING]: { hours: [18], weekdays: false, since: FIRST_RUN, every: null, minutes_named: false, partition: 'year' },
     [RATES]: { hours: [18], weekdays: false, since: FIRST_RUN, every: null, minutes_named: false, partition: 'year' }
@@ -446,7 +454,8 @@ function hourExpected(schedule, hour) {
 {/*
 
     the holiday a day is on the schedule's own calendar, or null: the federal
-    one for 'sec', the market's for 'stock-tickers'
+    one for 'sec', the market's for 'stock-tickers', 'stock-market' and
+    'stock-split'
 
 */}
 const HOLIDAYS = {
@@ -620,7 +629,7 @@ export function intervalExpected(stream, rate, date, first_run = null) {
     the holiday no run was due on in the interval starting at 'date', for a
     chart drawn at 'rate', or null: what a bar names as the reason it is not
     scheduled (#261). The federal one for 'sec', the market's for
-    'stock-tickers' (#314).
+    'stock-tickers' (#314), 'stock-market' (#341) and 'stock-split' (#407).
 
     Note: an hour or a minute is named only inside the hours the stream runs.
           outside them nothing is due on any day, so the holiday is not why
