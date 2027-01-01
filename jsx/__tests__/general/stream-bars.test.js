@@ -10,6 +10,7 @@
  *       are written as local times for that reason.
  */
 
+import RAN_KEY from '../../import/general/ran-key.js';
 import THROUGHPUT_KEY from '../../import/general/throughput-key.js';
 import {
     streamBars,
@@ -605,6 +606,71 @@ describe('EWY\'s daily close, by the hour (#388)', () => {
         // read at 17:30 on Wednesday, in a window that Tuesday's backup is still in
         //
         expect(said([BACKUP], at(18, 16), at(18, 17, 30))).toBe('Missed: a run was due, and nothing reported');
+    });
+});
+
+describe('the Stock Splits around New Year\'s Day (#407)', () => {
+    //
+    // one run each weekday, at midnight, a market holiday's included. Read at noon on
+    // Tuesday 2027-01-05, in a window from Thursday 2026-12-17. Christmas had 3
+    // splits and New Year's Day had none, and Monday the 4th's run wrote no row
+    //
+    const dec = (d) => new Date(2026, 11, d);
+    const jan = (d, h = 0, m = 0) => new Date(2027, 0, d, h, m);
+    const RUNS = [
+        ...[[23, 8], [24, 2], [25, 3], [28, 25], [29, 25], [30, 11], [31, 3]].map(([d, splits]) => row('Gamma', dec(d), splits)),
+        row('Gamma', jan(5), 4),
+    ];
+
+    //
+    // a run that worked and found nothing: a row of the series itself, with nothing
+    // in it -- see ran-key.js
+    //
+    const empty = (date) => ({ ...row('Gamma', date, 0), [`Gamma${RAN_KEY}`]: true });
+    const drawn = (rows, rate = 'day', now = jan(5, 12)) => streamBars(rows, 'stock-split', rate, FIELD, ['Gamma'], now);
+
+    it('draws a holiday\'s run that found no splits as not scheduled, by the holiday\'s name', () => {
+        const bar = barAt(drawn([...RUNS, empty(jan(1))]), jan(1));
+
+        expect(bar).toEqual({ start: jan(1), kind: 'off', holiday: 'New Year\'s Day' });
+        expect(barSummary(bar)).toBe('Not scheduled: New Year\'s Day');
+    });
+
+    it('draws it so by the hour too, in the hour it ran', () => {
+        //
+        // read at 07:30 that morning. No run is ever due at 01:00, so the holiday is
+        // not why that hour is empty
+        //
+        const bars = drawn([empty(jan(1))], 'hour', jan(1, 7, 30));
+
+        expect([0, 1].map((h) => barSummary(barAt(bars, jan(1, h))))).toEqual([
+            'Not scheduled: New Year\'s Day', 'Not scheduled',
+        ]);
+    });
+
+    it('still draws a holiday\'s run that failed as failed', () => {
+        const bar = barAt(drawn([...RUNS, row('Gamma', jan(1), 0, 1)]), jan(1));
+
+        expect(bar).toEqual({ start: jan(1), kind: 'failed', records: 0, failed: 1, health: 0 });
+        expect(barSummary(bar)).toBe('Failed: 1 failed, nothing succeeded');
+    });
+
+    it('still draws the splits a holiday\'s run found, as Christmas\'s 3', () => {
+        expect(barAt(drawn(RUNS), dec(25))).toEqual({
+            start: dec(25),
+            kind: 'reported',
+            records: 3,
+            failed: 0,
+            health: 1,
+        });
+    });
+
+    it('draws a holiday with no row at all as not scheduled, not missed', () => {
+        expect(barAt(drawn(RUNS), jan(1))).toEqual({ start: jan(1), kind: 'off', holiday: 'New Year\'s Day' });
+    });
+
+    it('still draws a weekday with no row as missed', () => {
+        expect(barAt(drawn(RUNS), jan(4)).kind).toBe('missed');
     });
 });
 
